@@ -69,7 +69,7 @@ await step('search, filter and open a card', async () => {
   await tab(p, 'Search');
   await shot(p, '02-search-help');
   await p.getByRole('searchbox').fill('bolt');
-  await p.locator('.tile', { hasText: 'Lightning Bolt' }).click();
+  await p.locator('.tile').first().click();
   await p.getByRole('heading', { name: 'Where it’s legal' }).waitFor();
   assert.equal(await p.locator('.legality li').count(), 14);
   await shot(p, '03-card', true);

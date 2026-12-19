@@ -1,7 +1,7 @@
 // The search bar, filter sheet and result list, shared by Search, the collection, binders and shared collections.
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, RARITIES } from '../core/cards.ts';
-import { comparator, compileQuery, filterParts, filtersToQuery, NO_FILTERS, searchCards, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
+import { closestFirst, comparator, compileQuery, filterParts, filtersToQuery, NO_FILTERS, searchCards, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
 import { nameIndex } from '../core/names.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
@@ -168,8 +168,9 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
         if (print && query.test(print.card, print, e)) out.push({ card: print.card, print, entry: e });
       }
     } else out = searchCards(query, env, { printings });
-    return out.sort(comparator(sort, desc));
-  }, [entries, query, env, db, sort, desc, printings, idle]);
+    const by = comparator(sort, desc);
+    return out.sort(sort === 'name' && !desc ? closestFirst(slowText, by) : by);
+  }, [slowText, entries, query, env, db, sort, desc, printings, idle]);
 
   const total = mine ? rows.reduce((n, r) => n + r.entry!.qty, 0) : rows.length;
   const near = !rows.length && !idle && slowText.trim() && !/[:<>=]/.test(slowText) ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];

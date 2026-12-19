@@ -3,8 +3,11 @@ import { CARD, plain, type Card, type CardDB } from './cards.ts';
 
 const letters = (s: string) => plain(s).replace(/[^a-z0-9]/g, '');
 
-interface Entry { key: string; card: Card; extra: boolean }
-export interface NameMatch { card: Card; score: number }
+interface Entry { key: string; card: Card; penalty: number }
+export interface NameMatch { card: Card; score: number; /** Letters in the name that matched, which may be one face of the card. */ letters: number }
+
+/** Layouts whose second name is printed at the top of the card's other side. */
+const TWO_SIDED = new Set(['transform', 'modal_dfc', 'double_faced_token', 'reversible_card', 'meld']);
 
 /**
  * Edit distance between `name` and the closest stretch of `text`, with where that stretch ends.
@@ -37,10 +40,10 @@ export class NameIndex {
   private grams = new Map<string, number[]>();
 
   constructor(db: CardDB) {
-    const add = (name: string, card: Card) => {
+    const add = (name: string, card: Card, penalty = 0) => {
       const key = letters(name);
       if (!key) return;
-      const i = this.entries.push({ key, card, extra: !!(card.flags & (CARD.extra | CARD.funny)) }) - 1;
+      const i = this.entries.push({ key, card, penalty: penalty + (card.flags & (CARD.extra | CARD.funny) ? 0.03 : 0) }) - 1;
       const padded = `^${key}$`;
       const seen = new Set<string>();
       for (let j = 0; j + 3 <= padded.length; j++) seen.add(padded.slice(j, j + 3));
@@ -48,8 +51,9 @@ export class NameIndex {
     };
     for (const c of db.cards) {
       if (c.layout === 'art_series') continue;
-      if (c.faces) for (const f of c.faces) add(f.name, c);
-      else add(c.name, c);
+      add(c.faces?.[0].name ?? c.name, c);
+      // An adventure or split half can share its name with a real card, so only count names that head a side.
+      if (c.faces?.[1] && TWO_SIDED.has(c.layout)) add(c.faces[1].name, c, 0.02);
     }
     for (const [name, card] of db.flavorNames()) add(name, card);
   }
@@ -71,9 +75,9 @@ export class NameIndex {
       const e = this.entries[i];
       const { dist, start, end } = closestStretch(e.key, t);
       const spare = t.length - (end - start);
-      const score = 1 - dist / e.key.length - Math.min(0.35, (0.5 * spare) / (e.key.length + 4)) - (e.extra ? 0.03 : 0);
+      const score = 1 - dist / e.key.length - Math.min(0.35, (0.5 * spare) / (e.key.length + 4)) - e.penalty;
       const old = best.get(e.card);
-      if (!old || score > old.score) best.set(e.card, { card: e.card, score });
+      if (!old || score > old.score) best.set(e.card, { card: e.card, score, letters: e.key.length });
     }
     return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit);
   }

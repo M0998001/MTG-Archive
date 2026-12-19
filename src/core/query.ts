@@ -336,7 +336,7 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
   let i = 0;
   const nameNode = (value: string, exact?: boolean): Node => {
     const v = plain(value);
-    if (exact) return cardNode((c) => nameOf(c) === v || nameOf(c).split(' // ').includes(v));
+    if (exact) return cardNode((c) => nameOf(c) === v || nameOf(c).split(' // ')[0] === v);
     const loose = squash(v);
     return cardNode((c) => nameOf(c).includes(v) || (loose.length > 1 && memo(squashed, c, () => squash(nameOf(c))).includes(loose)));
   };
@@ -425,6 +425,14 @@ export function comparator(key: SortKey, desc: boolean): (a: Row, b: Row) => num
   const s = desc ? -1 : 1;
   // The card list is already alphabetical, so a card's index is its place by name.
   return (a, b) => s * (key === 'name' ? a.card.index - b.card.index : f(a, b)) || a.card.index - b.card.index || a.print.index - b.print.index;
+}
+
+/** With a plain name typed in, the card called exactly that comes first, then names that start with it. */
+export function closestFirst(text: string, then: (a: Row, b: Row) => number): (a: Row, b: Row) => number {
+  const v = plain(text.trim());
+  if (!v || /[:<>="()!]/.test(v)) return then;
+  const place = (r: Row) => { const n = nameOf(r.card); return n === v || n.split(' // ')[0] === v ? 0 : n.startsWith(v) ? 1 : 2; };
+  return (a, b) => place(a) - place(b) || then(a, b);
 }
 
 /** Search every card. With `printings`, each matching printing is its own result. */

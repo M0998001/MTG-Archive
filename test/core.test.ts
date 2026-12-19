@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { colorsOf, imageUrl } from '../src/core/cards.ts';
-import { comparator, compileQuery, filtersToQuery, NO_FILTERS, searchCards, type QueryEnv } from '../src/core/query.ts';
+import { closestFirst, comparator, compileQuery, filtersToQuery, NO_FILTERS, searchCards, type QueryEnv } from '../src/core/query.ts';
 import { canBeCommander, canPair, checkDeck } from '../src/core/formats.ts';
 import { importAny, parseCsv } from '../src/core/importers.ts';
 import { backup, collectionCsv, collectionText, deckText, readBackup } from '../src/core/exporters.ts';
@@ -30,7 +30,7 @@ test('a ban or restriction is not lost when printings are combined', () => {
 });
 
 test('name search ignores accents, case and punctuation', () => {
-  assert.deepEqual(find('lightning bolt'), ['Lightning Bolt']);
+  assert.deepEqual(find('lightning bolt'), ['Emeritus of Conflict // Lightning Bolt', 'Lightning Bolt']);
   assert.deepEqual(find('aether'), ['Æther Vial']);
   assert.deepEqual(find('nights whisper'), ["Night's Whisper"]);
   assert.deepEqual(find('night’s'), ["Night's Whisper"]);
@@ -59,7 +59,7 @@ test('card searches', () => {
 test('searches about printings and owned copies', () => {
   assert.deepEqual(find('s:isd'), ['Delver of Secrets // Insectile Aberration', 'Woodland Cemetery']);
   assert.deepEqual(find('year<1994 c:r'), ['Fireball', 'Lightning Bolt']);
-  assert.equal(find('lightning bolt', { printings: true }).length, 4);
+  assert.equal(find('!"lightning bolt"', { printings: true }).length, 4);
   assert.deepEqual(find('is:owned'), ['Lightning Bolt', 'Sol Ring']);
   assert.deepEqual(find('is:spare'), ['Lightning Bolt']);
   assert.deepEqual(find('own>=4'), ['Lightning Bolt']);
@@ -83,7 +83,7 @@ test('unknown terms are explained, not silently ignored', () => {
 test('the filter sheet and typed searches agree', () => {
   const f = (p: object) => find(filtersToQuery({ ...NO_FILTERS, ...p }));
   assert.deepEqual(f({ colors: ['B', 'G'], colorMode: 'exact' }), find('c=bg'));
-  assert.deepEqual(f({ colors: ['R', 'W'], colorMode: 'any', types: ['instant'] }), ['Bonecrusher Giant // Stomp', 'Boros Charm', 'Lightning Bolt', 'Swords to Plowshares']);
+  assert.deepEqual(f({ colors: ['R', 'W'], colorMode: 'any', types: ['instant'] }), ['Bonecrusher Giant // Stomp', 'Boros Charm', 'Emeritus of Conflict // Lightning Bolt', 'Lightning Bolt', 'Swords to Plowshares']);
   assert.deepEqual(f({ colors: ['C'], colorMode: 'any', types: ['artifact'], mvMax: '0' }), ['Black Lotus']);
   assert.deepEqual(f({ colors: ['B', 'G'], colorMode: 'within', colorIn: 'identity', types: ['instant'] }), ['Beast Within', 'Putrefy']);
   assert.deepEqual(f({ mvMin: '8', mvMax: '8' }), ['Craterhoof Behemoth']);
@@ -91,6 +91,8 @@ test('the filter sheet and typed searches agree', () => {
 });
 
 test('sorting', () => {
+  const named = searchCards(compileQuery('lightning bolt', env), env).sort(closestFirst('lightning bolt', comparator('name', false)));
+  assert.equal(named[0].card.name, 'Lightning Bolt', 'the card with exactly that name comes first');
   const rows = searchCards(compileQuery('t:elf', env), env).sort(comparator('mv', true));
   assert.equal(rows[0].card.mv, 4);
   assert.equal(searchCards(compileQuery('f:commander', env), env).sort(comparator('popular', false))[0].card.name, 'Sol Ring');

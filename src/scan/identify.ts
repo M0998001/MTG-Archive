@@ -1,6 +1,6 @@
 // Turns the text read from a card into a card and, where possible, its exact printing.
 import { isExtra, type Card, type CardDB, type Printing } from '../core/cards.ts';
-import { nameIndex } from '../core/names.ts';
+import { nameIndex, type NameMatch } from '../core/names.ts';
 
 export interface NameRead { card: Card; score: number; sure: boolean }
 
@@ -14,19 +14,18 @@ export function readName(db: CardDB, text: string): NameRead | null {
     for (const part of parts) if (part !== line.trim()) tries.push({ text: part, cost: 0.03 });
   }
   // A long name read almost perfectly is far better evidence than a short word that happens to match exactly.
-  const weigh = (m: { card: Card; score: number }) => m.score - 1.2 / m.card.name.split(' // ')[0].length;
-  const found = new Map<Card, { card: Card; score: number }>();
+  const weigh = (m: NameMatch) => m.score - 1.2 / m.letters;
+  const found = new Map<Card, NameMatch>();
   for (const t of tries) for (const m of nameIndex(db).match(t.text, 3)) {
     const score = m.score - t.cost;
-    if (score > (found.get(m.card)?.score ?? 0)) found.set(m.card, { card: m.card, score });
+    if (score > (found.get(m.card)?.score ?? 0)) found.set(m.card, { ...m, score });
   }
   const [best, next] = [...found.values()].sort((x, y) => weigh(y) - weigh(x));
   if (!best || best.score < 0.66) return null;
-  const letters = best.card.name.split(' // ')[0].replace(/[^a-z]/gi, '').length;
   // Short names match noise easily, so they must be read almost perfectly.
-  const bar = letters <= 4 ? 0.97 : letters <= 7 ? 0.84 : 0.74;
+  const bar = best.letters <= 4 ? 0.97 : best.letters <= 7 ? 0.84 : 0.74;
   const lead = next ? weigh(best) - weigh(next) : 1;
-  return { ...best, sure: best.score >= bar && lead >= (best.score > 0.93 ? 0.02 : 0.07) };
+  return { card: best.card, score: best.score, sure: best.score >= bar && lead >= (best.score > 0.93 ? 0.02 : 0.07) };
 }
 
 const loosen = (s: string) => s.toUpperCase().replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');

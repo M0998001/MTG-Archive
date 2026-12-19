@@ -27,6 +27,11 @@ test('the small print picks the printing', () => {
   assert.deepEqual([nothing.prints.length, nothing.certain], [4, false]);
   assert.equal(readPrinting(db, db.byName('Damnation')!, '').certain, true, 'a card printed once needs no small print');
 });
+test('a card wins over another card that only borrows its name', () => {
+  const r = readName(db, 'Lightning Bolt ®');
+  assert.deepEqual([r?.card.name, r?.sure], ['Lightning Bolt', true]);
+  assert.equal(readName(db, 'Insectile Aberration')?.card.layout, 'transform', 'the back of a two-sided card still counts');
+});
 test('a short name surrounded by noise is still found', () => {
   assert.equal(readName(db, 'ee SE TE - Forest =f a v5 ®')?.card.name, 'Forest');
 });
