@@ -30,6 +30,10 @@ export function startReader(): Promise<{ name: Worker; small: Worker }> {
     return { name, small };
   })().catch((e) => { workers = undefined; throw e; }));
 }
+let idle: ReturnType<typeof setTimeout> | undefined;
+/** The readers hold a lot of memory, so let them go a minute after the scanner closes. */
+export const keepReader = () => clearTimeout(idle);
+export const releaseReader = () => { clearTimeout(idle); idle = setTimeout(() => void stopReader(), 60_000); };
 export async function stopReader() {
   const w = await workers?.catch(() => undefined);
   workers = undefined;
@@ -77,6 +81,8 @@ function pictureOf(p: Printing): Promise<Float32Array | null> {
       } catch { return null; }
     })();
     prints.set(p.id, f);
+    // Try again next time if it didn't load, and don't let the list grow without end.
+    void f.then((x) => { if (!x) prints.delete(p.id); else if (prints.size > 600) prints.delete(prints.keys().next().value!); });
   }
   return f;
 }
@@ -90,12 +96,16 @@ async function byArtwork(src: Source, card: Box, list: Printing[], hints: Map<nu
   const hint = (p: Printing) => hints.get(p.index) ?? 0;
   let missing = 0;
   const rank = async (pool: Printing[], weight: number) => {
-    const out = await Promise.all(pool.map(async (p) => {
-      const f = await pictureOf(p);
-      if (!f) { missing++; return null; }
-      return { p, s: similarity(mine, f) + weight * hint(p) };
+    const out: { p: Printing; s: number }[] = [];
+    const queue = [...pool];
+    // A few at a time, to stay light on a phone's memory and connection.
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let p = queue.shift(); p; p = queue.shift()) {
+        const f = await pictureOf(p);
+        if (f) out.push({ p, s: similarity(mine, f) + weight * hint(p) }); else missing++;
+      }
     }));
-    return out.filter((x) => !!x).sort((a, b) => b.s - a.s);
+    return out.sort((a, b) => b.s - a.s);
   };
   const LOOK = PRINT.oldFrame | PRINT.borderless | PRINT.showcase | PRINT.fullArt | PRINT.extended;
   const groups = new Map<string, Printing[]>();
@@ -143,22 +153,31 @@ export async function glance(db: CardDB, src: Source, card: Box): Promise<{ name
   return best ?? 'unreadable';
 }
 
-export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<ReturnType<typeof glance>>): Promise<ReadResult | ReadProblem> {
+/** @param lock a set code, when the user has said every card is from one set. */
+export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<ReturnType<typeof glance>>, lock?: string): Promise<ReadResult | ReadProblem> {
   const first = known ?? (await glance(db, src, card));
   if (typeof first === 'string') return first;
   const { small } = await startReader();
   const c = first.name.card;
   const bottom = strip(src, card, 0.02, 0.915, 0.6, 0.075, 1100);
   const { data } = await small.recognize(bottom.canvas);
-  const narrowed = readPrinting(db, c, data.text);
+  const narrowed = readPrinting(db, c, data.text, lock);
   let print = likelyFirst(db, c, narrowed.prints);
   let printSure = narrowed.certain;
-  if (!printSure && narrowed.prints.length > 1) {
-    const art = await byArtwork(src, card, narrowed.prints, narrowed.hints);
-    if (art) { print = art.print; printSure = art.sure; }
+  if (!printSure) {
+    const pool = lock && narrowed.code ? narrowed.prints : c.prints.map((i) => db.printing(i));
+    const art = await byArtwork(src, card, pool, narrowed.hints);
+    // The small print named a set, and the artwork is the one that set used: two independent signs.
+    const agreed = art && narrowed.code ? narrowed.prints.filter((p) => p.art === art.print.art) : [];
+    if (agreed.length === 1) { print = agreed[0]; printSure = true; }
+    else if (art) { print = art.print; printSure = art.sure && !narrowed.code; }
   }
   return { print, score: first.name.score, sure: first.name.sure, printSure, text: `${first.text.trim()}\n${data.text.trim()}` };
 }
+
+/** A quick impression of what's in the frame, to tell when a card has been taken away. */
+export const impression = (src: Source, b: Box) => fingerprint(grab(src, b, PRINT_W, PRINT_H).data);
+export { similarity };
 
 export const CARD_RATIO = 63 / 88;
 /** The largest card-shaped box centered in a picture, for photos that were not lined up with the guide. */

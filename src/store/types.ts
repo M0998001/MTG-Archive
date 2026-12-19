@@ -27,6 +27,10 @@ export interface Entry {
   binder: string | null;
   note?: string;
   added: number;
+  /** What the card was when it was logged, so it can still be listed and repaired if the database loses track of it. */
+  name?: string;
+  set?: string;
+  num?: string;
 }
 
 export interface Binder {
@@ -48,6 +52,8 @@ export interface DeckCard {
   print?: string;
   qty: number;
   board: Board;
+  /** The card's name, in case the database loses track of it. */
+  name?: string;
 }
 
 export interface Deck {

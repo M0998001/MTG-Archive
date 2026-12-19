@@ -1,6 +1,7 @@
 // Binders drawn as tabbed dividers in a card box, seen from the front.
 import { useMemo } from 'react';
 import type { Binder, Entry } from '../store/types.ts';
+import { printOf } from '../core/resolve.ts';
 import { NO_BINDER, useDB } from './app-context.ts';
 import { CardImage, cx, plural } from './parts.tsx';
 
@@ -26,7 +27,7 @@ export function Dividers({ binders, entries, onOpen }: { binders: Binder[]; entr
             <span className="divider-tab">{b.name}</span>
             <span className="divider-body">
               <span className="divider-count">{g.qty ? plural(g.qty, 'card') : 'Empty'}</span>
-              <span className="divider-cards">{g.recent.map((e) => { const p = db.printById(e.print); return p && <CardImage key={e.id} print={p} size="small" />; })}</span>
+              <span className="divider-cards">{g.recent.map((e) => { const p = printOf(db, e); return p && <CardImage key={e.id} print={p} size="small" />; })}</span>
             </span>
           </button>
         );

@@ -45,8 +45,9 @@ export function copyLimit(c: Card, rule: FormatRule, restricted = false): number
 export function canBeCommander(c: Card, format: string): boolean {
   if (c.flags & CARD.extra) return false;
   const t = frontType(c);
+  // Pauper Commander wants an uncommon creature and doesn't care about legends.
+  if (format === 'paupercommander') return !!(c.flags & CARD.uncommon) && (/Creature/.test(t) || (/\b(Vehicle|Spacecraft)\b/.test(t) && c.power != null));
   if (/can be your commander/i.test(c.text)) return true;
-  if (format === 'paupercommander') return /Creature/.test(t) || (/\b(Vehicle|Spacecraft)\b/.test(t) && c.power != null);
   if (!/Legendary/.test(t)) return false;
   if (/Creature/.test(t)) return true;
   if (/\b(Vehicle|Spacecraft)\b/.test(t) && c.power != null) return true;
@@ -78,14 +79,24 @@ export interface Issue {
   text: string;
   oid?: string;
 }
-export interface DeckCheck { legal: boolean; issues: Issue[]; count: number; side: number }
+export interface DeckCheck { legal: boolean; issues: Issue[]; count: number; side: number;
+  /** Cards the database doesn't know, so nobody can say whether they're allowed. */
+  unknown: number }
 
 export interface Resolved extends DeckCard { card: Card }
 export function resolve(db: CardDB, deck: Pick<Deck, 'cards'>): Resolved[] {
   return deck.cards.flatMap((d) => { const card = db.card(d.oid); return card ? [{ ...d, card }] : []; });
 }
-export function deckIdentity(list: Resolved[]): number {
-  return list.filter((d) => d.board === 'command').reduce((m, d) => m | d.card.identity, 0);
+/** The colors a deck may use. In Oathbreaker only the planeswalker sets them: its signature spell has to fit, like everything else. */
+export function deckIdentity(list: Resolved[], format = ''): number {
+  const lead = list.filter((d) => d.board === 'command' && (ruleFor(format).command !== 'oathbreaker' || /Planeswalker/.test(d.card.type)));
+  return lead.reduce((m, d) => m | d.card.identity, 0);
+}
+/** Whether a card may go in the main deck of a format. Some formats allow a card only as the commander. */
+export function allowedInDeck(db: CardDB, c: Card, format: string): boolean {
+  if (!RULES[format]) return true;
+  const l = db.legality(c, format);
+  return l === 'legal' || (l === 'restricted' && format !== 'paupercommander');
 }
 
 export function checkDeck(db: CardDB, cards: DeckCard[], format: string): DeckCheck {
@@ -93,13 +104,16 @@ export function checkDeck(db: CardDB, cards: DeckCard[], format: string): DeckCh
   const list = resolve(db, { cards }).filter((d) => d.board !== 'maybe');
   const issues: Issue[] = [];
   const err = (text: string, oid?: string) => issues.push({ level: 'error', text, oid });
-  const sum = (b: string[]) => list.filter((d) => b.includes(d.board)).reduce((n, d) => n + d.qty, 0);
+  const lost = cards.filter((d) => d.board !== 'maybe' && !db.card(d.oid));
+  const sum = (b: string[]) => [...list, ...lost].filter((d) => b.includes(d.board)).reduce((n, d) => n + d.qty, 0);
   const side = sum(['side']);
   const command = list.filter((d) => d.board === 'command');
   const count = sum(['main', 'command']);
 
+  for (const d of lost) err(`${d.name ?? 'One card'} isn't in the card database, so this deck can't be fully checked.`);
+
   if (rule.command) {
-    if (!command.length) err(rule.command === 'oathbreaker' ? 'Choose an oathbreaker and a signature spell.' : 'Choose a commander.');
+    if (!command.length && !lost.some((d) => d.board === 'command')) err(rule.command === 'oathbreaker' ? 'Choose an oathbreaker and a signature spell.' : 'Choose a commander.');
     const n = command.reduce((k, d) => k + d.qty, 0);
     if (rule.command === 'commander') {
       for (const d of command) if (!canBeCommander(d.card, format)) err(`${d.card.name} can't be a commander.`, d.oid);
@@ -112,10 +126,10 @@ export function checkDeck(db: CardDB, cards: DeckCard[], format: string): DeckCh
       if (pw !== 1 || sp !== 1 || n !== 2) err('The command zone needs one planeswalker and one instant or sorcery.');
     }
     if (command.length) {
-      const id = deckIdentity(list);
+      const id = deckIdentity(list, format);
       const name = id ? colorsOf(id).map((c) => COLOR_NAME[c].toLowerCase()).join(', ') : 'colorless';
       for (const d of list) {
-        if (d.board !== 'command' && d.card.identity & ~id) err(`${d.card.name} is outside your commander's colors (${name}).`, d.oid);
+        if ((d.board !== 'command' || rule.command === 'oathbreaker') && d.card.identity & ~id) err(`${d.card.name} is outside your ${rule.command}'s colors (${name}).`, d.oid);
       }
     }
   } else if (command.length) {
@@ -147,7 +161,7 @@ export function checkDeck(db: CardDB, cards: DeckCard[], format: string): DeckCh
     const max = copyLimit(card, rule);
     if (n > max) err(`You have ${n} copies of ${card.name}. The limit is ${max}.`, card.oid);
   }
-  return { legal: !issues.some((i) => i.level === 'error'), issues, count, side };
+  return { legal: !issues.some((i) => i.level === 'error'), issues, count, side, unknown: lost.length };
 }
 
 /** For each format, the cards that keep this list from being legal there, ignoring deck size. */

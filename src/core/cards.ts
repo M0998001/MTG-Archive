@@ -1,6 +1,6 @@
 // The card database: decoding the downloaded tables and looking things up in them.
 
-export const CARD = { reserved: 1, gameChanger: 2, extra: 4, funny: 8 } as const;
+export const CARD = { reserved: 1, gameChanger: 2, extra: 4, funny: 8, uncommon: 16 } as const;
 export const PRINT = {
   promo: 1, fullArt: 2, borderless: 4, showcase: 8, extended: 16, oversized: 32,
   hasBack: 64, oldFrame: 128, textless: 256, notTournament: 512, noImage: 1024,

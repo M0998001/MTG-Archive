@@ -30,29 +30,35 @@ export function readName(db: CardDB, text: string): NameRead | null {
 
 const loosen = (s: string) => s.toUpperCase().replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
 
+export interface PrintRead { prints: Printing[]; certain: boolean; /** The set is known, from its code or because the user said so. */ code: boolean; hints: Map<number, number> }
 /** Narrow a card's printings using the small print at the bottom. Returns the best group, or all of them if it said nothing useful. */
-export function readPrinting(db: CardDB, card: Card, text: string): { prints: Printing[]; certain: boolean; hints: Map<number, number> } {
-  const all = card.prints.map((i) => db.printing(i));
-  if (all.length === 1) return { prints: all, certain: true, hints: new Map() };
+export function readPrinting(db: CardDB, card: Card, text: string, lock?: string): PrintRead {
+  const every = card.prints.map((i) => db.printing(i));
+  const inSet = lock ? every.filter((p) => p.set.code === lock) : [];
+  const all = inSet.length ? inSet : every;
+  // The user said which set they're scanning. A card that was never in it needs a look.
+  if (lock && !inSet.length) return { prints: every, certain: false, code: false, hints: new Map() };
+  if (all.length === 1) return { prints: all, certain: true, code: true, hints: new Map() };
   const words = text.toUpperCase().split(/[^A-Z0-9/★†]+/).filter(Boolean);
   const codes = new Set(words.filter((w) => w.length >= 3 && w.length <= 5).map(loosen));
   // Numbers come as "0123", "123/280" or "R 0123".
   const nums = new Set(words.flatMap((w) => w.split('/').slice(0, 1)).map((w) => w.replace(/^[CURMTSL](?=\d)/, '')).filter((w) => /\d/.test(w)).map((w) => loosen(w).replace(/^0+/, '')));
   const year = /(?:©|\(C\)|™|&)?\s*(?:1993-)?((?:19|20)\d\d)\b/.exec(text)?.[1];
   const scored = all.map((p) => {
-    let s = 0, code = false;
+    let s = 0, code = !!lock, number = false;
     if (codes.has(loosen(p.set.code)) || (p.set.code.length === 4 && /^[pt]/.test(p.set.code) && codes.has(loosen(p.set.code.slice(1))))) { s += 2; code = true; }
-    if (nums.has(loosen(p.number.replace(/[^0-9a-z]/gi, '')).replace(/^0+/, ''))) s += 2;
+    if (nums.has(loosen(p.number.replace(/[^0-9a-z]/gi, '')).replace(/^0+/, ''))) { s += 2; number = true; }
     if (year && p.released.startsWith(year)) s += 1;
-    return { p, s, code };
+    return { p, s, code, number };
   });
   const hints = new Map(scored.filter((x) => x.s).map((x) => [x.p.index, x.s]));
   const top = Math.max(...scored.map((x) => x.s));
-  if (top < 1) return { prints: all, certain: false, hints };
+  if (top < 1) return { prints: all, certain: false, code: false, hints };
   const best = scored.filter((x) => x.s === top);
   // Without a set code, a number or year could belong to several sets, or be a misreading. Pass it on as a hint and let the artwork decide.
-  if (!best.some((x) => x.code)) return { prints: all, certain: false, hints };
-  return { prints: best.map((x) => x.p), certain: best.length === 1, hints };
+  if (!best.some((x) => x.code)) return { prints: all, certain: false, code: false, hints };
+  // Both the set code and the number have to agree. A set code alone can be a misreading, so the artwork has to back it up.
+  return { prints: best.map((x) => x.p), certain: best.length === 1 && best[0].number, code: true, hints };
 }
 
 export const likelyFirst = (db: CardDB, card: Card, prints: Printing[]): Printing =>

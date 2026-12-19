@@ -9,38 +9,63 @@ create table if not exists public.records (
   kind     text   not null check (kind in ('entry', 'binder', 'deck')),
   data     jsonb,
   deleted  boolean not null default false,
-  modified bigint not null,          -- when the user made the change, in milliseconds, from their device
-  rev      bigint not null default 0, -- order in which the server received it
+  modified bigint not null default 0,  -- when the user made the change, in milliseconds, from their device
+  rev      bigint not null default 0,  -- order in which the server accepted it
   primary key (user_id, id),
   constraint records_size check (data is null or octet_length(data::text) < 400000)
 );
+alter table public.records add column if not exists changes  uuid[] not null default '{}';  -- the latest edits this version includes
+alter table public.records add column if not exists received timestamptz not null default now();
 create index if not exists records_rev  on public.records (user_id, rev);
-create index if not exists records_kind on public.records (user_id, kind) where not deleted;
+create index if not exists records_kind on public.records (user_id, kind, id) where not deleted;
 create sequence if not exists public.records_rev_seq;
-
--- The newest edit wins, whichever device it came from. Each accepted change gets the next number,
--- so a device can ask for "everything after the last number I saw".
-create or replace function public.stamp_record() returns trigger
-language plpgsql security definer set search_path = '' as $$
-declare
-  now_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
-begin
-  if new.modified > now_ms + 300000 then new.modified := now_ms; end if;
-  if tg_op = 'UPDATE' and new.modified <= old.modified then return null; end if;
-  -- One writer per user at a time, so numbers become visible in order.
-  perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 0));
-  new.rev := nextval('public.records_rev_seq');
-  return new;
-end $$;
-
-drop trigger if exists stamp_record on public.records;
-create trigger stamp_record before insert or update on public.records
-  for each row execute function public.stamp_record();
+drop trigger  if exists stamp_record on public.records;
+drop function if exists public.stamp_record();
 
 alter table public.records enable row level security;
 drop policy if exists "Own records" on public.records;
-create policy "Own records" on public.records for all to authenticated
-  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Own records" on public.records for select to authenticated using ((select auth.uid()) = user_id);
+
+-- The only way to write. A change is accepted only if it was made to the version the server has now.
+-- Otherwise the server's version is sent back, and the device combines the two and tries again.
+-- That way two phones that each add a copy end up with both copies.
+create or replace function public.push_records(items jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  it jsonb;
+  cur public.records;
+  change uuid;
+  new_rev bigint;
+  answer jsonb := '[]'::jsonb;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if jsonb_array_length(items) > 1000 then raise exception 'Too many changes at once'; end if;
+  -- One writer per user at a time, so version numbers become visible in order.
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  for it in select value from jsonb_array_elements(items) loop
+    change := (it ->> 'change')::uuid;
+    select * into cur from public.records where user_id = uid and id = (it ->> 'id')::uuid;
+    if found and cur.changes[cardinality(cur.changes)] = change then
+      -- Sent twice because the first answer got lost. Already done.
+      answer := answer || jsonb_build_object('id', cur.id, 'ok', true, 'rev', cur.rev);
+    elsif found and cur.rev <> (it ->> 'rev')::bigint then
+      answer := answer || jsonb_build_object('id', cur.id, 'ok', false, 'kind', cur.kind, 'data', cur.data,
+        'deleted', cur.deleted, 'modified', cur.modified, 'rev', cur.rev, 'changes', to_jsonb(cur.changes));
+    else
+      new_rev := nextval('public.records_rev_seq');
+      insert into public.records (user_id, id, kind, data, deleted, modified, rev, changes, received)
+      values (uid, (it ->> 'id')::uuid, it ->> 'kind', nullif(it -> 'data', 'null'::jsonb), (it ->> 'deleted')::boolean,
+              (it ->> 'modified')::bigint, new_rev, array[change], clock_timestamp())
+      on conflict (user_id, id) do update set
+        kind = excluded.kind, data = excluded.data, deleted = excluded.deleted, modified = excluded.modified, rev = excluded.rev,
+        received = excluded.received,
+        changes = (records.changes || change)[greatest(1, cardinality(records.changes) - 18):];
+      answer := answer || jsonb_build_object('id', it ->> 'id', 'ok', true, 'rev', new_rev);
+    end if;
+  end loop;
+  return answer;
+end $$;
 
 -- 2. Share links --------------------------------------------------------------------------------------------
 
@@ -60,33 +85,47 @@ drop policy if exists "Own shares" on public.shares;
 create policy "Own shares" on public.shares for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
--- Anyone holding the link can read what it points to, and nothing else. Notes are never included.
-create or replace function public.get_share(share_token text) returns jsonb
+-- Anyone holding the link can read what it points to, and nothing else.
+-- Only the fields named here are ever sent, so notes and anything added later stay private.
+-- Large collections come in pages: pass the last id received to get the next one.
+drop function if exists public.get_share(text);
+create or replace function public.get_share(share_token text, after uuid default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
   s public.shares;
   result jsonb;
+  page jsonb;
+  last uuid;
+  n int;
+  page_size constant int := 2000;
 begin
   select * into s from public.shares where token = share_token;
   if not found then return null; end if;
 
-  result := jsonb_build_object('kind', s.kind, 'owner', s.owner_name);
+  result := jsonb_build_object('kind', s.kind, 'owner', s.owner_name, 'updated',
+    (select max(r.received) from public.records r where r.user_id = s.user_id
+      and (s.kind = 'collection' and r.kind <> 'deck' or r.id = s.target or s.kind = 'binder' and r.kind = 'entry' and r.data ->> 'binder' = s.target::text)));
 
   if s.kind = 'deck' then
     return result || jsonb_build_object('deck', (
-      select r.data - 'notes' from public.records r
-      where r.user_id = s.user_id and r.id = s.target and r.kind = 'deck' and not r.deleted));
+      select jsonb_build_object('id', r.id, 'kind', 'deck', 'name', r.data -> 'name', 'format', r.data -> 'format', 'cards', r.data -> 'cards', 'added', r.data -> 'added', 'edited', r.data -> 'edited')
+      from public.records r where r.user_id = s.user_id and r.id = s.target and r.kind = 'deck' and not r.deleted));
   end if;
 
-  return result || jsonb_build_object(
-    'binders', coalesce((
-      select jsonb_agg(r.data) from public.records r
-      where r.user_id = s.user_id and r.kind = 'binder' and not r.deleted
-        and (s.kind = 'collection' or r.id = s.target)), '[]'::jsonb),
-    'entries', coalesce((
-      select jsonb_agg(r.data - 'note') from public.records r
-      where r.user_id = s.user_id and r.kind = 'entry' and not r.deleted
-        and (s.kind = 'collection' or r.data ->> 'binder' = s.target::text)), '[]'::jsonb));
+  if after is null then
+    result := result || jsonb_build_object('binders', coalesce((
+      select jsonb_agg(jsonb_build_object('id', r.id, 'kind', 'binder', 'name', r.data -> 'name', 'color', r.data -> 'color', 'order', r.data -> 'order', 'added', r.data -> 'added'))
+      from public.records r where r.user_id = s.user_id and r.kind = 'binder' and not r.deleted and (s.kind = 'collection' or r.id = s.target)), '[]'::jsonb));
+  end if;
+
+  select jsonb_agg(x.e order by x.id), count(*), (array_agg(x.id order by x.id desc))[1] into page, n, last from (
+    select r.id, jsonb_build_object('id', r.id, 'kind', 'entry', 'print', r.data -> 'print', 'oid', r.data -> 'oid', 'name', r.data -> 'name', 'set', r.data -> 'set', 'num', r.data -> 'num',
+      'qty', r.data -> 'qty', 'finish', r.data -> 'finish', 'condition', r.data -> 'condition', 'lang', r.data -> 'lang', 'binder', r.data -> 'binder', 'added', r.data -> 'added') as e
+    from public.records r
+    where r.user_id = s.user_id and r.kind = 'entry' and not r.deleted and (after is null or r.id > after)
+      and (s.kind = 'collection' or r.data ->> 'binder' = s.target::text)
+    order by r.id limit page_size) x;
+  return result || jsonb_build_object('entries', coalesce(page, '[]'::jsonb), 'next', case when n = page_size then last end);
 end $$;
 
 -- 3. Let users delete their own account and everything in it ------------------------------------------------
@@ -101,11 +140,13 @@ end $$;
 -- 4. Permissions --------------------------------------------------------------------------------------------
 
 revoke all on public.records, public.shares from anon, authenticated;
-grant select, insert, update, delete on public.records, public.shares to authenticated;
+grant select on public.records to authenticated;
+grant select, insert, update, delete on public.shares to authenticated;
 revoke all on sequence public.records_rev_seq from anon, authenticated;
 
-revoke execute on function public.stamp_record()      from public, anon, authenticated;
-revoke execute on function public.get_share(text)     from public;
-revoke execute on function public.delete_account()    from public, anon;
-grant  execute on function public.get_share(text)     to anon, authenticated;
-grant  execute on function public.delete_account()    to authenticated;
+revoke execute on function public.push_records(jsonb)      from public, anon;
+revoke execute on function public.get_share(text, uuid)    from public;
+revoke execute on function public.delete_account()         from public, anon;
+grant  execute on function public.push_records(jsonb)      to authenticated;
+grant  execute on function public.get_share(text, uuid)    to anon, authenticated;
+grant  execute on function public.delete_account()         to authenticated;

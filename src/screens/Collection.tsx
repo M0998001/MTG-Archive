@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { collectionCsv, collectionText, backup } from '../core/exporters.ts';
+import { collectionCsv, collectionText } from '../core/exporters.ts';
+import { printOf } from '../core/resolve.ts';
+import { useCloud } from '../store/cloud.ts';
 import { deleteBinder, moveEntries, save, updateEntries, useData } from '../store/store.ts';
 import type { Entry } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
@@ -8,6 +10,7 @@ import { BinderSheet, EditEntrySheet } from '../ui/cards-ui.tsx';
 import { Dividers } from '../ui/dividers.tsx';
 import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { lastBackup, saveBackup } from '../ui/backup.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -26,7 +29,7 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
       <MenuItem icon="download" detail="CSV that Moxfield and Archidekt can import" onClick={() => give('moxfield')}>For Moxfield</MenuItem>
       <MenuItem icon="download" detail="One line per card, with set and number" onClick={() => { void giveFile(`${file}.txt`, collectionText(db, entries), 'text/plain'); onClose(); }}>Plain text file</MenuItem>
       <MenuItem icon="list" detail="Paste it anywhere" onClick={() => { void copyText(collectionText(db, entries), 'List copied'); onClose(); }}>Copy as text</MenuItem>
-      {all && <MenuItem icon="download" detail="Cards, binders and decks in one file you can restore from" onClick={() => { void giveFile(`mtg-archive-backup-${today()}.json`, backup(data.entries, data.binders, data.decks), 'application/json'); onClose(); }}>Full backup</MenuItem>}
+      {all && <MenuItem icon="download" detail="Cards, binders and decks in one file you can restore from" onClick={() => { void saveBackup(); onClose(); }}>Full backup</MenuItem>}
     </Sheet>
   );
 }
@@ -48,6 +51,8 @@ export function Collection() {
         {(total > 0 || data.binders.length > 0) && <Segmented label="View" value={tab} onChange={setTab} options={[['binders', 'Binders'], ['all', 'All cards']]} />}
       </Header>
       <main>
+        <LostCards entries={data.entries} />
+        <BackupReminder total={total} />
         {!total && !data.binders.length ? welcome : tab === 'binders' ? (
           <>
             <Dividers binders={data.binders} entries={data.entries} onOpen={(id) => go(`binder/${id}`)} />
@@ -67,6 +72,35 @@ export function Collection() {
       {sheet === 'export' && <ExportSheet entries={data.entries} name="your collection" all onClose={() => setSheet('')} />}
       {sheet === 'share' && <ShareSheet kind="collection" target={null} name="your collection" onClose={() => setSheet('')} />}
     </>
+  );
+}
+
+/** Cards whose printing the database can't find. They're still counted and exported, and can be fixed here. */
+function LostCards({ entries }: { entries: Entry[] }) {
+  const db = useDB();
+  const lost = useMemo(() => entries.filter((e) => !printOf(db, e)), [entries, db]);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Entry>();
+  if (!lost.length) return null;
+  return (
+    <>
+      <div className="notice"><p>{plural(lost.reduce((n, e) => n + e.qty, 0), 'card')} can’t be matched to a printing. They’re still counted and exported.</p><Button onClick={() => setOpen(true)}>Review</Button></div>
+      {open && !editing && <Sheet title="Cards to review" onClose={() => setOpen(false)}>{lost.map((e) => <MenuItem key={e.id} icon="warn" detail={[e.set && `${e.set.toUpperCase()} #${e.num}`, db.card(e.oid) ? 'Choose its printing' : 'Not in the card database'].filter(Boolean).join('. ')} onClick={() => setEditing(e)}>{e.qty} {db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}</MenuItem>)}</Sheet>}
+      {editing && <EditEntrySheet entry={editing} onClose={() => setEditing(undefined)} />}
+    </>
+  );
+}
+
+const FORTNIGHT = 14 * 864e5;
+/** Without an account this device holds the only copy, so ask for a backup now and then. */
+function BackupReminder({ total }: { total: number }) {
+  const { session } = useCloud();
+  const [hidden, setHidden] = useKept('backup-hidden', false);
+  const last = lastBackup();
+  if (session || hidden || total < 25 || (last && Date.now() - last < FORTNIGHT)) return null;
+  return (
+    <div className="notice"><p>{last ? `Your last backup was ${new Date(last).toLocaleDateString()}.` : 'These cards are only on this device.'} Save a backup somewhere safe, such as iCloud Drive.</p>
+      <div className="action-row"><Button kind="main" onClick={() => void saveBackup().then(() => setHidden(true))}>Save backup</Button><Button onClick={() => setHidden(true)}>Not now</Button></div></div>
   );
 }
 
@@ -110,12 +144,12 @@ function EntryBrowser({ id, entries, env, empty, binder }: { id: string; entries
 function EntryActions({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   const db = useDB();
   const [edit, setEdit] = useState(false);
-  const p = db.printById(entry.print);
+  const p = printOf(db, entry);
   if (edit) return <EditEntrySheet entry={entry} onClose={onClose} />;
   const step = (d: number) => { const undo = updateEntries([{ ...entry, qty: entry.qty + d }]); say(entry.qty + d ? `Now ${plural(entry.qty + d, 'copy', 'copies')}` : 'Removed from your collection', 'Undo', undo); onClose(); };
   return (
-    <Sheet title={p?.card.name ?? 'Card'} onClose={onClose}>
-      <MenuItem icon="search" onClick={() => go(`card/${entry.oid}?p=${entry.print}`)}>View card</MenuItem>
+    <Sheet title={p?.card.name ?? db.card(entry.oid)?.name ?? entry.name ?? 'Card'} onClose={onClose}>
+      <MenuItem icon="search" onClick={() => go(`card/${entry.oid}?p=${p?.id ?? ''}`)}>View card</MenuItem>
       <MenuItem icon="edit" detail="Printing, finish, condition, language, binder, note" onClick={() => setEdit(true)}>Edit copies</MenuItem>
       <MenuItem icon="plus" onClick={() => step(1)}>Add one copy</MenuItem>
       <MenuItem icon="minus" danger={entry.qty === 1} onClick={() => step(-1)}>{entry.qty === 1 ? 'Remove from collection' : 'Remove one copy'}</MenuItem>

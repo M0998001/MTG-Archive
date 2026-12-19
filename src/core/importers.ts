@@ -18,8 +18,15 @@ export interface ImportRow {
   match: 'exact' | 'guess' | 'none';
   /** A close name, offered when nothing matched. */
   hint?: string;
+  /** Anything read differently from what the file said. */
+  changed?: string;
 }
-export interface ImportResult { format: string; rows: ImportRow[]; deckName?: string }
+export interface ImportResult { format: string; rows: ImportRow[]; deckName?: string;
+  /** Lines with a card but no usable quantity. They are left out. */
+  badQty: { line: number; raw: string; qty: string }[] }
+
+/** Whole copies only. "4x" is fine, "2.5" and "?" are not. */
+const readQty = (v: string): number | null => { const m = /^(\d{1,6})(?:\.0+)?\s*x?$/i.exec(v.trim()); return m ? +m[1] : null; };
 
 export function parseCsv(text: string): string[][] {
   const first = text.slice(0, text.search(/\r?\n|$/));
@@ -56,14 +63,16 @@ const COLUMNS: Record<string, string[]> = {
   note: ['note', 'notes', 'comment', 'comments'],
 };
 
-function readCondition(v: string): Condition {
+function readCondition(v: string, europeanScale = false): Condition | null {
   const s = v.toLowerCase().replace(/[^a-z]/g, '');
+  // ManaBox and Dragon Shield grade as mint, near mint, excellent, good, light played, played, poor.
+  if (europeanScale && s === 'played') return 'HP';
   if (/^(nm|m|mint|nearmint|nmm|nearmintmint|nearmintormint|)$/.test(s)) return 'NM';
   if (/^(lp|ex|sp|excellent|lightlyplayed|lightplayed|slightlyplayed|goodlightlyplayed|lightplay)$/.test(s)) return 'LP';
   if (/^(mp|gd|good|vg|moderatelyplayed|moderateplay|played|pl)$/.test(s)) return 'MP';
   if (/^(hp|heavilyplayed|heavyplay)$/.test(s)) return 'HP';
   if (/^(dmg|d|po|poor|damaged)$/.test(s)) return 'DMG';
-  return 'NM';
+  return null;
 }
 function readFinish(v: string): Finish {
   const s = v.toLowerCase();
@@ -132,9 +141,11 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
     }
   }
   const has = (h: string) => head.includes(h);
-  const format = has('manabox id') ? 'ManaBox' : has('tradelist count') && has('edition') ? (has('collector number') ? 'Moxfield' : 'Deckbox')
+  const format = has('manabox id') || (has('binder type') && has('misprint')) ? 'ManaBox' : has('tradelist count') && has('edition') ? (has('collector number') ? 'Moxfield' : 'Deckbox')
     : has('folder name') ? 'Dragon Shield' : has('simple name') ? 'TCGplayer' : has('scryfall oracle id') ? 'Archidekt' : 'spreadsheet';
   const rows: ImportRow[] = [];
+  const badQty: ImportResult['badQty'] = [];
+  const european = format === 'ManaBox' || format === 'Dragon Shield';
   table.slice(1).forEach((r, i) => {
     // Our own exports put ' before text that a spreadsheet might run as a formula. Take it off again.
     const get = (f: string) => (col[f] === undefined ? '' : (r[col[f]] ?? '').trim().replace(/^'(?=[=+@-])/, ''));
@@ -142,18 +153,22 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
     if (!name && !get('scryfall')) return;
     const finish = readFinish(get('finish'));
     const found = findPrinting(db, { id: get('scryfall'), set: get('set') || get('setName'), number: get('number'), name: name.replace(/\s+\((?:Borderless|Showcase|Extended Art|Foil Etched|Retro Frame|Full Art)\)$/i, ''), finish });
+    const condition = readCondition(get('condition'), european);
+    const real = realFinish(found.print, finish);
+    const notes = [condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && `this printing has no ${finish === 'nonfoil' ? 'nonfoil' : finish} version, so it’s logged as ${real}`].filter(Boolean);
     const base = {
       line: i + 2, raw: name || get('scryfall'), print: found.print, match: found.match, hint: found.hint,
-      condition: readCondition(get('condition')), lang: readLang(get('lang'), found.print?.lang ?? 'en'),
-      binder: get('binder') || undefined, note: get('note') || undefined,
+      condition: condition ?? 'NM', lang: readLang(get('lang'), found.print?.lang ?? 'en'),
+      binder: get('binder') || undefined, note: get('note') || undefined, ...(notes.length ? { changed: notes.join('; ') } : {}),
     };
-    const qtyText = get('qty').replace(/x$/i, '');
-    const qty = col.qty === undefined ? 1 : parseInt(qtyText, 10) || 0;
-    const foilQty = parseInt(get('foilQty'), 10) || 0;
-    if (qty > 0) rows.push({ ...base, qty, finish: realFinish(found.print, finish) });
+    const foilQty = readQty(get('foilQty')) ?? 0;
+    const read = col.qty === undefined ? 1 : readQty(get('qty'));
+    if (read === null && !(get('qty') === '' && foilQty)) { badQty.push({ line: i + 2, raw: base.raw, qty: get('qty') }); if (!foilQty) return; }
+    const qty = read ?? 0;
+    if (qty > 0) rows.push({ ...base, qty, finish: real });
     if (foilQty > 0) rows.push({ ...base, qty: foilQty, finish: realFinish(found.print, 'foil') });
   });
-  return { format, rows };
+  return { format, rows, badQty };
 }
 
 const SECTION: [RegExp, Board][] = [
@@ -202,7 +217,7 @@ export function importText(db: CardDB, text: string): ImportResult {
       finish: realFinish(found.print, finish), condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard,
     });
   });
-  return { format: 'card list', rows: rows.filter((r) => r.qty > 0), deckName };
+  return { format: 'card list', rows: rows.filter((r) => r.qty > 0), deckName, badQty: [] };
 }
 
 export function importAny(db: CardDB, text: string): ImportResult {

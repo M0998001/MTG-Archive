@@ -1,21 +1,60 @@
 import { useMemo, useRef, useState } from 'react';
-import { readBackup, type Backup } from '../core/exporters.ts';
 import { importAny, type ImportResult } from '../core/importers.ts';
-import { addEntries, newId, save, useData, type NewEntry } from '../store/store.ts';
-import type { Binder, DeckCard, Item } from '../store/types.ts';
+import { refOf } from '../core/resolve.ts';
+import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/restore.ts';
+import { keepSafety } from '../store/safety.ts';
+import { addDeckCard, addEntries, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
+import type { Binder, DeckCard } from '../store/types.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
 import { BinderSelect } from '../ui/cards-ui.tsx';
 import { Button, Field, Header, plural, say, Segmented } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
-/** A backup file is only trusted as far as its shape checks out. */
-function cleanBackup(b: Backup): Item[] {
-  const ok = (x: any) => x && typeof x.id === 'string' && /^[0-9a-f-]{36}$/i.test(x.id);
-  return [
-    ...b.binders.filter((x) => ok(x) && x.kind === 'binder' && typeof x.name === 'string'),
-    ...b.entries.filter((x) => ok(x) && x.kind === 'entry' && typeof x.print === 'string' && typeof x.oid === 'string' && Number.isInteger(x.qty) && x.qty > 0),
-    ...b.decks.filter((x) => ok(x) && x.kind === 'deck' && typeof x.name === 'string' && Array.isArray(x.cards) && x.cards.every((c: any) => typeof c?.oid === 'string' && Number.isInteger(c.qty))),
-  ];
+const RECENT = 'mtg-archive-recent-imports';
+/** A short fingerprint of a list, to notice when the same one is imported twice. */
+async function fingerprint(text: string): Promise<string> {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text.replace(/\s+/g, ' ').trim()));
+  return [...new Uint8Array(h)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+const recent = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '{}'); } catch { return {}; } };
+const remember = (key: string, when?: number) => { const r = recent(); if (when) r[key] = when; else delete r[key]; try { localStorage.setItem(RECENT, JSON.stringify(Object.fromEntries(Object.entries(r).slice(-20)))); } catch { /* only a convenience */ } };
+
+const inBinders = (n: number) => n.toLocaleString();
+
+export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone: () => void }) {
+  const data = useData();
+  const has = data.entries.length + data.binders.length + data.decks.length > 0;
+  const [mode, setMode] = useState<'missing' | 'replace'>('missing');
+  const [busy, setBusy] = useState(false);
+  const [bad, setBad] = useState('');
+  const plan = useMemo(() => (mode === 'replace' ? planReplace(data, b) : planMissing(data, b, newId)), [mode, data, b]);
+  const nothing = !plan.put.length && !plan.remove.length;
+  const restore = async () => {
+    setBusy(true); setBad('');
+    try {
+      if (has) await keepSafety('Before restoring a backup', data);
+      const undo = save(plan.put, plan.remove);
+      try { await saved(); } catch (e) { undo(); throw e; }
+      onDone();
+      say('Backup restored', 'Undo', undo);
+    } catch (e) { setBad((e as Error).message); setBusy(false); }
+  };
+  return (
+    <section className="panel">
+      <h2>Backup{b.made && ` from ${new Date(b.made).toLocaleDateString()}`}</h2>
+      {has && <Segmented label="How to restore" value={mode} onChange={setMode} options={[['missing', 'Add what’s missing'], ['replace', 'Replace everything']]} />}
+      {has && <p className="hint">{mode === 'missing' ? 'Brings back cards and decks you no longer have. It never lowers a count or changes a deck.' : 'Makes everything match the backup. Anything you’ve added or changed since is removed.'}</p>}
+      <table className="change-table"><thead><tr><th /><th>Now</th><th>After</th></tr></thead><tbody>
+        {([['Cards', plan.cards], ['Binders', plan.binders], ['Decks', plan.decks]] as const).map(([n, [x, y]]) => <tr key={n}><th>{n}</th><td>{inBinders(x)}</td><td>{x === y ? inBinders(y) : <b>{inBinders(y)}</b>}</td></tr>)}
+      </tbody></table>
+      {plan.lostDecks.length > 0 && <p className="problem">These decks will be removed: {plan.lostDecks.join(', ')}.</p>}
+      {plan.newDecks.length > 0 && <p className="hint">Decks to bring back: {plan.newDecks.join(', ')}.</p>}
+      {b.skipped.length > 0 && <details open><summary>{plural(b.skipped.length, 'item')} in the file can’t be read and will be left out</summary><ul>{b.skipped.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
+      {has && <p className="hint">A copy of what you have now is kept on this device first. You’ll find it in Settings.</p>}
+      {bad && <p className="problem" role="alert">{bad}</p>}
+      <Button kind="main" wide disabled={busy || nothing} onClick={() => void restore()}>{nothing ? 'Nothing to restore' : busy ? 'Restoring' : mode === 'replace' && has ? 'Replace everything' : 'Restore'}</Button>
+    </section>
+  );
 }
 
 export function Import({ mode: first }: { mode?: string }) {
@@ -27,15 +66,33 @@ export function Import({ mode: first }: { mode?: string }) {
   const [useFileBinders, setUseFileBinders] = useState(true);
   const [deckName, setDeckName] = useState('');
   const [fileName, setFileName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [bad, setBad] = useState('');
+  const [seen, setSeen] = useState<{ key: string; when?: number }>();
   const file = useRef<HTMLInputElement>(null);
-  const restored = useMemo(() => (text ? readBackup(text) : null), [text]);
-  const result: ImportResult | null = useMemo(() => (text.trim() && !restored ? importAny(db, text) : null), [text, restored, db]);
+  const [restored, damaged] = useMemo((): [ReadBackup | null, string] => { try { return [text ? readBackup(text) : null, '']; } catch (e) { return [null, (e as Error).message]; } }, [text]);
+  const result: ImportResult | null = useMemo(() => (text.trim() && !restored && !damaged ? importAny(db, text) : null), [text, restored, damaged, db]);
   const good = result?.rows.filter((r) => r.print) ?? [];
-  const bad = result?.rows.filter((r) => !r.print) ?? [];
+  const lost = result?.rows.filter((r) => !r.print) ?? [];
   const guessed = good.filter((r) => r.match === 'guess');
+  const changed = good.filter((r) => r.changed);
   const copies = good.reduce((n, r) => n + r.qty, 0);
+  const have = data.entries.reduce((n, e) => n + e.qty, 0);
   const named = [...new Set(good.map((r) => r.binder).filter((b): b is string => !!b))];
 
+  const change = (t: string) => {
+    setText(t); setBad(''); setSeen(undefined);
+    if (t.trim()) void fingerprint(t).then((key) => setSeen({ key, when: recent()[key] }));
+  };
+  /** Save, and only say so once it's really on the device. */
+  const finish = async (undo: () => void, to: string, message: string) => {
+    setBusy(true); setBad('');
+    try { await saved(); } catch (e) { undo(); setBad((e as Error).message); setBusy(false); return; }
+    const key = mode === 'collection' ? seen?.key : undefined;
+    if (key) remember(key, Date.now());
+    go(to, { replace: true });
+    say(message, 'Undo', () => { undo(); if (key) remember(key); });
+  };
   const toCollection = () => {
     const ids = new Map(data.binders.map((b) => [b.name.toLowerCase(), b.id]));
     const fresh: Binder[] = [];
@@ -45,24 +102,18 @@ export function Import({ mode: first }: { mode?: string }) {
     }
     const undoBinders = save(fresh);
     const undo = addEntries(good.map((r): NewEntry => ({
-      print: r.print!.id, oid: r.print!.card.oid, qty: r.qty, finish: r.finish, condition: r.condition, lang: r.lang,
+      ...refOf(r.print!), qty: r.qty, finish: r.finish, condition: r.condition, lang: r.lang,
       binder: (useFileBinders && r.binder ? ids.get(r.binder.toLowerCase()) : undefined) ?? binder, ...(r.note ? { note: r.note.slice(0, 200) } : {}),
     })));
-    go('', { replace: true });
-    say(`Imported ${plural(copies, 'card')}`, 'Undo', () => { undo(); undoBinders(); });
+    void finish(() => { undo(); undoBinders(); }, '', `Imported ${plural(copies, 'card')}`);
   };
   const toDeck = () => {
-    const cards: DeckCard[] = [];
-    for (const r of good) {
-      const board = r.board ?? 'main', oid = r.print!.card.oid;
-      const old = cards.find((c) => c.oid === oid && c.board === board);
-      if (old) old.qty += r.qty; else cards.push({ oid, board, qty: r.qty, ...(r.match === 'exact' ? { print: r.print!.id } : {}) });
-    }
+    let cards: DeckCard[] = [];
+    for (const r of good) cards = addDeckCard(cards, { oid: r.print!.card.oid, name: r.print!.card.name, board: r.board ?? 'main', qty: r.qty, ...(r.match === 'exact' ? { print: r.print!.id } : {}) });
     const size = cards.filter((c) => c.board !== 'maybe' && c.board !== 'side').reduce((n, c) => n + c.qty, 0);
     const id = newId();
     const undo = save([{ id, kind: 'deck', name: deckName.trim() || result?.deckName || 'Imported deck', format: cards.some((c) => c.board === 'command') || size >= 95 ? 'commander' : 'casual', cards, added: Date.now(), edited: Date.now() }]);
-    go(`deck/${id}`, { replace: true });
-    say(`Imported ${plural(copies, 'card')}`, 'Undo', undo);
+    void finish(undo, `deck/${id}`, `Imported ${plural(copies, 'card')}`);
   };
 
   return (
@@ -71,36 +122,35 @@ export function Import({ mode: first }: { mode?: string }) {
       <main>
         <Segmented label="Import into" value={mode} onChange={setMode} options={[['collection', 'Into collection'], ['deck', 'As a deck']]} />
         <p>Choose a file exported from ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield or TCGplayer, a backup from this app, or paste a list.</p>
-        <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setText(await f.text()); setFileName(f.name); setDeckName(f.name.replace(/\.\w+$/, '')); } e.target.value = ''; }} />
+        <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { change(await f.text()); setFileName(f.name); setDeckName(f.name.replace(/\.\w+$/, '')); } }} />
         <Button icon="upload" wide onClick={() => file.current!.click()}>Choose a file</Button>
-        {fileName ? <p className="picked-file"><b>{fileName}</b><Button kind="quiet" onClick={() => { setFileName(''); setText(''); }}>Clear</Button></p> : <Field label="Or paste a list" hint={text ? undefined : 'One card per line, such as 4 Lightning Bolt (2XM) 129'}>
-          {(id) => <textarea id={id} rows={text ? 5 : 8} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCapitalize="none" />}
+        {fileName ? <p className="picked-file"><b>{fileName}</b><Button kind="quiet" onClick={() => { setFileName(''); change(''); }}>Clear</Button></p> : <Field label="Or paste a list" hint={text ? undefined : 'One card per line, such as 4 Lightning Bolt (2XM) 129'}>
+          {(id) => <textarea id={id} rows={text ? 5 : 8} value={text} onChange={(e) => change(e.target.value)} spellCheck={false} autoCapitalize="none" />}
         </Field>}
 
-        {restored && (
-          <section className="panel">
-            <h2>Backup from {restored.made?.slice(0, 10)}</h2>
-            <p>{plural(restored.entries.length, 'stack')} of cards, {plural(restored.binders.length, 'binder')} and {plural(restored.decks.length, 'deck')}. Restoring brings these back as they were in the backup. Anything you added since then stays.</p>
-            <Button kind="main" wide onClick={() => { const undo = save(cleanBackup(restored)); go('', { replace: true }); say('Backup restored', 'Undo', undo); }}>Restore backup</Button>
-          </section>
-        )}
+        {damaged && <p className="problem" role="alert">{damaged}</p>}
+        {restored && <RestorePanel backup={restored} onDone={() => go('', { replace: true })} />}
         {result && (
           <section className="panel">
             <h2>{copies ? `Found ${plural(copies, 'card')}` : 'No cards found'}</h2>
-            <p className="hint">{copies ? `Read as a ${result.format}${result.format === 'card list' || result.format === 'spreadsheet' ? '' : ' export'}.` : 'Check that each line has a card name, or that the file has a column called Name.'}</p>
+            <p className="hint">{copies ? `Read as a ${result.format}${result.format === 'card list' || result.format === 'spreadsheet' ? '' : ' export'}.${mode === 'collection' ? ` Your collection will go from ${have.toLocaleString()} to ${(have + copies).toLocaleString()} cards.` : ''}` : 'Check that each line has a card name, or that the file has a column called Name.'}</p>
+            {mode === 'collection' && seen?.when && copies > 0 && <p className="problem" role="alert">You already imported this same list on {new Date(seen.when).toLocaleDateString()}. Importing it again adds every card a second time.</p>}
+            {result.badQty.length > 0 && <details open><summary>{plural(result.badQty.length, 'line')} {result.badQty.length === 1 ? 'has' : 'have'} no usable quantity and will be skipped</summary><ul>{result.badQty.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}, quantity “{r.qty}”</li>)}</ul></details>}
+            {lost.length > 0 && <details open><summary>{plural(lost.length, 'line')} didn’t match a card and will be skipped</summary><ul>{lost.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}{r.hint && <small> Did you mean {r.hint}?</small>}</li>)}</ul></details>}
+            {changed.length > 0 && mode === 'collection' && <details open><summary>{plural(changed.length, 'line')} will be read differently</summary><ul>{changed.slice(0, 200).map((r) => <li key={`${r.line}-${r.finish}`}>Line {r.line}: {r.raw}, {r.changed}</li>)}</ul></details>}
             {guessed.length > 0 && <details><summary>{plural(guessed.length, 'line')} didn’t say which printing</summary><p className="hint">{mode === 'deck' ? 'These will use the usual printing.' : 'These get the newest regular printing. You can change it later.'}</p><ul>{guessed.slice(0, 100).map((r) => <li key={`${r.line}-${r.finish}`}>{r.print!.card.name}, {r.print!.set.name}</li>)}</ul></details>}
-            {bad.length > 0 && <details open><summary>{plural(bad.length, 'line')} didn’t match a card and will be skipped</summary><ul>{bad.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}{r.hint && <small> Did you mean {r.hint}?</small>}</li>)}</ul></details>}
+            {bad && <p className="problem" role="alert">{bad}</p>}
             {copies > 0 && mode === 'collection' && (
               <>
                 {named.length > 0 && <label className="check"><input type="checkbox" checked={useFileBinders} onChange={(e) => setUseFileBinders(e.target.checked)} /><span>Use the {plural(named.length, 'binder')} named in the file</span></label>}
                 <BinderSelect value={binder} onChange={setBinder} />
-                <Button kind="main" wide onClick={toCollection}>Import {plural(copies, 'card')}</Button>
+                <Button kind="main" wide disabled={busy} onClick={toCollection}>{seen?.when ? `Import ${plural(copies, 'card')} again` : `Import ${plural(copies, 'card')}`}</Button>
               </>
             )}
             {copies > 0 && mode === 'deck' && (
               <>
                 <Field label="Deck name">{(id) => <input id={id} value={deckName} placeholder={result.deckName ?? 'Imported deck'} onChange={(e) => setDeckName(e.target.value)} />}</Field>
-                <Button kind="main" wide onClick={toDeck}>Create deck with {plural(copies, 'card')}</Button>
+                <Button kind="main" wide disabled={busy} onClick={toDeck}>Create deck with {plural(copies, 'card')}</Button>
               </>
             )}
           </section>

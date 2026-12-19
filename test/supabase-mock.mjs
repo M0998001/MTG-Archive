@@ -1,24 +1,32 @@
 // A stand-in for Supabase, for tests: the same web addresses, backed by a real Postgres running supabase/schema.sql.
-// Uses the usual PG* environment variables to connect. The database it is given is wiped.
+// It connects with the usual PG* environment variables, but only to a server on this computer, and only to create
+// a database of its own with a random name. That database is dropped at the end. Nothing else on the server is touched.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-function psql(sql) {
+const TEST_DB = `mtg_archive_test_${randomBytes(6).toString('hex')}`;
+const host = process.env.PGHOST ?? '';
+if (process.env.PGSERVICE || process.env.PGHOSTADDR || process.env.DATABASE_URL || !(host === '' || host === 'localhost' || host === '127.0.0.1' || host.startsWith('/'))) {
+  throw new Error(`These tests only run against a Postgres on this computer, not "${host || 'a service or URL from the environment'}".`);
+}
+function run(db, sql) {
   return new Promise((resolve, reject) => {
-    const p = spawn('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'], { stdio: 'pipe' });
+    const p = spawn('psql', ['-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-d', db], { stdio: 'pipe' });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
     p.on('close', (c) => (c ? reject(new Error(err.trim())) : resolve(out.trim())));
     p.stdin.end(sql);
   });
 }
+const psql = (sql) => run(TEST_DB, sql);
 const lit = (v) => (v === null || v === undefined ? 'null' : `'${String(v).replaceAll("'", "''")}'`);
 
 export async function startMock(port) {
+  await run('postgres', `create database ${TEST_DB}`);
   await psql(`
-    drop schema if exists public cascade; create schema public; drop schema if exists auth cascade; create schema auth;
+    create schema auth;
     do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
     do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
     grant usage on schema public, auth to anon, authenticated;
@@ -31,7 +39,7 @@ export async function startMock(port) {
   const users = new Map();      // email -> { id, password }
   const access = new Map();     // token -> { id, until }
   const refresh = new Map();    // token -> id
-  const ctl = { tokenLife: 3600, refreshes: 0, down: false, requests: [] };
+  const ctl = { tokenLife: 3600, refreshes: 0, down: false, requests: [], loseAnswers: 0, beforeAnswer: null };
   const session = (u) => {
     const a = randomUUID(), r = randomUUID();
     access.set(a, { id: u.id, until: Date.now() + ctl.tokenLife * 1000 }); refresh.set(r, u);
@@ -69,22 +77,27 @@ export async function startMock(port) {
         return u ? send(200, session(u)) : send(400, { error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' });
       }
       if (at === 'POST /auth/v1/logout') return send(204);
+      if (at === 'GET /auth/v1/user') return send(200, { id: sub, email: [...users.values()].find((u) => u.id === sub)?.email });
+      if (at === 'PUT /auth/v1/user') { [...users.values()].find((u) => u.id === sub).password = body.password; return send(200, {}); }
       if (at === 'GET /rest/v1/records') {
         const rev = Number(url.searchParams.get('rev').replace('gt.', ''));
-        return send(200, await as(sub, `select coalesce(json_agg(t), '[]') from (select id, kind, data, modified, deleted, rev from public.records where rev > ${rev} order by rev limit ${Number(url.searchParams.get('limit'))}) t`));
+        const rows = await as(sub, `select coalesce(json_agg(t), '[]') from (select id, kind, data, modified, deleted, rev, changes from public.records where rev > ${rev} order by rev limit ${Math.min(700, Number(url.searchParams.get('limit')))}) t`);
+        if (ctl.beforeAnswer) await ctl.beforeAnswer();
+        return send(200, rows);
       }
-      if (at === 'POST /rest/v1/records') {
-        await as(sub, `insert into public.records (id, kind, data, modified, deleted) select id, kind, data, modified, deleted from json_populate_recordset(null::public.records, ${lit(raw)}) on conflict (user_id, id) do update set kind = excluded.kind, data = excluded.data, modified = excluded.modified, deleted = excluded.deleted`);
-        return send(201);
+      if (at === 'POST /rest/v1/rpc/push_records') {
+        const answer = await as(sub, `select public.push_records(${lit(JSON.stringify(body.items))}::jsonb)`);
+        if (ctl.loseAnswers > 0) { ctl.loseAnswers--; return req.socket.destroy(); }
+        return send(200, answer);
       }
       if (at === 'GET /rest/v1/shares') return send(200, await as(sub, `select coalesce(json_agg(t), '[]') from (select token, kind, target, owner_name, created_at from public.shares) t`));
       if (at === 'POST /rest/v1/shares') return send(201, `[${await as(sub, `insert into public.shares (token, kind, target, owner_name) values (${lit(body.token)}, ${lit(body.kind)}, ${lit(body.target)}, ${lit(body.owner_name)}) returning row_to_json(shares)`)}]`);
       if (at === 'DELETE /rest/v1/shares') { await as(sub, `delete from public.shares where token = ${lit(url.searchParams.get('token').replace('eq.', ''))}`); return send(204); }
-      if (at === 'POST /rest/v1/rpc/get_share') return send(200, (await as(sub, `select coalesce(public.get_share(${lit(body.share_token)}), 'null'::jsonb)`)) || 'null');
+      if (at === 'POST /rest/v1/rpc/get_share') return send(200, (await as(sub, `select coalesce(public.get_share(${lit(body.share_token)}, ${lit(body.after)}), 'null'::jsonb)`)) || 'null');
       if (at === 'POST /rest/v1/rpc/delete_account') { await as(sub, 'select public.delete_account()'); return send(204); }
       return send(404, { message: `No mock for ${at}` });
     } catch (e) { return send(400, { message: e.message }); }
   });
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { ctl, psql, as, users, close: () => server.close() };
+  return { ctl, psql, as, users, session: (email) => session(users.get(email)), close: async () => { server.close(); server.closeAllConnections(); await run('postgres', `drop database if exists ${TEST_DB} with (force)`); } };
 }

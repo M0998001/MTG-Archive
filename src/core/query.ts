@@ -27,7 +27,10 @@ export interface Compiled {
   problems: string[];
   includeExtras: boolean;
   empty: boolean;
+  /** Sorting and layout asked for inside the query, such as order:cmc or unique:prints. */
+  view: View;
 }
+interface View { printings?: boolean; sort?: SortKey; desc?: boolean }
 
 const COLOR_SETS: Record<string, string> = {
   white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: '', colourless: '',
@@ -167,7 +170,7 @@ function isTest(v: string, env: QueryEnv): Node | null {
   }
 }
 
-function term(key: string, op: string, value: string, env: QueryEnv, problems: string[]): Node | null {
+function term(key: string, op: string, value: string, env: QueryEnv, problems: string[], view: View): Node | null {
   const { db } = env;
   const num = (get: (c: Card) => number | null): Node | null => {
     const other: Record<string, (c: Card) => number | null> = {
@@ -189,7 +192,7 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
       const ms = words.map(matcher);
       return cardNode((c) => ms.every((m) => m(typeOf(c))));
     }
-    case 'o': case 'oracle': case 'text': {
+    case 'o': case 'oracle': case 'text': case 'fo': case 'fulloracle': {
       // "~" stands for the card's own name.
       if (value.includes('~')) {
         return cardNode((c) => textOf(c).includes(plain(value).replaceAll('~', plain(c.name.split(' // ')[0]))) || textOf(c).includes(plain(value).replaceAll('~', 'this creature')));
@@ -229,8 +232,10 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
       return cardNode((c) => {
         const have = manaCounts(manaSymbols(c.mana));
         if (op === '=') return have.size === want.size && [...want].every(([k, n]) => have.get(k) === n);
-        if (op === '<=' || op === '<') return c.mana !== '' && [...have].every(([k, n]) => n <= (want.get(k) ?? 0));
-        return [...want].every(([k, n]) => (have.get(k) ?? 0) >= n);
+        const equal = have.size === want.size && [...want].every(([k, n]) => have.get(k) === n);
+        if (op === '!=') return c.mana !== '' && !equal;
+        if (op[0] === '<') return c.mana !== '' && [...have].every(([k, n]) => n <= (want.get(k) ?? 0)) && (op === '<=' || !equal);
+        return [...want].every(([k, n]) => (have.get(k) ?? 0) >= n) && (op !== '>' || !equal);
       });
     }
     case 'produces': {
@@ -270,7 +275,18 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
       if (!node) { problems.push(`“${key}:${value}” isn't a filter this app knows.`); return null; }
       return key === 'not' ? { print: node.print, test: (c, p, e) => !node.test(c, p, e) } : node;
     }
-    case 'game': case 'include': case 'unique': case 'order': case 'direction': case 'prefer': return { print: false, test: () => true };
+    case 'game':
+      if (value.toLowerCase() !== 'paper') problems.push('This app only has paper cards, so “game:” was ignored.');
+      return null;
+    case 'include': return null;
+    case 'unique': case 'order': case 'sort': case 'direction': case 'dir': {
+      const v = value.toLowerCase();
+      if (key === 'unique' && (v === 'prints' || v === 'cards')) view.printings = v === 'prints';
+      else if (key[0] === 'd' && (v === 'asc' || v === 'desc')) view.desc = v === 'desc';
+      else if (key !== 'unique' && ORDER[v]) view.sort = ORDER[v];
+      else problems.push(`“${key}:${value}” isn't supported, so it was ignored. Use the sort button instead.`);
+      return null;
+    }
     // The user's own copies
     case 'lang': case 'language': { const v = value.toLowerCase(); return printNode((_, p, e) => (e ? e.lang : p.lang) === v); }
     case 'cond': case 'condition': { const v = value.toUpperCase(); return printNode((_c, _p, e) => !!e && e.condition === v); }
@@ -284,6 +300,7 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
   }
 }
 
+const ORDER: Record<string, SortKey> = { name: 'name', cmc: 'mv', mv: 'mv', color: 'color', rarity: 'rarity', released: 'released', set: 'set', power: 'power', edhrec: 'popular', popular: 'popular' };
 const FORMAT_ALIAS: Record<string, string> = { edh: 'commander', cedh: 'commander', pdh: 'paupercommander', brawl: 'standardbrawl', os: 'oldschool', pm: 'premodern' };
 
 type Tok = { k: '(' | ')' | 'or' | 'not' } | { k: 'term'; key?: string; op?: string; value: string; exact?: boolean };
@@ -332,6 +349,7 @@ function tokenize(q: string): Tok[] {
 
 export function compileQuery(q: string, env: QueryEnv): Compiled {
   const problems: string[] = [];
+  const view: View = {};
   const toks = tokenize(q);
   let i = 0;
   const nameNode = (value: string, exact?: boolean): Node => {
@@ -370,7 +388,7 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
     if (t.k === '(') { const n = parseOr(); i++; return n; }
     if (t.k !== 'term') return null;
     if (t.key) {
-      try { return term(t.key, t.op!, t.value, env, problems); }
+      try { return term(t.key, t.op!, t.value, env, problems, view); }
       catch { problems.push(`“${t.value}” isn't a valid pattern.`); return null; }
     }
     return nameNode(t.value, t.exact);
@@ -386,7 +404,7 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
   return {
     test: root?.test ?? (() => true),
     print: root?.print ?? false,
-    problems,
+    problems, view,
     includeExtras: /\b(is:(token|extra|funny)|include:extras|st:|settype:|t(ype)?:("?)(token|emblem|plane\b|scheme|vanguard|dungeon|phenomenon))/i.test(q) || /!/.test(q),
     empty: !root,
   };
@@ -438,6 +456,7 @@ export function closestFirst(text: string, then: (a: Row, b: Row) => number): (a
 /** Search every card. With `printings`, each matching printing is its own result. */
 export function searchCards(q: Compiled, env: QueryEnv, opts: { printings?: boolean; extras?: boolean } = {}): Row[] {
   const out: Row[] = [];
+  opts = { ...opts, printings: q.view.printings ?? opts.printings };
   const extras = opts.extras || q.includeExtras;
   for (const card of env.db.cards) {
     if (!extras && card.flags & (CARD.extra | CARD.funny)) continue;

@@ -19,7 +19,7 @@ export function NewDeckSheet({ first, onClose }: { first?: Printing; onClose: ()
     const id = newId();
     const deck: Deck = {
       id, kind: 'deck', name: name.trim() || (first ? first.card.name.split(/,| \/\/ /)[0] : `New ${formatName(format)} deck`), format, added: Date.now(), edited: Date.now(),
-      cards: first ? [{ oid: first.card.oid, print: first.id, qty: 1, board: asCommander ? 'command' : 'main' }] : [],
+      cards: first ? [{ oid: first.card.oid, name: first.card.name, print: first.id, qty: 1, board: asCommander ? 'command' : 'main' }] : [],
     };
     save([deck]);
     onClose();

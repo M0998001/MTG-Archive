@@ -2,7 +2,11 @@ import { Component, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCards, updateCards, type LoadedDB } from './core/loader.ts';
 import { startCloud, useCloud } from './store/cloud.ts';
-import { loadStore, setSaveErrorHook, useData } from './store/store.ts';
+import { getData, loadStore, retrySave, save, useData } from './store/store.ts';
+import { printOf, refOf } from './core/resolve.ts';
+import type { CardDB } from './core/cards.ts';
+import type { Item } from './store/types.ts';
+import { saveBackup } from './ui/backup.ts';
 import { AppContext } from './ui/app-context.ts';
 import { Icon, type IconName } from './ui/icons.tsx';
 import { Button, cx, Empty, Header, say, Toasts } from './ui/parts.tsx';
@@ -69,11 +73,31 @@ class Guard extends Component<{ children: ReactNode; at: string }, { error?: Err
   }
 }
 
+/** Stays up until every change is on the device, because a message that fades is easy to miss. */
+function Unsaved() {
+  const { problem, full } = useData();
+  if (problem !== 'save') return null;
+  return (
+    <div className="notice notice-bad unsaved" role="alert">
+      <p><b>Your latest changes aren’t saved on this device.</b> {full ? 'It’s out of storage. Free some space, then try again.' : 'Try again, or save a backup before you close the app.'}</p>
+      <div className="action-row"><Button kind="main" onClick={() => void retrySave()}>Try again</Button><Button onClick={() => void saveBackup()}>Save backup</Button></div>
+    </div>
+  );
+}
+
+/** Note each card's name next to its id, for cards logged before the app did that itself. */
+function addNames(db: CardDB) {
+  const d = getData();
+  const out: Item[] = d.entries.flatMap((e) => { const p = e.name ? undefined : printOf(db, e); return p ? [{ ...e, ...refOf(p) }] : []; });
+  for (const k of d.decks) if (k.cards.some((c) => !c.name && db.card(c.oid))) out.push({ ...k, cards: k.cards.map((c) => (c.name ? c : { ...c, name: db.card(c.oid)?.name })) });
+  if (out.length) save(out);
+}
+
 function App() {
   const [db, setDb] = useState<LoadedDB>();
   const [progress, setProgress] = useState(0);
   const [bad, setBad] = useState('');
-  const { ready } = useData();
+  const { ready, problem } = useData();
   const { resetting } = useCloud();
   const route = useRoute();
 
@@ -85,8 +109,17 @@ function App() {
     const t = setTimeout(() => { updateCards(db.meta).then((n) => { if (n) say('New cards are ready', 'Reload', () => location.reload()); }).catch(() => {}); }, 4000);
     return () => clearTimeout(t);
   }, [db]);
+  useEffect(() => { if (db && ready) addNames(db.db); }, [db, ready]);
   useEffect(() => { if (resetting) go('settings', { replace: true }); }, [resetting]);
 
+  if (problem === 'load') {
+    return (
+      <div className="loading"><h1>MTG Archive</h1>
+        <p role="alert">Your saved cards couldn’t be opened, so editing is off to keep them safe. Close any other tabs with the app and try again. Private Browsing also blocks saving.</p>
+        <Button kind="main" onClick={() => location.reload()}>Try again</Button>
+      </div>
+    );
+  }
   if (!db || !ready) {
     return (
       <div className="loading">
@@ -102,17 +135,14 @@ function App() {
     <AppContext.Provider value={db}>
       <Guard at={route.key}><Screen /></Guard>
       <TabBar />
+      <Unsaved />
       <Toasts />
     </AppContext.Provider>
   );
 }
 
-setSaveErrorHook((e) => {
-  const full = (e as Error)?.name === 'QuotaExceededError';
-  say(full ? 'This device is out of storage, so that change wasn’t saved. Free some space and try again.' : 'That change couldn’t be saved on this device. Export a backup from Settings.');
-});
 void navigator.storage?.persist?.().catch(() => {});
-loadStore().catch(() => say('Saved cards couldn’t be opened. Private Browsing blocks storage.')).finally(() => void startCloud());
+loadStore().finally(() => void startCloud());
 createRoot(document.getElementById('root')!).render(<App />);
 
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') {

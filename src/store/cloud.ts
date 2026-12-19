@@ -1,7 +1,8 @@
 // Accounts, syncing and share links, over Supabase's web API.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
-import { applyRemote, clearStore, getData, markAllDirty, markSynced, newId, pendingItems, setChangeHook, type Stored } from './store.ts';
+import { applyRemote, beforeSend, clearStore, getData, getEpoch, markAllDirty, markSynced, pendingItems, setChangeHook, Stale, type Remote } from './store.ts';
+import { keepSafety, dropSafety } from './safety.ts';
 import type { Binder, Deck, Entry } from './types.ts';
 
 interface Config { supabaseUrl: string; supabaseKey: string }
@@ -12,9 +13,12 @@ export interface CloudState {
   session: Session | null;
   sync: SyncState;
   error?: string;
+  notice?: string;
   lastSync?: number;
-  /** The user followed a password reset link and must choose a new password. */
-  resetting: boolean;
+  /** The user followed a password reset link and must choose a new password for this address. */
+  resetting?: string;
+  /** Whose cards are on this device, even while signed out because the session ran out. */
+  owner?: string;
 }
 
 const KEY = 'mtg-archive-session';
@@ -22,7 +26,9 @@ let config: Config | null = null;
 /** Settles once the cloud settings are loaded. A shared link can open a screen before that. */
 let settle = () => {};
 const started = new Promise<void>((r) => { settle = r; });
-let state: CloudState = { configured: false, session: null, sync: 'off', resetting: false };
+let state: CloudState = { configured: false, session: null, sync: 'off' };
+/** Cancels everything in flight when the user signs out. */
+let abort = new AbortController();
 const listeners = new Set<() => void>();
 const set = (p: Partial<CloudState>) => { state = { ...state, ...p }; for (const l of listeners) l(); };
 export const getCloud = () => state;
@@ -48,7 +54,7 @@ function friendly(status: number, code: string, message: string): string {
   return message || 'Something went wrong. Try again.';
 }
 
-async function call(path: string, init: { method?: string; body?: unknown; token?: string | null; headers?: Record<string, string> } = {}): Promise<any> {
+async function call(path: string, init: { method?: string; body?: unknown; token?: string | null; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<any> {
   await started;
   if (!config) throw new CloudError('Cloud features aren’t set up for this copy of the app.', 0, 'not_configured');
   let res: Response;
@@ -63,8 +69,12 @@ async function call(path: string, init: { method?: string; body?: unknown; token
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       cache: 'no-store',
+      signal: init.signal,
     });
-  } catch { throw new CloudError('You’re offline.', 0, 'offline'); }
+  } catch (e) {
+    if (init.signal?.aborted) throw new Stale();
+    throw new CloudError('You’re offline.', 0, 'offline');
+  }
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
@@ -111,48 +121,85 @@ async function token(): Promise<string> {
     }
   }).finally(() => { refreshing = null; }));
 }
-const authed = async (path: string, init: Parameters<typeof call>[1] = {}) => call(path, { ...init, token: await token() });
+async function authed(path: string, init: Parameters<typeof call>[1] = {}) {
+  const { signal } = abort;
+  const t = await token();
+  if (signal.aborted) throw new Stale();
+  return call(path, { ...init, token: t, signal });
+}
 
 // Accounts ---------------------------------------------------------------------------------------------------
 
-/** Data on this device joins the account, unless it belongs to someone else's account. */
-async function adopt(s: Session) {
-  const owner = await idb.get<string>('meta', 'owner');
-  if (owner && owner !== s.userId) await clearStore();
-  else if (!owner) await markAllDirty();
-  if (owner !== s.userId) await idb.set('meta', 'cursor', 0);
-  await idb.set('meta', 'owner', s.userId);
+interface Owner { id: string; email: string }
+const getOwner = async (): Promise<Owner | undefined> => { const o = await idb.get<Owner | string>('meta', 'owner'); return typeof o === 'string' ? { id: o, email: '' } : o; };
+const hasCards = () => { const d = getData(); return d.entries.length + d.binders.length + d.decks.length > 0; };
+
+/**
+ * Start using an account on this device.
+ * Another account's unsent changes are never thrown away, and cards logged without an account only join this one if the user said so.
+ */
+async function adopt(s: Session, guest: 'add' | 'aside') {
+  const owner = await getOwner();
+  if (owner && owner.id !== s.userId) {
+    const n = pendingItems().length;
+    if (n) {
+      void call('/auth/v1/logout?scope=local', { method: 'POST', token: s.access }).catch(() => {});
+      throw new CloudError(`This device still has ${n} unsent change${n === 1 ? '' : 's'} from ${owner.email || 'another account'}. Sign in to that account first so they can sync, or remove its cards from this device below.`, 0, 'other_account');
+    }
+    await clearStore();
+  } else if (!owner && hasCards()) {
+    if (guest === 'add') await markAllDirty();
+    else {
+      const d = getData();
+      await clearStore();
+      await keepSafety('Cards logged here before signing in', d);
+    }
+  }
+  if (owner?.id !== s.userId) await idb.set('meta', 'cursor', 0);
+  await idb.set('meta', 'owner', { id: s.userId, email: s.email } satisfies Owner);
+  abort = new AbortController();
   keep(s);
-  set({ error: undefined });
+  set({ error: undefined, owner: s.email });
   void sync();
 }
 
-export async function signIn(email: string, password: string) {
-  await adopt(toSession(await call('/auth/v1/token?grant_type=password', { body: { email: email.trim(), password } })));
+export async function signIn(email: string, password: string, guest: 'add' | 'aside' = 'add') {
+  await adopt(toSession(await call('/auth/v1/token?grant_type=password', { body: { email: email.trim(), password } })), guest);
 }
 /** @returns true if signed in, false if the address must be confirmed by email first. */
-export async function signUp(email: string, password: string): Promise<boolean> {
+export async function signUp(email: string, password: string, guest: 'add' | 'aside' = 'add'): Promise<boolean> {
   const d = await call(`/auth/v1/signup?redirect_to=${encodeURIComponent(home())}`, { body: { email: email.trim(), password } });
   if (!d.access_token) return false;
-  await adopt(toSession(d));
+  await adopt(toSession(d), guest);
   return true;
 }
 const home = () => location.origin + location.pathname;
 export const sendReset = (email: string) => call(`/auth/v1/recover?redirect_to=${encodeURIComponent(home())}`, { body: { email: email.trim() } });
+/** From a reset link. Changes the password only: it never signs this device in or touches its cards. */
+let resetToken = '';
 export async function setPassword(password: string) {
-  await authed('/auth/v1/user', { method: 'PUT', body: { password } });
-  set({ resetting: false });
+  await call('/auth/v1/user', { method: 'PUT', body: { password }, token: resetToken });
+  void call('/auth/v1/logout?scope=local', { method: 'POST', token: resetToken }).catch(() => {});
+  resetToken = '';
+  set({ resetting: undefined });
 }
 export const pendingCount = () => pendingItems().length;
 export async function signOut() {
-  try { await authed('/auth/v1/logout?scope=local', { method: 'POST' }); } catch { /* the local sign-out still counts */ }
+  const access = state.session?.access;
   await forget();
+  // The device is already clean. Telling the server is a courtesy that may fail offline.
+  if (access) await call('/auth/v1/logout?scope=local', { method: 'POST', token: access }).catch(() => {});
 }
-async function forget() {
+/** Remove an account and its cards from this device. Anything still loading or sending is dropped. */
+export async function forget() {
+  abort.abort();
+  abort = new AbortController();
+  clearTimeout(timer);
   keep(null);
+  set({ sync: 'off', error: undefined, lastSync: undefined, owner: undefined });
   await clearStore();
+  await dropSafety();
   await idb.del('meta', ['owner', 'cursor', 'lastSync']);
-  set({ sync: 'off', error: undefined, lastSync: undefined, resetting: false });
 }
 export async function deleteAccount() {
   await authed('/rest/v1/rpc/delete_account', { method: 'POST', body: {} });
@@ -163,54 +210,61 @@ export async function deleteAccount() {
 
 const PAGE = 1000, CHUNK = 400;
 let running: Promise<void> | null = null;
-let again = false;
+let queued: Promise<void> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+/** Resolves once everything changed before this call has been sent, or the attempt has failed. */
 export function sync(): Promise<void> {
   if (!state.session || !config) return Promise.resolve();
-  if (running) { again = true; return running; }
-  running = locked('mtg-archive-sync', syncOnce).finally(() => {
-    running = null;
-    if (again) { again = false; void sync(); }
-  });
+  // A run already under way may have missed the latest changes, so wait for one more after it.
+  if (running) return (queued ??= running.then(() => { queued = null; return sync(); }));
+  running = locked('mtg-archive-sync', syncOnce).finally(() => { running = null; });
   return running;
 }
 
-async function pull() {
+async function pull(at: number) {
   let cursor = (await idb.get<number>('meta', 'cursor')) ?? 0;
   for (;;) {
-    const rows: any[] = await authed(`/rest/v1/records?select=id,kind,data,modified,deleted,rev&rev=gt.${cursor}&order=rev.asc&limit=${PAGE}`);
-    if (rows.length) {
-      await applyRemote(rows.map(({ id, kind, data, modified, deleted }) => ({ id, kind, data, modified: Number(modified), deleted })));
-      cursor = Number(rows[rows.length - 1].rev);
-      await idb.set('meta', 'cursor', cursor);
-    }
+    const rows: any[] = await authed(`/rest/v1/records?select=id,kind,data,modified,deleted,rev,changes&rev=gt.${cursor}&order=rev.asc&limit=${PAGE}`);
     // The server may cap pages below what was asked for, so only an empty page means "done".
     if (!rows.length) return;
+    await applyRemote(rows.map(toRemote), at);
+    cursor = Number(rows[rows.length - 1].rev);
+    if (at !== getEpoch()) throw new Stale();
+    await idb.set('meta', 'cursor', cursor);
   }
 }
-async function push() {
-  const all = pendingItems();
-  for (let i = 0; i < all.length; i += CHUNK) {
-    const part: Stored[] = all.slice(i, i + CHUNK);
-    await authed('/rest/v1/records?on_conflict=user_id,id', {
-      body: part.map(({ id, kind, data, modified, deleted }) => ({ id, kind, data, modified, deleted })),
-      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    });
-    await markSynced(part);
+const toRemote = ({ id, kind, data, modified, deleted, rev, changes }: any): Remote => ({ id, kind, data, modified: Number(modified), deleted, rev: Number(rev), changes: changes ?? [] });
+
+async function push(at: number) {
+  // Changes the cloud turns down are combined with its version and sent again, so go around until none are left.
+  for (let round = 0; round < 6; round++) {
+    const all = pendingItems();
+    if (!all.length) return;
+    for (let i = 0; i < all.length; i += CHUNK) {
+      const part = await beforeSend(all.slice(i, i + CHUNK), at);
+      const answers: any[] = await authed('/rest/v1/rpc/push_records', {
+        body: { items: part.map(({ stored: s, change }) => ({ id: s.id, kind: s.kind, data: s.deleted ? null : s.data, deleted: s.deleted, modified: s.modified, rev: s.rev ?? 0, change })) },
+      });
+      const byId = new Map(part.map((p) => [p.stored.id, p.stored]));
+      await markSynced(answers.filter((a) => a.ok).map((a) => ({ stored: byId.get(a.id)!, rev: Number(a.rev) })), at);
+      await applyRemote(answers.filter((a) => !a.ok).map(toRemote), at);
+    }
   }
 }
 async function syncOnce() {
+  const at = getEpoch();
   set({ sync: 'syncing' });
   try {
-    await pull();
-    await push();
+    await pull(at);
+    await push(at);
     const t = Date.now();
+    if (at !== getEpoch()) return;
     await idb.set('meta', 'lastSync', t);
     set({ sync: 'idle', error: undefined, lastSync: t });
   } catch (e) {
+    if (e instanceof Stale || at !== getEpoch() || !state.session) return;
     const err = e as CloudError;
-    if (!state.session) return;
     set(err.code === 'offline' ? { sync: 'offline' } : { sync: 'error', error: err.message });
   }
 }
@@ -218,37 +272,48 @@ async function syncOnce() {
 // Share links ------------------------------------------------------------------------------------------------
 
 export interface Share { token: string; kind: 'collection' | 'binder' | 'deck'; target: string | null; owner_name: string; created_at: string }
-export interface Shared { kind: Share['kind']; owner: string; deck?: Deck | null; binders?: Binder[]; entries?: Entry[] }
+export interface Shared { kind: Share['kind']; owner: string; updated?: string; deck?: Deck | null; binders?: Binder[]; entries?: Entry[] }
 
 export const listShares = (): Promise<Share[]> => authed('/rest/v1/shares?select=token,kind,target,owner_name,created_at&order=created_at.desc');
 export async function createShare(kind: Share['kind'], target: string | null, owner: string): Promise<Share> {
   // The link shows what's in the cloud, so send recent changes there first.
   await sync();
+  if (state.sync !== 'idle') throw new CloudError(state.sync === 'offline' ? 'You’re offline. Connect so your latest cards can be uploaded, then create the link.' : `Your latest cards haven’t uploaded, so the link would be out of date. ${state.error ?? ''}`, 0, 'not_synced');
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   const tok = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
   const rows = await authed('/rest/v1/shares', { body: { token: tok, kind, target, owner_name: owner.slice(0, 40) }, headers: { Prefer: 'return=representation' } });
   return rows[0];
 }
 export const deleteShare = (tok: string) => authed(`/rest/v1/shares?token=eq.${encodeURIComponent(tok)}`, { method: 'DELETE' });
-export const openShare = (tok: string): Promise<Shared | null> => call('/rest/v1/rpc/get_share', { body: { share_token: tok } });
+export async function openShare(tok: string): Promise<Shared | null> {
+  const first = await call('/rest/v1/rpc/get_share', { body: { share_token: tok } });
+  if (!first) return null;
+  const entries: Entry[] = first.entries ?? [];
+  for (let next = first.next; next;) {
+    const page = await call('/rest/v1/rpc/get_share', { body: { share_token: tok, after: next } });
+    if (!page) return null;
+    entries.push(...page.entries);
+    next = page.next;
+  }
+  return { ...first, entries };
+}
 export const shareUrl = (tok: string) => `${home()}#/shared/${tok}`;
 
 // Start-up ---------------------------------------------------------------------------------------------------
 
-/** Email links come back with the session in the address. Take it out before the router sees it. */
+/**
+ * Email links come back with a session in the address. Take it out before the router sees it.
+ * It is never used to sign in: someone could send a link holding their own session, and this device's cards would end up in their account.
+ */
 async function readEmailLink() {
   const h = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
-  if (h.get('error_description')) {
-    history.replaceState(null, '', home());
-    set({ error: /expired|invalid/i.test(h.get('error_description')!) ? 'That email link has expired. Ask for a new one.' : h.get('error_description')! });
-    return;
-  }
-  const access = h.get('access_token'), refresh = h.get('refresh_token');
-  if (!access || !refresh) return;
+  const problem = h.get('error_description'), access = h.get('access_token');
+  if (!problem && !access) return;
   history.replaceState(null, '', home());
+  if (problem) { set({ error: /expired|invalid/i.test(problem) ? 'That email link has expired. Ask for a new one.' : problem }); return; }
   const user = await call('/auth/v1/user', { token: access });
-  await adopt({ access, refresh, userId: user.id, email: user.email, expires: Date.now() + Number(h.get('expires_in') ?? 3600) * 1000 });
-  if (h.get('type') === 'recovery') set({ resetting: true });
+  if (h.get('type') === 'recovery') { resetToken = access!; set({ resetting: user.email }); }
+  else set({ notice: `${user.email} is confirmed. You can sign in now.` });
 }
 
 export async function startCloud() {
@@ -258,11 +323,19 @@ export async function startCloud() {
   } catch { /* offline on first open, or no config: the app still works on this device */ }
   let session: Session | null = null;
   try { session = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* damaged: sign in again */ }
-  set({ configured: !!config, session, lastSync: await idb.get<number>('meta', 'lastSync'), sync: session ? 'idle' : 'off' });
+  const owner = await getOwner().catch(() => undefined);
+  set({ configured: !!config, session, owner: owner?.email, lastSync: await idb.get<number>('meta', 'lastSync'), sync: session ? 'idle' : 'off' });
   settle();
   if (!config) return;
   try { await readEmailLink(); } catch (e) { set({ error: (e as Error).message }); }
   setChangeHook(() => { clearTimeout(timer); timer = setTimeout(() => void sync(), 1500); });
+  // Signing in or out in another tab applies here too.
+  addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    const next = e.newValue ? (JSON.parse(e.newValue) as Session) : null;
+    if (next?.userId !== state.session?.userId) { abort.abort(); abort = new AbortController(); }
+    set({ session: next, owner: next?.email, sync: next ? 'idle' : 'off' });
+  });
   addEventListener('online', () => void sync());
   document.addEventListener('visibilitychange', () => {
     // Send pending changes when the app is put away, and fetch new ones when it comes back.
@@ -271,4 +344,3 @@ export async function startCloud() {
   setInterval(() => { if (document.visibilityState === 'visible') void sync(); }, 60_000);
   void sync();
 }
-export { getData, newId };

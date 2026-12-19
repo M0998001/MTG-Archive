@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FINISH_BIT, type Finish, type Printing } from '../core/cards.ts';
 import { realFinish } from '../core/importers.ts';
-import { addEntries, getData, useData } from '../store/store.ts';
+import { refOf } from '../core/resolve.ts';
+import { addEntries, getData, getEpoch, saved, useData } from '../store/store.ts';
 import { CONDITION_NAME, type Condition } from '../store/types.ts';
-import { CARD_RATIO, centeredBox, glance, read, startReader, type Box } from '../scan/reader.ts';
+import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
+import { addScan, loadTray, returnScans, saveTray, type Scanned } from '../scan/tray.ts';
 import { useDB } from '../ui/app-context.ts';
+import { SetPicker } from '../ui/browse.tsx';
 import { CardRow, CopyFields, FINISH_NAME, PrintLine, PrintPicker, type CopyDetails } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, cx, Empty, Header, IconButton, plural, say, Sheet, Stepper } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
-interface Scanned { key: string; print: string; qty: number; finish: Finish; sure: boolean }
-const TRAY = 'mtg-archive-scan-tray';
-const loadTray = (): Scanned[] => { try { return JSON.parse(localStorage.getItem(TRAY) ?? '[]'); } catch { return []; } };
 type Camera = 'starting' | 'on' | 'denied' | 'none';
 
 export function Scan({ binder }: { binder?: string }) {
   const db = useDB();
-  const { binders, owned } = useData();
+  const { binders, owned, epoch } = useData();
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const track = useRef<MediaStreamTrack | null>(null);
@@ -30,21 +30,30 @@ export function Scan({ binder }: { binder?: string }) {
   const [tray, setTray] = useState<Scanned[]>(loadTray);
   const [editing, setEditing] = useState<string>();
   const [details, setDetails] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [stalled, setStalled] = useState(false);
+  const [last, setLast] = useState<Printing>();
+  const [lock, setLock] = useState('');
+  const lockRef = useRef(lock);
+  lockRef.current = lock;
+  const reopen = useRef<() => void>(() => {});
   const [copy, setCopy] = useState<CopyDetails>({ finish: 'nonfoil', condition: 'NM', lang: 'en', binder: binder && getData().binders.some((b) => b.id === binder) ? binder : null });
   const copyRef = useRef(copy);
   copyRef.current = copy;
-  const paused = !!editing || details;
+  const paused = !!editing || details || busy;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
-  useEffect(() => { try { localStorage.setItem(TRAY, JSON.stringify(tray)); } catch { /* storage full: the tray still works until closed */ } }, [tray]);
+  // Signing out, here or in another tab, clears the tray with everything else.
+  const started = useRef(getEpoch());
+  useEffect(() => { if (epoch !== started.current) { started.current = epoch; setTray([]); setLast(undefined); } }, [epoch]);
+  useEffect(() => { if (epoch === started.current) saveTray(tray); }, [tray, epoch]);
 
   const found = useCallback((print: Printing, sure: boolean) => {
     const finish = realFinish(print, copyRef.current.finish);
-    setTray((t) => {
-      const same = t[0]?.print === print.id && t[0].finish === finish;
-      return same ? [{ ...t[0], qty: t[0].qty + 1 }, ...t.slice(1)] : [{ key: crypto.randomUUID(), print: print.id, qty: 1, finish, sure }, ...t];
-    });
+    const key = crypto.randomUUID();
+    setTray((t) => addScan(t, { print: print.id, finish, sure }, key));
+    setLast(print);
     setFlash((n) => n + 1);
     setStatus(`${print.card.name.split(' // ')[0]}, ${print.set.name}`);
   }, []);
@@ -54,6 +63,8 @@ export function Scan({ binder }: { binder?: string }) {
     let stopped = false;
     const open = async () => {
       if (!navigator.mediaDevices?.getUserMedia) { setCamera('none'); return; }
+      setStalled(false);
+      track.current?.stop();
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
         if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -64,15 +75,26 @@ export function Scan({ binder }: { binder?: string }) {
         // iOS stops the camera when the app is put away. Turn it back on when it returns.
         track.current.addEventListener('ended', () => { if (!stopped && document.visibilityState === 'visible') void open(); });
         video.current!.srcObject = stream;
-        await video.current!.play().catch(() => {});
+        await video.current!.play().catch(() => setStalled(true));
         setCamera('on');
       } catch (e) { if (!stopped) setCamera((e as Error).name === 'NotAllowedError' ? 'denied' : 'none'); }
     };
+    reopen.current = () => void open();
     void open();
-    const wake = () => { if (document.visibilityState === 'visible' && track.current?.readyState === 'ended') void open(); };
+    // After the phone was locked, the camera can look alive while showing a frozen picture. Watch whether it moves.
+    let seen = -1, since = Date.now();
+    const watch = setInterval(() => {
+      const v = video.current;
+      if (!v || document.visibilityState !== 'visible' || !track.current) { since = Date.now(); return; }
+      if (v.currentTime !== seen) { seen = v.currentTime; since = Date.now(); setStalled(false); return; }
+      if (Date.now() - since > 1500 && v.paused) void v.play().catch(() => {});
+      if (Date.now() - since > 3500) setStalled(true);
+    }, 500);
+    const wake = () => { if (document.visibilityState === 'visible') { since = Date.now(); if (track.current?.readyState === 'ended') void open(); else void video.current?.play().catch(() => setStalled(true)); } };
     document.addEventListener('visibilitychange', wake);
+    keepReader();
     startReader().then(() => { if (!stopped) setReady(true); }).catch((e) => setStatus(e.message));
-    return () => { stopped = true; document.removeEventListener('visibilitychange', wake); track.current?.stop(); };
+    return () => { stopped = true; clearInterval(watch); document.removeEventListener('visibilitychange', wake); track.current?.stop(); track.current = null; releaseReader(); };
   }, []);
 
   /** Where the on-screen guide falls in the camera picture, which is cropped to fill the stage. */
@@ -90,7 +112,7 @@ export function Scan({ binder }: { binder?: string }) {
     if (camera !== 'on' || !ready) return;
     let stop = false;
     (async () => {
-      let last = '', lastSeen = 0, held = '';
+      let last = '', held = '', heldLook: Float32Array | null = null, away = 0;
       const frame = document.createElement('canvas');
       while (!stop) {
         await new Promise((r) => setTimeout(r, 60));
@@ -101,22 +123,26 @@ export function Scan({ binder }: { binder?: string }) {
         frame.getContext('2d')!.drawImage(v, b.x, b.y, b.w, b.h, 0, 0, frame.width, frame.height);
         const box = { x: 0, y: 0, w: frame.width, h: frame.height };
         try {
+          // The last card has been taken away once the picture looks different for a moment. Blur or glare alone isn't enough,
+          // or one card would count twice. After that the same card can be scanned again.
+          if (heldLook) {
+            away = similarity(heldLook, impression(frame, box)) < 0.5 ? away + 1 : 0;
+            if (away >= 2) { held = ''; heldLook = null; away = 0; setStatus(''); setLast(undefined); }
+          }
           const g = await glance(db, frame, box);
           if (stop) return;
           if (typeof g === 'string' || !g.name.sure) {
-            // The last card has been taken away once nothing is readable for a moment, so the same name can be scanned again.
-            if (held && Date.now() - lastSeen > 900) { held = ''; setStatus(''); }
             if (!held) setStatus(g === 'blurry' ? 'Hold steady' : '');
             last = '';
             continue;
           }
           const oid = g.name.card.oid;
-          if (oid === held) { lastSeen = Date.now(); continue; }
-          // Two readings must agree before a card counts, unless the first was nearly perfect.
-          if (oid !== last && g.name.score < 0.97) { last = oid; continue; }
-          const r = await read(db, frame, box, g);
+          if (oid === held) continue;
+          // Two readings must agree before a card counts, unless the first was a long name read nearly perfectly.
+          if (oid !== last && (g.name.score < 0.97 || g.name.card.name.length < 9)) { last = oid; continue; }
+          const r = await read(db, frame, box, g, lockRef.current || undefined);
           if (stop || typeof r === 'string') continue;
-          held = oid; lastSeen = Date.now(); last = '';
+          held = oid; heldLook = impression(frame, box); away = 0; last = '';
           found(r.print, r.printSure);
         } catch (e) { setStatus((e as Error).message); await new Promise((r) => setTimeout(r, 1500)); }
       }
@@ -131,7 +157,7 @@ export function Scan({ binder }: { binder?: string }) {
         const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
         let done = false;
         for (const fill of [1, 0.92, 0.84, 0.75]) {
-          const r = await read(db, bmp, centeredBox(bmp.width, bmp.height, fill));
+          const r = await read(db, bmp, centeredBox(bmp.width, bmp.height, fill), undefined, lockRef.current || undefined);
           if (typeof r !== 'string' && r.sure) { found(r.print, r.printSure); done = true; break; }
         }
         bmp.close();
@@ -145,15 +171,20 @@ export function Scan({ binder }: { binder?: string }) {
   };
 
   const count = tray.reduce((n, s) => n + s.qty, 0);
-  const commit = () => {
-    const undo = addEntries(tray.flatMap((s) => { const p = db.printById(s.print); return p ? [{ print: p.id, oid: p.card.oid, qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: copy.binder }] : []; }));
+  const commit = async () => {
     const before = tray;
+    setBusy(true);
+    const undo = addEntries(before.flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: copy.binder }] : []; }));
+    // Only let go of the scans once the cards are really on the device.
+    try { await saved(); } catch (e) { undo(); setBusy(false); say((e as Error).message); return; }
     setTray([]);
-    say(`Added ${plural(count, 'card')}${copy.binder ? ` to ${binders.find((b) => b.id === copy.binder)?.name}` : ''}`, 'Undo', () => { undo(); setTray(before); });
+    setLast(undefined);
+    setBusy(false);
+    say(`Added ${plural(count, 'card')}${copy.binder ? ` to ${binders.find((b) => b.id === copy.binder)?.name}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));
-  const where = [copy.binder ? binders.find((b) => b.id === copy.binder)?.name : 'No binder', FINISH_NAME[copy.finish], CONDITION_NAME[copy.condition as Condition]].join(', ');
+  const where = [lock && db.set(lock)?.name, copy.binder ? binders.find((b) => b.id === copy.binder)?.name : 'No binder', FINISH_NAME[copy.finish], CONDITION_NAME[copy.condition as Condition]].join(', ');
 
   return (
     <div className="scan">
@@ -168,7 +199,9 @@ export function Scan({ binder }: { binder?: string }) {
         ) : (
           <>
             <div className="guide" style={{ aspectRatio: String(CARD_RATIO) }}><span className="guide-name" />{flash > 0 && <span key={flash} className="guide-hit" />}</div>
-            <p className="scan-status" role="status">{status || (ready ? 'Line the card up with the frame' : 'Getting the card reader ready')}</p>
+            {stalled ? <div className="scan-restart"><p>The camera stopped.</p><Button kind="main" onClick={() => reopen.current()}>Restart camera</Button></div> : (
+              <div className="scan-status"><p role="status">{status || (ready ? 'Line the card up with the frame' : 'Getting the card reader ready')}</p>{last && <button type="button" onClick={() => found(last, true)} aria-label={`Add another ${last.card.name}`}>+1 same card</button>}</div>
+            )}
           </>
         )}
       </div>
@@ -183,11 +216,11 @@ export function Scan({ binder }: { binder?: string }) {
                 sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check the set', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span></>}
                 end={<Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
             })}
-            <div className="tray-foot"><Button onClick={() => { const before = tray; setTray([]); say('Cleared', 'Undo', () => setTray(before)); }}>Clear</Button><Button kind="main" wide onClick={commit}>Add {plural(count, 'card')}</Button></div>
+            <div className="tray-foot"><Button onClick={() => { const before = tray; setTray([]); setLast(undefined); say('Cleared', 'Undo', () => setTray((t) => returnScans(t, before))); }}>Clear</Button><Button kind="main" wide disabled={busy} onClick={() => void commit()}>{busy ? 'Saving' : `Add ${plural(count, 'card')}`}</Button></div>
           </>
         ) : <p className="hint">Cards appear here as they’re read. Nothing joins your collection until you tap Add. English cards read best. <button type="button" className="link" onClick={() => go('search')}>Search by name</button> for anything that won’t scan.</p>}
       </main>
-      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}><p className="hint">These apply to every card you scan. The finish applies from the next card on.</p><CopyFields value={copy} onChange={setCopy} /></Sheet>}
+      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}><p className="hint">These apply to every card you scan. The finish applies from the next card on.</p><CopyFields value={copy} onChange={setCopy} /><SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
       {edit && (() => { const p = db.printById(edit.print)!; return (
         <Sheet title={p.card.name} onClose={() => setEditing(undefined)} footer={<><Button kind="danger" icon="trash" onClick={() => { setTray((t) => t.filter((s) => s.key !== edit.key)); setEditing(undefined); }}>Remove</Button><Button kind="main" wide onClick={() => { change({ sure: true }); setEditing(undefined); }}>Done</Button></>}>
           <p className="sheet-lead"><PrintLine print={p} /></p>

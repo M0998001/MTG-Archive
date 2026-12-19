@@ -1,26 +1,36 @@
 import { useEffect, useState } from 'react';
-import { deleteAccount, deleteShare, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
-import { backup } from '../core/exporters.ts';
+import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
+import { readBackup, type ReadBackup } from '../core/restore.ts';
+import { listSafety, type SafetyCopy } from '../store/safety.ts';
 import { updateCards } from '../core/loader.ts';
 import { useData } from '../store/store.ts';
 import { useApp } from '../ui/app-context.ts';
-import { Button, Confirm, Field, giveFile, Header, MenuItem, plural, say, Segmented, Sheet } from '../ui/parts.tsx';
+import { Button, Confirm, Field, Header, MenuItem, plural, say, Segmented, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { lastBackup, saveBackup } from '../ui/backup.ts';
+import { clearTray, loadTray } from '../scan/tray.ts';
+import { RestorePanel } from './Import.tsx';
+
+declare const __VERSION__: string;
 
 const ago = (t?: number) => { if (!t) return 'not yet'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : m < 1440 ? `${plural(Math.round(m / 60), 'hour')} ago` : new Date(t).toLocaleDateString(); };
 
 function SignIn() {
   const { entries, decks } = useData();
+  const cloud = useCloud();
+  const copies = entries.reduce((n, e) => n + e.qty, 0);
+  const guest = !cloud.owner && copies + decks.length > 0;
+  const [add, setAdd] = useState(true);
   const [mode, setMode] = useState<'in' | 'up'>('in');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(cloud.owner ?? '');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [bad, setBad] = useState('');
   const run = async (f: () => Promise<void>) => { setBusy(true); setBad(''); setNote(''); try { await f(); } catch (e) { setBad((e as Error).message); } setBusy(false); };
   const submit = () => run(async () => {
-    if (mode === 'in') { await signIn(email, pw); say('Signed in'); }
-    else if (await signUp(email, pw)) say('Account created');
+    if (mode === 'in') { await signIn(email, pw, add ? 'add' : 'aside'); say('Signed in'); }
+    else if (await signUp(email, pw, add ? 'add' : 'aside')) say('Account created');
     else { setNote('Check your email for a confirmation link, then sign in here.'); setMode('in'); }
   });
   return (
@@ -30,19 +40,25 @@ function SignIn() {
       <Field label="Password" hint={mode === 'up' ? 'At least 8 characters.' : undefined}>{(id) => <input id={id} type="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} required minLength={mode === 'up' ? 8 : undefined} value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
       {bad && <p className="problem" role="alert">{bad}</p>}
       {note && <p className="ok" role="status">{note}</p>}
-      {entries.length + decks.length > 0 && <p className="hint">What you’ve logged on this device will be added to the account.</p>}
+      {guest && (
+        <fieldset className="filter-group"><legend>This device has {plural(copies, 'card')} and {plural(decks.length, 'deck')} that aren’t in any account.</legend>
+          <label className="check"><input type="radio" name="guest" checked={add} onChange={() => setAdd(true)} /><span>Add them to {email.trim() || 'this account'}</span></label>
+          <label className="check"><input type="radio" name="guest" checked={!add} onChange={() => setAdd(false)} /><span>Set them aside as a copy on this device</span></label>
+        </fieldset>
+      )}
       <Button type="submit" kind="main" wide disabled={busy}>{busy ? 'One moment' : mode === 'in' ? 'Sign in' : 'Create account'}</Button>
       {mode === 'in' && <Button kind="quiet" disabled={busy} onClick={() => void run(async () => { if (!email) { setBad('Type your email above first.'); return; } await sendReset(email); setNote('If that email has an account, a reset link is on its way.'); })}>Forgot password</Button>}
     </form>
   );
 }
 
-function NewPassword() {
+function NewPassword({ email }: { email: string }) {
   const [pw, setPw] = useState('');
   const [bad, setBad] = useState('');
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); setPassword(pw).then(() => say('Password changed')).catch((x) => setBad(x.message)); }}>
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); setPassword(pw).then(() => say('Password changed. Sign in with the new one.')).catch((x) => setBad(x.message)); }}>
       <h2>Choose a new password</h2>
+      <p>For {email}. This won’t change the cards on this device.</p>
       <Field label="New password" hint="At least 8 characters.">{(id) => <input id={id} type="password" autoComplete="new-password" required minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
       {bad && <p className="problem" role="alert">{bad}</p>}
       <Button type="submit" kind="main" wide>Save password</Button>
@@ -66,18 +82,23 @@ export function Settings() {
   const { meta } = useApp();
   const data = useData();
   const cloud = useCloud();
-  const [sheet, setSheet] = useState<'' | 'out' | 'delete'>('');
+  const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'remove'>('');
   const [checking, setChecking] = useState(false);
   const installed = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const pending = pendingCount();
+  const pending = pendingCount(), waiting = loadTray().length;
+  const [safety, setSafety] = useState<SafetyCopy[]>([]);
+  const [restoring, setRestoring] = useState<ReadBackup>();
+  const [kept, setKept] = useState<boolean>();
+  useEffect(() => { void listSafety().then(setSafety); void navigator.storage?.persisted?.().then(setKept).catch(() => {}); }, [data.epoch, restoring]);
+  const last = lastBackup();
   const status = { off: '', idle: `Synced ${ago(cloud.lastSync)}`, syncing: 'Syncing', offline: 'Offline. Changes are saved here and will sync later.', error: cloud.error ?? 'Couldn’t sync' }[cloud.sync];
   return (
     <>
       <Header title="Settings" backTo="" />
       <main className="settings">
         {!installed && ios && <section className="panel"><h2>Put it on your Home Screen</h2><p>In Safari, tap the Share button, then Add to Home Screen. It opens full screen, works offline, and iOS is less likely to clear your cards.</p></section>}
-        {cloud.resetting ? <NewPassword /> : cloud.session ? (
+        {cloud.resetting ? <NewPassword email={cloud.resetting} /> : cloud.session ? (
           <section>
             <h2>Account</h2>
             <p>{cloud.session.email}</p>
@@ -86,14 +107,17 @@ export function Settings() {
             <h2>Shared links</h2><Links />
           </section>
         ) : cloud.configured ? (
-          <section><h2>Account</h2><p>Sign in to keep your collection safe in the cloud, use it on other devices, and share it with a link.</p>{cloud.error && <p className="problem">{cloud.error}</p>}<SignIn /></section>
+          <section><h2>Account</h2><p>Sign in to keep your collection safe in the cloud, use it on other devices, and share it with a link.</p>{cloud.error && <p className="problem">{cloud.error}</p>}{cloud.notice && <p className="ok" role="status">{cloud.notice}</p>}<SignIn key={cloud.owner} />
+            {cloud.owner && <div className="notice"><p>The cards on this device belong to {cloud.owner}.{pending > 0 && ` ${plural(pending, 'change')} ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet.`} Sign in to that account to keep syncing.</p><Button onClick={() => setSheet('remove')}>Remove them from this device</Button></div>}</section>
         ) : (
           <section><h2>Account</h2><p>Accounts, syncing and share links aren’t set up for this copy of the app yet. Everything else works, and your cards are saved on this device. The README in the GitHub repository explains the setup.</p></section>
         )}
         <section>
           <h2>Your data</h2>
-          <MenuItem icon="download" detail="Cards, binders and decks in one file" onClick={() => void giveFile(`mtg-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backup(data.entries, data.binders, data.decks), 'application/json')}>Save a full backup</MenuItem>
+          <p className="hint">{cloud.session ? 'Saved on this device and in your account.' : 'Saved only on this device.'} {last ? `Last backup ${ago(last)}.` : 'No backup yet.'}{kept === false && !cloud.session && ' iOS may clear it if space runs low or the app goes unused, so keep a backup.'}</p>
+          <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
           <MenuItem icon="upload" detail="Restore a backup, or bring in a list from another app" onClick={() => go('import')}>Import</MenuItem>
+          {safety.map((c) => <MenuItem key={c.made} icon="collection" detail={`${plural(c.cards, 'card')}, ${new Date(c.made).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`} onClick={() => setRestoring(readBackup(c.text) ?? undefined)}>{c.why}</MenuItem>)}
         </section>
         <section>
           <h2>Card database</h2>
@@ -104,10 +128,13 @@ export function Settings() {
           <h2>About</h2>
           <p>MTG Archive is unofficial Fan Content permitted under the Fan Content Policy. Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
           <p>Card data, images and community tags come from <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>, which is not connected with this app. Card photos are read on your device and never uploaded.</p>
+          <p>Version {__VERSION__}</p>
         </section>
         {cloud.session && <section><MenuItem icon="trash" danger detail="Removes your account and everything stored in it" onClick={() => setSheet('delete')}>Delete account</MenuItem></section>}
       </main>
-      {sheet === 'out' && <Confirm title="Sign out?" action="Sign out" danger={pending > 0} onClose={() => setSheet('')} onConfirm={() => { void signOut().then(() => say('Signed out')); }}>{pending > 0 ? `${plural(pending, 'change')} on this device ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet and will be lost. Sync first to keep ${pending === 1 ? 'it' : 'them'}.` : 'Your collection stays in your account. It’s removed from this device until you sign in again.'}</Confirm>}
+      {sheet === 'out' && <Confirm title="Sign out?" action="Sign out" danger={pending + waiting > 0} onClose={() => setSheet('')} onConfirm={() => { clearTray(); void signOut().then(() => say('Signed out')); }}>{pending > 0 ? `${plural(pending, 'change')} on this device ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet and will be lost. Sync first to keep ${pending === 1 ? 'it' : 'them'}.` : 'Your collection stays in your account. It’s removed from this device until you sign in again.'}{waiting > 0 && ` ${plural(waiting, 'scanned card')} you haven’t added yet will be cleared too.`}</Confirm>}
+      {sheet === 'remove' && <Confirm title="Remove these cards from this device?" danger action="Remove" onClose={() => setSheet('')} onConfirm={() => { clearTray(); void forget().then(() => say('Removed from this device')); }}>{pending > 0 ? `${plural(pending, 'change')} made here never reached the account and will be lost. Save a full backup first if you want ${pending === 1 ? 'it' : 'them'}.` : 'Everything is still in the account. Sign in there to get it back.'}</Confirm>}
+      {restoring && <Sheet title="Restore a saved copy" onClose={() => setRestoring(undefined)}><RestorePanel backup={restoring} onDone={() => setRestoring(undefined)} /></Sheet>}
       {sheet === 'delete' && <DeleteAccount onClose={() => setSheet('')} />}
     </>
   );
@@ -117,7 +144,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
   const [bad, setBad] = useState('');
   return (
-    <Sheet title="Delete your account?" onClose={onClose} footer={<Button kind="danger" wide disabled={text.trim().toLowerCase() !== 'delete'} onClick={() => { deleteAccount().then(() => { say('Account deleted'); onClose(); }).catch((e) => setBad(e.message)); }}>Delete account and all data</Button>}>
+    <Sheet title="Delete your account?" onClose={onClose} footer={<Button kind="danger" wide disabled={text.trim().toLowerCase() !== 'delete'} onClick={() => { deleteAccount().then(() => { clearTray(); say('Account deleted'); onClose(); }).catch((e) => setBad(e.message)); }}>Delete account and all data</Button>}>
       <p>This erases your collection, binders, decks and shared links from the cloud and from this device. It can’t be undone. Save a full backup first if you might want them back.</p>
       <Field label="Type delete to confirm">{(id) => <input id={id} autoCapitalize="none" value={text} onChange={(e) => setText(e.target.value)} />}</Field>
       {bad && <p className="problem">{bad}</p>}

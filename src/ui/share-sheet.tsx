@@ -27,11 +27,11 @@ export function ShareSheet({ kind, target, name, onClose }: { kind: Share['kind'
       {error && <p className="problem">{error}</p>}
       {share === undefined ? !error && <p className="hint">Checking for an existing link.</p> : share ? (
         <>
-          <p>Anyone with this link can look through {name}. It updates as you make changes. Your notes and email stay private.</p>
+          <p>Anyone with this link can look through {name}. It shows your cards as of your last sync. Your notes and email stay private.</p>
           <p className="share-url">{shareUrl(share.token)}</p>
           <Button kind="main" wide icon="share" onClick={() => void shareLink(name, shareUrl(share.token))}>Send link</Button>
           <MenuItem icon="list" onClick={() => void copyText(shareUrl(share.token), 'Link copied')}>Copy link</MenuItem>
-          <MenuItem icon="close" danger detail="The link stops working right away" onClick={() => void run(async () => { await deleteShare(share.token); setShare(null); say('Link turned off'); })}>Stop sharing</MenuItem>
+          <MenuItem icon="close" danger detail="The link stops working right away. Anything someone already copied stays with them." onClick={() => void run(async () => { await deleteShare(share.token); setShare(null); say('Link turned off'); })}>Stop sharing</MenuItem>
         </>
       ) : (
         <>

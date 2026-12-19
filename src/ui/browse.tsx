@@ -3,6 +3,7 @@ import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, RARITIES } from '../core/cards.ts';
 import { closestFirst, comparator, compileQuery, filterParts, filtersToQuery, NO_FILTERS, searchCards, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
 import { nameIndex } from '../core/names.ts';
+import { printOf } from '../core/resolve.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from './app-context.ts';
@@ -23,14 +24,14 @@ function NumberRange({ label, a, b, onChange }: { label: string; a: string; b: s
   );
 }
 
-function SetPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function SetPicker({ value, onChange, label = 'Set' }: { value: string[]; onChange: (v: string[]) => void; label?: string }) {
   const db = useDB();
   const [q, setQ] = useState('');
   const t = q.trim().toLowerCase();
   const found = t ? db.sets.filter((s) => s.name.toLowerCase().includes(t) || s.code === t).sort((a, b) => +(b.code === t) - +(a.code === t)).slice(0, 12) : [];
   return (
     <div className="filter-group">
-      <Field label="Set">{(id) => <input id={id} type="search" autoComplete="off" value={q} placeholder="Set name or code" onChange={(e) => setQ(e.target.value)} />}</Field>
+      <Field label={label}>{(id) => <input id={id} type="search" autoComplete="off" value={q} placeholder="Set name or code" onChange={(e) => setQ(e.target.value)} />}</Field>
       <div className="chips">
         {value.map((c) => <Chip key={c} on onClick={() => onChange(value.filter((x) => x !== c))}>{db.set(c)?.name ?? c}</Chip>)}
         {found.filter((s) => !value.includes(s.code)).map((s) => <Chip key={s.code} onClick={() => { onChange([...value, s.code]); setQ(''); }}>{s.name} ({s.code.toUpperCase()})</Chip>)}
@@ -164,14 +165,17 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
     if (entries) {
       out = [];
       for (const e of entries) {
-        const print = db.printById(e.print) ?? (db.card(e.oid) && db.defaultPrinting(db.card(e.oid)!));
+        const print = printOf(db, e) ?? (db.card(e.oid) && db.defaultPrinting(db.card(e.oid)!));
         if (print && query.test(print.card, print, e)) out.push({ card: print.card, print, entry: e });
       }
     } else out = searchCards(query, env, { printings });
-    const by = comparator(sort, desc);
-    return out.sort(sort === 'name' && !desc ? closestFirst(slowText, by) : by);
+    // Sorting typed into the search, such as order:cmc, wins over the buttons.
+    const key = query.view.sort ?? sort, down = query.view.desc ?? desc;
+    const by = comparator(key, down);
+    return out.sort(key === 'name' && !down ? closestFirst(slowText, by) : by);
   }, [slowText, entries, query, env, db, sort, desc, printings, idle]);
 
+  const perPrint = query.view.printings ?? printings;
   const total = mine ? rows.reduce((n, r) => n + r.entry!.qty, 0) : rows.length;
   const near = !rows.length && !idle && slowText.trim() && !/[:<>=]/.test(slowText) ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];
   const keyOf = (r: Row) => r.entry?.id ?? String(r.print.index);
@@ -193,7 +197,7 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
           {parts.map((p, i) => <button type="button" key={i} className="chip chip-remove" aria-label={`Remove filter ${p.label}`} onClick={() => setFilters({ ...filters, ...p.clear })}>{p.label}<Icon name="close" size={14} /></button>)}
         </div>
       )}
-      {query.problems.map((p) => <p key={p} className="problem">{p}</p>)}
+      {query.problems.map((p) => <p key={p} className="problem">{p}{query.empty ? '' : ' The rest of your search still ran.'}</p>)}
       {idle ? (
         <div className="search-help">
           <p>Search {db.cards.length.toLocaleString()} cards by name, or use these terms. Tap one to try it.</p>
@@ -201,13 +205,13 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
         </div>
       ) : rows.length ? (
         <>
-          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, printings ? 'printing' : 'card')}</p>
+          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}</p>
           {layout === 'grid'
             ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30} render={(r) => <CardTile row={r} count={r.entry?.qty ?? env.owned?.get(r.card.oid)} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
             : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76} render={(r) => (
                 <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)}
-                  sub={<><PrintLine print={r.print} />{r.entry && entryLine(r.entry) && <span>{entryLine(r.entry)}</span>}</>}
-                  end={(() => { const n = r.entry?.qty ?? (printings ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)); return n ? <span className="qty">{n}×</span> : null; })()} />
+                  sub={<>{r.entry && !printOf(db, r.entry) ? <span className="check-me">Printing unknown</span> : <PrintLine print={r.print} />}{r.entry && entryLine(r.entry) && <span>{entryLine(r.entry)}</span>}</>}
+                  end={(() => { const n = r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)); return n ? <span className="qty">{n}×</span> : null; })()} />
               )} />}
         </>
       ) : mine && !entries!.length ? empty : (

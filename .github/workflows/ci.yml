@@ -3,6 +3,16 @@ on:
   push:
     branches-ignore: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      publish:
+        description: Hand over the tested files for publishing
+        type: boolean
+        default: false
+      scanner:
+        description: Whether scanner accuracy can hold back publishing
+        type: boolean
+        default: true
 permissions:
   contents: read
 env:
@@ -11,6 +21,10 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, webkit]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,10 +35,12 @@ jobs:
       - name: Start Postgres
         run: |
           sudo systemctl start postgresql
-          sudo -u postgres psql -c "create role runner superuser login" -c "create database mtg owner runner"
-          echo "PGDATABASE=mtg" >> "$GITHUB_ENV"
+          sudo -u postgres psql -c "create role runner superuser login"
       - run: node test/cloud.mjs
-      - run: node test/e2e.mjs
+      - if: matrix.browser == 'webkit'
+        run: npx playwright install --with-deps webkit
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '' }
+      - run: node test/e2e.mjs ${{ matrix.browser == 'webkit' && '--webkit' || '' }}
   real-cards:
     runs-on: ubuntu-latest
     steps:
@@ -34,11 +50,23 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run cards
       - run: npm run build
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
       - name: Read photos of 120 real cards
+        continue-on-error: ${{ inputs.publish && !inputs.scanner }}
         run: node test/real.mjs
-      - name: Scan modern and old cards with the camera
+      - name: Scan real cards with the camera
+        continue-on-error: ${{ inputs.publish && !inputs.scanner }}
         run: |
-          for card in "2xm/129" "4ed/Serra Angel" "m10/Lightning Bolt"; do
-            node test/real.mjs --make-video /tmp/card.mjpeg --card "$card"
-            node test/real.mjs --video /tmp/card.mjpeg
-          done
+          scan() { node test/real.mjs --make-video /tmp/card.mjpeg --card "$1" --play "$2" && node test/real.mjs --video /tmp/card.mjpeg; }
+          scan "2xm/129" still
+          scan "4ed/Serra Angel" still
+          scan "m10/Lightning Bolt" still
+          scan "2xm/129" swap
+          scan "2xm/129" shake
+      - if: inputs.publish
+        run: rm -f dist/real-test.js
+      - if: inputs.publish
+        uses: actions/upload-pages-artifact@v4
+        with: { path: dist }

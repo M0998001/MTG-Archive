@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CARD, hasBack, type Card } from '../core/cards.ts';
 import { formatName, RULES } from '../core/formats.ts';
+import { printOf } from '../core/resolve.ts';
 import { useData } from '../store/store.ts';
 import type { Entry } from '../store/types.ts';
 import { useDB, useEnv } from '../ui/app-context.ts';
@@ -67,7 +68,7 @@ export function CardPage({ oid, printId }: { oid: string; printId?: string }) {
         <section>
           <h2>Your copies</h2>
           {mine.length ? mine.map((e) => {
-            const p = db.printById(e.print) ?? print;
+            const p = printOf(db, e) ?? print;
             return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span>{[env.binderName!(e.binder), entryLine(e)].filter(Boolean).join(', ')}</span></>} end={<span className="qty">{e.qty}×</span>} />;
           }) : <p className="hint">You haven’t logged this card yet.</p>}
           {inDecks.length > 0 && <p className="deck-links">In {inDecks.map((d, i) => <span key={d.id}>{i > 0 && ', '}<button type="button" className="link" onClick={() => go(`deck/${d.id}`)}>{d.name}</button></span>)}</p>}

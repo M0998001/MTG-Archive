@@ -12,7 +12,7 @@ const result = await build({
   entryPoints: { app: 'src/main.tsx', style: 'src/styles.css' },
   bundle: true, minify: true, sourcemap: true, format: 'esm', target: ['safari16.4', 'chrome111', 'firefox121'],
   jsx: 'automatic', outdir: `${out}/assets`, entryNames: '[name]-[hash]', metafile: true,
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', __VERSION__: JSON.stringify(`${(process.env.GITHUB_SHA ?? 'local').slice(0, 7)}, ${new Date().toISOString().slice(0, 10)}`) },
 });
 const files = Object.keys(result.metafile.outputs).map((f) => f.slice(out.length + 1));
 const js = files.find((f) => /app-.*\.js$/.test(f)), css = files.find((f) => /style-.*\.css$/.test(f));

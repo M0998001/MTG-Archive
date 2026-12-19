@@ -4,7 +4,8 @@ import { colorsOf, imageUrl } from '../src/core/cards.ts';
 import { closestFirst, comparator, compileQuery, filtersToQuery, NO_FILTERS, searchCards, type QueryEnv } from '../src/core/query.ts';
 import { canBeCommander, canPair, checkDeck } from '../src/core/formats.ts';
 import { importAny, parseCsv } from '../src/core/importers.ts';
-import { backup, collectionCsv, collectionText, deckText, readBackup } from '../src/core/exporters.ts';
+import { collectionCsv, collectionText, deckText } from '../src/core/exporters.ts';
+import { printOf } from '../src/core/resolve.ts';
 import { nameIndex } from '../src/core/names.ts';
 import { analyze, suggest, weakest } from '../src/core/suggest.ts';
 import { collectionStats, drawChance } from '../src/core/stats.ts';
@@ -162,8 +163,52 @@ test('what is exported can be imported again unchanged', () => {
   assert.deepEqual(importAny(db, collectionText(db, entries)).rows.map((r) => [r.print!.id, r.qty, r.finish]), entries.map((e) => [e.print, e.qty, e.finish]));
   const deck: Deck = { id: uuid('d'), kind: 'deck', name: 'Elves', format: 'commander', added: 1, edited: 1, cards: [dc('Lathril, Blade of the Elves', 1, 'command'), dc('Forest', 30), dc('Delver of Secrets'), dc('Fireball', 1, 'side')] };
   assert.deepEqual(importAny(db, deckText(db, deck)).rows.map((r) => [r.print!.card.oid, r.qty, r.board]).sort(), deck.cards.map((c) => [c.oid, c.qty, c.board]).sort());
-  assert.equal(readBackup(backup(entries, binders, [deck]))!.entries.length, 3);
-  assert.equal(readBackup('{"app":"other"}'), null);
+});
+
+test('every grade survives a trip through each export', () => {
+  for (const style of ['full', 'manabox', 'moxfield'] as const) for (const condition of ['NM', 'LP', 'MP', 'HP', 'DMG'] as const) {
+    assert.equal(importAny(db, collectionCsv(db, [entry('a', '2xm', '129', 1, { condition })], [], style)).rows[0].condition, condition, `${style} ${condition}`);
+  }
+});
+
+test('unusable quantities are listed, not quietly changed', () => {
+  const r = importAny(db, 'Name,Quantity,Condition,Set code,Collector number,Foil\nLightning Bolt,2.5,NM,,,\nLightning Bolt,?,NM,,,\nLightning Bolt,4x,Sparkly,,,\nSerra Angel,1,NM,lea,39,foil');
+  assert.deepEqual(r.badQty.map((b) => [b.line, b.qty]), [[2, '2.5'], [3, '?']]);
+  assert.deepEqual(r.rows.map((x) => x.qty), [4, 1]);
+  assert.match(r.rows[0].changed!, /Sparkly/); assert.match(r.rows[1].changed!, /no foil version/);
+});
+
+test('cards the database lost track of stay in exports and are never called legal', () => {
+  const gone = { ...entry('a', '2xm', '129', 3), print: uuid('gone'), name: 'Lightning Bolt', set: 'zzz', num: '9' };
+  const alien = { ...gone, id: uuid('z'), oid: uuid('alien'), name: 'Mystery Card', qty: 2 };
+  const csv = parseCsv(collectionCsv(db, [gone, alien], [], 'full'));
+  assert.deepEqual(csv.slice(1).map((r) => [r[0], r[1], r[2]]), [['3', 'Lightning Bolt', 'ZZZ'], ['2', 'Mystery Card', 'ZZZ']]);
+  assert.match(collectionText(db, [alien]), /2 Mystery Card \(ZZZ\) 9/);
+  // The same printing under a new id is recognized by its set and number.
+  assert.equal(printOf(db, { ...gone, set: '2xm', num: '129' })?.set.code, '2xm');
+  const c = checkDeck(db, [dc('Mountain', 60), { oid: uuid('alien'), name: 'Mystery Card', qty: 1, board: 'side' }], 'modern');
+  assert.deepEqual([c.legal, c.unknown, c.side], [false, 1, 1]);
+  assert.match(deckText(db, { cards: [{ oid: uuid('alien'), name: 'Mystery Card', qty: 1, board: 'main' }] } as never), /1 Mystery Card/);
+});
+
+test('special command zones', () => {
+  const t = (cards: DeckCard[], f: string) => checkDeck(db, cards, f).issues.map((i) => i.text).join('\n');
+  const jace = dc('Jace, the Mind Sculptor', 1, 'command');
+  assert.match(t([jace, dc('Lightning Bolt', 1, 'command'), dc('Island', 58)], 'oathbreaker'), /Lightning Bolt is outside your oathbreaker's colors \(blue\)/);
+  assert.equal(t([jace, dc('Counterspell', 1, 'command'), dc('Island', 58)], 'oathbreaker'), '');
+  assert.ok(!canBeCommander(card('Llanowar Elves'), 'paupercommander'), 'only ever a common');
+  assert.ok(canBeCommander(card('Imperious Perfect'), 'paupercommander'), 'uncommon, and need not be legendary');
+});
+
+test('strict mana comparisons and options typed into a search', () => {
+  assert.deepEqual(find('!"Lightning Bolt" mana>{R}'), []);
+  assert.deepEqual(find('!"Lightning Bolt" mana<{R}'), []);
+  assert.deepEqual(find('!"Lightning Bolt" mana>={R}'), ['Lightning Bolt']);
+  assert.deepEqual(find('t:wizard mana>{U}'), ['Thrasios, Triton Hero']);
+  assert.equal(find('!"Lightning Bolt" unique:prints').length, 4);
+  assert.deepEqual(compileQuery('t:elf order:cmc direction:desc', env).view, { sort: 'mv', desc: true });
+  assert.match(compileQuery('elf prefer:oldest', env).problems[0], /isn't a search term/);
+  assert.match(compileQuery('elf unique:art', env).problems[0], /ignored/);
 });
 
 test('camera readings with mistakes still find the card', () => {
@@ -192,6 +237,11 @@ test('deck analysis and suggestions', () => {
   const mine = suggest(db, deck, a, { owned: new Map([[card('Putrefy').oid, 1], [card('Lightning Bolt').oid, 4]]), ownedOnly: true });
   assert.deepEqual(mine.map((s) => s.card.name), ['Putrefy']);
   assert.ok(suggest(db, deck, a, { owned: new Map(), ownedOnly: false, role: 'removal' }).every((s) => s.roles.includes('removal')));
+  // More copies of a card already in a 60-card deck, as far as the user owns them.
+  const burn = { format: 'modern', cards: [dc('Lightning Bolt', 1), dc('Fireball', 4)] };
+  const more = suggest(db, burn, analyze(db, burn), { owned: new Map([[card('Lightning Bolt').oid, 4], [card('Fireball').oid, 9]]), ownedOnly: true });
+  assert.deepEqual(more.map((s) => s.card.name), ['Lightning Bolt']);
+  assert.match(more[0].reasons[0], /1 in the deck, room for 3 more/);
   assert.equal(weakest(db, deck, a, 3).length, 3);
 });
 

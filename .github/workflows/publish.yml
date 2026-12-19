@@ -12,23 +12,17 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  build:
+  check:
     # GitHub's free plan can only publish from a public repository.
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with: { node-version: 22 }
-      - run: npm ci --no-audit --no-fund
-        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
-      - run: npm run typecheck && npm test
-      - run: npm run cards
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v4
-        with: { path: dist }
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish: true
+      # The weekly card refresh tests a different random handful of cards each time, so a near miss there shouldn't block new cards.
+      scanner: ${{ github.event_name != 'schedule' }}
   deploy:
-    needs: build
+    # Publishes the very files that were just tested.
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       pages: write

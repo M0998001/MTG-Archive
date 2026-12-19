@@ -1,5 +1,6 @@
 import { COLORS, CARD, FINISHES, mainType, RARITIES, TYPES, type CardDB } from './cards.ts';
 import { bitCount } from './query.ts';
+import { printOf } from './resolve.ts';
 import type { Entry } from '../store/types.ts';
 
 export interface SetProgress { code: string; name: string; released: string; owned: number; total: number }
@@ -31,7 +32,7 @@ export function collectionStats(db: CardDB, entries: Entry[]): CollectionStats {
   let copies = 0, foils = 0, unknown = 0;
   for (const e of entries) {
     copies += e.qty;
-    const p = db.printById(e.print);
+    const p = printOf(db, e);
     if (!p) { unknown += e.qty; continue; }
     const c = p.card;
     cards.add(c.oid);

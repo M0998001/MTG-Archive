@@ -1,13 +1,14 @@
 // Drives the built app in a phone-sized browser, with a sample card set and the Supabase stand-in.
-// Run: node test/e2e.mjs [--shots dir] (needs psql and PG* variables)
+// Run: node test/e2e.mjs [--shots dir] [--webkit] (needs psql and a local Postgres). WebKit is the engine Safari uses.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { chromium, devices } from 'playwright';
+import { chromium, devices, webkit } from 'playwright';
 import { startMock } from './supabase-mock.mjs';
 
 const shots = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : '';
 if (shots) mkdirSync(shots, { recursive: true });
+const safari = process.argv.includes('--webkit');
 const CLOUD = 54400, APP = 8091;
 const run = (...a) => execFileSync('node', a, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, SUPABASE_URL: `http://127.0.0.1:${CLOUD}`, SUPABASE_KEY: 'sb_publishable_test' } });
 run('test/sample.ts', '--write', '/tmp/mtg-sample.json');
@@ -18,18 +19,18 @@ const mock = await startMock(CLOUD);
 const server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...process.env, PORT: String(APP) } });
 await new Promise((r) => server.stdout.once('data', r));
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+const browser = safari ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const errors = [];
 const phone = async (opts = {}) => {
   const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
   const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'light', ...opts });
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${APP}` });
+  if (!safari) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${APP}` });
   // Pictures come from Scryfall; tests run without it and use the stand-in card faces.
   await ctx.route(/scryfall\.io/, (r) => r.abort());
   const p = await ctx.newPage();
   p.setDefaultTimeout(9000);
   p.on('pageerror', (e) => errors.push(`${p.url()} ${e.message}`));
-  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) errors.push(m.text()); });
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|blocked by|due to access control|Blocked by/.test(m.text())) errors.push(m.text()); });
   await p.goto(`http://localhost:${APP}/`);
   await p.getByRole('navigation').waitFor();
   return p;
@@ -40,7 +41,7 @@ const btn = (p, n, o = {}) => p.getByRole('button', { name: n, ...o });
 const toast = (p, t) => p.locator('.toast', { hasText: t }).waitFor();
 const steps = [];
 const step = async (name, f) => { try { await f(); steps.push(name); console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}\n${e.message}`); if (shots) await p.screenshot({ path: `${shots}/fail.png` }); await finish(1); } };
-async function finish(code) { await browser.close(); server.kill(); mock.close(); process.exit(code); }
+async function finish(code) { await browser.close(); server.kill(); await mock.close(); process.exit(code); }
 
 const p = await phone();
 const LIST = `Binder Name,Name,Set code,Collector number,Foil,Quantity,Condition,Language
@@ -146,9 +147,10 @@ await step('build a deck with suggestions', async () => {
   await p.getByLabel('Name').fill('Elf Party');
   await btn(p, 'Create deck').click();
   await p.getByLabel('Add a card by name').fill('lathril');
-  await btn(p, 'Add', { exact: true }).click();
+  const ADD = /^Add .* to Elf Party/;
+  await btn(p, ADD).click();
   await toast(p, 'is your commander');
-  for (const n of ['llanowar', 'archdruid', 'perfect']) { await p.getByLabel('Add a card by name').fill(n); await btn(p, 'Add', { exact: true }).first().click(); await p.locator('.quick-list').getByRole('button', { name: '1 in deck' }).waitFor(); }
+  for (const n of ['llanowar', 'archdruid', 'perfect']) { await p.getByLabel('Add a card by name').fill(n); await btn(p, ADD).first().click(); await p.locator('.quick-list').getByRole('button', { name: /1 in deck/ }).waitFor(); }
   await p.getByLabel('Add a card by name').fill('');
   await btn(p, 'Suggest').click();
   await p.getByText('Elf creatures').waitFor();
@@ -158,7 +160,7 @@ await step('build a deck with suggestions', async () => {
   await btn(p, 'All legal cards').click();
   await btn(p, /^Removal/).click();
   await p.getByRole('heading', { name: 'Removal to add' }).waitFor();
-  await btn(p, 'Add', { exact: true }).first().click();
+  await btn(p, ADD).first().click();
   await btn(p, /^Removal/).click();
   await shot(p, '11-suggest-all', true);
   await btn(p, 'Cards', { exact: true }).click();
@@ -170,6 +172,54 @@ await step('build a deck with suggestions', async () => {
   await p.getByRole('heading', { name: 'Not legal in Commander yet' }).waitFor();
   await shot(p, '14-deck-legal', true);
 });
+await step('two printings of one card keep their own lines in a deck', async () => {
+  await btn(p, 'Cards', { exact: true }).click();
+  await p.locator('.deck-group .row', { hasText: 'Forest' }).first().locator('.row-main').click(); await btn(p, /Choose the printing/).click();
+  for (let i = 0; i < 25; i++) await p.locator('.sheet').getByRole('button', { name: 'One fewer' }).click();
+  await p.locator('.sheet .print-opt', { hasText: 'LEA' }).click();
+  assert.equal(await p.locator('.deck-group .row', { hasText: 'Forest' }).count(), 2);
+});
+await step('importing the same list twice gives a warning', async () => {
+  await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST);
+  await p.getByText('You already imported this same list').waitFor(); await p.getByText('from 77 to 154 cards').waitFor();
+});
+await step('a backup says what it will change, and restoring can be undone', async () => {
+  const text = await p.evaluate(() => new Promise((ok, no) => { const r = indexedDB.open('mtg-archive'); r.onerror = no; r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { const l = q.result.filter((x) => !x.deleted).map((x) => x.data); ok(JSON.stringify({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: l.filter((x) => x.kind === 'entry').slice(1), binders: l.filter((x) => x.kind === 'binder'), decks: [] })); }; }; }));
+  await p.getByLabel('Or paste a list').fill(text);
+  await p.getByRole('heading', { name: /^Backup from/ }).waitFor();
+  assert.ok(await btn(p, 'Nothing to restore').isDisabled(), 'everything in it is already here');
+  await btn(p, 'Replace everything').first().click();
+  await p.getByText('These decks will be removed: Elf Party').waitFor();
+  await shot(p, '20-restore', true);
+  await btn(p, 'Replace everything').last().click(); await toast(p, 'Backup restored');
+  await btn(p, 'Undo').click(); await p.getByText('77 cards').first().waitFor();
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, /Before restoring a backup/).waitFor();
+});
+await step('a failed save is impossible to miss and nothing is lost', async () => {
+  await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('serra'); await p.locator('.tile').first().click();
+  await p.evaluate(() => { window.realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
+  await btn(p, 'Add to collection').click(); await btn(p, 'Add 1 copy').click();
+  const alert = p.getByRole('alert').filter({ hasText: 'aren’t saved on this device' }); await alert.waitFor(); await shot(p, '21-unsaved');
+  await p.evaluate(() => { IDBObjectStore.prototype.put = window.realPut; });
+  await btn(p, 'Try again').click(); await alert.waitFor({ state: 'detached' });
+  await p.reload(); await p.locator('.card-page .qty').first().waitFor(); assert.equal(await p.locator('.card-page .row').count(), 2);
+  await p.locator('.card-page .row', { hasText: 'Near mint' }).count();
+  await p.locator('.card-page .row').last().locator('.row-main').click(); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed');
+});
+await step('a second tab follows along', async () => {
+  const t = await p.context().newPage(); await t.goto(`http://localhost:${APP}/#/`); await t.getByText('77 cards').first().waitFor();
+  await t.goto(`http://localhost:${APP}/#/search`); await t.getByRole('searchbox').fill('sol ring'); await t.locator('.tile').first().click();
+  await btn(t, 'Add to collection').click(); await btn(t, 'Add 1 copy').click(); await toast(t, 'Added 1');
+  await p.goto(`http://localhost:${APP}/#/`); await p.getByText('78 cards').first().waitFor();
+  await btn(t, 'Undo').click(); await p.getByText('77 cards').first().waitFor(); await t.close();
+});
+await step('cards logged before this version open unchanged', async () => {
+  const o = await phone();
+  await o.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const d = r.result; const from = d.transaction('files').objectStore('files').get('carddb'); from.onsuccess = () => { const w = d.transaction('items', 'readwrite'); const id = '11111111-1111-4111-8111-111111111111';
+    w.objectStore('items').put({ id, kind: 'entry', deleted: false, dirty: true, modified: 5, data: { id, kind: 'entry', print: window.OLD_PRINT ?? '', oid: '', qty: 3, finish: 'nonfoil', condition: 'NM', lang: 'en', binder: null, added: 5 } }); w.oncomplete = ok; }; }; }));
+  await o.reload(); await o.getByText('3 cards').first().waitFor(); await o.getByText('3 cards can’t be matched to a printing').waitFor();
+  await btn(o, 'Review').click(); await btn(o, /3 Unknown card/).waitFor(); await o.context().close();
+});
 await step('collection statistics', async () => { await tab(p, 'Stats'); await p.getByRole('heading', { name: 'Set progress' }).waitFor(); await shot(p, '15-stats', true); });
 await step('the scanner explains itself when there is no camera', async () => { await tab(p, 'Scan'); await p.getByText(/No camera found|camera is turned off/).waitFor(); await shot(p, '16-scan-none'); });
 
@@ -177,6 +227,7 @@ let link;
 await step('create an account and upload what was logged before', async () => {
   await p.goto(`http://localhost:${APP}/#/settings`);
   await btn(p, 'Create account').first().click();
+  await p.getByText('This device has 77 cards and 1 deck').waitFor();
   await p.getByLabel('Email').fill('me@example.com'); await p.getByLabel('Password').fill('correct horse');
   await shot(p, '17-account', true);
   await p.locator('form').getByRole('button', { name: 'Create account' }).last().click();
@@ -235,11 +286,20 @@ await step('an expired sign-in renews itself', async () => {
   assert.equal(mock.ctl.refreshes, n + 1, 'exactly one renewal');
 });
 await step('signing out clears the device but not the account', async () => {
-  await btn(p, 'Sign out').click(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
+  assert.ok(await p.evaluate(() => { localStorage.setItem('mtg-archive-scan-tray', JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
+  await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card you haven’t added yet').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
   await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
 });
+await step('a reset link changes only the password', async () => {
+  const s = mock.session('me@example.com');
+  await p.goto(`http://localhost:${APP}/?r=1#access_token=${s.access_token}&refresh_token=${s.refresh_token}&type=recovery`);
+  await p.getByRole('heading', { name: 'Choose a new password' }).waitFor(); await p.getByLabel('New password').fill('battery staple'); await btn(p, 'Save password').click(); await toast(p, 'Password changed');
+  await p.locator('form').getByRole('button', { name: 'Sign in' }).last().waitFor();
+  assert.equal(await p.evaluate(() => localStorage.getItem('mtg-archive-session')), null);
+});
 await step('opens and searches with no connection', async () => {
+  if (safari) { console.log('     skipped: this test browser has no offline support to test with'); return; }
   // The offline helper is switched off on "localhost" so it can't get in the way of development.
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const o = await ctx.newPage(); o.setDefaultTimeout(9000);
@@ -254,5 +314,5 @@ await step('no page is wider than the phone', async () => {
   for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), r); }
 });
 assert.deepEqual(errors, []);
-console.log(`${steps.length} steps passed`);
+console.log(`${steps.length} steps passed in ${safari ? 'WebKit' : 'Chrome'}`);
 await finish(0);

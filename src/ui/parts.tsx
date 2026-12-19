@@ -33,9 +33,9 @@ export function IconButton({ icon, label, onClick, active, badge, disabled }: { 
   );
 }
 
-export function Button({ children, onClick, kind = 'plain', icon, disabled, type = 'button', wide }: { children: ReactNode; onClick?: () => void; kind?: 'main' | 'plain' | 'quiet' | 'danger'; icon?: IconName; disabled?: boolean; type?: 'button' | 'submit'; wide?: boolean }) {
+export function Button({ children, onClick, kind = 'plain', icon, disabled, type = 'button', wide, label }: { children: ReactNode; /** Says more than the visible text, for screen readers. */ label?: string; onClick?: () => void; kind?: 'main' | 'plain' | 'quiet' | 'danger'; icon?: IconName; disabled?: boolean; type?: 'button' | 'submit'; wide?: boolean }) {
   return (
-    <button type={type} className={cx('btn', `btn-${kind}`, wide && 'btn-wide')} onClick={onClick} disabled={disabled}>
+    <button type={type} aria-label={label} className={cx('btn', `btn-${kind}`, wide && 'btn-wide')} onClick={onClick} disabled={disabled}>
       {icon && <Icon name={icon} size={20} />}
       <span>{children}</span>
     </button>
@@ -91,12 +91,12 @@ export function Select<T extends string>({ label, value, options, onChange }: { 
   );
 }
 
-export function Stepper({ value, onChange, min = 0, label }: { value: number; onChange: (n: number) => void; min?: number; label: string }) {
+export function Stepper({ value, onChange, min = 0, max = 99999, label }: { value: number; onChange: (n: number) => void; min?: number; max?: number; label: string }) {
   return (
     <div className="stepper" role="group" aria-label={label}>
       <button type="button" aria-label="One fewer" disabled={value <= min} onClick={() => onChange(value - 1)}><Icon name="minus" size={18} /></button>
       <output aria-live="polite">{value}</output>
-      <button type="button" aria-label="One more" onClick={() => onChange(value + 1)}><Icon name="plus" size={18} /></button>
+      <button type="button" aria-label="One more" disabled={value >= max} onClick={() => onChange(value + 1)}><Icon name="plus" size={18} /></button>
     </div>
   );
 }
@@ -293,18 +293,19 @@ export function usePref<T extends string | boolean>(key: string, initial: T): [T
   return [v, (n) => { setV(n); try { localStorage.setItem(k, JSON.stringify(n)); } catch { /* private mode */ } }];
 }
 
-/** Hand a file to the iOS share sheet, or download it where there is none. */
-export async function giveFile(name: string, text: string, type: string) {
+/** Hand a file to the iOS share sheet, or download it where there is none. @returns false if the user backed out. */
+export async function giveFile(name: string, text: string, type: string): Promise<boolean> {
   const file = new File([text], name, { type });
   if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ files: [file], title: name }); return; }
-    catch (e) { if ((e as Error).name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: name }); return true; }
+    catch (e) { if ((e as Error).name === 'AbortError') return false; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  return true;
 }
 export async function copyText(text: string, done: string) {
   try { await navigator.clipboard.writeText(text); say(done); }

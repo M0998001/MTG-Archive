@@ -6,8 +6,9 @@ import { nameOf } from '../core/query.ts';
 import { plain } from '../core/cards.ts';
 import { analyze, ROLES, suggest, themeName, weakest, type Analysis, type Role } from '../core/suggest.ts';
 import { drawChance } from '../core/stats.ts';
-import { editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
-import { BOARD_NAME, BOARDS, type Board, type Deck } from '../store/types.ts';
+import { addDeckCard, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
+import { lineKey } from '../store/merge.ts';
+import { BOARD_NAME, BOARDS, type Board, type Deck, type DeckCard } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
 import { Bars, Columns, Meter } from '../ui/charts.tsx';
@@ -45,7 +46,7 @@ export function DeckPage({ id }: { id: string }) {
   const missing = () => {
     const need = new Map<string, number>();
     for (const c of deck.cards) if (c.board !== 'maybe') need.set(c.oid, (need.get(c.oid) ?? 0) + c.qty);
-    return [...need].flatMap(([oid, n]) => { const k = n - (data.owned.get(oid) ?? 0); const c = db.card(oid); return k > 0 && c ? [`${k} ${c.name.split(' // ')[0]}`] : []; });
+    return [...need].flatMap(([oid, n]) => { const k = n - (data.owned.get(oid) ?? 0); const c = db.card(oid); return k > 0 ? [`${k} ${c ? c.name.split(' // ')[0] : deck.cards.find((x) => x.oid === oid)?.name ?? 'Unknown card'}`] : []; });
   };
   const file = (deck.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'deck') + '.txt';
   return (
@@ -122,11 +123,11 @@ function QuickAdd({ deck }: { deck: Deck }) {
         <div className="quick-list">
           {found.map((c) => {
             const board = homeFor(deck, c);
-            const have = deck.cards.find((x) => x.oid === c.oid && x.board === board)?.qty ?? 0;
+            const have = deck.cards.filter((x) => x.oid === c.oid && x.board === board).reduce((n, x) => n + x.qty, 0);
             const l = fi >= 0 ? db.legality(c, deck.format) : 'legal';
             return <CardRow key={c.oid} card={c} print={db.defaultPrinting(c)} onClick={() => go(`card/${c.oid}`)}
               sub={<span>{[frontType(c), owned.get(c.oid) ? `own ${owned.get(c.oid)}` : '', l === 'banned' ? 'banned' : l === 'not_legal' ? 'not legal here' : ''].filter(Boolean).join(', ')}</span>}
-              end={<Button icon="plus" onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid: c.oid, board, qty: have + 1 }) })); say(board === 'command' ? `${c.name} is your commander` : `Added ${c.name}`, 'Undo', undo); }}>{have ? `${have} in deck` : 'Add'}</Button>} />;
+              end={<Button icon="plus" label={`Add ${c.name} to ${deck.name}${have ? `, ${have} in deck` : ''}`} onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: addDeckCard(d.cards, { oid: c.oid, name: c.name, board, qty: 1 }) })); say(board === 'command' ? `${c.name} is your commander` : `Added ${c.name}`, 'Undo', undo); }}>{have ? `${have} in deck` : 'Add'}</Button>} />;
           })}
         </div>
       )}
@@ -138,10 +139,10 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
   const db = useDB();
   const { owned } = useData();
   const [layout, setLayout] = usePref<'list' | 'grid'>('deck-layout', 'list');
-  const [open, setOpen] = useState<{ oid: string; board: Board }>();
+  const [open, setOpen] = useState<string>();
   const groups = useMemo(() => groupDeck(resolve(db, deck)), [db, deck]);
-  const lost = deck.cards.filter((c) => !db.card(c.oid)).length;
-  const sel = open && deck.cards.find((c) => c.oid === open.oid && c.board === open.board);
+  const lost = deck.cards.filter((c) => !db.card(c.oid));
+  const sel = deck.cards.find((c) => lineKey(c) === open);
   return (
     <>
       <QuickAdd deck={deck} />
@@ -151,7 +152,11 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
           <IconButton icon={layout === 'list' ? 'grid' : 'list'} label={layout === 'list' ? 'Show pictures' : 'Show as a list'} onClick={() => setLayout(layout === 'list' ? 'grid' : 'list')} />
         </div>
       )}
-      {lost > 0 && <p className="problem">{plural(lost, 'card')} in this deck can’t be found in the current card database.</p>}
+      {lost.length > 0 && (
+        <section className="panel"><h2>Can’t be found</h2><p className="hint">The card database doesn’t have {lost.length === 1 ? 'this card' : 'these cards'}. {lost.length === 1 ? 'It stays' : 'They stay'} in the deck and in exports, but can’t be checked. Remove a card here and add it again by name to repair it.</p>
+          <ul className="format-list">{lost.map((c) => <li key={lineKey(c)}><span>{c.qty} {c.name ?? 'Unknown card'}</span><Button kind="quiet" label={`Remove ${c.name ?? 'unknown card'}`} onClick={() => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { ...c, qty: 0 }) })); say('Removed', 'Undo', undo); }}>Remove</Button></li>)}</ul>
+        </section>
+      )}
       {groups.map((g) => (
         <section key={g.title} className="deck-group">
           <h2>{g.title} <span>{g.n}</span></h2>
@@ -159,32 +164,43 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
             {g.cards.map((d) => {
               const have = owned.get(d.oid) ?? 0;
               return layout === 'grid'
-                ? <CardTile key={d.oid + d.board} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} onClick={() => setOpen(d)} />
-                : <CardRow key={d.oid + d.board} card={d.card} print={printOf(db, d)} onClick={() => setOpen(d)}
+                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} onClick={() => setOpen(lineKey(d))} />
+                : <CardRow key={lineKey(d)} card={d.card} print={printOf(db, d)} onClick={() => setOpen(lineKey(d))}
                     sub={<span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />Owned</> : have ? `Own ${have} of ${d.qty}` : 'Not owned'}</span>}
-                    end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { oid: d.oid, board: d.board, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
+                    end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
             })}
           </div>
         </section>
       ))}
-      {open && sel && <DeckCardSheet deck={deck} oid={open.oid} board={open.board} onClose={() => setOpen(undefined)} />}
+      {sel && db.card(sel.oid) && <DeckCardSheet deck={deck} line={sel} onClose={() => setOpen(undefined)} onMove={setOpen} />}
     </>
   );
 }
 
-function DeckCardSheet({ deck, oid, board, onClose }: { deck: Deck; oid: string; board: Board; onClose: () => void }) {
+function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: DeckCard; onClose: () => void; onMove: (key: string) => void }) {
+  const { oid, board, print } = line;
   const db = useDB();
   const [pick, setPick] = useState(false);
   const card = db.card(oid)!;
-  const line = deck.cards.find((c) => c.oid === oid && c.board === board)!;
-  const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, qty }) }));
+  const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, print, qty }) }));
+  const without = (d: Deck, n: number) => setDeckCard(d.cards, { oid, board, print, qty: line.qty - n });
+  const [split, setSplit] = useState(line.qty);
   const moveTo = (to: Board) => {
-    const undo = editDeck(deck.id, (d) => { const there = d.cards.find((c) => c.oid === oid && c.board === to)?.qty ?? 0; return { ...d, cards: setDeckCard(setDeckCard(d.cards, { oid, board, qty: 0 }), { oid, board: to, qty: there + line.qty, print: line.print }) }; });
+    const undo = editDeck(deck.id, (d) => ({ ...d, cards: addDeckCard(without(d, line.qty), { ...line, board: to }) }));
     say(`Moved to ${BOARD_NAME[to].toLowerCase()}`, 'Undo', undo); onClose();
   };
   return (
     <Sheet title={card.name} onClose={onClose}>
-      {pick ? <PrintPicker card={card} value={printOf(db, { print: line.print, card }).index} onPick={(p) => { editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, qty: line.qty, print: p.id }) })); onClose(); }} /> : (
+      {pick ? (
+        <>
+          {line.qty > 1 && <div className="sheet-lead split"><span>How many to change</span><Stepper label="Copies to change" value={split} min={1} max={line.qty} onChange={setSplit} /></div>}
+          <PrintPicker card={card} value={printOf(db, { print, card }).index} onPick={(p) => {
+            const n = Math.min(split, line.qty);
+            editDeck(deck.id, (d) => ({ ...d, cards: addDeckCard(without(d, n), { oid, board, name: card.name, qty: n, print: p.id }) }));
+            onMove(''); onClose();
+          }} />
+        </>
+      ) : (
         <>
           <div className="sheet-lead split"><span>Copies in {BOARD_NAME[board].toLowerCase()}</span><Stepper label="Copies" value={line.qty} min={1} onChange={set} /></div>
           <MenuItem icon="search" onClick={() => go(`card/${oid}${line.print ? `?p=${line.print}` : ''}`)}>View card</MenuItem>
@@ -213,7 +229,7 @@ function SuggestTab({ deck }: { deck: Deck }) {
   if (!deck.cards.length) return <Empty title="Suggestions start with a card">{rule.command ? 'Add your commander first. Its colors and abilities decide what fits.' : 'Add a few cards first, so there is something to build on.'}</Empty>;
   const short = a.roles.filter((r) => r.want && r.have < r.want);
   const add = (oid: string, name: string, qty = 1) => {
-    const undo = editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board: 'main', qty: (d.cards.find((c) => c.oid === oid && c.board === 'main')?.qty ?? 0) + qty }) }));
+    const undo = editDeck(deck.id, (d) => ({ ...d, cards: addDeckCard(d.cards, { oid, name, board: 'main', qty }) }));
     say(`Added ${qty > 1 ? `${qty} ` : ''}${name}`, 'Undo', undo);
   };
   return (
@@ -230,8 +246,8 @@ function SuggestTab({ deck }: { deck: Deck }) {
         </ul>
         <p className="hint">{short.length ? 'Targets are common starting points, not rules. Tap one to see only cards that help with it.' : 'The basics are covered. Tap one to see more of that kind.'}</p>
         {a.basics.length > 0 && a.size + a.landsShort <= rule.size + 5 && (
-          <div className="basics"><span>Lands for your costs: {a.basics.map((b) => `${b.qty} ${b.name}`).join(', ')}</span>
-            <Button onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: a.basics.reduce((cards, b) => { const c = db.byName(b.name); return c ? setDeckCard(cards, { oid: c.oid, board: 'main', qty: (cards.find((x) => x.oid === c.oid && x.board === 'main')?.qty ?? 0) + b.qty }) : cards; }, d.cards) })); say(`Added ${plural(a.landsShort, 'basic land')}`, 'Undo', undo); }}>Add them</Button></div>
+          <div className="basics"><span>Lands for your costs: {a.basics.map((b) => `${b.qty} ${b.name}`).join(', ')}{from === 'owned' && <small> You’ve logged {a.basics.map((b) => `${data.owned.get(db.byName(b.name)?.oid ?? '') ?? 0} ${b.name}`).join(', ')}.</small>}</span>
+            <Button onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: a.basics.reduce((cards, b) => { const c = db.byName(b.name); return c ? addDeckCard(cards, { oid: c.oid, name: c.name, board: 'main', qty: b.qty }) : cards; }, d.cards) })); say(`Added ${plural(a.landsShort, 'basic land')}`, 'Undo', undo); }}>Add them</Button></div>
         )}
       </section>
       {(a.themes.length > 0 || a.tribe) && (
@@ -244,7 +260,7 @@ function SuggestTab({ deck }: { deck: Deck }) {
       )}
       {cuts.length > 0 && (
         <section><h2>Cards to cut</h2><p className="hint">The deck is {plural(over, 'card')} over. These do the least for its plan.</p>
-          {cuts.map(({ card, reason }) => <CardRow key={card.oid} card={card} print={db.defaultPrinting(card)} onClick={() => go(`card/${card.oid}`)} sub={<span>{reason}</span>} end={<Button icon="minus" onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid: card.oid, board: 'main', qty: 0 }) })); say(`Removed ${card.name}`, 'Undo', undo); }}>Cut</Button>} />)}
+          {cuts.map(({ card, reason }) => <CardRow key={card.oid} card={card} print={db.defaultPrinting(card)} onClick={() => go(`card/${card.oid}`)} sub={<span>{reason}</span>} end={<Button icon="minus" label={`Cut ${card.name}`} onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: d.cards.filter((c) => c.oid !== card.oid || c.board !== 'main') })); say(`Removed ${card.name}`, 'Undo', undo); }}>Cut</Button>} />)}
         </section>
       )}
       <section>
@@ -252,7 +268,7 @@ function SuggestTab({ deck }: { deck: Deck }) {
         {list.map((s) => (
           <CardRow key={s.card.oid} card={s.card} print={db.defaultPrinting(s.card)} onClick={() => go(`card/${s.card.oid}`)}
             sub={<><span>{s.reasons.slice(0, 2).join('. ')}</span>{from === 'all' && s.owned > 0 && <span className="ok"><Icon name="check" size={14} />You own {s.owned}</span>}</>}
-            end={<Button icon="plus" onClick={() => add(s.card.oid, s.card.name)}>Add</Button>} />
+            end={<Button icon="plus" label={`Add ${s.card.name} to ${deck.name}`} onClick={() => add(s.card.oid, s.card.name)}>Add</Button>} />
         ))}
         {!list.length && <Empty title={from === 'owned' ? 'Nothing you own fits here' : 'Nothing more to suggest'} action={from === 'owned' ? <Button onClick={() => setFrom('all')}>Look at all legal cards</Button> : undefined}>{from === 'owned' ? `No other cards in your collection are legal in ${formatName(deck.format)}, in these colors${focus ? ' and of this kind' : ''}.` : 'Try another need or theme above.'}</Empty>}
       </section>
@@ -317,7 +333,7 @@ export function DeckLegality({ deck }: { deck: Pick<Deck, 'cards' | 'format'> })
       <section><h2>In other formats</h2><p className="hint">“Every card allowed” means no card is banned or left out, but the deck would need a different size or makeup.</p>
         <ul className="format-list">{all.map((f) => (
           <li key={f.format}><span>{formatName(f.format)}</span>
-            <span className={f.legal ? 'ok' : f.cardsNotAllowed.length ? 'muted' : ''}>{f.legal ? <><Icon name="check" size={16} />Legal as built</> : f.cardsNotAllowed.length ? (f.cardsNotAllowed.length <= 2 ? `Not allowed: ${f.cardsNotAllowed.join(', ')}` : `${f.cardsNotAllowed.length} cards not allowed`) : 'Every card allowed'}</span></li>
+            <span className={f.legal ? 'ok' : f.cardsNotAllowed.length ? 'muted' : ''}>{f.unknown ? 'Can’t be checked' : f.legal ? <><Icon name="check" size={16} />Legal as built</> : f.cardsNotAllowed.length ? (f.cardsNotAllowed.length <= 2 ? `Not allowed: ${f.cardsNotAllowed.join(', ')}` : `${f.cardsNotAllowed.length} cards not allowed`) : 'Every card allowed'}</span></li>
         ))}</ul>
       </section>
     </>

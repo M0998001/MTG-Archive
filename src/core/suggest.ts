@@ -1,6 +1,6 @@
 // Deck analysis and card suggestions.
 import { CARD, COLOR_BIT, COLORS, colorsOf, frontType, isExtra, subtypes, type Card, type CardDB } from './cards.ts';
-import { copyLimit, deckIdentity, resolve, RULES, ruleFor, type Resolved } from './formats.ts';
+import { allowedInDeck, copyLimit, deckIdentity, resolve, RULES, ruleFor, type Resolved } from './formats.ts';
 import { bitCount, manaSymbols, textOf } from './query.ts';
 import type { Deck } from '../store/types.ts';
 
@@ -111,7 +111,7 @@ function themeBase(db: CardDB): Map<string, number> {
 }
 
 export function deckColors(list: Resolved[], format: string): number {
-  if (ruleFor(format).command && list.some((d) => d.board === 'command')) return deckIdentity(list);
+  if (ruleFor(format).command && list.some((d) => d.board === 'command')) return deckIdentity(list, format);
   return list.filter((d) => d.board !== 'maybe').reduce((m, d) => m | d.card.identity, 0);
 }
 
@@ -221,8 +221,8 @@ export interface SuggestOptions {
 export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Analysis, opts: SuggestOptions): Suggestion[] {
   const format = deck.format;
   const rule = ruleFor(format);
-  const inDeck = new Set(deck.cards.filter((d) => d.board !== 'maybe').map((d) => d.oid));
-  const fi = RULES[format] ? db.formats.indexOf(format) : -1;
+  const inDeck = new Map<string, number>();
+  for (const d of deck.cards) if (d.board !== 'maybe') inDeck.set(d.oid, (inDeck.get(d.oid) ?? 0) + d.qty);
   const needs = new Map(a.roles.map((r) => [r.role, r.want ? Math.max(0, r.want - r.have) / r.want : 0]));
   const themeW = new Map(a.themes.map((t) => [t.id, Math.min(3, t.weight / 2)]));
   const bigRank = 30000;
@@ -233,12 +233,15 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     : db.cards;
 
   for (const card of pool) {
-    if (isExtra(card) || card.flags & CARD.funny || inDeck.has(card.oid)) continue;
+    if (isExtra(card) || card.flags & CARD.funny ) continue;
     if (card.identity & ~a.identity) continue;
-    if (fi >= 0 && card.legal[fi] !== 'l' && card.legal[fi] !== 'r') continue;
+    if (!allowedInDeck(db, card, format)) continue;
     if (copyLimit(card, rule) === Infinity && /Basic/.test(card.type)) continue;
     const owned = opts.owned.get(card.oid) ?? 0;
-    if (opts.ownedOnly && !owned) continue;
+    // Another copy of something already in the deck is worth suggesting, up to the limit and what the user has.
+    const using = inDeck.get(card.oid) ?? 0;
+    const limit = copyLimit(card, rule, !!RULES[format] && db.legality(card, format) === 'restricted');
+    if (using >= limit || (opts.ownedOnly && owned <= using)) continue;
 
     const roles = rolesOf(db, card);
     if (opts.role && !roles.includes(opts.role)) continue;
@@ -247,6 +250,11 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
 
     const reasons: string[] = [];
     let s = 0;
+    if (using) {
+      s += 0.6;
+      const more = Math.min(limit - using, opts.ownedOnly ? owned - using : limit - using);
+      reasons.push(`${using} in the deck, room for ${more}${owned > using ? ` more. You have ${owned - using} to spare` : ' more'}`);
+    }
     const isLand = roles[0] === 'land';
     if (isLand) {
       const makes = bitCount(card.produces & a.identity);
@@ -283,7 +291,7 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     // How widely a card is played in Commander. It says less about other formats, so it counts for less there.
     const rank = card.rank ?? bigRank;
     const fame = Math.max(0, 1 - Math.log10(rank + 25) / Math.log10(bigRank));
-    s += (rule.command ? 5.5 : 3) * fame;
+    s += (rule.command ? 5.5 : 1.5) * fame;
     if (!reasons.length && rank <= 600) reasons.push('Widely played in these colors');
     // Cards much pricier than the rest of the deck are harder to use, above all in fast 60-card formats.
     if (!isLand && a.averageMv) s -= Math.max(0, card.mv - a.averageMv - (rule.command ? 2 : 0.5)) * (rule.command ? 0.3 : 0.9);

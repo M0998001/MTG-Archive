@@ -3,7 +3,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { FINISH_BIT, FINISHES, frontType, type Card, type Finish, type Printing } from '../core/cards.ts';
 import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
-import { addEntries, getData, newId, save, setDeckCard, updateEntries, useData, editDeck } from '../store/store.ts';
+import { printOf, refOf } from '../core/resolve.ts';
+import { addDeckCard, addEntries, getData, newId, save, updateEntries, useData, editDeck } from '../store/store.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Board, type Condition, type Entry } from '../store/types.ts';
 import { canBeCommander, ruleFor, formatName } from '../core/formats.ts';
 import { BINDER_COLORS, NO_BINDER, useDB } from './app-context.ts';
@@ -102,7 +103,7 @@ export function AddSheet({ print: first, onClose, binder = null }: { print: Prin
     binder: binder ?? (getData().binders.some((b) => b.id === lastBinder) ? lastBinder : null),
   }));
   const add = () => {
-    const undo = addEntries([{ print: print.id, oid: print.card.oid, qty, ...d, ...(note.trim() ? { note: note.trim() } : {}) }]);
+    const undo = addEntries([{ ...refOf(print), qty, ...d, ...(note.trim() ? { note: note.trim() } : {}) }]);
     setLastBinder(d.binder ?? '');
     say(`Added ${qty} ${print.card.name.split(' // ')[0]}`, 'Undo', undo);
     onClose();
@@ -119,20 +120,21 @@ export function AddSheet({ print: first, onClose, binder = null }: { print: Prin
 
 export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   const db = useDB();
-  const [print, setPrint] = useState(() => db.printById(entry.print));
+  const [print, setPrint] = useState(() => printOf(db, entry));
+  const known = print?.card ?? db.card(entry.oid);
   const [qty, setQty] = useState(entry.qty);
   const [note, setNote] = useState(entry.note ?? '');
   const [d, setD] = useState<CopyDetails>({ finish: entry.finish, condition: entry.condition, lang: entry.lang, binder: entry.binder });
   const commit = (n: number) => {
     const { note: _old, ...rest } = entry;
-    const undo = updateEntries([{ ...rest, ...d, qty: n, print: print?.id ?? entry.print, ...(note.trim() ? { note: note.trim() } : {}) }]);
+    const undo = updateEntries([{ ...rest, ...d, qty: n, ...(print ? refOf(print) : {}), ...(note.trim() ? { note: note.trim() } : {}) }]);
     say(n ? 'Saved' : 'Removed from your collection', 'Undo', undo);
     onClose();
   };
   return (
     <Sheet title="Edit copies" onClose={onClose} footer={<><Button kind="danger" icon="trash" onClick={() => commit(0)}>Remove</Button><Button kind="main" wide onClick={() => commit(qty)}>Save</Button></>}>
-      <div className="sheet-lead split"><span><b>{print?.card.name ?? 'Unknown card'}</b>{print && <PrintLine print={print} />}</span><Stepper label="Copies" value={qty} min={1} onChange={setQty} /></div>
-      {print && print.card.prints.length > 1 && <PrintPicker card={print.card} value={print.index} onPick={(p) => { setPrint(p); setD({ ...d, finish: realFinish(p, d.finish) }); }} />}
+      <div className="sheet-lead split"><span><b>{known?.name ?? entry.name ?? 'Unknown card'}</b>{print ? <PrintLine print={print} /> : <span className="check-me">{known ? 'Choose which printing this is' : 'This card isn’t in the database any more'}</span>}</span><Stepper label="Copies" value={qty} min={1} onChange={setQty} /></div>
+      {known && (!print || known.prints.length > 1) && <PrintPicker card={known} value={print?.index} onPick={(p) => { setPrint(p); setD({ ...d, finish: realFinish(p, d.finish) }); }} />}
       <CopyFields value={d} onChange={setD} print={print} />
       <Field label="Note">{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
     </Sheet>
@@ -152,7 +154,7 @@ export function AddToDeckSheet({ print, onClose, onNew }: { print: Printing; onC
         const have = d.cards.filter((c) => c.oid === card.oid).reduce((n, c) => n + c.qty, 0);
         return (
           <MenuItem key={d.id} icon="decks" detail={`${formatName(d.format)}${have ? `, has ${have}` : ''}`} onClick={() => {
-            const undo = editDeck(d.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { oid: card.oid, board, qty: (x.cards.find((c) => c.oid === card.oid && c.board === board)?.qty ?? 0) + qty, print: print.id }) }));
+            const undo = editDeck(d.id, (x) => ({ ...x, cards: addDeckCard(x.cards, { oid: card.oid, name: card.name, board, qty, print: print.id }) }));
             say(`Added to ${d.name}`, 'Undo', undo);
             onClose();
           }}>{d.name}</MenuItem>

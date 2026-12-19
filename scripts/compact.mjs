@@ -14,7 +14,7 @@ const LEGAL = { not_legal: 'n', legal: 'l', banned: 'b', restricted: 'r' };
 const LEGAL_RANK = { n: 0, l: 1, r: 2, b: 3 };
 
 // Flags on a card
-export const CARD = { reserved: 1, gameChanger: 2, extra: 4, funny: 8 };
+export const CARD = { reserved: 1, gameChanger: 2, extra: 4, funny: 8, uncommon: 16 };
 // Flags on a printing
 export const PRINT = {
   promo: 1, fullArt: 2, borderless: 4, showcase: 8, extended: 16, oversized: 32,
@@ -63,6 +63,7 @@ export class Compactor {
     this.keywords = [];
     this.keywordIndex = new Map();
     this.skippedDigital = 0;
+    this.uncommon = new Set();
   }
 
   keyword(name) {
@@ -76,10 +77,11 @@ export class Compactor {
 
   add(c) {
     if (c.object && c.object !== 'card') return;
-    if (!isPaper(c)) { this.skippedDigital++; return; }
-
     const faces = c.card_faces ?? [];
     const oid = c.oracle_id ?? faces[0]?.oracle_id;
+    // Pauper Commander allows any creature ever printed at uncommon, on paper or Magic Online, so note it before dropping digital cards.
+    if (oid && c.rarity === 'uncommon' && (isPaper(c) || c.games?.includes('mtgo'))) this.uncommon.add(oid);
+    if (!isPaper(c)) { this.skippedDigital++; return; }
     if (!oid) return;
 
     const legal = FORMATS.map((f) => LEGAL[c.legalities?.[f]] ?? 'n');
@@ -244,6 +246,7 @@ export class Compactor {
     const cards = oracles.map((o, i) => {
       const r = { ...o.rec, g: o.legal.join(''), D: best.get(i).i };
       if (/^n+$/.test(r.g)) delete r.g;
+      if (this.uncommon.has(r.i)) r.x = (r.x ?? 0) | CARD.uncommon;
       if (o.rank != null) r.r = o.rank;
       const t = tags.cards.get(r.i);
       if (t) r.T = t;

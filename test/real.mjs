@@ -2,6 +2,7 @@
 // Run after "npm run cards" and "npm run build":
 //   node test/real.mjs [--cards 120]                     reads photos made from random real cards
 //   node test/real.mjs --make-video f.mjpeg --card 2xm/129   films one card
+//       --play swap: taken away and an identical copy put down. --play shake: one card, blurred and jostled.
 //   node test/real.mjs --video f.mjpeg                   points the Scan screen's camera at that film
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -32,12 +33,18 @@ try {
     });
     const row = await p.locator('.tray .row').first().innerText();
     console.log(`Camera scan took ${Date.now() - t} ms from opening the screen: ${row.replace(/\s+/g, ' ')}`);
-    await p.waitForTimeout(4000);
-    assert.equal(await p.locator('.tray .row').count(), 1, 'one card held still is counted once');
-    assert.equal(await p.locator('.tray .stepper output').first().innerText(), '1');
-    const [name, set] = (await import('node:fs')).readFileSync(`${video}.txt`, 'utf8').split('|');
+    const [name, set, play] = (await import('node:fs')).readFileSync(`${video}.txt`, 'utf8').split('|');
     assert.ok(row.includes(name), `expected ${name}`);
     assert.ok(row.includes(set) || row.includes('Check the set'), `expected ${set}, or a warning to check it`);
+    const count = () => p.locator('.tray .stepper output').first().innerText().then(Number);
+    if (play === 'swap') {
+      await p.waitForFunction(() => Number(document.querySelector('.tray .stepper output')?.textContent) >= 2, null, { timeout: 40000 });
+      console.log('An identical second copy was counted');
+    } else {
+      await p.waitForTimeout(play === 'shake' ? 24000 : 4000);
+      assert.equal(await count(), 1, 'one card is counted once');
+    }
+    assert.equal(await p.locator('.tray .row').count(), 1);
     await finish(0);
   }
 
@@ -45,24 +52,29 @@ try {
   if (film) {
     const [set, number] = arg('--card', '2xm/129').split('/');
     // Chrome's stand-in camera is a wide 1920 by 1080 picture. The card sits where the on-screen frame falls in it, trembling a little.
-    const frames = await p.evaluate(async ([set, number]) => {
+    const play = arg('--play', 'still');
+    const frames = await p.evaluate(async ([set, number, play]) => {
       const T = await import('/real-test.js');
       const { db } = await T.loadCards(() => {});
       const print = /^\d/.test(number) ? db.printBySetNumber(set, number) : db.byName(number).prints.map((i) => db.printing(i)).find((x) => x.set.code === set);
       const bmp = await createImageBitmap(await (await fetch(T.imageUrl(print, 'large'))).blob());
       const c = document.createElement('canvas'); c.width = 1920; c.height = 1080;
       const g = c.getContext('2d'); const out = [`${print.card.name}|${print.set.name}`];
-      for (let k = 0; k < 24; k++) {
+      const N = play === 'still' ? 24 : 300;
+      for (let k = 0; k < N; k++) {
         g.filter = 'none'; g.fillStyle = '#5b4a3a'; g.fillRect(0, 0, 1920, 1080);
-        g.filter = 'blur(0.7px) brightness(0.9)'; g.setTransform(1, 0, 0, 1, 960 + 3 * Math.sin(k), 500 + 3 * Math.cos(k)); g.rotate(0.012);
+        // The film loops, so each kind of motion sits in the middle of it.
+        const mid = k > 120 && k < 220;
+        if (play === 'swap' && mid) { const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.6)); out.push(btoa(Array.from(new Uint8Array(await b.arrayBuffer()), (x) => String.fromCharCode(x)).join(''))); continue; }
+        g.filter = play === 'shake' && mid ? 'blur(9px) brightness(0.9)' : 'blur(0.7px) brightness(0.9)'; g.setTransform(1, 0, 0, 1, 960 + 3 * Math.sin(k), 500 + 3 * Math.cos(k)); g.rotate(0.012);
         const w = 668, h = (w * 88) / 63; g.drawImage(bmp, -w / 2, -h / 2, w, h); g.resetTransform();
         const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
         out.push(btoa(Array.from(new Uint8Array(await b.arrayBuffer()), (x) => String.fromCharCode(x)).join('')));
       }
       return out;
-    }, [set, number]);
+    }, [set, number, play]);
     (await import('node:fs')).writeFileSync(film, Buffer.concat(frames.slice(1).map((f) => Buffer.from(f, 'base64'))));
-    (await import('node:fs')).writeFileSync(`${film}.txt`, frames[0]);
+    (await import('node:fs')).writeFileSync(`${film}.txt`, `${frames[0]}|${play}`);
     console.log(`Filmed ${frames[0]}`);
     await finish(0);
   }
@@ -99,7 +111,7 @@ try {
     }
     const res = {}; const misses = []; let ms = 0, n = 0;
     for (const [era, share] of [['modern', 0.5], ['middle', 0.25], ['old', 0.25]]) {
-      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, print: 0, printSureWrong: 0 });
+      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, exact: 0, sameArt: 0, printSureWrong: 0, flagged: 0 });
       for (let k = 0; k < COUNT * share; k++) {
         const x = pools[era][Math.floor(rnd() * pools[era].length)];
         const blob = await (await fetch(T.imageUrl(x, 'large'))).blob();
@@ -117,8 +129,9 @@ try {
         const right = typeof got !== 'string' && got.print.card === x.card;
         if (right) r.name++;
         if (typeof got !== 'string' && got.sure) { if (right) r.sureRight++; else r.sureWrong++; }
-        if (right && (got.print.id === x.id || (got.print.art === x.art && (x.number.startsWith(got.print.set.code.toUpperCase() + '-') || x.set.code === 'p' + got.print.set.code)))) r.print++; else if (right && got.printSure) r.printSureWrong++;
-        if (!right || (got.print.id !== x.id && got.print.art !== x.art)) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
+        // Exact: this very printing. Same art: a reprint that looks identical apart from a stamp or a tiny symbol.
+        if (right) { if (got.print.id === x.id) r.exact++; else if (got.print.art === x.art) r.sameArt++; else if (got.printSure) r.printSureWrong++; if (!got.printSure) r.flagged++; }
+        if (!right || got.print.id !== x.id) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
         await new Promise((z) => setTimeout(z, 30));
       }
     }
@@ -131,6 +144,10 @@ try {
     assert.ok(r.printSureWrong <= r.n * 0.05, `${era}: too many wrong printings without a warning`);
     assert.ok(r.name / r.n >= { modern: 0.85, middle: 0.8, old: 0.7 }[era], `${era}: too many unread names`);
   }
+  // Suggestions are partly taste, but a plain burn deck and an Elf deck should be offered obvious company.
+  const among = (deck, names) => names.filter((n) => out.suggestions[deck].top.includes(n)).length;
+  assert.ok(among('Lathril, Blade of the Elves', ['Priest of Titania', 'Imperious Perfect', 'Leaf-Crowned Visionary', 'Elvish Warmaster', 'Marwyn, the Nurturer', 'Elvish Champion', 'Canopy Tactician', 'Timberwatch Elf']) >= 2, 'Elf suggestions');
+  assert.ok(among('Modern burn', ['Rift Bolt', 'Skewer the Critics', 'Searing Blaze', 'Goblin Guide', 'Eidolon of the Great Revel', 'Skullcrack', 'Light Up the Stage', 'Burst Lightning', 'Play with Fire', 'Roiling Vortex', 'Shard Volley', 'Searing Blood', 'Fireblast', 'Bonecrusher Giant // Stomp', 'Kumano Faces Kakkazan // Etching of Kumano', 'Soul-Scar Mage', 'Lightning Strike', 'Searing Spear', 'Incinerate', 'Wizard\'s Lightning']) >= 3, 'burn suggestions');
   assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);
   assert.deepEqual(errors, []);
   await finish(0);
