@@ -18,9 +18,12 @@ import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconBu
 import { go } from '../ui/router.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { FORMAT_OPTIONS } from './Decks.tsx';
+import { PowerTab } from './Power.tsx';
 
 const printOf = (db: CardDB, d: { print?: string; card: Card }) => (d.print && db.printById(d.print)) || db.defaultPrinting(d.card);
-type Tab = 'cards' | 'suggest' | 'stats' | 'legal';
+type Tab = 'cards' | 'suggest' | 'power' | 'stats' | 'legal';
+/** Brackets and the practice games are about 100-card decks with a commander. */
+const rated = (format: string) => { const r = ruleFor(format); return r.command === 'commander' && r.size === 100; };
 
 export function groupDeck(list: Resolved[]): { title: string; n: number; cards: Resolved[] }[] {
   const sort = (l: Resolved[]) => l.sort((a, b) => a.card.mv - b.card.mv || a.card.index - b.card.index);
@@ -51,11 +54,12 @@ export function DeckPage({ id }: { id: string }) {
   return (
     <>
       <Header title={deck.name} backTo="decks" sub={`${formatName(deck.format)}, ${check.count}${rule.exact ? ` of ${rule.size}` : ''} cards${check.side ? `, ${check.side} in sideboard` : ''}`} actions={<IconButton icon="more" label="Deck options" onClick={() => setSheet('menu')} />}>
-        <Segmented label="Deck view" value={tab} onChange={setTab} options={[['cards', 'Cards'], ['suggest', 'Suggest'], ['stats', 'Stats'], ['legal', check.legal ? 'Legal' : `Legal (${check.issues.length})`]]} />
+        <Segmented label="Deck view" value={tab} onChange={setTab} options={[['cards', 'Cards'], ['suggest', 'Suggest'], ...(rated(deck.format) ? [['power', 'Power'] as const] : []), ['stats', 'Stats'], ['legal', check.legal ? 'Legal' : `Legal (${check.issues.length})`]]} />
       </Header>
       <main>
         {tab === 'cards' && <CardsTab deck={deck} onLegal={() => setTab('legal')} issues={check.issues.length} />}
         {tab === 'suggest' && <SuggestTab deck={deck} />}
+        {tab === 'power' && rated(deck.format) && <PowerTab deck={deck} />}
         {tab === 'stats' && <StatsTab deck={deck} />}
         {tab === 'legal' && <LegalTab deck={deck} />}
       </main>

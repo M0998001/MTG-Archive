@@ -74,7 +74,7 @@ async function prices(tcg, printsFile) {
     if (newest && newest !== taken) { found = await download(get, console.log); taken = newest; } else console.log(`Prices from ${taken} are still the newest.`);
   } catch (e) { console.warn(`New prices couldn't be fetched (${e.message}).`); }
   if (!found) return undefined;
-  const { data, priced } = pack(tcg, found, before, taken, printsFile);
+  const { data, priced } = pack(tcg, found, before, taken, printsFile, old?.from);
   if (priced < 60000) { console.warn(`Only ${priced} prices were found, so they were left out.`); return undefined; }
   console.log(`${priced} prices from ${taken}`);
   return { ...(await write('prices', data)), taken };
@@ -131,7 +131,7 @@ const files = { cards: await write('cards', cards), prints: await write('prints'
 const meta = { schema: 1, updated, counts, files, tcg: await write('tcg', tcg) };
 if (combos.rows.length) meta.combos = { ...(await write('combos', combos.finish(updated))), count: combos.rows.length };
 else if (live?.meta.combos) { await writeFile(pathOf(live.meta.combos.file), await live.file(live.meta.combos)); meta.combos = live.meta.combos; }
-if (args.sample) { const p = JSON.parse(await readFile(args.sample, 'utf8')).prices; if (p) meta.prices = { ...(await write('prices', pack(tcg, new Map(Object.entries(p.found)), new Map(Object.entries(p.before ?? {})), p.taken, files.prints.file).data)), taken: p.taken }; }
+if (args.sample) { const p = JSON.parse(await readFile(args.sample, 'utf8')).prices; if (p) meta.prices = { ...(await write('prices', pack(tcg, new Map(Object.entries(p.found)), new Map(Object.entries(p.before ?? {})), p.taken, files.prints.file, p.from).data)), taken: p.taken }; }
 else if (!args['no-prices']) meta.prices = await prices(tcg, files.prints.file);
 await writeFile(pathOf('meta.json'), JSON.stringify(meta));
 console.log(JSON.stringify({ counts, files, combos: meta.combos, prices: meta.prices }, null, 2));

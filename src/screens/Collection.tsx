@@ -82,6 +82,9 @@ export function Collection() {
               {!data.goals.length && <p className="hint">Pick a set or paste a list, and see what you have and what’s left to find.</p>}
               <div className="after-list"><Button icon="star" onClick={() => setSheet('goal')}>New goal</Button></div>
             </section>
+            <section>
+              <button type="button" className="loose" onClick={() => go('value')}><span>Value</span><span>What your cards sell for<Icon name="chevron" size={18} /></span></button>
+            </section>
           </>
         ) : <EntryBrowser id="collection" entries={data.entries} empty={welcome} env={env} binder={undefined} />}
       </main>

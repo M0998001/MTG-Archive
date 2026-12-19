@@ -79,6 +79,27 @@ try {
     await finish(0);
   }
 
+  // Decks of known strength, with the real combo list, and today's prices.
+  const rated = await p.evaluate(async (decks) => {
+    const T = await import('/real-test.js'), { db, meta } = await T.loadCards(() => {});
+    const combos = await T.loadExtra('combos', meta), prices = await T.loadExtra('prices', meta), book = new T.ComboDB(combos.data, db), out = {};
+    for (const [name, d] of Object.entries(decks)) {
+      const cards = [...d.lead.map((n) => [n, 'command']), ...d.main.map((n) => [n, 'main'])].flatMap(([n, board]) => { const c = db.byName(n); return c ? [{ oid: c.oid, qty: 1, board }] : []; });
+      const id = d.lead.reduce((m, n) => m | (db.byName(n)?.identity ?? 0), 0), basics = [['Plains', 1], ['Island', 2], ['Swamp', 4], ['Mountain', 8], ['Forest', 16]].filter(([, b]) => id & b), left = 100 - cards.length;
+      basics.forEach(([n], i) => { const qty = Math.floor(left / basics.length) + (i < left % basics.length ? 1 : 0); if (qty > 0) cards.push({ oid: db.byName(n).oid, qty, board: 'main' }); });
+      const t = performance.now(), x = T.powerOf(db, { format: 'commander', cards }, book);
+      out[name] = { score: x.score, like: x.like, floor: x.floor.bracket, turn: x.plays.turn, combos: x.combos.length, why: x.floor.rules.map((r) => r.text), ms: Math.round(performance.now() - t) };
+    }
+    const flagged = db.cards.filter((c) => c.flags & 2).map((c) => c.name.split(' // ')[0]);
+    const P = prices.data && new T.Prices(prices.data), of = (s, n, f) => P?.of(db.printBySetNumber(s, n), f).market;
+    return { out, combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
+  }, JSON.parse((await import('node:fs')).readFileSync('test/decks/strong.json', 'utf8')));
+  for (const [n, x] of Object.entries(rated.out)) console.log(`POWER ${n}: ${JSON.stringify(x)}`);
+  console.log(`POWER ${rated.combos} combos. Game Changers without a group: ${rated.unlisted.join(', ') || 'none'}. No longer listed: ${rated.gone.join(', ') || 'none'}`);
+  console.log(`PRICES ${JSON.stringify(rated.prices ?? 'none')}`);
+  { const [a, b, c, d] = Object.values(rated.out); assert.ok(a.score >= 8.5 && b.score >= 9 && a.floor === 5 && b.floor === 5, 'tournament decks'); assert.ok(c.score >= 5.5 && c.score <= 8, 'a tuned deck'); assert.ok(d.score <= 4 && d.floor === 1, 'a weak deck'); assert.ok(rated.combos > 5000); }
+  if (rated.prices) assert.ok(rated.prices.count[0] > 60000 && rated.prices.bolt > 20 && rated.prices.foil > rated.prices.bolt, 'prices look like prices');
+
   // Search with every real card and a collection of 10,000 stacks.
   const found = await p.evaluate(async () => {
     const T = await import('/real-test.js'), { db } = await T.loadCards(() => {});

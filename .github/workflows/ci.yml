@@ -13,6 +13,10 @@ on:
         description: Whether scanner accuracy can hold back publishing
         type: boolean
         default: true
+      prices:
+        description: Only fetch new prices, and keep the published card list
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -48,15 +52,18 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci --no-audit --no-fund
-      - run: npm run cards
+      - run: npm run cards -- --live "$LIVE" ${{ inputs.prices == true && '--prices-only' || '' }}
+        env: { LIVE: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data" }
       - run: npm run build
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
       - name: Read photos of 120 real cards
+        if: ${{ inputs.prices != true }}
         continue-on-error: ${{ inputs.publish == true && inputs.scanner == false }}
         run: node test/real.mjs
       - name: Scan real cards with the camera
+        if: ${{ inputs.prices != true }}
         continue-on-error: ${{ inputs.publish == true && inputs.scanner == false }}
         run: |
           scan() { node test/real.mjs --make-video /tmp/card.mjpeg --card "$1" --play "$2" && node test/real.mjs --video /tmp/card.mjpeg; }

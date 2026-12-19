@@ -2,6 +2,8 @@
 import type { Finish } from '../core/cards.ts';
 
 export interface Scanned { key: string; print: string; qty: number; finish: Finish; sure: boolean; /** The user chose the printing themselves. */ picked?: boolean; name?: string;
+  /** Where it goes. A stack scanned before binders were kept with each card goes wherever new scans go. */
+  binder?: string | null;
   /** The one set it was matched against, if the user chose one. Look-alikes from other sets don't count then. */
   only?: string }
 /** Unfinished scans belong to the account in use, or to this device if there is none. */
@@ -47,8 +49,18 @@ export const needsLook = (s: Scanned, twins: number) => !s.picked && (!s.sure ||
 /** Put a newly read card on top. The same card again raises its count, and a doubtful reading is never hidden by a confident one. */
 export function addScan(tray: Scanned[], s: Omit<Scanned, 'key' | 'qty'>, key: string): Scanned[] {
   const [top, ...rest] = tray;
-  if (top && top.print === s.print && top.finish === s.finish && top.only === s.only) return [{ ...top, qty: top.qty + 1, sure: top.sure && s.sure }, ...rest];
+  if (top && top.print === s.print && top.finish === s.finish && top.only === s.only && top.binder === s.binder) return [{ ...top, qty: top.qty + 1, sure: top.sure && s.sure }, ...rest];
   return [{ ...s, key, qty: 1 }, ...tray];
+}
+/** Divide one scanned stack between binders. Asking for more copies than were scanned adds them. */
+export function splitScan(tray: Scanned[], key: string, parts: { binder: string | null; qty: number }[], newKey: () => string): Scanned[] {
+  const real = parts.filter((p) => p.qty > 0);
+  return tray.flatMap((s) => (s.key !== key ? [s] : real.map((p, i) => ({ ...s, key: i ? newKey() : s.key, binder: p.binder, qty: p.qty }))));
+}
+/** Send several scans to a binder, or a copy of each to every one of several binders. */
+export function sendScans(tray: Scanned[], keys: Set<string>, binders: (string | null)[], newKey: () => string): Scanned[] {
+  if (!binders.length) return tray;
+  return tray.flatMap((s) => (!keys.has(s.key) ? [s] : binders.map((binder, i) => ({ ...s, key: i ? newKey() : s.key, binder }))));
 }
 /** Take out the scans that were added to the collection, leaving any read since. */
 export function takeScans(tray: Scanned[], taken: Scanned[]): Scanned[] {

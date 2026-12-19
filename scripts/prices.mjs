@@ -35,9 +35,10 @@ export function unpack(old, oldTcg) {
  * @param found market price and cheapest listing by product
  * @param before the same from last time, with the day each market price last moved
  */
-export function pack(tcg, found, before, taken, prints) {
+export function pack(tcg, found, before, taken, prints, from = day(taken)) {
   const today = day(taken), empty = () => [[], [], []];
-  const out = { taken, prints, market: empty(), low: empty(), since: empty() };
+  // "from" is the first day prices were watched. Nothing is known about changes before it.
+  const out = { taken, prints, from, market: empty(), low: empty(), since: empty() };
   let priced = 0;
   tcg.ids.forEach((_, i) => {
     slots(tcg, i).forEach((key, k) => {

@@ -200,7 +200,7 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
         if (f.haste) rush += f.power; else fresh += f.power;
         fresh += f.bodies; more += f.more; drip += f.drip; swell += f.swell;
         grows += f.grows; damage += f.each;
-        if (f.overrun) attackBonus += 4;
+        if (f.overrun) attackBonus += 3;
         if (f.turn) extra++;
         if (f.combat) extra += 0.8;
       }
@@ -232,7 +232,7 @@ export interface Power {
   combos: Combo[]; almost: { combo: Combo; missing: Card }[]; answers: number;
 }
 /** Measured over Wizards' 206 preconstructed Commander decks, so there's something familiar to compare with. */
-export const TYPICAL = { turn: 11.4, answers: 12.7, mana4: 4.5, score: 4.5 };
+export const TYPICAL = { turn: 10, answers: 12.6, mana4: 4.5, low: 4, high: 6 };
 
 /** Score for the turn a deck wins on when nobody stops it. */
 const PACE: [turn: number, score: number][] = [[3, 9.6], [4, 9], [5, 8.4], [6, 7.8], [7, 7.1], [8, 6.4], [9, 5.8], [10, 5.2], [11.4, 4.4], [13, 3.2], [16, 2]];
@@ -244,7 +244,7 @@ export function paceScore(turn: number): number {
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 /** How useful an answer is at holding off a fast deck. */
 const answerWeight = (f: Fact) => (f.mv <= 1 ? 1.4 : f.mv === 2 ? 1.15 : f.mv === 3 ? 0.9 : 0.6);
-const plain1 = (n: number) => (Math.round(n * 10) / 10).toString();
+const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toString();
 
 export function powerOf(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, spellbook?: ComboDB): Power {
   const list = resolve(db, deck).filter((d) => d.board === 'main' || d.board === 'command');
@@ -259,12 +259,12 @@ export function powerOf(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, spellb
   const speed = paceScore(plays.turn);
   const held = clamp((answers - TYPICAL.answers) / 12, -0.6, 0.8);
   const steady = clamp((found - 14) / 25, -0.3, 0.4) + clamp((0.83 - plays.keeps) * -2, -0.2, 0.1) - clamp(plays.stuck * 2, 0, 0.3);
-  const strong = Math.min(0.6, floor.changers.length * 0.05);
+  const strong = Math.min(1.2, floor.changers.length * 0.06);
   const score = clamp(Math.round((speed + held + steady + strong) * 2) / 2, 1, 10);
   const like = score <= 3 ? 1 : score <= 5.5 ? 2 : score <= 7 ? 3 : score <= 8.5 ? 4 : 5;
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const parts: Part[] = [
-    { id: 'speed', name: 'Speed', level: speed, text: `Left alone, it wins around turn ${Math.round(plays.turn)}. ${plays.early === plays.late ? '' : `Half of the practice games ended between turns ${plays.early} and ${plays.late}. `}${plays.comboShare >= 0.1 ? `A combo finished ${pct(plays.comboShare)} of them. ` : ''}It has about ${plain1(plays.mana[3])} mana on turn 4.`, cards: cheapFirst(is('ramp')) },
+    { id: 'speed', name: 'Speed', level: speed, text: `Left alone, it wins around turn ${Math.round(plays.turn)}. ${plays.early === plays.late ? '' : `Half of the practice games ended between turns ${plays.early} and ${plays.late}. `}${plays.comboShare >= 0.1 ? `A combo finished ${pct(plays.comboShare)} of them. ` : ''}It has about ${oneDecimal(plays.mana[3])} mana on turn 4.`, cards: cheapFirst(is('ramp')) },
     { id: 'answers', name: 'Answers', level: clamp(answers / 2.4, 0, 10), text: `${answer.reduce((n, d) => n + d.qty, 0)} cards that stop other players or protect its own plan, counting cheap ones for more.`, cards: cheapFirst(answer) },
     { id: 'steady', name: 'Consistency', level: clamp(5 + steady * 8, 0, 10), text: `It keeps its first hand ${pct(plays.keeps)} of the time, and is stuck on two mana on turn 4 in ${pct(plays.stuck)} of games. ${found} cards draw or find others.`, cards: cheapFirst(finders) },
     { id: 'cards', name: 'Strongest cards', level: clamp(floor.changers.length * 1.1, 0, 10), text: floor.changers.length ? `${floor.changers.length} of Wizards’ Game Changers.` : 'None of Wizards’ Game Changers.', cards: floor.changers },

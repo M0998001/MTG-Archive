@@ -74,6 +74,14 @@ export const CARDS: C[] = [
   { n: 'Elf Warrior', t: 'Token Creature — Elf Warrior', pt: '1/1', ci: 'G', c: 'G', leg: 'none', sets: ['tfdn 12'], r: 'common', layout: 'token' },
 ];
 
+/** A made-up TCGplayer product number for a printing. */
+export const product = (n: string, s: string) => parseInt(uuid(`tcg/${n}/${s.split(' ').slice(0, 2).join(' ')}`).slice(0, 6), 16) + 1;
+/** Two made-up combos, in Commander Spellbook's format. */
+export const sampleCombos = () => [['1-2', ['Kitchen Finks', 'Elvish Archdruid'], 'Infinite damage', [], 900], ['3-4', ['Llanowar Elves', 'Æther Vial', 'Imperious Perfect'], 'Infinite colored mana', ['Sacrifice Outlet'], 60], ['5-6', ['Lightning Bolt', 'Counterspell'], 'Put a card into your hand', [], 10]].map(([id, uses, makes, needs, popularity]) => ({ id, status: 'OK', legalities: { commander: true }, popularity, uses: (uses as string[]).map((n) => ({ card: { oracleId: uuid(n), name: n }, mustBeCommander: false })), produces: [{ feature: { name: makes, status: 'S' } }], requires: (needs as string[]).map((name) => ({ template: { name } })), manaValueNeeded: 2 }));
+export const TAKEN = '2026-12-18T20:04:47.000Z';
+const DAY = Math.floor(Date.parse(TAKEN) / 864e5);
+/** Prices in cents. Serra Angel has never sold, and Sol Ring's price hasn't moved for a week. */
+export const samplePrices = (taken = TAKEN) => ({ taken, from: DAY - 20, found: { [`${product('Lightning Bolt', 'm10 146')}/n`]: [173, 75], [`${product('Lightning Bolt', 'm10 146')}/f`]: [1250, 784], [`${product('Lightning Bolt', '2xm 129')}/f`]: [400, 300], [`${product('Sol Ring', 'cmr 472')}/n`]: [150, 90], [`${product('Black Lotus', 'lea 232')}/n`]: [2500000, 0], [`${product('Serra Angel', 'lea 39')}/n`]: [0, 79900], [`${product('Putrefy', 'cmr 289')}/n`]: [25, 10], [`${product('Beast Within', 'cmr 219')}/n`]: [200, 100] }, before: { [`${product('Sol Ring', 'cmr 472')}/n`]: [150, 80, DAY - 7], [`${product('Putrefy', 'cmr 289')}/n`]: [25, 10, DAY - 20], [`${product('Lightning Bolt', 'm10 146')}/n`]: [160, 70, DAY - 9] } });
 export function scryfallCards(): any[] {
   return CARDS.flatMap((c) => c.sets.map((s) => {
     const [set, cn, ...flags] = s.split(' ');
@@ -89,7 +97,7 @@ export function scryfallCards(): any[] {
       ...(flags.includes('back') ? {} : { image_uris: { normal: 'x' } }), mana_cost: c.faces ? undefined : c.m ?? '', cmc: mv, type_line: c.t, ...(c.faces ? { card_faces: c.faces.map((f) => ({ ...f, ...(flags.includes('back') ? { image_uris: { normal: 'x' } } : {}) })) } : { oracle_text: c.o ?? '', power, toughness, colors }),
       color_identity: ci, keywords: c.k ?? [], produced_mana: c.prod ? [...c.prod] : undefined, legalities, games: flags.includes('digital') ? ['mtgo'] : ['paper'], digital: flags.includes('digital'),
       finishes: flags.includes('foil') ? ['foil'] : set.length === 3 && +date.slice(0, 4) > 1999 ? ['nonfoil', 'foil'] : ['nonfoil'], set, set_name: name, set_type: type, collector_number: cn, rarity: c.r ?? 'common', artist: 'Sample Artist', illustration_id: uuid(`art/${c.n}/${flags.includes('f') ? 2 : 1}`),
-      border_color: 'black', frame: +date.slice(0, 4) < 1997 ? '1993' : '2015', full_art: false, edhrec_rank: c.rank, reserved: false, ...c.extra,
+      border_color: 'black', frame: +date.slice(0, 4) < 1997 ? '1993' : '2015', full_art: false, edhrec_rank: c.rank, tcgplayer_id: product(c.n, s), reserved: false, ...c.extra,
     };
   }));
 }
@@ -99,13 +107,14 @@ export function sampleTags() {
   return [...m].map(([slug, ids]) => ({ id: uuid(`tag/${slug}`), slug, child_ids: [], parent_ids: [], taggings: ids.map((oracle_id) => ({ oracle_id })) }));
 }
 export const sampleSets = () => Object.entries(SETS).map(([code, [name, set_type, released_at]]) => ({ code, name, set_type, released_at, icon_svg_uri: `https://svgs.scryfall.io/sets/${code}.svg?1`, card_count: 300 }));
-export function sampleDB(): CardDB {
+export function sampleDB(): CardDB { return sampleParts().db; }
+export function sampleParts() {
   const c = new Compactor();
   for (const x of scryfallCards()) c.add(x);
   const r = c.finish(sampleSets() as never, resolveTags(sampleTags()) as never);
-  return new CardDB(JSON.parse(JSON.stringify(r.cards)), JSON.parse(JSON.stringify(r.prints)));
+  return { db: new CardDB(JSON.parse(JSON.stringify(r.cards)), JSON.parse(JSON.stringify(r.prints))), tcg: r.tcg };
 }
 if (process.argv[2] === '--write') {
   const { writeFile } = await import('node:fs/promises');
-  await writeFile(process.argv[3], JSON.stringify({ cards: scryfallCards(), sets: sampleSets(), tags: sampleTags(), updated: '2026-12-18T22:06:38Z' }));
+  await writeFile(process.argv[3], JSON.stringify({ cards: scryfallCards(), sets: sampleSets(), tags: sampleTags(), combos: sampleCombos(), prices: samplePrices(process.argv[4]), updated: '2026-12-18T22:06:38Z' }));
 }
