@@ -31,7 +31,7 @@ function targets(format: string): Partial<Record<Role, number>> {
   const r = ruleFor(format);
   if (r.size === 100) return { land: 37, ramp: 10, draw: 10, removal: 9, wipe: 3 };
   if (r.command) return { land: 24, ramp: 5, draw: 6, removal: 6, wipe: 2 };
-  return { land: 24, draw: 4, removal: 8 };
+  return { land: 24, removal: 8 };
 }
 
 export function rolesOf(db: CardDB, c: Card): Role[] {
@@ -270,7 +270,8 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
       const top = jobs[0];
       if (top.need > 0) {
         const info = a.roles.find((x) => x.role === top.r)!;
-        s += 0.8 + top.need * 1.4;
+        // Commander decks need a mix of jobs done. A 60-card deck mostly wants more of its own plan.
+        s += rule.command ? 0.8 + top.need * 1.4 : 0.3 + top.need * 0.5;
         reasons.push(`Adds ${ROLES[top.r].one} (you have ${info.have}, aim for ${info.want})`);
       }
       s += 0.15 * (jobs.length - 1);
@@ -292,6 +293,12 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     const rank = card.rank ?? bigRank;
     const fame = Math.max(0, 1 - Math.log10(rank + 25) / Math.log10(bigRank));
     s += (rule.command ? 5.5 : 1.5) * fame;
+    if (!rule.command) {
+      // Cards worth playing in fast formats tend to be reprinted, and burn is judged by damage for its mana.
+      s += 0.45 * Math.min(4, Math.log2(card.prints.length));
+      const dmg = themeW.has('burn') ? /deals (\d+) damage to (?:any target|target player|each opponent|target opponent)/i.exec(card.text) : null;
+      if (dmg) s += Math.min(1.8, (0.6 * +dmg[1]) / Math.max(1, card.mv));
+    }
     if (!reasons.length && rank <= 600) reasons.push('Widely played in these colors');
     // Cards much pricier than the rest of the deck are harder to use, above all in fast 60-card formats.
     if (!isLand && a.averageMv) s -= Math.max(0, card.mv - a.averageMv - (rule.command ? 2 : 0.5)) * (rule.command ? 0.3 : 0.9);

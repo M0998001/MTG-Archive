@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import { COLOR_NAME, colorsOf, hasBack, imageUrl, PRINT, type Card, type Printing, type SetInfo } from '../core/cards.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { back } from './router.ts';
+import { saved } from '../store/store.ts';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -155,7 +156,12 @@ interface Toast { id: number; text: string; action?: string; run?: () => void }
 let toast: Toast | null = null;
 const toastListeners = new Set<() => void>();
 let toastTimer: ReturnType<typeof setTimeout>;
+/** A short message. One that offers Undo reports a change, so it waits until that change is really on the device. */
 export function say(text: string, action?: string, run?: () => void) {
+  if (action === 'Undo') void saved().then(() => show(text, action, run), () => {});
+  else show(text, action, run);
+}
+function show(text: string, action?: string, run?: () => void) {
   toast = { id: Date.now(), text, action, run };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toast = null; toastListeners.forEach((l) => l()); }, action ? 7000 : 4000);

@@ -54,10 +54,10 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
       - name: Read photos of 120 real cards
-        continue-on-error: ${{ inputs.publish && !inputs.scanner }}
+        continue-on-error: ${{ inputs.publish == true && inputs.scanner == false }}
         run: node test/real.mjs
       - name: Scan real cards with the camera
-        continue-on-error: ${{ inputs.publish && !inputs.scanner }}
+        continue-on-error: ${{ inputs.publish == true && inputs.scanner == false }}
         run: |
           scan() { node test/real.mjs --make-video /tmp/card.mjpeg --card "$1" --play "$2" && node test/real.mjs --video /tmp/card.mjpeg; }
           scan "2xm/129" still
