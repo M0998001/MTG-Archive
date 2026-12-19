@@ -703,7 +703,7 @@ test('corrections, added copies and answers at random always agree, and never lo
       const X = rnd(2) ? S : T, n = 1 + rnd(4), a = rnd(12), [e] = X.getData().entries, [d] = X.getData().decks;
       if (!e) { await new Promise((z) => setTimeout(z, rnd(4))); continue; }
       if (a < 2) X.editEntry(e, { qty: n });
-      else if (a < 4) X.editEntry(e, [{ condition: (['NM', 'LP', 'HP'] as const)[rnd(3)] }, { note: ['signed', 'unsigned', 'paid'][rnd(3)] }, { finish: comes(e.print, 'foil') && rnd(2) ? 'foil' : 'nonfoil' }, ((p) => ({ ...refOf(p), finish: comes(p.id, e.finish) ? e.finish : 'nonfoil' as const }))(rnd(2) ? alpha : m10)][rnd(4)]);
+      else if (a < 4) X.editEntry(e, [{ condition: (['NM', 'LP', 'HP'] as const)[rnd(3)] }, { note: ['signed', 'unsigned', 'paid'][rnd(3)] }, { finish: comes(e.print, 'foil') && rnd(2) ? 'foil' as const : 'nonfoil' as const }, ((p) => ({ ...refOf(p), finish: comes(p.id, e.finish) ? e.finish : 'nonfoil' as const }))(rnd(2) ? alpha : m10)][rnd(4)]);
       else if (a < 6) X.editDeck(d.id, (x) => ({ ...x, cards: X.countDeckCard(x.cards, { oid, board: 'side', qty: n }) }));
       else if (a < 7) X.stepEntry(e.id, takes && rnd(2) ? -1 : 1);
       else if (a < 8 && !table('al').get(id)!.deleted) fromOtherPhone('al', id, (x) => ({ ...x, qty: n, counted: { id: `o${round}-${k}`, qty: n } }));
@@ -716,7 +716,7 @@ test('corrections, added copies and answers at random always agree, and never lo
     assert.equal(S.pendingItems().length, 0); if (takes && !all[0].entries.length) continue;
     assert.ok(all[0].entries.length === 1 && all[0].entries[0].qty > 0 && all[0].decks[0].cards.length === 1 && all[0].decks[0].cards[0].qty > 0, `round ${round}`);
     // Whatever was chosen, the card in use is one that was made, and so is the one in any open question about it.
-    const now = all[0].entries[0], real = (x: any) => comes(x.print, x.finish); assert.ok(real(now) && (now.clash ?? []).every((c) => c.field !== 'print' || real({ ...now, ...c.other }) || !('finish' in c.other)), `round ${round}: ${JSON.stringify(now)}`);
+    const now = all[0].entries[0], real = (x: any) => comes(x.print, x.finish); assert.ok(real(now) && (now.clash ?? []).every((c: any) => c.field !== 'print' || real({ ...now, ...c.other }) || !('finish' in c.other)), `round ${round}: ${JSON.stringify(now)}`);
   }
   setFits(() => undefined);
 });
