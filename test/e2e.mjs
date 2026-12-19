@@ -68,7 +68,8 @@ await step('first visit offers ways to start', async () => {
 await step('search, filter and open a card', async () => {
   await tab(p, 'Search');
   await shot(p, '02-search-help');
-  await p.getByRole('searchbox').fill('bolt');
+  await p.getByRole('searchbox').fill('lightning bolt');
+  await p.locator('.count', { hasText: '2 cards' }).waitFor();
   await p.locator('.tile').first().click();
   await p.getByRole('heading', { name: 'Where it’s legal' }).waitFor();
   assert.equal(await p.locator('.legality li').count(), 14);
@@ -87,7 +88,7 @@ await step('add a card to the collection, then undo', async () => {
 });
 await step('filters narrow results and can be removed', async () => {
   await btn(p, 'Back').click();
-  assert.equal(await p.getByRole('searchbox').inputValue(), 'bolt', 'search is remembered when coming back');
+  assert.equal(await p.getByRole('searchbox').inputValue(), 'lightning bolt', 'search is remembered when coming back');
   await p.getByRole('searchbox').fill('');
   await btn(p, 'Filters').click();
   await btn(p, 'Green', { exact: true }).click();
@@ -237,6 +238,17 @@ await step('signing out clears the device but not the account', async () => {
   await btn(p, 'Sign out').click(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
   await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
+});
+await step('opens and searches with no connection', async () => {
+  // The offline helper is switched off on "localhost" so it can't get in the way of development.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const o = await ctx.newPage(); o.setDefaultTimeout(9000);
+  await o.goto(`http://127.0.0.1:${APP}/`); await o.getByRole('navigation').waitFor();
+  await o.evaluate(async () => { await navigator.serviceWorker.ready; while (!navigator.serviceWorker.controller) await new Promise((r) => setTimeout(r, 50)); });
+  await ctx.setOffline(true); await o.reload();
+  await o.getByRole('navigation').waitFor(); await tab(o, 'Search');
+  await o.getByRole('searchbox').fill('sol ring'); await o.locator('.count', { hasText: '1 card' }).waitFor();
+  await ctx.close();
 });
 await step('no page is wider than the phone', async () => {
   for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), r); }
