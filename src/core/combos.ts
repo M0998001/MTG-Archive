@@ -16,8 +16,10 @@ export interface RawCombos { updated: string; oids: string; results: string[]; t
 
 /** Ends the game, or stops everyone else from playing it. */
 const WINS = /win the game|lose the game|loses? the game|infinite (damage|life ?loss|lifeloss|mill|combat|turns|poison|.*\bdamage)|lock|near-infinite/i;
+const LOOPS = /infinite|win the game|loses? the game|lock\b|\blocks?\b/i;
 export const wins = (c: Combo) => c.makes.some((m) => WINS.test(m));
-export const twoCard = (c: Combo) => c.cards.length <= 2 && !c.needs.length;
+/** Two cards that loop, lock or win by themselves, which is what the bracket rules mean by a two-card combo. */
+export const twoCard = (c: Combo) => c.cards.length === 2 && !c.needs.length && c.makes.some((m) => LOOPS.test(m));
 
 export class ComboDB {
   readonly updated: string;
