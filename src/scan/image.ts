@@ -63,3 +63,39 @@ export function similarity(a: Float32Array, b: Float32Array): number {
   }
   return best;
 }
+
+/**
+ * Pull writing out of a patterned background by comparing each spot with its surroundings.
+ * Old cards print the name in white on a textured color, which a plain contrast stretch can't separate.
+ * @param light true to look for light writing, false for dark.
+ */
+export function liftText(rgba: Uint8ClampedArray, width: number, height: number, light: boolean, radius = Math.round(height * 0.28)): Gray {
+  const n = width * height;
+  const v = new Float32Array(n);
+  // White is the only color where even the weakest channel is bright; black the only one where the strongest is dark.
+  for (let i = 0, j = 0; j < n; i += 4, j++) v[j] = light ? Math.min(rgba[i], rgba[i + 1], rgba[i + 2]) : 255 - Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+  const W = width + 1;
+  const sum = new Float64Array(W * (height + 1)), sq = new Float64Array(W * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let a = 0, b = 0;
+    for (let x = 0; x < width; x++) {
+      const p = v[y * width + x];
+      a += p; b += p * p;
+      sum[(y + 1) * W + x + 1] = sum[y * W + x + 1] + a;
+      sq[(y + 1) * W + x + 1] = sq[y * W + x + 1] + b;
+    }
+  }
+  const out = new Uint8ClampedArray(n);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.max(0, y - radius), y1 = Math.min(height, y + radius + 1);
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - radius), x1 = Math.min(width, x + radius + 1);
+      const k = (y1 - y0) * (x1 - x0);
+      const box = (t: Float64Array) => t[y1 * W + x1] - t[y0 * W + x1] - t[y1 * W + x0] + t[y0 * W + x0];
+      const mean = box(sum) / k, sd = Math.sqrt(Math.max(0, box(sq) / k - mean * mean));
+      const z = (v[y * width + x] - mean) / (sd + 12);
+      out[y * width + x] = 255 - Math.max(0, Math.min(1, (z - 0.3) / 1.2)) * 255;
+    }
+  }
+  return { data: out, width, height };
+}
