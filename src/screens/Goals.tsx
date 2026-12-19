@@ -1,13 +1,14 @@
 // Checklists for a set or a list. What's collected is worked out from the cards you own, so ticking one off means logging the card.
 import { useMemo, useState } from 'react';
-import { printingsCsv, printingsText } from '../core/exporters.ts';
-import { goalRows, goalRule } from '../core/goals.ts';
+import { goalCsv, goalText } from '../core/exporters.ts';
+import { goalRows, goalRule, type GoalRow } from '../core/goals.ts';
 import { importAny } from '../core/importers.ts';
+import { refOf } from '../core/resolve.ts';
 import { newId, save, useData } from '../store/store.ts';
 import type { Goal } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
-import { CardRow, PrintLine } from '../ui/cards-ui.tsx';
+import { CardRow, PrintLine, PrintPicker } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Confirm, copyText, cx, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, remScale, say, Segmented, Select, Sheet, useKept, Virtual } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
@@ -28,7 +29,7 @@ function useProgress(goal: Goal) {
 export function GoalCard({ goal }: { goal: Goal }) {
   const { rows, have } = useProgress(goal);
   const left = rows.filter((r) => !r.have), done = rows.length > 0 && !left.length;
-  const names = left.slice(0, 2).map((r) => r.card.name.split(' // ')[0]);
+  const names = left.slice(0, 2).map((r) => r.name.split(' // ')[0]);
   return (
     <button type="button" className="goal-card" onClick={() => go(`goal/${goal.id}`)}>
       <span className="goal-top"><b>{goal.name}</b><b>{have} / {rows.length}</b></span>
@@ -66,7 +67,8 @@ function OneGoal({ goal }: { goal: Goal }) {
   const [sheet, setSheet] = useState<'' | 'menu' | 'edit' | 'export' | 'delete'>('');
   const left = rows.filter((r) => !r.have), done = rows.length > 0 && !left.length;
   const list = show === 'all' ? rows : show === 'have' ? rows.filter((r) => r.have) : left;
-  const prints = left.map((r) => r.print);
+  const lost = rows.filter((r) => r.lost);
+  const [fix, setFix] = useState<GoalRow>();
   const pin = () => { save([{ ...goal, pinned: goal.pinned ? undefined : true }]); say(goal.pinned ? 'Unpinned' : 'Pinned to your collection'); setSheet(''); };
   return (
     <>
@@ -79,11 +81,14 @@ function OneGoal({ goal }: { goal: Goal }) {
           <small>{goalRule(db, goal)}</small>
         </div>
         {done && <p className="goal-tag"><Icon name="star" size={18} />Complete. You have every card on this goal.</p>}
+        {lost.length > 0 && <p className="hint">{plural(lost.length, 'card')} on this goal {lost.length === 1 ? 'isn’t' : 'aren’t'} in the card database right now. {lost.length === 1 ? 'It still counts' : 'They still count'}, and nothing has been swapped in. Tap one to choose another printing.</p>}
+        {goal.set && !rows.length && <p className="hint">This set isn’t in the card database right now. The goal picks up where it was if the set comes back.</p>}
         <Segmented label="Show" value={show} onChange={setShow} options={[['left', 'Missing'], ['have', 'Owned'], ['all', 'All']]} />
         {left.length > 0 && show !== 'have' && <Button icon="download" onClick={() => setSheet('export')}>Export the missing list</Button>}
         {list.length ? (
-          <Virtual items={list} keyOf={(r) => r.key} rowHeight={76 * remScale()} render={(r) => (
-            <CardRow card={r.card} print={r.print} onClick={() => go(`card/${r.card.oid}?p=${r.print.id}`)}
+          <Virtual items={list} keyOf={(r) => r.key} rowHeight={76 * remScale()} render={(r) => (r.lost || !r.card || !r.print
+            ? <button type="button" className="row lost-row" onClick={() => setFix(r)}><span><b>{r.name}</b><br /><span className="check-me">{[r.lost?.set && `${r.lost.set.toUpperCase()} ${r.lost.num ?? ''}`.trim(), r.card ? 'This printing isn’t in the database' : 'This card isn’t in the database', r.have ? `You own ${r.have}` : 'Still needed'].filter(Boolean).join(', ')}</span></span></button>
+            : <CardRow card={r.card} print={r.print} onClick={() => go(`card/${r.card!.oid}?p=${r.print!.id}`)}
               sub={<><PrintLine print={r.print} /><span className={cx(r.have > 0 && 'goal-row-ok')}>{[r.finish && (r.finish === 'foil' ? 'Foil' : 'Regular'), r.have ? `You own ${r.have}` : 'Still needed'].filter(Boolean).join(', ')}</span></>}
               end={r.have ? <span className="tick-yes"><Icon name="check" size={16} /></span> : <span className="tick-none" />} />
           )} />
@@ -100,13 +105,28 @@ function OneGoal({ goal }: { goal: Goal }) {
       {sheet === 'export' && (
         <Sheet title="Export the missing list" onClose={() => setSheet('')}>
           <p className="hint">Only the {plural(left.length, 'card')} you still need.</p>
-          <MenuItem icon="list" detail="One line per card, with set and number" onClick={() => { void copyText(printingsText(prints), 'List copied'); setSheet(''); }}>Copy as text</MenuItem>
-          <MenuItem icon="download" detail="For Excel, Numbers or Google Sheets" onClick={() => { void giveFile(`missing-${new Date().toISOString().slice(0, 10)}.csv`, printingsCsv(prints), 'text/csv'); setSheet(''); }}>Spreadsheet (CSV)</MenuItem>
+          <MenuItem icon="list" detail={goal.finish === 'any' ? 'One line per card, with set and number' : 'One line per card, with set, number and foil'} onClick={() => { void copyText(goalText(left), 'List copied'); setSheet(''); }}>Copy as text</MenuItem>
+          <MenuItem icon="download" detail="For Excel, Numbers or Google Sheets" onClick={() => { void giveFile(`missing-${new Date().toISOString().slice(0, 10)}.csv`, goalCsv(left), 'text/csv'); setSheet(''); }}>Spreadsheet (CSV)</MenuItem>
         </Sheet>
       )}
+      {fix && <RepairSheet goal={goal} row={fix} onClose={() => setFix(undefined)} />}
       {sheet === 'edit' && <GoalSheet goal={goal} onClose={() => setSheet('')} />}
       {sheet === 'delete' && <Confirm title="Delete this goal?" danger action="Delete goal" onClose={() => setSheet('')} onConfirm={() => { const undo = save([], [goal.id]); go('goals', { replace: true }); say(`Deleted ${goal.name}`, 'Undo', undo); }}>Only the checklist goes. Your cards stay as they are.</Confirm>}
     </>
+  );
+}
+
+/** A card on a list whose printing has left the database. Only the user can put another in its place. */
+function RepairSheet({ goal, row, onClose }: { goal: Goal; row: GoalRow; onClose: () => void }) {
+  const was = row.lost!;
+  const swap = (next: NonNullable<Goal['list']>, what: string) => { const undo = save([{ ...goal, list: next }]); say(what, 'Undo', undo); onClose(); };
+  const mine = (x: NonNullable<Goal['list']>[number]) => x.oid === was.oid && x.print === was.print;
+  return (
+    <Sheet title={row.name} onClose={onClose}>
+      <p>{row.card ? 'The printing on this goal isn’t in the card database right now. It may come back with a later update, and your progress with it.' : 'This card isn’t in the card database right now. It may come back with a later update, and your progress with it.'}</p>
+      {row.card && <><h3>Use another printing instead</h3><PrintPicker card={row.card} onPick={(p) => swap(goal.list!.map((x) => (mine(x) ? refOf(p) : x)), `Now looking for ${p.set.name} #${p.number}`)} /></>}
+      <MenuItem icon="trash" danger onClick={() => swap(goal.list!.filter((x) => !mine(x)), `${row.name} is off the goal`)}>Take it off the goal</MenuItem>
+    </Sheet>
   );
 }
 
@@ -124,7 +144,7 @@ export function GoalSheet({ goal, start, onClose }: { goal?: Goal; start?: Parti
   const [variants, setVariants] = useState(first?.variants ?? false);
   const [finish, setFinish] = useState<Goal['finish']>(first?.finish ?? 'any');
   const typed = useMemo(() => (text.trim() ? importAny(db, text).rows : []), [text, db]);
-  const items = list ?? typed.flatMap((r) => (r.print ? [{ oid: r.print.card.oid, print: r.print.id, name: r.print.card.name }] : []));
+  const items = list ?? typed.flatMap((r) => (r.print ? [refOf(r.print)] : []));
   const want = { ...(from === 'set' ? { set } : { list: items.slice(0, GOAL_LIMIT) }), count, variants, finish };
   const rows = useMemo(() => (from === 'set' ? set : items.length) ? goalRows(db, want, entries) : [], [db, entries, from, set, text, list, count, variants, finish]);
   const lost = typed.filter((r) => !r.print);

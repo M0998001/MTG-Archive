@@ -337,7 +337,9 @@ export function interpret(text: string, env: Names, as?: 'name' | 'phrase'): Rea
   }
   // "Goblins" describes cards. "Goblin" is as likely the start of a name.
   const starts = v.names.some((n) => n.startsWith(` ${s} `));
-  const wholeWords = inName && !(r.single?.tag === 'purpose' && !starts) && (r.single ? !r.single.sure : true) && v.names.some((n) => n.includes(` ${s} `) || (r.conds > 1 && n.startsWith(` ${s}`)));
+  // "Black removal" is in the name of one joke card, but it's what people type for the job.
+  const job = r.parts.some((p) => /^-?role:/.test(p.query));
+  const wholeWords = inName && !(job && !starts) && (r.single ? !r.single.sure : true) && v.names.some((n) => n.includes(` ${s} `) || (r.conds > 1 && n.startsWith(` ${s}`)));
   if (wholeWords) return { ...asName, offers: browse };
   return { ...phrase(), offers: [...phrase().offers, ...(inName ? [{ label: `Card names with “${t}”`, as: 'name' as const }] : [])] };
 }

@@ -638,3 +638,53 @@ test('two binders with one name are never taken for each other', () => {
   const p = planMissing({ ...at('b3', [bind('b3'), bind('b4')]), entries: [] }, at('b2'), S.newId);
   assert.deepEqual([p.put.filter((x) => x.kind === 'binder').length, (p.put.find((x) => x.kind === 'entry') as Entry).binder], [2, uuid('b2')], 'so it comes back as its own binder');
 });
+
+// Goals and spreadsheets that outlive the card database ------------------------------------------------------------
+
+const { collectionCsv, goalCsv, goalText } = await import('../src/core/exporters.ts');
+const { importAny } = await import('../src/core/importers.ts');
+const { layoutFor, readPlace, wrongPlace } = await import('../src/core/places.ts');
+const { refOf } = await import('../src/core/resolve.ts');
+test('a goal keeps cards the database has lost, and picks them up again when they return', () => {
+  const m10 = db.printBySetNumber('m10', '146')!, ref = (p: any) => refOf(p);
+  const gone = { oid: bolt.card.oid, print: uuid('gone'), name: 'Lightning Bolt', set: 'xyz', num: '9' }, card = { oid: uuid('no card'), print: uuid('no print'), name: 'Lost Card', set: 'xyz', num: '10' };
+  const g = (list: any[], more = {}) => goal({ set: undefined, list, ...more }), mine = [E(1)];
+  const rows = goalRows(db, g([ref(bolt), gone, card]), mine);
+  assert.deepEqual(rows.map((r) => [r.name, r.print?.set.code, r.lost?.num, r.have]), [['Lightning Bolt', '2xm', undefined, 1], ['Lightning Bolt', undefined, '9', 0], ['Lost Card', undefined, '10', 0]]);
+  assert.equal(goalText(rows.slice(1)), '1 Lightning Bolt (XYZ) 9\n1 Lost Card (XYZ) 10\n');
+  // Its copies still count while it's away, and the goal is whole again once the printing can be found.
+  assert.equal(goalRows(db, g([gone]), [E(2, { print: gone.print, set: 'xyz', num: '9' })])[0].have, 2);
+  const moved = goalRows(db, g([{ ...ref(m10), print: uuid('old id') }]), [E(1, { print: m10.id })])[0]; assert.deepEqual([moved.print?.id, moved.have, moved.lost], [m10.id, 1, undefined]);
+  // When any printing will do, a lost printing changes nothing.
+  const any = goalRows(db, g([gone, card], { count: 'cards' }), mine); assert.deepEqual(any.map((r) => [!!r.lost, r.have]), [[false, 1], [true, 0]]);
+  // It survives being saved and backed up as it was.
+  S.save([g([gone, card])]); const now = everything(); assert.deepEqual((readBackup(backup([], [], [], now.goals))!.goals as any)[0].list, [gone, card]);
+});
+test('a goal’s missing list says which finish is needed', () => {
+  const m10 = db.printBySetNumber('m10', '146')!, etched = db.printBySetNumber('mh3', '303');
+  const rows = goalRows(db, goal({ set: undefined, list: [refOf(m10)], finish: 'both' }), []);
+  assert.equal(goalText(rows), '1 Lightning Bolt (M10) 146\n1 Lightning Bolt (M10) 146 *F*\n');
+  const back = importAny(db, goalCsv(rows)).rows; assert.deepEqual(back.map((r) => [r.print?.id, r.finish, r.changed]), [[m10.id, 'nonfoil', undefined], [m10.id, 'foil', undefined]]);
+  assert.doesNotMatch(goalText(goalRows(db, goal({ set: undefined, list: [refOf(m10)] }), [])), /\*/, 'any finish says nothing');
+  if (etched) assert.ok(goalRows(db, goal({ set: undefined, list: [refOf(etched)], finish: 'foil' }), []).length);
+  // A foil goal for a card never points at a printing that has no foil.
+  const alpha = db.printBySetNumber('lea', '161')!, foil = goalRows(db, goal({ set: undefined, list: [refOf(alpha)], count: 'cards', finish: 'foil' }), []); assert.ok(foil[0].print!.finishes & 2);
+});
+test('pages, pockets and dividers survive a spreadsheet', () => {
+  const binders = [bind('A', { pockets: 12 }), bind('B', { box: true }), bind('C', { name: 'A', color: '#c2452d' })];
+  const list = [E(1, { binder: uuid('A'), place: at(7, 12, 'back') }), E(2, { binder: uuid('B'), place: { divider: 'Red, rares' } }), E(3, { binder: uuid('A') }), E(4)].map((e, i) => ({ ...e, id: uuid(`e${i}`), kind: 'entry' as const, added: 1 }));
+  const csv = collectionCsv(db, list, binders, 'full'), rows = importAny(db, csv).rows;
+  assert.deepEqual(rows.map((r) => [r.qty, r.binder, r.place, r.layout, r.changed]), [[1, 'A (gray)', at(7, 12, 'back'), '12 pockets', undefined], [2, 'B', { divider: 'Red, rares' }, 'Box', undefined], [3, 'A (gray)', undefined, '12 pockets', undefined], [4, undefined, undefined, undefined, undefined]]);
+  assert.match(csv, /Page 7 back · Pocket 12/, 'and can still be read by eye');
+  for (const p of [at(7, 5), at(1, 1, 'back'), { divider: 'A to F' }]) assert.deepEqual(readPlace(whereText('x', p).slice(4)), p);
+  assert.equal(importAny(db, 'Name,Binder,Page,Pocket\nLightning Bolt,A,7,40').rows[0].changed?.includes('can’t be used'), true);
+  assert.deepEqual([wrongPlace({ pockets: 9 }, at(1, 12)), wrongPlace({ box: true }, at(1, 1)), wrongPlace({}, at(1, 9))].map(Boolean), [true, true, false]);
+  assert.deepEqual([layoutFor([at(1, 12)]), layoutFor([{ divider: 'x' }]), layoutFor([at(1, 2)]), layoutFor([at(1, 2)], '4 pockets'), layoutFor([], 'Box')], [{ pockets: 12 }, { box: true }, {}, { pockets: 4 }, { box: true }]);
+});
+test('a confirmed printing doesn’t vouch for a doubtful scan that comes later', () => {
+  const s = { print: 'p', finish: 'nonfoil' as const, sure: true };
+  const t = [{ ...s, key: 'a', qty: 1, picked: true }];
+  assert.deepEqual(addScan(t, { ...s, sure: false }, 'b').map((x) => [x.key, x.qty, !!x.picked]), [['b', 1, false], ['a', 1, true]]);
+  assert.deepEqual(addScan(t, s, 'b', true).length, 2, 'or one that looks like another printing');
+  assert.deepEqual(addScan(t, s, 'b').map((x) => x.qty), [2], 'a certain one needs no look, so it joins');
+});

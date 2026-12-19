@@ -1,7 +1,7 @@
 // One search, however it was made: typed, built from filters, or saved and opened again. It always becomes the same query text.
 import { COLOR_NAME } from './cards.ts';
 import { formatName, RULES } from './formats.ts';
-import { interpret, type Reading } from './phrase.ts';
+import { interpret, without, type Reading } from './phrase.ts';
 import { purpose, purposeName } from './purposes.ts';
 import { compileQuery, filterParts, NO_FILTERS, SORTS, TRAITS, type Compiled, type Filters, type QueryEnv, type Scope, type SortKey } from './query.ts';
 import type { Rule } from '../store/types.ts';
@@ -23,6 +23,12 @@ export function readRule(x: unknown): Rule | null {
   }
   const scope: Scope = r.scope?.in === 'mine' || r.scope?.in === 'decks' ? { in: r.scope.in, ...(r.scope.in === 'decks' && typeof r.scope.deck === 'string' ? { deck: r.scope.deck } : {}) } : { in: 'all' };
   return { v: 1, text: r.text.slice(0, 1000), ...(r.as === 'name' || r.as === 'phrase' ? { as: r.as } : {}), filters: filters as unknown as Filters, any: list(r.any), not: list(r.not), scope, sort: r.sort && r.sort in SORTS ? r.sort : 'name', desc: !!r.desc, printings: !!r.printings };
+}
+
+/** Take a piece out of the text. What's left is still a description, even if a card happens to have those words in its name. */
+export function dropPart(r: Rule, p: { from: number; to: number }, read: 'phrase' | undefined = 'phrase'): Rule {
+  const text = without(r.text, p), { as: _, ...rest } = r;
+  return { ...rest, text, ...(text && read ? { as: read } : {}) };
 }
 
 export const isBlank = (r: Rule) => !r.text.trim() && !filterParts(r.filters).length && !r.any.length && !r.not.length;

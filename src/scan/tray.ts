@@ -46,10 +46,14 @@ if (typeof window !== 'undefined') addEventListener('storage', (e) => { if (e.ke
 /** A card needs a look before it's added if its set is in doubt, or another printing looks the same. */
 export const needsLook = (s: Scanned, twins: number) => !s.picked && (!s.sure || twins > 0);
 
-/** Put a newly read card on top. The same card again raises its count, and a doubtful reading is never hidden by a confident one. */
-export function addScan(tray: Scanned[], s: Omit<Scanned, 'key' | 'qty'>, key: string): Scanned[] {
+/**
+ * Put a newly read card on top. The same card again raises its count, and a doubtful reading is never hidden by a confident one.
+ * Choosing a printing only ever speaks for the copies already read, so a later doubtful one gets a row of its own.
+ * @param doubt the new reading needs a look
+ */
+export function addScan(tray: Scanned[], s: Omit<Scanned, 'key' | 'qty'>, key: string, doubt = !s.sure): Scanned[] {
   const [top, ...rest] = tray;
-  if (top && top.print === s.print && top.finish === s.finish && top.only === s.only && top.binder === s.binder) return [{ ...top, qty: top.qty + 1, sure: top.sure && s.sure }, ...rest];
+  if (top && !(top.picked && doubt) && top.print === s.print && top.finish === s.finish && top.only === s.only && top.binder === s.binder) return [{ ...top, qty: top.qty + 1, sure: top.sure && s.sure }, ...rest];
   return [{ ...s, key, qty: 1 }, ...tray];
 }
 /** Divide one scanned stack between binders. Asking for more copies than were scanned adds them. */

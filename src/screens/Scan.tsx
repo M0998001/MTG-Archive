@@ -71,12 +71,14 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
   const found = useCallback((print: Printing, sure: boolean) => {
     const finish = realFinish(print, copyRef.current.finish);
     const key = crypto.randomUUID();
-    setTray((t) => addScan(t, { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) }, key));
+    const s = { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) };
+    const doubt = needsLook({ ...s, key, qty: 1 }, twinsOf(db, { ...s, key, qty: 1 }, print).length);
+    setTray((t) => addScan(t, s, key, doubt));
     setLast(print);
     setOutside(undefined);
     setFlash((n) => n + 1);
     setStatus(`${print.card.name.split(' // ')[0]}, ${print.set.name}`);
-  }, [setTray]);
+  }, [setTray, db]);
 
   // Camera -----------------------------------------------------------------------------------------------------
   useEffect(() => {

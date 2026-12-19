@@ -71,6 +71,7 @@ export const CARDS: C[] = [
   { n: 'Æther Vial', m: '{1}', t: 'Artifact', o: 'At the beginning of your upkeep, you may put a charge counter on Aether Vial.', leg: 'eternal', rank: 700, sets: ['2xm 233'], r: 'rare' },
   { n: 'Boros Charm', m: '{R}{W}', t: 'Instant', o: 'Choose one —\n• Boros Charm deals 4 damage to target player or planeswalker.\n• Permanents you control gain indestructible until end of turn.\n• Target creature gains double strike until end of turn.', leg: 'modern', rank: 130, tags: ['protects-all'], sets: ['cmr 268', 'fdn 655'], r: 'uncommon' },
   { n: 'Kitchen Finks', m: '{1}{G/W}{G/W}', t: 'Creature — Ouphe', o: 'When Kitchen Finks enters, you gain 2 life.\nPersist', pt: '3/2', leg: 'modern', rank: 3800, sets: ['cmr 999'], r: 'uncommon', k: ['Persist'] },
+  { n: 'Common Black Removal', m: '{1}{B}', t: 'Enchantment', o: 'You lose 1 life.', leg: 'none', rank: 20000, sets: ['2xm 543'], r: 'common' },
   { n: 'Elf Warrior', t: 'Token Creature — Elf Warrior', pt: '1/1', ci: 'G', c: 'G', leg: 'none', sets: ['tfdn 12'], r: 'common', layout: 'token' },
 ];
 

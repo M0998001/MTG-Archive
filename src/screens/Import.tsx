@@ -6,6 +6,8 @@ import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
 import { addDeckCard, addEntries, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
 import { LANGS, type Binder, type DeckCard } from '../store/types.ts';
+import { binderLabel } from '../core/binders.ts';
+import { layoutFor, onPage, placeText, wrongPlace } from '../core/places.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
 import { BinderSelect, FINISH_NAME } from '../ui/cards-ui.tsx';
 import { Button, Field, Header, plural, say, Segmented } from '../ui/parts.tsx';
@@ -97,15 +99,32 @@ export function Import({ mode: first }: { mode?: string }) {
   const changed = found.filter(odd);
   const good = skipChanged ? found.filter((r) => !odd(r)) : found;
   /** Rows that don't quite match what the file says need a decision before anything is added. */
-  const undecided = changed.length > 0 && skipChanged === undefined;
+  const unsure = changed.length > 0 && skipChanged === undefined;
   const lost = result?.rows.filter((r) => !r.print) ?? [];
   const guessed = good.filter((r) => r.match === 'guess');
   const copies = good.reduce((n, r) => n + r.qty, 0);
   const have = data.entries.reduce((n, e) => n + e.qty, 0);
   const named = [...new Set(good.map((r) => r.binder).filter((b): b is string => !!b))];
+  /** The binder a name in the file means. When two here share the name, only the full label says which. */
+  const theirs = (n: string) => data.binders.find((b) => binderLabel(b, data.binders).toLowerCase() === n.trim().toLowerCase());
+  const shared = [...new Set(useFileBinders ? named.filter((n) => !theirs(n) && data.binders.some((b) => b.name.trim().toLowerCase() === n.trim().toLowerCase())) : [])];
+  /** Locations from the file that can't be used as they are, and pockets that already hold something else. */
+  const [share, setShare] = useState<boolean>();
+  const placing = useMemo(() => {
+    const wrong: string[] = [], full: string[] = [], drop = new Set<ImportResult['rows'][number]>(), taken = new Set<ImportResult['rows'][number]>();
+    if (useFileBinders && mode === 'collection') for (const r of good) if (r.place && r.binder) {
+      const b = theirs(r.binder);
+      if (!b) continue;
+      const what = `${r.print!.card.name}: ${r.binder}, ${placeText(r.place)}`, why = wrongPlace(b, r.place);
+      if (why) { wrong.push(`${what}. In ${b.name} ${why}.`); drop.add(r); continue; }
+      const others = r.place.pocket ? (onPage(data.entries, b.id, r.place.page!, r.place.side).get(r.place.pocket) ?? []).filter((e) => e.print !== r.print!.id) : [];
+      if (others.length) { full.push(`${what} already holds ${others.map((e) => `${e.qty} ${e.name ?? db.card(e.oid)?.name ?? 'card'}`).join(' and ')}`); taken.add(r); }
+    }
+    return { wrong, full, drop, taken };
+  }, [result, skipChanged, useFileBinders, mode, data.binders, data.entries]);
 
   const change = (t: string) => {
-    setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined);
+    setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined); setShare(undefined);
     if (t.trim()) void fingerprint(t).then((key) => setSeen({ key, when: recent()[key] }));
   };
   /** Save, and only say so once it's really on the device. */
@@ -117,18 +136,21 @@ export function Import({ mode: first }: { mode?: string }) {
     go(to, { replace: true });
     say(message, 'Undo', () => { undo(); if (key) remember(key); });
   };
+  const undecided = unsure || (placing.full.length > 0 && share === undefined);
   const toCollection = () => {
-    const ids = new Map(data.binders.map((b) => [b.name.toLowerCase(), b.id]));
+    const ids = new Map(named.flatMap((n) => { const b = theirs(n); return b ? [[n.toLowerCase(), b.id] as const] : []; }));
     const fresh: Binder[] = [];
     if (useFileBinders) for (const n of named) if (!ids.has(n.toLowerCase())) {
-      const b: Binder = { id: newId(), kind: 'binder', name: n.slice(0, 60), color: BINDER_COLORS[(data.binders.length + fresh.length) % BINDER_COLORS.length][0], order: data.binders.length + fresh.length, added: Date.now() };
+      const b: Binder = { id: newId(), kind: 'binder', name: n.slice(0, 60), color: BINDER_COLORS[(data.binders.length + fresh.length) % BINDER_COLORS.length][0], order: data.binders.length + fresh.length, added: Date.now(),
+        ...layoutFor(good.flatMap((r) => (r.binder?.toLowerCase() === n.toLowerCase() && r.place ? [r.place] : [])), good.find((r) => r.binder?.toLowerCase() === n.toLowerCase() && r.layout)?.layout) };
       fresh.push(b); ids.set(n.toLowerCase(), b.id);
     }
-    const undoBinders = save(fresh);
-    const undo = addEntries(good.map((r): NewEntry => ({
+    const undoBinders = save(fresh), made = new Map(fresh.map((b) => [b.id, b]));
+    const placeOf = (r: ImportResult['rows'][number], to: string | undefined) => (r.place && to && !placing.drop.has(r) && !(placing.taken.has(r) && !share) && !(made.get(to) && wrongPlace(made.get(to)!, r.place)) ? { place: r.place } : {});
+    const undo = addEntries(good.map((r): NewEntry => { const to = useFileBinders && r.binder ? ids.get(r.binder.toLowerCase()) : undefined; return {
       ...refOf(r.print!), qty: r.qty, finish: r.finish, condition: r.condition, lang: r.lang,
-      binder: (useFileBinders && r.binder ? ids.get(r.binder.toLowerCase()) : undefined) ?? binder, ...(r.note ? { note: r.note.slice(0, 200) } : {}),
-    })));
+      binder: to ?? binder, ...placeOf(r, to), ...(r.note ? { note: r.note.slice(0, 200) } : {}),
+    }; }));
     void finish(() => { undo(); undoBinders(); }, '', `Imported ${plural(copies, 'card')}`);
   };
   const toDeck = () => {
@@ -171,6 +193,10 @@ export function Import({ mode: first }: { mode?: string }) {
             {copies > 0 && mode === 'collection' && (
               <>
                 {named.length > 0 && <label className="check"><input type="checkbox" checked={useFileBinders} onChange={(e) => setUseFileBinders(e.target.checked)} /><span>Use the {plural(named.length, 'binder')} named in the file</span></label>}
+                {shared.length > 0 && <p className="problem">You have more than one binder called {shared.join(' and ')}, and the file doesn’t say which. These cards will go in a new binder of that name.</p>}
+                {placing.wrong.length > 0 && <details open><summary>{plural(placing.wrong.length, 'location')} {placing.wrong.length === 1 ? 'doesn’t' : 'don’t'} fit the binder here. Those cards go in without one.</summary><ul>{placing.wrong.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
+                {placing.full.length > 0 && <div className="filter-group"><details open><summary>{plural(placing.full.length, 'pocket')} in the file already {placing.full.length === 1 ? 'holds' : 'hold'} another card. Choose what to do.</summary><ul>{placing.full.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>
+                  <div className="action-row" role="group" aria-label="Pockets that already hold a card"><button type="button" className="chip" aria-pressed={share === true} onClick={() => setShare(true)}>Share those pockets</button><button type="button" className="chip" aria-pressed={share === false} onClick={() => setShare(false)}>Leave the location off</button></div></div>}
                 <BinderSelect value={binder} onChange={setBinder} />
                 <Button kind="main" wide disabled={busy || undecided} onClick={toCollection}>{seen?.when ? `Import ${plural(copies, 'card')} again` : `Import ${plural(copies, 'card')}`}</Button>
               </>

@@ -1,8 +1,8 @@
 // The search box with its suggestions, and the conditions a search is made of.
 import { useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { suggestCards, type Suggestion } from '../core/complete.ts';
-import { completions, interpret, without, type Offer } from '../core/phrase.ts';
-import { describe, splitQuery, type ReadRule, type Rule } from '../core/rule.ts';
+import { completions, interpret, type Offer } from '../core/phrase.ts';
+import { describe, dropPart, splitQuery, type ReadRule, type Rule } from '../core/rule.ts';
 import { filterParts, type QueryEnv } from '../core/query.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, LANGS, type Condition } from '../store/types.ts';
@@ -63,7 +63,7 @@ const names = (env: QueryEnv) => ({ set: (c: string) => env.db.set(c)?.name ?? c
 /** Every condition in the rule, with how to take it out. Ownership that only says where to look is left to the scope buttons. */
 export function conditionsOf(r: Rule, read: ReadRule, env: QueryEnv, onChange: (r: Rule) => void): { all: Chipped[]; any: Chipped[]; not: Chipped[] } {
   const { reading } = read;
-  const cut = (p: { from: number; to: number }) => () => onChange({ ...r, text: without(r.text, p) });
+  const cut = (p: { from: number; to: number }) => () => onChange(dropPart(r, p, reading.kind === 'phrase' ? 'phrase' : undefined));
   const typed = reading.kind === 'phrase' ? reading.parts.filter((p) => !(p.query === 'is:owned' && r.scope.in !== 'decks')).map((p) => ({ label: p.label, take: cut(p) }))
     : reading.kind === 'print' ? reading.parts.map((p) => ({ label: p.label, take: cut(p) }))
     : reading.kind === 'syntax' ? splitQuery(r.text).filter((p) => !/^(unique|order|sort|dir|direction|include):/i.test(p.q)).map((p) => ({ label: describe(p.q, env), take: cut(p) })) : [];
@@ -98,9 +98,9 @@ export function UnknownWords({ rule: r, read, onChange }: { rule: Rule; read: Re
       <p>This search doesn’t know {unknown.length > 1 ? <>the words {unknown.map((x) => `“${x.word}”`).join(', ')}</> : <>the word “{u.word}”</>}, so it hasn’t run yet.{unknown.length > 1 && ` What should it do with “${u.word}”?`}</p>
       <div className="action-row">
         {u.near && <Button kind="main" onClick={() => swap(u.near!)}>Use “{u.near}”</Button>}
-        {!r.filters.text && <Button onClick={() => onChange({ ...r, text: without(r.text, u), filters: { ...r.filters, text: u.word } })}>Find it in rules text</Button>}
+        {!r.filters.text && <Button onClick={() => onChange({ ...dropPart(r, u), filters: { ...r.filters, text: u.word } })}>Find it in rules text</Button>}
         {unknown.length === 1 && <Button onClick={() => onChange({ ...r, text: `${parts.map((p) => p.query).join(' ')} name:${/\s/.test(u.word) ? `"${u.word}"` : u.word}` })}>Find it in card names</Button>}
-        <Button onClick={() => onChange({ ...r, text: without(r.text, u) })}>Leave it out</Button>
+        <Button onClick={() => onChange(dropPart(r, u))}>Leave it out</Button>
       </div>
     </div>
   );

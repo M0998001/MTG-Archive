@@ -1,7 +1,8 @@
 // Reads collections and deck lists from other apps.
 import { FINISH_BIT, plain, type CardDB, type Finish, type Printing } from './cards.ts';
 import { nameIndex } from './names.ts';
-import { LANGS, type Board, type Condition } from '../store/types.ts';
+import { cleanPlace, readPlace } from './places.ts';
+import { LANGS, type Board, type Condition, type Place } from '../store/types.ts';
 
 export interface ImportRow {
   line: number;
@@ -13,6 +14,9 @@ export interface ImportRow {
   lang: string;
   binder?: string;
   board?: Board;
+  /** Where in its binder, and what kind of binder the file says that is. */
+  place?: Place;
+  layout?: string;
   note?: string;
   /** exact: the very printing was named. guess: the card was found but the printing is our pick. */
   match: 'exact' | 'guess' | 'none';
@@ -64,6 +68,7 @@ const COLUMNS: Record<string, string[]> = {
   condition: ['condition', 'cond'],
   lang: ['language', 'lang'],
   binder: ['binder name', 'folder name', 'binder', 'folder', 'list name', 'tags'],
+  layout: ['binder layout'], page: ['page'], side: ['side'], pocket: ['pocket'], divider: ['divider'], location: ['location'],
   note: ['note', 'notes', 'comment', 'comments'],
 };
 
@@ -187,16 +192,18 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
     const oddFinish = read === null && !['printing', 'variant'].includes(head[col.finish]);
     const raw = name || get('scryfall');
     const said = [name, get('set') || get('setName'), get('number') && `#${get('number')}`, get('finish'), get('lang'), get('condition')].filter(Boolean).join(', ');
+    const spot = { page: +get('page') || undefined, side: get('side').toLowerCase(), pocket: +get('pocket') || undefined, divider: get('divider') };
+    const place = cleanPlace(spot) ?? readPlace(get('location')), noPlace = !place && (get('page') || get('pocket')) ? `page “${get('page')}”, pocket “${get('pocket')}” can’t be used, so it has no location` : '';
     /** One line to log. Foils and regular copies on the same line are checked separately, because a printing may only come in one of them. */
     const add = (qty: number, finish: Finish, foils: boolean) => {
       const found = findPrinting(db, { id: get('scryfall'), set: get('set') || get('setName'), number: get('number'), name: name.replace(/\s+\((?:Borderless|Showcase|Extended Art|Foil Etched|Retro Frame|Full Art)\)$/i, ''), finish, foreign: !!lang && lang !== 'en' });
       const real = realFinish(found.print, finish);
       const notes = [found.conflict, !foils && oddFinish && `finish “${get('finish')}” read as regular`, lang === null && `language “${get('lang')}” read as ${LANGS[found.print?.lang ?? 'en']}`,
-        condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && noSuchFinish(finish, real)].filter(Boolean);
+        condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && noSuchFinish(finish, real), noPlace].filter(Boolean);
       rows.push({
         line: i + 2, raw, qty, print: found.print, match: found.match, hint: found.hint, finish: real,
         condition: condition ?? 'NM', lang: lang || (found.print?.lang ?? 'en'),
-        binder: get('binder') || undefined, note: get('note') || undefined, said: `${said}${foils ? ', foil' : ''}`,
+        binder: get('binder') || undefined, note: get('note') || undefined, ...(place && get('binder') ? { place } : {}), ...(get('layout') ? { layout: get('layout') } : {}), said: `${said}${foils ? ', foil' : ''}`,
         ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
       });
     };

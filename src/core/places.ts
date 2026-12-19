@@ -34,3 +34,22 @@ export function onPage(entries: Entry[], binder: string, page: number, side?: 'b
   return m;
 }
 export const lastPage = (entries: Entry[], binder: string) => entries.reduce((n, e) => (e.binder === binder ? Math.max(n, e.place?.page ?? 0) : n), 0);
+
+/** Read a place back from the words placeText makes, for spreadsheets saved before the parts had columns of their own. */
+export function readPlace(s: string): Place | undefined {
+  const d = /^behind\s+[“"](.+)[”"]$/i.exec(s.trim()), p = /^page\s+(\d+)(\s+back)?\s*[·,]?\s*pocket\s+(\d+)$/i.exec(s.trim());
+  return d ? cleanPlace({ divider: d[1] }) : p ? cleanPlace({ page: +p[1], side: p[2] ? 'back' : undefined, pocket: +p[3] }) : undefined;
+}
+/** Why a place can't be in this binder, or undefined if it can. */
+export function wrongPlace(b: Pick<Binder, 'box' | 'pockets'>, p: Place): string | undefined {
+  if (b.box) return p.divider ? undefined : 'it’s a box, which has dividers instead of pages';
+  if (p.divider) return 'it has pages, not dividers';
+  return p.pocket! > pocketsOf(b) ? `its pages have ${pocketsOf(b)} pockets` : undefined;
+}
+/** The kind of binder that could hold all of these places. */
+export function layoutFor(places: Place[], said?: string): Pick<Binder, 'box' | 'pockets'> {
+  if (/^box$/i.test(said ?? '') || (places.length && places.every((p) => p.divider))) return { box: true };
+  const n = Math.max(POCKETS.find((k) => k === parseInt(said ?? '', 10)) ?? 0, ...places.map((p) => p.pocket ?? 0)) || 9;
+  const pockets = said && POCKETS.includes(n as 9) ? n : n > 9 ? 12 : 9;
+  return pockets === 9 ? {} : { pockets: pockets as 4 | 12 };
+}

@@ -2,12 +2,13 @@ import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState
 import type { Card } from '../core/cards.ts';
 import { backNamed, suggestCards } from '../core/complete.ts';
 import { printingsCsv, printingsText } from '../core/exporters.ts';
+import { refOf } from '../core/resolve.ts';
 import { nameIndex } from '../core/names.ts';
-import { interpret, simple, without } from '../core/phrase.ts';
+import { interpret, simple } from '../core/phrase.ts';
 import { whereText } from '../core/places.ts';
 import { parentOf, purpose, PURPOSES, type Purpose } from '../core/purposes.ts';
 import { closestFirst, comparator, copiesIn, filterParts, NO_FILTERS, searchIn, type QueryEnv, type Row } from '../core/query.ts';
-import { isBlank, NEW_RULE, openRule, readRule, ruleName, type ReadRule, type Rule } from '../core/rule.ts';
+import { dropPart, isBlank, NEW_RULE, openRule, readRule, ruleName, type ReadRule, type Rule } from '../core/rule.ts';
 import { useCloud } from '../store/cloud.ts';
 import { same } from '../store/merge.ts';
 import { clearRecent, keepRecent, remember, useRecent } from '../store/recent.ts';
@@ -93,11 +94,11 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
   const setScope = (to: Rule['scope']['in']) => {
     setEvery(false);
     // "I own" in the text already says where to look, so looking everywhere means taking it out.
-    change({ scope: { in: to }, ...(owns && to === 'all' ? { text: without(rule.text, owns) } : {}) });
+    setRule((old) => ({ ...(owns && to === 'all' ? dropPart(old, owns) : old), scope: { in: to } }));
   };
   const narrow = (from: string, to: string) => {
     const part = now.reading.kind === 'phrase' ? now.reading.parts.find((p) => p.query === `role:${from}`) : undefined;
-    change({ text: part ? without(rule.text, part) : rule.text, filters: { ...rule.filters, purposes: [...rule.filters.purposes.filter((x) => x !== from), to] } });
+    change({ ...(part ? dropPart(rule, part) : {}), filters: { ...rule.filters, purposes: [...rule.filters.purposes.filter((x) => x !== from), to] } });
   };
   const setPrintings = (printings: boolean) => change({ printings, text: rule.text.replace(/\s*\bunique:\w+/gi, '') });
 
@@ -183,7 +184,7 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
     </>
   );
 }
-const goalFrom = (rows: Row[], perPrint: boolean): Partial<Goal> => ({ count: perPrint ? 'prints' : 'cards', list: rows.map((r) => ({ oid: r.card.oid, print: r.print.id, name: r.card.name })) });
+const goalFrom = (rows: Row[], perPrint: boolean): Partial<Goal> => ({ count: perPrint ? 'prints' : 'cards', list: rows.map((r) => refOf(r.print)) });
 
 // Before searching -------------------------------------------------------------------------------------------
 

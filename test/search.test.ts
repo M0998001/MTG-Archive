@@ -5,7 +5,7 @@ import { backNamed, suggestCards } from '../src/core/complete.ts';
 import { completions, interpret, without } from '../src/core/phrase.ts';
 import { parentOf, purpose, PURPOSES } from '../src/core/purposes.ts';
 import { compileQuery, copiesIn, NO_FILTERS, searchIn, type QueryEnv } from '../src/core/query.ts';
-import { describe, isBlank, NEW_RULE, openRule, readRule, ruleName, splitQuery, type Rule } from '../src/core/rule.ts';
+import { describe, dropPart, isBlank, NEW_RULE, openRule, readRule, ruleName, splitQuery, type Rule } from '../src/core/rule.ts';
 import type { Deck, Entry } from '../src/store/types.ts';
 import { sampleDB, uuid } from './sample.ts';
 
@@ -216,4 +216,14 @@ test('rules from files are checked, and ones from a newer app are refused', () =
   assert.equal(describe(`-deck:${deck.id}`, env), 'Not in Elf Ball');
   assert.equal(describe('id>=g', env), 'Green in identity');
   assert.equal(describe('(t:elf or t:goblin)', env), '(t:elf or t:goblin)');
+});
+
+test('taking a condition away leaves the rest a description, even when a card has those words in its name', () => {
+  const read = (r: Rule) => openRule(r, env).reading;
+  const asked = { ...NEW_RULE, text: 'black removal I own' }, own = read(asked).parts.find((p) => p.query === 'is:owned')!;
+  const rest = dropPart(asked, own); assert.deepEqual([rest.text, rest.as, read(rest).kind, read(rest).query.includes('role:removal')], ['black removal', 'phrase', 'phrase', true]);
+  assert.equal(read(readRule(JSON.parse(JSON.stringify(rest)))!).kind, 'phrase', 'and still after it’s saved and reopened');
+  assert.equal(read({ ...NEW_RULE, text: 'Common Black Removal' }).kind, 'name', 'a whole name still wins');
+  const fresh = read({ ...NEW_RULE, text: 'black removal' }); assert.equal(fresh.kind, 'phrase'); assert.ok(fresh.offers.some((o) => o.as === 'name'), 'with the name offered');
+  assert.equal(dropPart({ ...NEW_RULE, text: 'I own' }, { from: 0, to: 5 }).as, undefined);
 });

@@ -111,7 +111,8 @@ export interface Goal {
   name: string;
   /** A set's code, or else a list. */
   set?: string;
-  list?: { oid: string; print?: string; name?: string }[];
+  list?: { oid: string; print?: string; name?: string;
+    /** What was asked for, so it can still be named if the database loses track of it. */ set?: string; num?: string }[];
   /** One of each card name, or one of each printing. */
   count: 'cards' | 'prints';
   variants: boolean;

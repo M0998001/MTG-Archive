@@ -1,5 +1,7 @@
-import type { CardDB, Printing } from './cards.ts';
-import { placeText } from './places.ts';
+import { FINISH_BIT, type CardDB, type Finish, type Printing } from './cards.ts';
+import type { GoalRow } from './goals.ts';
+import { binderLabel } from './binders.ts';
+import { placeText, pocketsOf } from './places.ts';
 import { printOf } from './resolve.ts';
 import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry, type Goal, type Saved } from '../store/types.ts';
 
@@ -15,7 +17,7 @@ const MANABOX_COND = { NM: 'near_mint', LP: 'excellent', MP: 'good', HP: 'played
 
 export type CsvStyle = 'full' | 'manabox' | 'moxfield';
 export function collectionCsv(db: CardDB, entries: Entry[], binders: Binder[], style: CsvStyle): string {
-  const name = new Map(binders.map((b) => [b.id, b.name]));
+  const name = new Map(binders.map((b) => [b.id, binderLabel(b, binders)])), kind = new Map(binders.map((b) => [b.id, b.box ? 'Box' : `${pocketsOf(b)} pockets`]));
   // Every entry gets a row, even if the card database has lost track of it, so the totals always match the app.
   const rows = entries.map((e) => {
     const p = printOf(db, e), card = p?.card ?? db.card(e.oid);
@@ -32,8 +34,9 @@ export function collectionCsv(db: CardDB, entries: Entry[], binders: Binder[], s
     return csv([['Count', 'Tradelist Count', 'Name', 'Edition', 'Condition', 'Language', 'Foil', 'Tags', 'Collector Number', 'Alter', 'Proxy'],
       ...rows.map(({ e, p, binder }) => [e.qty, 0, p.card.name, p.set.code, CONDITION_NAME[e.condition].replace(/ (\w)/, (x) => x.toUpperCase()), LANGS[e.lang] ?? e.lang, e.finish === 'nonfoil' ? '' : e.finish, binder, p.number, 'False', 'False'])]);
   }
-  return csv([['Quantity', 'Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Condition', 'Language', 'Binder', 'Location', 'Rarity', 'Mana cost', 'Mana value', 'Type', 'Note', 'Scryfall ID'],
-    ...rows.map(({ e, p, binder }) => [e.qty, p.card.name, p.set.code.toUpperCase(), p.set.name, p.number, e.finish, e.condition, LANGS[e.lang] ?? e.lang, binder, placeText(e.place), p.rarity, p.card.mana, p.card.mv, p.card.type, e.note, p.id])]);
+  return csv([['Quantity', 'Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Condition', 'Language', 'Binder', 'Location', 'Rarity', 'Mana cost', 'Mana value', 'Type', 'Note', 'Scryfall ID', 'Binder layout', 'Page', 'Side', 'Pocket', 'Divider'],
+    ...rows.map(({ e, p, binder }) => [e.qty, p.card.name, p.set.code.toUpperCase(), p.set.name, p.number, e.finish, e.condition, LANGS[e.lang] ?? e.lang, binder, placeText(e.place), p.rarity, p.card.mana, p.card.mv, p.card.type, e.note, p.id,
+      e.binder ? kind.get(e.binder) : '', e.place?.page, e.place?.page ? e.place.side ?? 'front' : '', e.place?.pocket, e.place?.divider])]);
 }
 
 export function collectionText(db: CardDB, entries: Entry[]): string {
@@ -43,6 +46,16 @@ export function collectionText(db: CardDB, entries: Entry[]): string {
   }).join('\n') + '\n';
 }
 
+/** The cards a goal still needs, one line for each finish asked for. */
+export const goalText = (rows: GoalRow[]): string => rows.map((r) => {
+  const set = r.print?.set.code ?? r.lost?.set, num = r.print?.number ?? r.lost?.num;
+  return `1 ${r.name}${set ? ` (${set.toUpperCase()}) ${num ?? ''}`.trimEnd() : ''}${{ nonfoil: '', foil: ' *F*', etched: ' *E*' }[wantedFinish(r) ?? 'nonfoil']}`;
+}).join('\n') + '\n';
+/** The finish to look for, or undefined if any will do. */
+const wantedFinish = (r: GoalRow): Finish | undefined => (r.finish === 'foil' && r.print && !(r.print.finishes & FINISH_BIT.foil) ? 'etched' : r.finish);
+export const goalCsv = (rows: GoalRow[]): string =>
+  csv([['Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Rarity', 'Type', 'Copies owned', 'Scryfall ID', 'Status'], ...rows.map((r) => [r.name, (r.print?.set.code ?? r.lost?.set ?? '').toUpperCase(), r.print?.set.name,
+    r.print?.number ?? r.lost?.num, wantedFinish(r), r.print?.rarity, r.card?.type, r.have, r.print?.id ?? r.lost?.print, r.lost ? 'Not in the card database now' : ''])]);
 /** A plain list of printings, such as the ones missing from a set. */
 export const printingsText = (list: Printing[]): string => list.map((p) => `1 ${p.card.name} (${p.set.code.toUpperCase()}) ${p.number}`).join('\n') + '\n';
 export const printingsCsv = (list: Printing[], owned?: Map<string, number>): string =>
