@@ -1,9 +1,9 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Card } from '../core/cards.ts';
-import { backNamed } from '../core/complete.ts';
+import { backNamed, suggestCards } from '../core/complete.ts';
 import { printingsCsv, printingsText } from '../core/exporters.ts';
 import { nameIndex } from '../core/names.ts';
-import { simple, without } from '../core/phrase.ts';
+import { interpret, simple, without } from '../core/phrase.ts';
 import { whereText } from '../core/places.ts';
 import { parentOf, purpose, PURPOSES, type Purpose } from '../core/purposes.ts';
 import { closestFirst, comparator, copiesIn, filterParts, NO_FILTERS, searchIn, type QueryEnv, type Row } from '../core/query.ts';
@@ -62,6 +62,8 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
   const [goal, setGoal] = useState<Partial<Goal>>();
   const [where, setWhere] = useState<Row>();
 
+  // Get the name lists ready before the first letter is typed.
+  useEffect(() => { const t = setTimeout(() => { suggestCards(db, 'zz'); interpret('black removal', env); }, 350); return () => clearTimeout(t); }, [db]);
   const change = (r: Partial<Rule>) => setRule((old) => ({ ...old, ...r }));
   const typed = (text: string) => setRule(({ as: _, ...old }) => ({ ...old, text }));
   const slowText = useDebounced(rule.text, 120);
