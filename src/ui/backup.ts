@@ -34,11 +34,11 @@ export function checkBackup(text: string): Checked {
     return `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
   };
   const r = compareBackup(d, b);
-  if (r.exact) { note({ checked: Date.now() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, locations and notes.`, lists: [] }; }
+  if (r.exact) { note({ checked: Date.now() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, locations, notes and questions you haven’t answered.`, lists: [] }; }
   const sameTotals = file.every((n, i) => n === here[i]);
   return {
     ok: false,
     text: `${sameTotals ? `That file can be read and the totals are the same, ${say(file)}, but the contents aren’t.` : `That file can be read, but it holds ${say(file)}. This device has ${say(here)}.`} If you’ve made changes since you saved it, save a new backup and keep the old one too.`,
-    lists: [{ title: 'Only in the file', items: r.onlyInFile }, { title: 'Only on this device', items: r.onlyHere }, { title: 'Different', items: r.different }].filter((l) => l.items.length),
+    lists: [{ title: 'Only in the file', items: r.onlyInFile }, { title: 'Only on this device', items: r.onlyHere }, { title: 'Different', items: r.different }, { title: 'Same name, so it isn’t clear which is which', items: r.unclear }].filter((l) => l.items.length),
   };
 }

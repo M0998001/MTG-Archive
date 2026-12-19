@@ -28,7 +28,4 @@ export function useEnv(): QueryEnv {
   }, [db, d]);
 }
 
-export const BINDER_COLORS: [string, string][] = [
-  ['#c2452d', 'Red'], ['#d98324', 'Orange'], ['#d9b02c', 'Yellow'], ['#4f8f3a', 'Green'],
-  ['#23858a', 'Teal'], ['#2f68b4', 'Blue'], ['#75519c', 'Purple'], ['#5b6470', 'Gray'],
-];
+export { BINDER_COLORS } from '../core/binders.ts';

@@ -30,6 +30,7 @@ export interface Entry {
   place?: Place;
   note?: string;
   added: number;
+  counted?: Counted;
   /** What the card was when it was logged, so it can still be listed and repaired if the database loses track of it. */
   name?: string;
   set?: string;
@@ -40,8 +41,20 @@ export interface Entry {
 /** A pocket on a page, numbered across each row from the top left, or a named divider in a box. */
 export interface Place { page?: number; side?: 'back'; pocket?: number; divider?: string }
 
+/**
+ * The last time someone set how many copies there are, rather than adding or removing some: the number they set, and an id for that one
+ * correction. Copies added or removed since aren't in it. Without this, two people correcting 4 to 2 looks like two people taking 2 away.
+ */
+export interface Counted { id: string; qty: number }
+
 /** Something two devices changed differently. One version is in use, and this is the other, kept until the user chooses. */
-export interface Clash { field: string; other: Record<string, unknown> }
+export interface Clash { field: string; other: Record<string, unknown>;
+  /** For a number of copies: the number in use when this was asked, so copies added since count toward either answer. */
+  at?: number;
+  /** For a number of copies: the correction in use when this was asked. A newer one answers the question. */
+  over?: string;
+  /** For a number of copies in a deck: which line. */
+  line?: string }
 
 export interface Binder {
   id: string;
@@ -74,6 +87,7 @@ export interface DeckCard {
   print?: string;
   qty: number;
   board: Board;
+  counted?: Counted;
   /** The card's name, in case the database loses track of it. */
   name?: string;
 }

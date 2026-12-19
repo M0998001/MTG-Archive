@@ -68,7 +68,7 @@ function pushRows(u: string, device: string, items: any[]) {
 
 const S = await import('../src/store/store.ts');
 const C = await import('../src/store/cloud.ts');
-const { merge } = await import('../src/store/merge.ts');
+const { merge, otherCount } = await import('../src/store/merge.ts');
 const { compareBackup, planMissing, planReplace, readBackup } = await import('../src/core/restore.ts');
 const { keepSafety, listSafety } = await import('../src/store/safety.ts') as any;
 const { backup } = await import('../src/core/exporters.ts');
@@ -186,7 +186,7 @@ test('when two people change the same thing differently, neither version is lost
   const [e] = S.getData().entries;
   assert.match(e.note!, /from A/); assert.match(e.note!, /from B/);
   assert.deepEqual([e.condition, e.finish, e.clash], ['LP', 'foil', [{ field: 'condition', other: { condition: 'HP' } }]]);
-  S.settle(id, 'condition', true); await C.sync();
+  S.settle(id, S.getData().entries[0].clash!.find((c) => c.field === 'condition')!, true); await C.sync();
   assert.deepEqual([S.getData().entries[0].condition, S.getData().entries[0].clash, table('al').get(id)!.data.condition], ['HP', undefined, 'HP']);
 });
 test('undo prefers a newer edit to the same field, without asking', () => {
@@ -433,7 +433,7 @@ test('two phones filing one card in different pockets are asked, and binder and 
   const id = S.getData().entries[0].id;
   S.placeEntry(S.getData().entries[0], 1, uuid('A'), at(1, 1)); fromOtherPhone('al', id, (d) => ({ ...d, binder: uuid('B'), place: at(9, 9) })); await C.sync();
   let [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('A'), at(1, 1), [{ field: 'binder', other: { binder: uuid('B'), place: at(9, 9) } }]]);
-  S.settle(id, 'binder', true); [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('B'), at(9, 9), undefined]);
+  S.settle(id, S.getData().entries[0].clash!.find((c) => c.field === 'binder')!, true); [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('B'), at(9, 9), undefined]);
   // One phone files it, the other only regrades it.
   await C.sync(); S.updateEntries([{ ...S.getData().entries[0], condition: 'LP' }]); fromOtherPhone('al', id, (d) => ({ ...d, place: at(2, 2) })); await C.sync();
   [e] = S.getData().entries; assert.deepEqual([e.condition, e.place, e.clash], ['LP', at(2, 2), undefined]);
@@ -490,7 +490,7 @@ test('a search changed on two phones asks which to keep, and deleting one change
   const id = S.getData().searches[0].id, cards = JSON.stringify(S.getData().entries);
   S.save([{ ...S.getData().searches[0], rule: { ...NEW_RULE, text: 'goblins' } }]); fromOtherPhone('al', id, (d) => ({ ...d, pinned: true, rule: { ...NEW_RULE, text: 'angels' } })); await C.sync();
   const [s] = S.getData().searches; assert.deepEqual([s.rule.text, s.pinned, s.clash!.map((c) => c.field)], ['goblins', true, ['rule']]);
-  S.settle(id, 'rule', true); assert.equal(S.getData().searches[0].rule.text, 'angels'); assert.ok(readRule(S.getData().searches[0].rule));
+  S.settle(id, S.getData().searches[0].clash!.find((c) => c.field === 'rule')!, true); assert.equal(S.getData().searches[0].rule.text, 'angels'); assert.ok(readRule(S.getData().searches[0].rule));
   S.save([], [id]); await C.sync(); assert.equal(S.getData().searches.length, 0); assert.equal(JSON.stringify(S.getData().entries), cards);
 });
 test('recent searches belong to one person, and go when they sign out', async () => {
@@ -503,4 +503,138 @@ test('recent searches belong to one person, and go when they sign out', async ()
   await C.signOut(); assert.deepEqual([lists().length, read('device')], [1, [' Elves']]);
   await S.saved(); await new Promise((r) => setTimeout(r, 5)); assert.equal(C.getCloud().ownerId, undefined, 'nothing more is kept under the account that left');
   R.keepRecent(false); R.remember({ ...NEW_RULE, text: 'angels' }); assert.deepEqual(read('device'), []); R.keepRecent(true);
+});
+
+// Corrections ------------------------------------------------------------------------------------------------------
+
+const settled = async (...s: (typeof S)[]) => { await Promise.all(s.map((x) => x.saved())); await new Promise((r) => setTimeout(r, 30)); };
+const onDisk = () => [...disk.items.values()].filter((x) => !x.deleted && x.kind === 'entry').map((x) => x.data.qty);
+const tab = async () => { const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S; await T.loadStore(); return T; };
+const correct = (s: typeof S, qty: number) => s.editEntry(s.getData().entries[0], { qty });
+
+test('two tabs that both correct four copies to two leave two, on the device too', async () => {
+  S.addEntries([E(4)]); await S.saved();
+  const T = await tab();
+  correct(S, 2); correct(T, 2); await settled(S, T);
+  const again = await tab();
+  assert.deepEqual([total(), T.getData().entries[0].qty, again.getData().entries[0].qty, onDisk()], [2, 2, 2, [2]]);
+  assert.equal(S.getData().entries[0].clash, undefined);
+  const undo = correct(S, 1); await settled(S, T); T.addEntries([E(1)]); await settled(S, T); undo(); await settled(S, T);
+  assert.deepEqual([total(), onDisk()], [3, [3]], 'undoing a correction keeps the copy added since');
+});
+test('two tabs that correct a count differently keep both numbers and ask', async () => {
+  for (const other of [true, false]) {
+    await S.clearStore(); S.addEntries([E(4)]); await S.saved();
+    const T = await tab();
+    correct(S, 1); correct(T, 3); await settled(S, T);
+    const again = await tab(), [e] = again.getData().entries;
+    assert.equal(e.clash?.length, 1); assert.deepEqual([e.qty, otherCount(e, e.clash![0])].sort(), [1, 3]);
+    assert.deepEqual([S.getData().entries[0], T.getData().entries[0]], [e, e]);
+    // A copy added while the question waits counts toward either answer.
+    again.updateEntries([{ ...e, qty: e.qty + 1 }]); await settled(S, T, again);
+    const [now] = S.getData().entries, want = other ? otherCount(now, now.clash![0]) : now.qty; assert.deepEqual([now.qty, otherCount(now, now.clash![0])].sort(), [2, 4]);
+    S.settle(now.id, now.clash![0], other); await settled(S, T, again);
+    assert.deepEqual([onDisk(), T.getData().entries[0].clash], [[want], undefined]);
+  }
+});
+test('correcting a count again answers the question', async () => {
+  S.addEntries([E(4)]); await S.saved(); const T = await tab();
+  correct(S, 1); correct(T, 3); await settled(S, T); correct(S, 2); await settled(S, T);
+  assert.deepEqual([onDisk(), T.getData().entries[0].clash], [[2], undefined]);
+});
+test('a sheet left open saves only what was changed on it', () => {
+  S.addEntries([E(1)]); const [opened] = S.getData().entries;
+  S.addEntries([E(2)]); S.editEntry(opened, { qty: 1, condition: 'LP' });
+  assert.deepEqual([total(), S.getData().entries[0].condition], [3, 'LP'], 'the two copies added meanwhile stay');
+});
+test('phones that correct a count while offline agree when they are back', async () => {
+  const set = (n: number) => (d: any) => ({ ...d, qty: n, counted: { id: `other-${n}`, qty: n } });
+  for (const [mine, theirs, added, want, asks] of [[2, 2, 0, 2, false], [2, 2, 1, 3, false], [1, 3, 0, 1, true], [2, 4, 0, 2, true], [6, 5, 0, 6, true]] as const) {
+    await C.forget(); cloud.rows.clear();
+    S.addEntries([E(4)]); await C.signIn('al', 'x'); await C.sync(); const id = S.getData().entries[0].id;
+    cloud.offline = true; correct(S, mine); if (added) S.addEntries([E(added)]); await C.sync(); await S.saved();
+    fromOtherPhone('al', id, set(theirs)); cloud.offline = false; await C.sync(); await C.sync();
+    const [e] = S.getData().entries;
+    assert.deepEqual([e.qty, !!e.clash, cloudTotal('al'), onDisk()], [want, asks, want, [want]], `${mine} and ${theirs}`);
+    if (asks) { assert.equal(otherCount(e, e.clash![0]), theirs); S.settle(id, e.clash![0], true); await C.sync(); assert.deepEqual([cloudTotal('al'), table('al').get(id)!.data.clash], [theirs, undefined]); }
+  }
+});
+test('a lost answer after a correction does not apply it twice', async () => {
+  S.addEntries([E(4)]); await C.signIn('al', 'x'); await C.sync(); const id = S.getData().entries[0].id;
+  correct(S, 2); cloud.loseAnswer = true; await C.sync(); fromOtherPhone('al', id, (d) => ({ ...d, qty: d.qty + 1 })); await C.sync(); await C.sync();
+  assert.deepEqual([total(), cloudTotal('al'), S.getData().entries[0].clash], [3, 3, undefined]);
+});
+test('removing a card another phone has just recounted asks before it goes', async () => {
+  S.addEntries([E(4)]); await C.signIn('al', 'x'); await C.sync(); const id = S.getData().entries[0].id;
+  S.updateEntries([{ ...S.getData().entries[0], qty: 0 }]); fromOtherPhone('al', id, (d) => ({ ...d, qty: 2, counted: { id: 'o', qty: 2 } })); await C.sync();
+  const [e] = S.getData().entries; assert.deepEqual([e.qty, otherCount(e, e.clash![0])], [2, 0]);
+  S.settle(id, e.clash![0], true); await C.sync(); assert.deepEqual([total(), cloudTotal('al')], [0, 0]);
+});
+test('deck counts set differently are asked about, on every board', async () => {
+  for (const board of ['main', 'side', 'command'] as const) for (const [a, b, want, other] of [[1, 3, 1, 3], [2, 2, 2, null], [5, 6, 5, 6], [0, 3, 3, 0]] as const) {
+    await S.clearStore(); const line = { oid: bolt.card.oid, board, name: 'Lightning Bolt' };
+    S.save([{ id: uuid('d'), kind: 'deck', name: 'D', format: 'modern', cards: [{ ...line, qty: 4 }, { oid: uuid('z'), board: 'main', qty: 1 }], added: 1, edited: 1 }]); await S.saved();
+    const T = await tab(), set = (s: typeof S, qty: number) => s.editDeck(uuid('d'), (d) => ({ ...d, cards: S.countDeckCard(d.cards, { ...line, qty }) }));
+    set(S, a); await S.saved(); set(T, b); await settled(S, T);
+    const [d] = (await tab()).getData().decks, l = d.cards.find((c) => c.oid === line.oid)!;
+    assert.equal(d.cards.length, 2); assert.deepEqual([l.board, d.clash?.length ?? 0], [board, other === null ? 0 : 1], `${a} and ${b}`);
+    const both = d.clash ? [l.qty, otherCount(d, d.clash[0])].sort() : [l.qty]; assert.deepEqual(both, [want, other].filter((x) => x !== null).sort());
+    if (d.clash) {
+      const most = Math.max(...both); S.settle(d.id, d.clash[0], l.qty !== most); await settled(S, T);
+      assert.deepEqual([T.getData().decks[0].clash, T.getData().decks[0].cards.find((c) => c.oid === line.oid)!.qty], [undefined, most]);
+    }
+  }
+});
+test('two changes to a deck never leave an empty line, even from an older version of the app', () => {
+  const d = (qty: number) => ({ id: 'd', kind: 'deck', name: 'D', format: 'modern', added: 1, edited: 1, cards: [{ oid: 'x', board: 'main', qty }] }) as Deck;
+  const out = merge(d(4), d(1), d(3)) as Deck; assert.deepEqual([out.cards[0].qty, otherCount(out, out.clash![0])], [1, 3]);
+});
+
+// Backups of unfinished questions ----------------------------------------------------------------------------------
+
+const everything = () => { const { entries, binders, decks, goals, searches } = S.getData(); return { entries, binders, decks, goals, searches }; };
+test('a backup keeps every unanswered question, and a missing one is not an exact match', async () => {
+  const rule = (text: string) => readRule({ v: 1, text });
+  const it = (x: any) => ({ id: uuid(x.kind), added: 1, ...x });
+  const list = [
+    it({ kind: 'binder', name: 'A', color: '#5b6470', order: 0, clash: [{ field: 'name', other: { name: 'B' } }] }),
+    { ...E(1), ...it({ kind: 'entry' }), name: 'Lightning Bolt', binder: uuid('binder'), counted: { id: 'c1', qty: 1 }, clash: [{ field: 'condition', other: { condition: 'HP' } }, { field: 'qty', other: { qty: 3 }, at: 1, over: 'c1' }, { field: 'binder', other: { binder: null, place: null } }, { field: 'print', other: { print: uuid('p'), oid: bolt.card.oid, name: 'Lightning Bolt', set: 'lea', num: '1' } }] },
+    it({ kind: 'deck', name: 'D', format: 'modern', edited: 1, cards: [{ oid: bolt.card.oid, qty: 1, board: 'main' }], clash: [{ field: 'format', other: { format: 'legacy' } }, { field: 'qty', other: { qty: 3 }, at: 1, over: '', line: `${bolt.card.oid}/main/` }] }),
+    it({ kind: 'goal', name: 'G', set: 'lea', count: 'cards', variants: false, finish: 'any', clash: [{ field: 'name', other: { name: 'H' } }] }),
+    it({ kind: 'search', name: 'S', rule: rule('elves'), clash: [{ field: 'rule', other: { rule: rule('goblins') } }] }),
+  ] as Item[];
+  S.save(list); await S.saved(); const now = everything();
+  const text = backup(now.entries, now.binders, now.decks, now.goals, now.searches), file = readBackup(text)!;
+  assert.deepEqual(file.skipped, []); assert.equal(compareBackup(now, file).exact, true);
+  for (const k of ['entries', 'binders', 'decks', 'goals', 'searches'] as const) {
+    const r = compareBackup(now, { ...file, [k]: (file[k] as any[]).map(({ clash, ...x }) => x) });
+    assert.deepEqual([r.exact, r.different.length], [false, 1], k); assert.match(r.different[0], /unanswered question/);
+  }
+  // Both the file and the copy set aside automatically bring them back, after closing and reopening too.
+  await keepSafety('test', now, null);
+  for (const from of [text, (await listSafety(null))[0].text]) for (const plan of [planReplace, (n: any, b: any) => planMissing(n, b, S.newId)]) {
+    await S.clearStore(); const p = plan(everything(), readBackup(from)!); S.save(p.put, p.remove); await S.saved();
+    const back = (await tab()).getData(); assert.equal(compareBackup(back, file).exact, true);
+    assert.deepEqual(back.entries[0].clash, now.entries[0].clash); assert.deepEqual(back.decks[0].clash, now.decks[0].clash);
+  }
+  const bad = JSON.parse(text); bad.entries[0].clash[0].other = { condition: 'nonsense' };
+  assert.deepEqual(readBackup(JSON.stringify(bad))!.skipped, ['A question about Lightning Bolt']);
+});
+test('two phones that put back the same backup end up with its numbers', async () => {
+  S.addEntries([E(1)]); S.save([{ id: uuid('d'), kind: 'deck', name: 'D', format: 'modern', cards: [{ oid: bolt.card.oid, qty: 1, board: 'main' }], added: 1, edited: 1 }]);
+  const old = readBackup(backup(snap().entries, [], snap().decks))!;
+  S.addEntries([E(6)]); S.editDeck(uuid('d'), (d) => ({ ...d, cards: S.addDeckCard(d.cards, { ...d.cards[0], qty: 3 }) })); await S.saved(); const T = await tab();
+  for (const s of [S, T]) { const p = planReplace(s.getData(), old); s.save(p.put, p.remove); }
+  await settled(S, T); assert.deepEqual([onDisk(), T.getData().decks[0].cards[0].qty, T.getData().entries[0].clash], [[1], 1, undefined]);
+});
+test('two binders with one name are never taken for each other', () => {
+  const bind = (id: string, more = {}): any => ({ id: uuid(id), kind: 'binder', name: 'Blue', color: '#2f68b4', order: 0, added: 1, ...more }), red = bind('b2', { color: '#c2452d' });
+  const at = (b: string, binders = [bind('b1'), red]) => ({ entries: [{ ...E(1, { binder: uuid(b), name: 'Lightning Bolt', place: { page: 7, pocket: 5 } }), id: uuid('e'), kind: 'entry', added: 1 } as Entry], binders, decks: [] });
+  assert.deepEqual(compareBackup(at('b1'), at('b2')).different, ['1 Lightning Bolt: binder']);
+  assert.equal(compareBackup(at('b1'), at('b1')).exact, true);
+  // With new ids there's nothing to tell them apart by, and the check says so.
+  const r = compareBackup(at('b3', [bind('b3'), bind('b4')]), at('b1')); assert.equal(r.exact, false); assert.deepEqual(r.unclear, ['Binder “Blue”: 2 in the file, 2 here']);
+  assert.equal(compareBackup(at('b3', [bind('b3')]), at('b1', [bind('b1')])).exact, true, 'one on each side is clear');
+  const p = planMissing({ ...at('b3', [bind('b3'), bind('b4')]), entries: [] }, at('b2'), S.newId);
+  assert.deepEqual([p.put.filter((x) => x.kind === 'binder').length, (p.put.find((x) => x.kind === 'entry') as Entry).binder], [2, uuid('b2')], 'so it comes back as its own binder');
 });

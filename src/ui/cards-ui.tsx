@@ -4,9 +4,10 @@ import { FINISH_BIT, FINISHES, frontType, type Card, type Finish, type Printing 
 import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
 import { printOf, refOf } from '../core/resolve.ts';
-import { addDeckCard, addEntries, getData, newId, save, updateEntries, useData, editDeck } from '../store/store.ts';
+import { addDeckCard, addEntries, editEntry, getData, newId, save, useData, editDeck } from '../store/store.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Binder, type Board, type Condition, type Entry } from '../store/types.ts';
 import { canBeCommander, ruleFor, formatName } from '../core/formats.ts';
+import { binderLabel } from '../core/binders.ts';
 import { BINDER_COLORS, NO_BINDER, useDB } from './app-context.ts';
 import { POCKETS, pocketsOf } from '../core/places.ts';
 import { ART, coverOf, CoverPicker } from './shelf.tsx';
@@ -55,7 +56,7 @@ export function CardTile({ row, onClick, count, selected, showSet }: { row: Row;
 
 export function BinderSelect({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
   const { binders } = useData();
-  return <Select label="Binder" value={value ?? ''} onChange={(v) => onChange(v || null)} options={[['', NO_BINDER], ...binders.map((b) => [b.id, b.name] as const)]} />;
+  return <Select label="Binder" value={value ?? ''} onChange={(v) => onChange(v || null)} options={[['', NO_BINDER], ...binders.map((b) => [b.id, binderLabel(b, binders)] as const)]} />;
 }
 
 export interface CopyDetails { finish: Finish; condition: Condition; lang: string; binder: string | null }
@@ -128,8 +129,7 @@ export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () =
   const [note, setNote] = useState(entry.note ?? '');
   const [d, setD] = useState<CopyDetails>({ finish: entry.finish, condition: entry.condition, lang: entry.lang, binder: entry.binder });
   const commit = (n: number) => {
-    const { note: _old, place, ...rest } = entry;
-    const undo = updateEntries([{ ...rest, ...d, qty: n, ...(place && d.binder === entry.binder ? { place } : {}), ...(print ? refOf(print) : {}), ...(note.trim() ? { note: note.trim() } : {}) }]);
+    const undo = editEntry(entry, { ...d, qty: n, note: note.trim(), ...(print ? refOf(print) : {}) });
     say(n ? 'Saved' : 'Removed from your collection', 'Undo', undo);
     onClose();
   };

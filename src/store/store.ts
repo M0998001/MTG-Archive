@@ -1,8 +1,8 @@
 // The user's data. Kept in memory for speed, saved to the device on every change, and synced when signed in.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
-import { lineId, lineKey, merge, same } from './merge.ts';
-import type { Binder, Board, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved } from './types.ts';
+import { askedAbout, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
+import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
 export interface Stored {
@@ -226,7 +226,8 @@ let lastStamp = 0;
 /** Always increases, so two edits in the same millisecond still have an order. */
 const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1));
 
-function changed(id: string, kind: Kind, data: Item | null): Stored {
+function changed(id: string, kind: Kind, d: Item | null): Stored {
+  const data = d && tidy(d);
   const old = items.get(id);
   return {
     id, kind, data, deleted: data === null, dirty: true, modified: Math.max(stamp(), (old?.modified ?? 0) + 1),
@@ -280,6 +281,20 @@ export function addEntries(list: NewEntry[]): () => void {
   return save([...out.values()]);
 }
 
+/** Say how many copies there are, as opposed to adding or removing some. Someone else saying the same number at the same time means the same thing. */
+export const countAs = <T extends Entry | DeckCard>(e: T, qty: number): T => ({ ...e, qty, counted: { id: newId(), qty } });
+
+/** Save what was edited on a card's sheet. Anything left alone there stays as it is now, even if it has changed since the sheet was opened. */
+export function editEntry(opened: Entry, change: Partial<Entry>): () => void {
+  const now = snapshot.entries.find((e) => e.id === opened.id) ?? opened;
+  const mine = Object.fromEntries(Object.entries(change).filter(([k, v]) => !same(v || undefined, opened[k as keyof Entry] || undefined)));
+  const next: Entry = { ...now, ...mine };
+  if (mine.qty !== undefined) Object.assign(next, countAs(next, next.qty));
+  if (next.binder !== now.binder) delete next.place;
+  if (!next.note) delete next.note;
+  return updateEntries([next]);
+}
+
 /** Change entries. If a change makes two stacks identical they become one. Zero copies removes the entry. */
 export function updateEntries(list: Entry[]): () => void {
   const changing = new Set(list.map((e) => e.id));
@@ -314,12 +329,17 @@ export function placeEntry(e: Entry, copies: number, binder: string | null, plac
 }
 
 /** Answer one question left by two devices changing the same thing: keep the version in use, or take the other. */
-export function settle(id: string, field: string, takeOther: boolean): () => void {
+export function settle(id: string, asked: Clash, takeOther: boolean): () => void {
   const now = live(items.get(id));
-  const c = now?.clash?.find((x) => x.field === field);
+  const c = now?.clash?.find((x) => same(x, asked));
   if (!now || !c) return () => {};
   const left = now.clash!.filter((x) => x !== c);
-  const next = { ...now, ...(takeOther ? c.other : {}), clash: left.length ? left : undefined } as Item;
+  let next = { ...now, ...(takeOther && c.field !== 'qty' ? c.other : {}), clash: left.length ? left : undefined } as Item;
+  if (takeOther && c.field === 'qty') {
+    const qty = otherCount(now, c), line = askedAbout(now, c);
+    if (next.kind === 'entry') next = countAs(next, qty);
+    if (next.kind === 'deck') next = { ...next, cards: next.cards.flatMap((x) => (x !== line ? [x] : qty ? [countAs(x, qty)] : [])), edited: Date.now() };
+  }
   if (!left.length) delete next.clash;
   if (next.kind === 'entry' && !next.place) delete next.place;
   return next.kind === 'entry' ? updateEntries([next]) : save([next]);
@@ -341,7 +361,10 @@ export function editDeck(id: string, f: (d: Deck) => Deck): () => void {
 }
 
 type Line = Pick<DeckCard, 'oid' | 'board' | 'print' | 'name'>;
-/** Set how many copies of one printing a board has. Each printing has its own line. */
+/** Say how many copies of a line a board has. */
+export const countDeckCard = (cards: DeckCard[], line: Line & { qty: number }): DeckCard[] =>
+  setDeckCard(cards, line).map((c) => (lineKey(c) === lineKey(line) ? countAs(c, c.qty) : c));
+/** Put this many copies of one printing on a board. Each printing has its own line. */
 export function setDeckCard(cards: DeckCard[], line: Line & { qty: number }): DeckCard[] {
   const k = lineKey(line);
   const i = cards.findIndex((c) => lineKey(c) === k);

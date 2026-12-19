@@ -7,7 +7,7 @@ import { plain } from '../core/cards.ts';
 import { allocate } from '../core/allocate.ts';
 import { analyze, ROLES, suggest, themeName, weakest, type Analysis, type Role } from '../core/suggest.ts';
 import { drawChance } from '../core/stats.ts';
-import { addDeckCard, changeDeckLine, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
+import { addDeckCard, changeDeckLine, countDeckCard, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
 import { lineKey } from '../store/merge.ts';
 import { BOARD_NAME, BOARDS, type Board, type Deck, type DeckCard } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
@@ -171,7 +171,7 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
                 ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} onClick={() => setOpen(lineKey(d))} />
                 : <CardRow key={lineKey(d)} card={d.card} print={printOf(db, d)} onClick={() => setOpen(lineKey(d))}
                     sub={d.board === 'maybe' ? <span>{frontType(d.card)}</span> : <span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />{other ? `Owned${exact ? `, ${other}` : ''} in another printing` : 'Owned'}</> : have ? `Own ${have} of ${d.qty}${other ? `, ${other} in another printing` : ''}` : 'Not owned'}</span>}
-                    end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
+                    end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: countDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
             })}
           </div>
         </section>
@@ -186,7 +186,7 @@ function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: Deck
   const db = useDB();
   const [pick, setPick] = useState(false);
   const card = db.card(oid)!;
-  const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, print, qty }) }));
+  const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: countDeckCard(d.cards, { oid, board, print, qty }) }));
   const [split, setSplit] = useState(line.qty);
   const moveTo = (to: Board) => {
     const undo = editDeck(deck.id, (d) => ({ ...d, cards: changeDeckLine(d.cards, line, line.qty, { board: to }) }));
