@@ -26,7 +26,10 @@ try {
   if (video) {
     await p.getByRole('navigation').getByRole('button', { name: 'Scan' }).click();
     const t = Date.now();
-    await p.locator('.tray .row').first().waitFor({ timeout: 45000 });
+    await p.locator('.tray .row').first().waitFor({ timeout: 45000 }).catch(async (e) => {
+      console.log('Nothing scanned.', await p.evaluate(() => { const v = document.querySelector('video'), b = (s) => JSON.stringify(document.querySelector(s)?.getBoundingClientRect()); return `${v?.videoWidth}x${v?.videoHeight} stage ${b('.stage')} guide ${b('.guide')} ${document.querySelector('.scan-status')?.textContent}`; }));
+      throw e;
+    });
     const row = await p.locator('.tray .row').first().innerText();
     console.log(`Camera scan took ${Date.now() - t} ms from opening the screen: ${row.replace(/\s+/g, ' ')}`);
     await p.waitForTimeout(4000);
@@ -39,17 +42,17 @@ try {
   const film = arg('--make-video', '');
   if (film) {
     const [set, number] = arg('--card', '2xm/129').split('/');
-    // A phone held upright, with the card where the on-screen frame sits, trembling a little.
+    // Chrome's stand-in camera is a wide 1920 by 1080 picture. The card sits where the on-screen frame falls in it, trembling a little.
     const frames = await p.evaluate(async ([set, number]) => {
       const T = await import('/real-test.js');
       const { db } = await T.loadCards(() => {});
       const bmp = await createImageBitmap(await (await fetch(T.imageUrl(db.printBySetNumber(set, number), 'large'))).blob());
-      const c = document.createElement('canvas'); c.width = 1080; c.height = 1920;
+      const c = document.createElement('canvas'); c.width = 1920; c.height = 1080;
       const g = c.getContext('2d'); const out = [];
       for (let k = 0; k < 24; k++) {
-        g.filter = 'none'; g.fillStyle = '#5b4a3a'; g.fillRect(0, 0, 1080, 1920);
-        g.filter = 'blur(0.7px) brightness(0.9)'; g.setTransform(1, 0, 0, 1, 540 + 4 * Math.sin(k), 910 + 4 * Math.cos(k)); g.rotate(0.012);
-        const w = 835, h = (w * 88) / 63; g.drawImage(bmp, -w / 2, -h / 2, w, h); g.resetTransform();
+        g.filter = 'none'; g.fillStyle = '#5b4a3a'; g.fillRect(0, 0, 1920, 1080);
+        g.filter = 'blur(0.7px) brightness(0.9)'; g.setTransform(1, 0, 0, 1, 960 + 3 * Math.sin(k), 500 + 3 * Math.cos(k)); g.rotate(0.012);
+        const w = 668, h = (w * 88) / 63; g.drawImage(bmp, -w / 2, -h / 2, w, h); g.resetTransform();
         const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
         out.push(btoa(Array.from(new Uint8Array(await b.arrayBuffer()), (x) => String.fromCharCode(x)).join('')));
       }

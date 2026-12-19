@@ -194,6 +194,8 @@ await step('share a collection with a live link', async () => {
 });
 await step('a friend opens the link without an account', async () => {
   const f = await phone({ colorScheme: 'dark' });
+  // On a slow connection the page can be ready before the cloud settings are.
+  await f.route('**/config.json', async (r) => { await new Promise((t) => setTimeout(t, 1200)); await r.continue(); });
   await f.goto(link); await f.reload();
   await f.getByRole('heading', { name: 'Al’s collection' }).waitFor();
   await f.getByText('77 cards').first().waitFor();

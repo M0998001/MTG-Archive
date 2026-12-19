@@ -19,6 +19,9 @@ export interface CloudState {
 
 const KEY = 'mtg-archive-session';
 let config: Config | null = null;
+/** Settles once the cloud settings are loaded. A shared link can open a screen before that. */
+let settle = () => {};
+const started = new Promise<void>((r) => { settle = r; });
 let state: CloudState = { configured: false, session: null, sync: 'off', resetting: false };
 const listeners = new Set<() => void>();
 const set = (p: Partial<CloudState>) => { state = { ...state, ...p }; for (const l of listeners) l(); };
@@ -46,6 +49,7 @@ function friendly(status: number, code: string, message: string): string {
 }
 
 async function call(path: string, init: { method?: string; body?: unknown; token?: string | null; headers?: Record<string, string> } = {}): Promise<any> {
+  await started;
   if (!config) throw new CloudError('Cloud features aren’t set up for this copy of the app.', 0, 'not_configured');
   let res: Response;
   try {
@@ -255,6 +259,7 @@ export async function startCloud() {
   let session: Session | null = null;
   try { session = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* damaged: sign in again */ }
   set({ configured: !!config, session, lastSync: await idb.get<number>('meta', 'lastSync'), sync: session ? 'idle' : 'off' });
+  settle();
   if (!config) return;
   try { await readEmailLink(); } catch (e) { set({ error: (e as Error).message }); }
   setChangeHook(() => { clearTimeout(timer); timer = setTimeout(() => void sync(), 1500); });

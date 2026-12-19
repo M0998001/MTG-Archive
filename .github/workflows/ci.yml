@@ -42,4 +42,5 @@ jobs:
           node test/real.mjs --video /tmp/new.mjpeg --expect "Lightning Bolt.*Double Masters #129"
           node test/real.mjs --make-video /tmp/old.mjpeg --card 4ed/52
           node test/real.mjs --video /tmp/old.mjpeg --expect "Serra Angel.*Fourth Edition"
-      - run: base64 -w 180 package-lock.json | sed 's/^/LOCK /'
+      - if: always()
+        run: base64 -w 180 package-lock.json | sed 's/^/LOCK /'
