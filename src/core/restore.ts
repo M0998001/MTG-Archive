@@ -7,7 +7,12 @@ import { binderLabel, nameKey, pairUp } from './binders.ts';
 import type { Backup } from './exporters.ts';
 import { readRule } from './rule.ts';
 
-type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[] };
+type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[];
+  /** In a backup: stacks that more copies were moved out of than they had, still waiting for an answer. */
+  owed?: Entry[];
+  /** On this device: the same, along with stacks that were emptied by moving their copies. */
+  emptied?: Entry[] };
+const owing = (d: Data) => (d.owed ?? d.emptied ?? []).filter((e) => e.qty < 0);
 export interface ReadBackup extends Data { made: string; skipped: string[] }
 
 const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
@@ -56,15 +61,16 @@ export function readBackup(raw: string): ReadBackup | null {
     .map((x): Binder => ({ id: x.id, kind: 'binder', name: x.name.slice(0, 60), color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#5b6470', order: Number.isFinite(x.order) ? x.order : 0, added: time(x.added),
       ...(text(x.cover) && /^(\w{1,20}|print:[0-9a-f-]{36})$/i.test(x.cover) ? { cover: x.cover } : {}), ...(text(x.label) ? { label: x.label.slice(0, 20) } : {}), ...(x.pinned === true ? { pinned: true } : {}), ...(x.box === true ? { box: true } : {}), ...(POCKETS.includes(x.pockets as 9) ? { pockets: x.pockets } : {}), ...asked('binder', x, `binder “${x.name}”`) }));
   const inBackup = new Set(binders.map((x) => x.id));
-  const entries = b.entries.filter((x) => {
+  const readEntries = (l: Entry[], fine: (n: unknown) => boolean) => l.filter((x) => {
     const what = `${x?.qty ?? '?'} ${x?.name ?? 'card'}`;
-    if (!id(x?.print) || !id(x?.oid) || !count(x?.qty) || !FINISHES.includes(x.finish) || !CONDITIONS.includes(x.condition) || !text(x.lang)) { skipped.push(what); return false; }
+    if (!id(x?.print) || !id(x?.oid) || !fine(x?.qty) || !FINISHES.includes(x.finish) || !CONDITIONS.includes(x.condition) || !text(x.lang)) { skipped.push(what); return false; }
     return fresh(x, what);
   }).map((x): Entry => { const place = x.binder && inBackup.has(x.binder) ? cleanPlace(x.place) : undefined; return {
     id: x.id, kind: 'entry', print: x.print, oid: x.oid, qty: x.qty, finish: x.finish, condition: x.condition, lang: x.lang,
     binder: x.binder && inBackup.has(x.binder) ? x.binder : null, added: time(x.added),
     ...(text(x.note) ? { note: x.note } : {}), ...(text(x.name) ? { name: x.name } : {}), ...(text(x.set) ? { set: x.set } : {}), ...(text(x.num) ? { num: x.num } : {}), ...(place ? { place } : {}), ...counted(x), ...asked('entry', x, x.name ?? 'a card'),
   }; });
+  const entries = readEntries(b.entries, count), owed = Array.isArray(b.owed) ? readEntries(b.owed, (n) => Number.isInteger(n) && (n as number) < 0 && (n as number) > -1e6) : [];
   const decks = b.decks.filter((x) => (text(x?.name) && Array.isArray(x.cards) ? fresh(x, `Deck “${x.name}”`) : (skipped.push('A damaged deck'), false))).map((x): Deck => {
     const cards = x.cards.filter((c) => { const ok = id(c?.oid) && count(c.qty) && BOARDS.includes(c.board) && (c.print === undefined || id(c.print)); if (!ok) skipped.push(`${c?.name ?? 'A card'} in “${x.name}”`); return ok; })
       .map((c): DeckCard => ({ ...(text(c.id) ? { id: c.id } : {}), oid: c.oid, ...(c.print ? { print: c.print } : {}), qty: c.qty, board: c.board, ...(text(c.name) ? { name: c.name } : {}), ...counted(c) }));
@@ -82,7 +88,7 @@ export function readBackup(raw: string): ReadBackup | null {
     if (!fresh(x, `Saved search “${x.name}”`)) return [];
     return [{ id: x.id, kind: 'search', name: x.name.slice(0, 60), rule, ...(x.pinned === true ? { pinned: true } : {}), ...(x.shelf === true ? { shelf: true } : {}), ...(text(x.cover) && /^(\w{1,20}|print:[0-9a-f-]{36})$/i.test(x.cover) ? { cover: x.cover } : {}), added: time(x.added), ...asked('search', x, `saved search “${x.name}”`) }];
   });
-  return { entries, binders, decks, ...(goals ? { goals } : {}), ...(searches ? { searches } : {}), made: text(b.made) ? b.made : '', skipped };
+  return { entries, binders, decks, ...(owed.length ? { owed } : {}), ...(goals ? { goals } : {}), ...(searches ? { searches } : {}), made: text(b.made) ? b.made : '', skipped };
 }
 function fail(why: string): never { throw new Error(why); }
 
@@ -108,9 +114,9 @@ function recount<T extends Entry | DeckCard>(then: T, now: T | undefined): { ite
   return { item: { ...then, counted: { id: is, qty: then.qty } }, was: then.counted?.id ?? '', is };
 }
 function putBack(now: Data, b: Data): Item[] {
-  const here = new Map(now.entries.map((e) => [e.id, e])), decks = new Map(now.decks.map((d) => [d.id, d]));
+  const here = new Map([...now.entries, ...(now.emptied ?? [])].map((e) => [e.id, e])), decks = new Map(now.decks.map((d) => [d.id, d]));
   const moveOn = (l: Clash[] | undefined, was: string | undefined, is: string | undefined, line?: string) => l?.map((c) => (c.field === 'qty' && is && c.over === was && c.line === line ? { ...c, over: is } : c));
-  const entries = b.entries.map((e) => { const r = recount(e, here.get(e.id)); return r.is && e.clash ? { ...r.item, clash: moveOn(e.clash, r.was, r.is) } : r.item; });
+  const entries = [...b.entries, ...owing(b)].map((e) => { const r = recount(e, here.get(e.id)); return r.is && e.clash ? { ...r.item, clash: moveOn(e.clash, r.was, r.is) } : r.item; });
   return [...b.binders, ...entries, ...b.decks.map((d) => {
     const mine = new Map(decks.get(d.id)?.cards.map((c) => [lineId(c), c]));
     let clash = d.clash;
@@ -121,11 +127,11 @@ function putBack(now: Data, b: Data): Item[] {
 
 /** Make everything match the backup. */
 export function planReplace(now: Data, b: Data): Plan {
-  const keep = new Set([...b.entries, ...b.binders, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? [])].map((x) => x.id));
+  const keep = new Set([...b.entries, ...owing(b), ...b.binders, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? [])].map((x) => x.id));
   // A backup from before goals or saved searches existed says nothing about them, so they stay.
   const goals = b.goals ? now.goals ?? [] : [];
   const searches = b.searches ? now.searches ?? [] : [];
-  const remove = [...now.entries, ...now.binders, ...now.decks, ...goals, ...searches].filter((x) => !keep.has(x.id)).map((x) => x.id);
+  const remove = [...now.entries, ...owing(now), ...now.binders, ...now.decks, ...goals, ...searches].filter((x) => !keep.has(x.id)).map((x) => x.id);
   return {
     put: putBack(now, b), remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
     newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), kept: 0, unsure: [], unsureDecks: [], notes: [],
@@ -142,7 +148,7 @@ export function planReplace(now: Data, b: Data): Plan {
  */
 export function planMissing(now: Data, b: Data, newId: () => string, addUnsure = false): Plan {
   const put: Item[] = [];
-  const used = new Set([...now.entries, ...now.binders, ...now.decks, ...(now.goals ?? []), ...(now.searches ?? [])].map((x) => x.id));
+  const used = new Set([...now.entries, ...(now.emptied ?? []), ...now.binders, ...now.decks, ...(now.goals ?? []), ...(now.searches ?? [])].map((x) => x.id));
   const binder = new Map<string, string>();
   const { pairs } = pairUp(b.binders, now.binders);
   for (const x of b.binders) {
@@ -197,6 +203,8 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
     }
   }
   put.push(...raised.values());
+  // A question about a card that's entirely missing here comes back with it.
+  put.push(...owing(b).filter((e) => !byCard.get(e.oid)?.here.length && !used.has(e.id)).map((e) => ({ ...e, binder: e.binder && (binder.get(e.binder) ?? null) })));
 
   const newDecks: string[] = [], unsureDecks: string[] = [], notes: string[] = [];
   for (const d of b.decks) {
@@ -271,6 +279,9 @@ export function compareBackup(now: Data, file: Data): Compared {
   }
   const rest = (by: typeof inFile) => [...by.values()].flat().filter((s) => s.qty).map((s) => `${s.qty} ${label(s)}`);
   out.onlyInFile.push(...rest(inFile)); out.onlyHere.push(...rest(here));
+
+  const debts = (d: Data) => owing(d).map((e) => `${-e.qty} ${e.name ?? 'card'}`).sort();
+  if (!same(debts(file), debts(now))) out.different.push('Copies moved in two places at once, waiting for an answer');
 
   const pair = <T extends Binder | Deck | Goal | Saved>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
     const { pairs, unclear } = pairUp<T>(f, h), taken = new Set([...pairs.values()].map((y) => y.id));

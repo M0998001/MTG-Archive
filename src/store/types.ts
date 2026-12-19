@@ -31,6 +31,12 @@ export interface Entry {
   note?: string;
   added: number;
   counted?: Counted;
+  /**
+   * How many copies have ever gone from this stack to another one. It tells copies that went somewhere else from copies that were removed.
+   * A stack that emptied this way is kept, with no copies, so that a move made somewhere else at the same time can be told it came second.
+   * Below zero, more copies were moved than it had, and the user is asked about them.
+   */
+  out?: number;
   /** What the card was when it was logged, so it can still be listed and repaired if the database loses track of it. */
   name?: string;
   set?: string;
@@ -88,6 +94,8 @@ export interface DeckCard {
   qty: number;
   board: Board;
   counted?: Counted;
+  /** How many copies have gone from this line to another one, as for a stack. */
+  out?: number;
   /** The card's name, in case the database loses track of it. */
   name?: string;
 }

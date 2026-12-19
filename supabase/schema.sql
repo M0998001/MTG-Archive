@@ -116,7 +116,10 @@ begin
 
   if s.kind = 'deck' then
     return result || jsonb_build_object('deck', (
-      select jsonb_build_object('id', r.id, 'kind', 'deck', 'name', r.data -> 'name', 'format', r.data -> 'format', 'cards', r.data -> 'cards', 'added', r.data -> 'added', 'edited', r.data -> 'edited')
+      select jsonb_build_object('id', r.id, 'kind', 'deck', 'name', r.data -> 'name', 'format', r.data -> 'format', 'cards', coalesce((
+        -- Only what's needed to show the list, whatever else a line may carry.
+        select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('oid', c.line -> 'oid', 'name', c.line -> 'name', 'print', c.line -> 'print', 'qty', c.line -> 'qty', 'board', c.line -> 'board')) order by c.n)
+        from jsonb_array_elements(r.data -> 'cards') with ordinality as c (line, n)), '[]'::jsonb), 'added', r.data -> 'added', 'edited', r.data -> 'edited')
       from public.records r where r.user_id = s.user_id and r.id = s.target and r.kind = 'deck' and not r.deleted));
   end if;
 
@@ -130,7 +133,7 @@ begin
     select r.id, jsonb_build_object('id', r.id, 'kind', 'entry', 'print', r.data -> 'print', 'oid', r.data -> 'oid', 'name', r.data -> 'name', 'set', r.data -> 'set', 'num', r.data -> 'num',
       'qty', r.data -> 'qty', 'finish', r.data -> 'finish', 'condition', r.data -> 'condition', 'lang', r.data -> 'lang', 'binder', r.data -> 'binder', 'added', r.data -> 'added') as e
     from public.records r
-    where r.user_id = s.user_id and r.kind = 'entry' and not r.deleted and (after is null or r.id > after)
+    where r.user_id = s.user_id and r.kind = 'entry' and not r.deleted and (r.data ->> 'qty')::numeric > 0 and (after is null or r.id > after)
       and (s.kind = 'collection' or r.data ->> 'binder' = s.target::text)
     order by r.id limit page_size) x;
   return result || jsonb_build_object('entries', coalesce(page, '[]'::jsonb), 'next', case when n = page_size then last end);

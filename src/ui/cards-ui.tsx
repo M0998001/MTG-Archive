@@ -4,7 +4,7 @@ import { FINISH_BIT, FINISHES, frontType, type Card, type Finish, type Printing 
 import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
 import { printOf, refOf } from '../core/resolve.ts';
-import { addDeckCard, addEntries, editEntry, getData, newId, save, useData, editDeck } from '../store/store.ts';
+import { addDeckCard, addEntries, editEntry, fateOf, saveEdited, getData, newId, save, useData, editDeck } from '../store/store.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Binder, type Board, type Condition, type Entry } from '../store/types.ts';
 import { canBeCommander, ruleFor, formatName } from '../core/formats.ts';
 import { binderLabel } from '../core/binders.ts';
@@ -121,6 +121,27 @@ export function AddSheet({ print: first, onClose, binder = null }: { print: Prin
   );
 }
 
+/**
+ * The stack a form was open on has gone, usually because of another tab or phone. Nothing is saved over that. What was chosen stays on
+ * screen, and copies that were removed only come back if the user asks for them.
+ */
+export function GoneSheet({ entry, change, onClose }: { entry: Entry; change?: Partial<Entry>; onClose: () => void }) {
+  const db = useDB();
+  const moved = fateOf(entry.id) === 'moved', next = { ...entry, ...change }, p = printOf(db, next);
+  const bring = () => {
+    const { id: _i, kind: _k, added: _a, counted: _c, out: _o, clash: _q, place, note, ...rest } = next;
+    const undo = addEntries([{ ...rest, ...(place && next.binder === entry.binder ? { place } : {}), ...(note ? { note } : {}) }]);
+    say(`Put back ${plural(next.qty, 'copy', 'copies')}`, 'Undo', undo); onClose();
+  };
+  return (
+    <Sheet title={moved ? 'These copies have moved' : 'These copies were removed'} onClose={onClose} footer={<Button kind="main" wide onClick={onClose}>Close</Button>}>
+      <p role="alert">{moved ? 'They were put with other copies since you opened this, so nothing was saved. Open the card again to see where they are.' : 'They were taken out of your collection since you opened this, so nothing was saved.'}</p>
+      <div className="where-line"><span><b>{next.qty} {p?.card.name ?? entry.name ?? 'Unknown card'}</b>{p && <PrintLine print={p} />}<span>{[entryLine(next), next.note && `Note: ${next.note}`].filter(Boolean).join('. ')}</span></span></div>
+      {!moved && <Button icon="plus" onClick={bring}>Put {next.qty === 1 ? 'it' : 'them'} back in my collection</Button>}
+    </Sheet>
+  );
+}
+
 export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   const db = useDB();
   const [print, setPrint] = useState(() => printOf(db, entry));
@@ -128,14 +149,20 @@ export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () =
   const [qty, setQty] = useState(entry.qty);
   const [note, setNote] = useState(entry.note ?? '');
   const [d, setD] = useState<CopyDetails>({ finish: entry.finish, condition: entry.condition, lang: entry.lang, binder: entry.binder });
+  const change = (n: number): Partial<Entry> => ({ ...d, qty: n, note: note.trim(), ...(print ? refOf(print) : {}) });
+  const { entries } = useData();
+  const now = entries.find((e) => e.id === entry.id);
   const commit = (n: number) => {
-    const undo = editEntry(entry, { ...d, qty: n, note: note.trim(), ...(print ? refOf(print) : {}) });
+    const undo = editEntry(entry, change(n));
+    if (!undo) return;
     say(n ? 'Saved' : 'Removed from your collection', 'Undo', undo);
     onClose();
   };
+  if (!now) return <GoneSheet entry={entry} change={change(qty)} onClose={onClose} />;
   return (
     <Sheet title="Edit copies" onClose={onClose} footer={<><Button kind="danger" icon="trash" onClick={() => commit(0)}>Remove</Button><Button kind="main" wide onClick={() => commit(qty)}>Save</Button></>}>
       <div className="sheet-lead split"><span><b>{known?.name ?? entry.name ?? 'Unknown card'}</b>{print ? <PrintLine print={print} /> : <span className="check-me">{known ? 'Choose which printing this is' : 'This card isn’t in the database any more'}</span>}</span><Stepper label="Copies" value={qty} min={1} onChange={setQty} /></div>
+      {now.qty !== entry.qty && qty === entry.qty && <p className="hint" role="status">There {now.qty === 1 ? 'is 1 copy' : `are ${now.qty} copies`} now, because of a change in another tab or on another phone. Saving keeps that number unless you set one here.</p>}
       {known && (!print || known.prints.length > 1) && <PrintPicker card={known} value={print?.index} onPick={(p) => { setPrint(p); setD({ ...d, finish: realFinish(p, d.finish) }); }} />}
       <CopyFields value={d} onChange={setD} print={print} />
       <Field label="Note">{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
@@ -169,7 +196,7 @@ export function AddToDeckSheet({ print, onClose, onNew }: { print: Printing; onC
 
 export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: string) => void }) {
   const { binders } = useData();
-  const old = binders.find((b) => b.id === id);
+  const [old] = useState(() => binders.find((b) => b.id === id));
   const [name, setName] = useState(old?.name ?? '');
   const [color, setColor] = useState(old?.color ?? BINDER_COLORS[binders.length % BINDER_COLORS.length][0]);
   const [cover, setCover] = useState(() => (old ? coverOf(old, binders) : ART[binders.length % ART.length][0]));
@@ -181,7 +208,8 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
     const { label: _l, box: _b, pockets: _p, ...rest } = old ?? {} as Partial<Binder>;
     const more = { cover, ...(label.trim() ? { label: label.trim() } : {}), ...(box ? { box } : {}), ...(!box && pockets !== 9 ? { pockets } : {}) };
     const b: Binder = old ? { ...(rest as Binder), name: name.trim(), color, ...more } : { id: newId(), kind: 'binder' as const, name: name.trim(), color, ...more, order: binders.length, added: Date.now() };
-    save([b]);
+    if (old && !saveEdited(old, b)) { say(`${old.name} was deleted in another tab or on another phone, so nothing was saved`); onClose(); return; }
+    if (!old) save([b]);
     say(old ? 'Binder saved' : `Created ${b.name}`);
     onClose(b.id);
   };

@@ -34,9 +34,9 @@ export function collectionCsv(db: CardDB, entries: Entry[], binders: Binder[], s
     return csv([['Count', 'Tradelist Count', 'Name', 'Edition', 'Condition', 'Language', 'Foil', 'Tags', 'Collector Number', 'Alter', 'Proxy'],
       ...rows.map(({ e, p, binder }) => [e.qty, 0, p.card.name, p.set.code, CONDITION_NAME[e.condition].replace(/ (\w)/, (x) => x.toUpperCase()), LANGS[e.lang] ?? e.lang, e.finish === 'nonfoil' ? '' : e.finish, binder, p.number, 'False', 'False'])]);
   }
-  return csv([['Quantity', 'Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Condition', 'Language', 'Binder', 'Location', 'Rarity', 'Mana cost', 'Mana value', 'Type', 'Note', 'Scryfall ID', 'Binder layout', 'Page', 'Side', 'Pocket', 'Divider'],
+  return csv([['Quantity', 'Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Condition', 'Language', 'Binder', 'Location', 'Rarity', 'Mana cost', 'Mana value', 'Type', 'Note', 'Scryfall ID', 'Binder layout', 'Page', 'Side', 'Pocket', 'Divider', 'Binder ID'],
     ...rows.map(({ e, p, binder }) => [e.qty, p.card.name, p.set.code.toUpperCase(), p.set.name, p.number, e.finish, e.condition, LANGS[e.lang] ?? e.lang, binder, placeText(e.place), p.rarity, p.card.mana, p.card.mv, p.card.type, e.note, p.id,
-      e.binder ? kind.get(e.binder) : '', e.place?.page, e.place?.page ? e.place.side ?? 'front' : '', e.place?.pocket, e.place?.divider])]);
+      e.binder ? kind.get(e.binder) : '', e.place?.page, e.place?.page ? e.place.side ?? 'front' : '', e.place?.pocket, e.place?.divider, binder ? e.binder ?? '' : ''])]);
 }
 
 export function collectionText(db: CardDB, entries: Entry[]): string {
@@ -79,6 +79,6 @@ export function deckText(db: CardDB, deck: Deck, opts: { printings?: boolean; ma
   return [...part('Commander', 'command'), ...part('Deck', 'main'), ...part('Sideboard', 'side'), ...(opts.maybe ? part('Maybeboard', 'maybe') : [])].join('\n\n') + '\n';
 }
 
-export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[]; /** Missing in files from before searches could be saved. */ searches?: Saved[] }
-export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = [], searches: Saved[] = []): string =>
-  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks, goals, searches } satisfies Backup, null, 1);
+export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[]; /** Missing in files from before searches could be saved. */ searches?: Saved[]; owed?: Entry[] }
+export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = [], searches: Saved[] = [], emptied: Entry[] = []): string =>
+  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks, goals, searches, owed: emptied.filter((e) => e.qty < 0) } satisfies Backup, null, 1);

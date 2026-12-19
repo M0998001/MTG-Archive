@@ -16,7 +16,7 @@ try {
   const entry = (i, more) => ({ id: i, kind: 'entry', data: { id: i, kind: 'entry', qty: 1, ...more } });
 
   const first = await push(a, { id: binder, kind: 'binder', data: { id: binder, name: 'Trades' } }, { id: other, kind: 'binder', data: { id: other, name: 'Secret' } },
-    entry(e1, { binder, place: { page: 7, pocket: 5 }, note: 'private note', hidden: 'private field' }), entry(e2, { binder: other, qty: 9 }), { id: deck, kind: 'deck', data: { id: deck, name: 'Elves', notes: 'private plan', cards: [] } });
+    entry(e1, { binder, place: { page: 7, pocket: 5 }, note: 'private note', hidden: 'private field' }), entry(e2, { binder: other, qty: 9 }), { id: deck, kind: 'deck', data: { id: deck, name: 'Elves', notes: 'private plan', meant: { loops: true }, cards: [{ oid: e1, print: e2, qty: 4, board: 'main', name: 'Forest', id: 'line', counted: { id: 'private', qty: 4 }, out: 2 }, { oid: e2, qty: 1, board: 'side' }] } });
   assert.ok(first.every((r) => r.ok));
   assert.equal((await rows(b)).length, 0, 'other users see nothing');
   await push(b, entry(e1, { qty: 77 }));
@@ -54,6 +54,8 @@ try {
   assert.ok(!/private|Secret/.test(JSON.stringify(got)) && !JSON.stringify(got).includes(a), 'no notes, unknown fields, other binders or account ids');
   assert.equal((await open(sc)).entries.length, 2); assert.ok(!/Secret search|private wording/.test(JSON.stringify(await open(sc))), 'saved searches stay private');
   got = await open(sd); assert.equal(got.deck.name, 'Elves'); assert.ok(!('notes' in got.deck));
+  assert.deepEqual(got.deck.cards, [{ oid: e1, print: e2, qty: 4, board: 'main', name: 'Forest' }, { oid: e2, qty: 1, board: 'side' }], 'a deck link carries the list and nothing else');
+  { const gone = id(), owed = id(); await push(a, entry(gone, { binder: null, qty: 0, out: 2 }), entry(owed, { binder: null, qty: -1, out: 3 })); assert.equal((await open(sc)).entries.length, 2, 'emptied stacks stay private'); }
   assert.equal((await open(await share(b, 'deck', deck))).deck, null, "a link can't point at someone else's deck");
 
   // Big collections arrive in pages with nothing missed or repeated.

@@ -12,7 +12,7 @@ import { dropPart, isBlank, NEW_RULE, openRule, readRule, ruleName, type ReadRul
 import { useCloud } from '../store/cloud.ts';
 import { same } from '../store/merge.ts';
 import { clearRecent, keepRecent, remember, useRecent } from '../store/recent.ts';
-import { getData, newId, save, useData } from '../store/store.ts';
+import { getData, newId, save, saveEdited, useData } from '../store/store.ts';
 import { BOARD_NAME, type Entry, type Goal, type Saved } from '../store/types.ts';
 import { useEnv } from '../ui/app-context.ts';
 import { FilterSheet, SortSheet } from '../ui/browse.tsx';
@@ -373,7 +373,8 @@ function SaveSheet({ rule, saved, env, onGoal, onClose }: { rule: Rule; saved?: 
   const title = name.trim() || (saved?.name ?? suggested);
   const submit = () => {
     const s: Saved = { id: saved?.id ?? newId(), kind: 'search', name: title, rule, ...(pinned ? { pinned: true } : {}), ...(shelf ? { shelf: true, cover } : {}), added: saved?.added ?? Date.now() };
-    save([s]);
+    if (saved && !saveEdited(saved, s)) { say(`${saved.name} was deleted in another tab or on another phone, so nothing was saved`); onClose(); return; }
+    if (!saved) save([s]);
     if (!saved) { remember(rule); keepFor(`search-${s.id}-rule`, rule); }
     say(shelf ? 'Smart Binder saved' : 'Search saved');
     onClose(s.id);

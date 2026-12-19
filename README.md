@@ -51,7 +51,7 @@ Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs
 
 - Supabase pauses free projects that go about a week with little activity. The app keeps working on the phone, and syncing resumes after you press **Restore** in the Supabase dashboard.
 - GitHub turns off scheduled runs in public repositories after 60 days without a commit. If new cards stop arriving, open **Actions > Publish** and turn it back on.
-- When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies, and two different notes are joined. If both changed the same detail, such as the condition, the app keeps both versions and asks which is right.
+- When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies, in your collection or in a deck, while correcting a count to the same number on each gives you that number. Moving more copies than there were makes the app ask where they really are. Two different notes are joined. If both changed the same detail, such as the condition, the app keeps both versions and asks which is right.
 - Updated `supabase/schema.sql`? Run the whole file in the SQL Editor again. It's safe to repeat.
 - The scanner reads English names best. Cards whose printing it isn't sure of say **Check edition**. Reprints that look the same, such as promo-stamped cards and The List, are listed side by side for you to pick from.
 - Suggestions use Scryfall's community tags and how widely a card is played in Commander. They are a starting point, and are strongest for Commander decks.

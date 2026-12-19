@@ -40,6 +40,8 @@ export interface Snapshot {
   decks: Deck[];
   goals: Goal[];
   searches: Saved[];
+  /** Stacks that were emptied by moving their copies. Below zero, more were moved than there were, and the user is asked. */
+  emptied: Entry[];
   owned: Map<string, number>;
   ownedPrints: Map<string, number>;
   inDecks: Map<string, number>;
@@ -67,13 +69,14 @@ function inBinder(e: Entry, binder: string | null): Entry {
 }
 
 function build(): Snapshot {
-  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [];
+  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [], emptied: Entry[] = [];
   const owned = new Map<string, number>(), ownedPrints = new Map<string, number>(), inDecks = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of items.values()) {
     const d = live(s);
     if (!d) continue;
-    if (d.kind === 'entry') { entries.push(d); bump(owned, d.oid, d.qty); bump(ownedPrints, d.print, d.qty); }
+    if (d.kind === 'entry' && d.qty <= 0) emptied.push(d);
+    else if (d.kind === 'entry') { entries.push(d); bump(owned, d.oid, d.qty); bump(ownedPrints, d.print, d.qty); }
     else if (d.kind === 'binder') binders.push(d);
     else if (d.kind === 'goal') goals.push(d);
     else if (d.kind === 'search') searches.push(d);
@@ -87,7 +90,7 @@ function build(): Snapshot {
   decks.sort((a, b) => b.edited - a.edited);
   goals.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
   searches.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
-  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, owned, ownedPrints, inDecks };
+  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, emptied, owned, ownedPrints, inDecks };
 }
 function publish() {
   snapshot = build();
@@ -249,12 +252,24 @@ export function save(list: Item[], removeIds: string[] = []): () => void {
   return () => {
     if (used || at !== epoch) return;
     used = true;
-    const back = steps.flatMap((s) => {
+    const back = steps.map((s) => {
       const now = live(items.get(s.id));
-      const next = merge(s.after, s.before, now, false);
-      return same(next, now) ? [] : [changed(s.id, s.kind, next)];
+      let next = merge(s.after, s.before, now, false);
+      // Copies that have moved on since can't be taken back from here.
+      const least = Math.min(0, s.before?.kind === 'entry' ? s.before.qty : 0, now?.kind === 'entry' ? now.qty : 0);
+      if (next?.kind === 'entry' && next.qty < least) next = now || least ? { ...next, qty: least } : null;
+      return { s, now, next };
     });
-    void commit(back);
+    // Taking back a move returns only the copies that are still where it put them. Any others were removed or moved since, and stay that way.
+    const n = (d: Item | null) => (d?.kind === 'entry' ? d.qty : 0);
+    let extra = back.reduce((k, x) => k + n(x.next) - n(x.now) - n(x.s.before) + n(x.s.after), 0);
+    for (const x of back) {
+      const k = Math.min(extra, n(x.next) - n(x.now));
+      if (k <= 0) continue;
+      extra -= k;
+      x.next = n(x.next) - k > 0 || x.now ? { ...x.next as Entry, qty: n(x.next) - k } : null;
+    }
+    void commit(back.flatMap(({ s, now, next }) => (same(next, now) ? [] : [changed(s.id, s.kind, next)])));
   };
 }
 
@@ -284,9 +299,16 @@ export function addEntries(list: NewEntry[]): () => void {
 /** Say how many copies there are, as opposed to adding or removing some. Someone else saying the same number at the same time means the same thing. */
 export const countAs = <T extends Entry | DeckCard>(e: T, qty: number): T => ({ ...e, qty, counted: { id: newId(), qty } });
 
-/** Save what was edited on a card's sheet. Anything left alone there stays as it is now, even if it has changed since the sheet was opened. */
-export function editEntry(opened: Entry, change: Partial<Entry>): () => void {
-  const now = snapshot.entries.find((e) => e.id === opened.id) ?? opened;
+/** What became of a stack that was on screen: still here, emptied into another place, or removed. */
+export const fateOf = (id: string): 'here' | 'moved' | 'removed' => (snapshot.entries.some((e) => e.id === id) ? 'here' : live(items.get(id)) ? 'moved' : 'removed');
+
+/**
+ * Save what was edited on a card's sheet. Anything left alone there stays as it is now, even if it has changed since the sheet was opened.
+ * @returns null, with nothing saved, if the stack is no longer there. Saving it again would bring back cards someone removed.
+ */
+export function editEntry(opened: Entry, change: Partial<Entry>): (() => void) | null {
+  const now = snapshot.entries.find((e) => e.id === opened.id);
+  if (!now) return null;
   const mine = Object.fromEntries(Object.entries(change).filter(([k, v]) => !same(v || undefined, opened[k as keyof Entry] || undefined)));
   const next: Entry = { ...now, ...mine };
   if (mine.qty !== undefined) Object.assign(next, countAs(next, next.qty));
@@ -295,7 +317,23 @@ export function editEntry(opened: Entry, change: Partial<Entry>): () => void {
   return updateEntries([next]);
 }
 
-/** Change entries. If a change makes two stacks identical they become one. Zero copies removes the entry. */
+/** Add or take away copies of a stack, counting from however many it has now. @returns null if it's no longer there */
+export function stepEntry(id: string, by: number): { qty: number; undo: () => void } | null {
+  const now = snapshot.entries.find((e) => e.id === id);
+  if (!now) return null;
+  const qty = Math.max(0, now.qty + by);
+  return { qty, undo: updateEntries([{ ...now, qty }]) };
+}
+export const removeEntries = (ids: string[]): (() => void) => save([], ids);
+
+/** Save an older copy of a binder, goal or search that was open in a form, on top of anything changed since. @returns null if it was deleted */
+export function saveEdited(opened: Item, next: Item): (() => void) | null {
+  const now = live(items.get(opened.id));
+  const both = now && merge(opened, now, next, false);
+  return both && save([both]);
+}
+
+/** Change entries, given as they are now. If a change makes two stacks identical they become one. Zero copies removes the entry. */
 export function updateEntries(list: Entry[]): () => void {
   const changing = new Set(list.map((e) => e.id));
   const others = snapshot.entries.filter((e) => !changing.has(e.id));
@@ -310,7 +348,9 @@ export function updateEntries(list: Entry[]): () => void {
     if (i >= 0) {
       stack[i] = { ...stack[i], qty: stack[i].qty + e.qty };
       out.set(stack[i].id, stack[i]);
-      remove.push(e.id);
+      // Its copies went to that stack, which isn't the same as being removed.
+      const was = live(items.get(e.id)) as Entry | null;
+      if (was) out.set(e.id, { ...was, qty: 0, out: (was.out ?? 0) + was.qty });
     } else { stack.push(e); byPrint.set(e.print, stack); out.set(e.id, e); }
   }
   return save([...out.values()], remove);
@@ -321,11 +361,35 @@ export function moveEntries(ids: string[], binder: string | null): () => void {
   return updateEntries(snapshot.entries.filter((e) => set.has(e.id))  .map((e) => inBinder(e, binder)));
 }
 
-/** Put some or all copies of a stack in a pocket or behind a divider. Copies left behind stay where they were. */
-export function placeEntry(e: Entry, copies: number, binder: string | null, place?: Place): () => void {
-  const { place: _, ...rest } = e;
+/** Whether a stack is still the cards it was when a form opened, in the same place. How many there are may change. */
+export const sameSpot = (a: Entry, b: Entry) => a.binder === b.binder && same(a.place, b.place) && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang;
+export type Placed = { undo: () => void; copies: number } | { problem: 'gone' | 'changed' };
+/**
+ * Put one copy, or every copy there is now, in a pocket or behind a divider. Copies left behind stay where they were.
+ * Taking them out of one place and putting them in the other is saved as one step.
+ * @param opened the stack as the form showed it. Nothing moves if it has gone, or is somewhere else now.
+ */
+export function placeEntry(opened: Entry, which: 'one' | 'all', binder: string | null, place?: Place): Placed {
+  const e = snapshot.entries.find((x) => x.id === opened.id);
+  if (!e) return { problem: 'gone' };
+  if (!sameSpot(opened, e)) return { problem: 'changed' };
+  const copies = which === 'one' ? 1 : e.qty, { place: _, ...rest } = e;
   const there: Entry = { ...rest, binder, ...(place ? { place } : {}) };
-  return updateEntries(copies >= e.qty ? [there] : [{ ...e, qty: e.qty - copies }, { ...there, id: newId(), qty: copies }]);
+  if (copies >= e.qty) return { copies, undo: updateEntries([there]) };
+  // The history of the count, and any question about it, stay with the stack the copy came from.
+  const { counted: _c, out: _o, clash, ...copy } = there, asked = clash?.filter((c) => c.field !== 'qty');
+  return { copies, undo: updateEntries([{ ...e, qty: e.qty - copies, out: (e.out ?? 0) + copies }, { ...copy, id: newId(), qty: copies, ...(asked?.length ? { clash: asked } : {}) }]) };
+}
+
+/** Stacks a copy could be taken back from, when more were moved out of `owed` than it had. */
+export const candidates = (owed: Entry): Entry[] => snapshot.entries.filter((e) => e.id !== owed.id && e.print === owed.print && e.finish === owed.finish);
+/** Answer what happened to copies that were moved in two places at once: take one back from a stack, or keep them all because they're really there. */
+export function settleOwed(id: string, from: string | null): () => void {
+  const owed = snapshot.emptied.find((e) => e.id === id);
+  if (!owed || owed.qty >= 0) return () => {};
+  if (from === null) return save([countAs(owed, 0)]);
+  const e = snapshot.entries.find((x) => x.id === from);
+  return e ? save([{ ...owed, qty: owed.qty + 1 }, { ...e, qty: e.qty - 1, out: (e.out ?? 0) + 1 }]) : () => {};
 }
 
 /** Answer one question left by two devices changing the same thing: keep the version in use, or take the other. */
@@ -381,7 +445,8 @@ export function changeDeckLine(cards: DeckCard[], line: DeckCard, qty: number, t
   if (lineKey(next) === lineKey(was)) return cards;
   const there = cards.some((c, n) => n !== i && lineKey(c) === lineKey(next));
   if (qty >= was.qty && !there) return cards.map((c, n) => (n === i ? { ...next, id: lineId(was) } : c));
-  return addDeckCard(setDeckCard(cards, { ...was, qty: was.qty - qty }), { ...next, qty: Math.min(qty, was.qty) });
+  const left = setDeckCard(cards, { ...was, qty: was.qty - qty }).map((c) => (lineKey(c) === lineKey(was) ? { ...c, out: (c.out ?? 0) + qty } : c));
+  return addDeckCard(left, { ...next, qty: Math.min(qty, was.qty) });
 }
 /** Add copies. Without a chosen printing they join whichever line of that card the board already has. */
 export function addDeckCard(cards: DeckCard[], line: Line & { qty: number }): DeckCard[] {

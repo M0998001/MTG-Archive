@@ -4,7 +4,7 @@ import { binderLabel } from '../core/binders.ts';
 import { formatName } from '../core/formats.ts';
 import { placeText } from '../core/places.ts';
 import { askedAbout, lineId, openClashes, otherCount } from '../store/merge.ts';
-import { settle, useData } from '../store/store.ts';
+import { candidates, settle, settleOwed, useData } from '../store/store.ts';
 import { CONDITION_NAME, LANGS, BOARD_NAME, type Clash, type Condition, type Deck, type Item, type Place } from '../store/types.ts';
 import type { Finish } from '../core/cards.ts';
 import { ruleName, type Rule } from '../core/rule.ts';
@@ -18,10 +18,12 @@ const copies = (n: number) => (n ? plural(n, 'copy', 'copies') : 'None, remove i
 export function Decisions() {
   const db = useDB();
   const env = useEnv();
-  const { entries, binders, decks, goals, searches } = useData();
+  const { entries, binders, decks, goals, searches, emptied } = useData();
   const [open, setOpen] = useState(false);
-  const list = [...entries, ...binders, ...decks, ...goals, ...searches].filter((d) => d.clash?.length).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
-  if (!list.length) return null;
+  const owed = emptied.filter((e) => e.qty < 0);
+  const list = [...entries, ...emptied, ...binders, ...decks, ...goals, ...searches].filter((d) => d.clash?.length).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
+  const all = list.length + owed.length;
+  if (!all) return null;
   const title = (d: Item, c: Clash) => {
     const line = d.kind === 'deck' && c.field === 'qty' ? d.cards.find((x) => lineId(x) === c.line) : undefined;
     if (line) return `${db.card(line.oid)?.name ?? line.name ?? 'Unknown card'} in ${(d as Deck).name}${line.board === 'main' ? '' : `, ${BOARD_NAME[line.board].toLowerCase()}`}`;
@@ -40,12 +42,19 @@ export function Decisions() {
   /** A binder and the pocket in it are one answer. */
   const value = (c: Clash, x: Record<string, unknown>) => [word(c.field, x[c.field]), c.field === 'binder' && x.place ? placeText(x.place as Place) : ''].filter(Boolean).join(' · ');
   const answer = (d: Item, c: Clash, other: boolean) => (c.field === 'qty' ? copies(other ? otherCount(d, c) : askedAbout(d, c)!.qty) : value(c, other ? c.other : d as unknown as Record<string, unknown>));
-  const choose = (d: Item, c: Clash, other: boolean) => { if (list.length === 1) setOpen(false); const undo = settle(d.id, c, other); say(`${FIELD[c.field]}: ${answer(d, c, other)}`, 'Undo', undo); };
+  const choose = (d: Item, c: Clash, other: boolean) => { if (all === 1) setOpen(false); const undo = settle(d.id, c, other); say(`${FIELD[c.field]}: ${answer(d, c, other)}`, 'Undo', undo); };
   return (
     <>
-      <div className="notice"><p>{plural(list.length, 'detail')} {list.length === 1 ? 'was' : 'were'} changed differently on two devices. Both versions are kept until you choose.</p><Button onClick={() => setOpen(true)}>Choose</Button></div>
+      <div className="notice"><p>{list.length > 0 && `${plural(list.length, 'detail')} ${list.length === 1 ? 'was' : 'were'} changed differently on two devices. Both versions are kept until you choose. `}{owed.length > 0 && `${plural(owed.length, 'card')} ${owed.length === 1 ? 'was' : 'were'} moved in two places at once, and there weren’t enough copies for both.`}</p><Button onClick={() => setOpen(true)}>Choose</Button></div>
       {open && (
         <Sheet title="Which is right?" onClose={() => setOpen(false)}>
+          {owed.map((e) => { const there = candidates(e), k = -e.qty; return (
+            <div key={e.id} className="filter-group" role="group" aria-label={`${db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}, copies moved twice`}>
+              <h3>{db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}: {plural(k, 'copy', 'copies')} too many</h3>
+              <p className="hint">More copies were moved than there were to move. Look in your binders, then say which place {k === 1 ? 'doesn’t have one' : 'has one too many'}.</p>
+              {there.map((x) => <Button key={x.id} onClick={() => { if (all === 1 && k === 1) setOpen(false); say('Took 1 copy off', 'Undo', settleOwed(e.id, x.id)); }}>Not in {x.binder ? word('binder', x.binder) : 'the loose cards'}{x.place ? `, ${placeText(x.place).replace(' · ', ', ').toLowerCase()}` : ''} (shows {x.qty})</Button>)}
+              <Button kind="quiet" onClick={() => { if (all === 1) setOpen(false); say('Kept every copy', 'Undo', settleOwed(e.id, null)); }}>They’re all there</Button>
+            </div>); })}
           {list.map(({ d, c }, i) => (
             <div key={`${d.id}${c.field}${i}`} className="filter-group" role="group" aria-label={`${title(d, c)}, ${FIELD[c.field]}`}>
               <h3>{title(d, c)}: {FIELD[c.field].toLowerCase()}</h3>

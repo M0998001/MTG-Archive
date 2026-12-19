@@ -3,10 +3,10 @@ import { useMemo, useState } from 'react';
 import { ACROSS, cleanPlace, lastPage, onPage, placeText, pocketsOf } from '../core/places.ts';
 import { printOf } from '../core/resolve.ts';
 import { same } from '../store/merge.ts';
-import { placeEntry, useData } from '../store/store.ts';
+import { placeEntry, sameSpot, useData } from '../store/store.ts';
 import type { Binder, Entry, Place } from '../store/types.ts';
 import { useDB } from './app-context.ts';
-import { BinderSelect, CardRow, entryLine, PrintLine } from './cards-ui.tsx';
+import { BinderSelect, CardRow, entryLine, GoneSheet, PrintLine } from './cards-ui.tsx';
 import { Icon } from './icons.tsx';
 import { Button, CardImage, Chip, cx, Field, IconButton, plural, say, Segmented, Sheet, useKept } from './parts.tsx';
 
@@ -45,7 +45,20 @@ function Pockets({ binder, held, on, was, onPick, dim, icon }: { binder: Binder;
 }
 
 /** Shows where copies are. Choosing somewhere else turns it into a move. */
-export function LocateSheet({ entry, to, onClose }: { entry: Entry; to?: { binder: string; place: Place }; onClose: () => void }) {
+export function LocateSheet({ entry: opened, to, onClose }: { entry: Entry; to?: { binder: string; place: Place }; onClose: () => void }) {
+  const { entries } = useData();
+  const now = entries.find((e) => e.id === opened.id);
+  /** The stack as this sheet last showed it. If it's put somewhere else meanwhile, the user looks again before choosing. */
+  const [seen, setSeen] = useState(opened);
+  if (!now) return <GoneSheet entry={seen} onClose={onClose} />;
+  if (!sameSpot(seen, now)) return (
+    <Sheet title="This has changed" onClose={onClose} footer={<><Button onClick={onClose}>Close</Button><Button kind="main" wide onClick={() => setSeen(now)}>See where it is</Button></>}>
+      <p role="alert">Another tab or phone has moved or edited these copies since you opened this, so nothing was moved.</p>
+    </Sheet>
+  );
+  return <Locate key={JSON.stringify([seen.binder, seen.place])} entry={now} to={seen === opened ? to : undefined} onClose={onClose} />;
+}
+function Locate({ entry, to, onClose }: { entry: Entry; to?: { binder: string; place: Place }; onClose: () => void }) {
   const db = useDB();
   const { entries, binders } = useData();
   const was = entry.place;
@@ -69,8 +82,10 @@ export function LocateSheet({ entry, to, onClose }: { entry: Entry; to?: { binde
   const tooFar = !!binder && !binder.box && !!was?.pocket && home && was.pocket > pocketsOf(binder);
   const dividers = useMemo(() => [...new Set(entries.flatMap((e) => (e.binder === binderId && e.place?.divider ? [e.place.divider] : [])))].sort(), [entries, binderId]);
   const go = (next?: Place) => {
-    const n = just === 'one' ? 1 : entry.qty;
-    const undo = placeEntry(entry, n, binderId, next);
+    const r = placeEntry(entry, just, binderId, next);
+    // The sheet above has already noticed, and says so.
+    if ('problem' in r) return;
+    const { undo, copies: n } = r;
     say(next ? `${n > 1 ? `${n} copies` : nameOf(db, entry)}: ${binder!.name}, ${placeText(next).replace(' · ', ', ').toLowerCase()}` : binderId === entry.binder ? 'Location cleared' : `Moved to ${binder?.name ?? 'no binder'}`, 'Undo', undo);
     onClose();
   };
@@ -124,7 +139,9 @@ export function BinderPages({ binder, entries, onCard, onUnplaced }: { binder: B
   const found = t ? loose.filter((e) => nameOf(db, e).toLowerCase().includes(t)) : loose;
   const choose = (e: Entry) => {
     if (e.qty > 1) { setPlacing(e); setFilling(false); return; }
-    const undo = placeEntry(e, 1, binder.id, spot); say(`${nameOf(db, e)}: page ${page}, pocket ${open}`, 'Undo', undo); close();
+    const r = placeEntry(e, 'all', binder.id, spot);
+    if ('problem' in r) { say(`${nameOf(db, e)} was just moved or removed somewhere else`); return; }
+    say(`${nameOf(db, e)}: page ${page}, pocket ${open}`, 'Undo', r.undo); close();
   };
   const row = (e: Entry, act: () => void) => { const p = printOf(db, e); return p ? <CardRow key={e.id} card={p.card} print={p} onClick={act} sub={<><PrintLine print={p} />{entryLine(e) && <span>{entryLine(e)}</span>}</>} end={<span className="qty">{e.qty}×</span>} /> : null; };
   return (

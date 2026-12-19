@@ -4,7 +4,7 @@ import { goalCsv, goalText } from '../core/exporters.ts';
 import { goalRows, goalRule, type GoalRow } from '../core/goals.ts';
 import { importAny } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
-import { newId, save, useData } from '../store/store.ts';
+import { newId, save, saveEdited, useData } from '../store/store.ts';
 import type { Goal } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
@@ -131,10 +131,10 @@ function RepairSheet({ goal, row, onClose }: { goal: Goal; row: GoalRow; onClose
 }
 
 /** Make or change a goal. `start` fills in a set or list chosen elsewhere. */
-export function GoalSheet({ goal, start, onClose }: { goal?: Goal; start?: Partial<Goal>; onClose: (id?: string) => void }) {
+export function GoalSheet({ goal: given, start, onClose }: { goal?: Goal; start?: Partial<Goal>; onClose: (id?: string) => void }) {
   const db = useDB();
   const { entries, goals } = useData();
-  const first = goal ?? start;
+  const [goal] = useState(given), first = goal ?? start;
   const [from, setFrom] = useState<'set' | 'list'>(first?.list ? 'list' : 'set');
   const [set, setSet] = useState(first?.set ?? '');
   const [text, setText] = useState('');
@@ -151,7 +151,9 @@ export function GoalSheet({ goal, start, onClose }: { goal?: Goal; start?: Parti
   const title = name.trim() || (from === 'set' ? db.set(set)?.name ?? '' : '');
   const submit = () => {
     const g: Goal = { id: goal?.id ?? newId(), kind: 'goal', name: title, ...want, ...(goal ? (goal.pinned ? { pinned: true } : {}) : { pinned: true }), added: goal?.added ?? Date.now() };
-    save([g]); say(goal ? 'Goal saved' : 'Goal pinned to your collection'); onClose(g.id);
+    if (goal && !saveEdited(goal, g)) { say(`${goal.name} was deleted in another tab or on another phone, so nothing was saved`); onClose(); return; }
+    if (!goal) save([g]);
+    say(goal ? 'Goal saved' : 'Goal pinned to your collection'); onClose(g.id);
   };
   return (
     <Sheet title={goal ? 'Edit goal' : 'New goal'} onClose={() => onClose()} footer={<Button kind="main" wide disabled={!rows.length || !title} onClick={submit}>{goal ? 'Save goal' : 'Create goal'}</Button>}>

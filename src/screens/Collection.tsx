@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { collectionCsv, collectionText } from '../core/exporters.ts';
 import { printOf } from '../core/resolve.ts';
 import { useCloud } from '../store/cloud.ts';
-import { deleteBinder, moveEntries, save, updateEntries, useData } from '../store/store.ts';
+import { deleteBinder, moveEntries, removeEntries, save, stepEntry, useData } from '../store/store.ts';
 import type { Entry, Saved } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
 import { Browse } from '../ui/browse.tsx';
-import { BinderSheet, EditEntrySheet } from '../ui/cards-ui.tsx';
+import { BinderSheet, EditEntrySheet, GoneSheet } from '../ui/cards-ui.tsx';
 import { Decisions } from '../ui/decisions.tsx';
 import { Dividers } from '../ui/dividers.tsx';
 import { ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
@@ -170,7 +170,7 @@ function EntryBrowser({ id, entries, env, empty, binder }: { id: string; entries
               <>
                 <span>{n ? `${plural(n, 'card')} selected` : 'Tap cards to select them'}</span>
                 <Button kind="quiet" disabled={!n} onClick={() => setMoving(true)}>Move</Button>
-                <Button kind="quiet" disabled={!n} onClick={() => { const undo = updateEntries(chosen.map((e) => ({ ...e, qty: 0 }))); say(`Removed ${plural(n, 'card')}`, 'Undo', undo); setPicked(null); }}>Remove</Button>
+                <Button kind="quiet" disabled={!n} onClick={() => { const undo = removeEntries(chosen.map((e) => e.id)); say(`Removed ${plural(n, 'card')}`, 'Undo', undo); setPicked(null); }}>Remove</Button>
                 <Button kind="quiet" onClick={() => setPicked(null)}>Done</Button>
               </>
             ) : <Button kind="quiet" onClick={() => setPicked(new Set())}>Select</Button>}
@@ -187,14 +187,16 @@ function EntryBrowser({ id, entries, env, empty, binder }: { id: string; entries
   );
 }
 
-function EntryActions({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+function EntryActions({ entry: opened, onClose }: { entry: Entry; onClose: () => void }) {
   const db = useDB();
+  const now = useData().entries.find((e) => e.id === opened.id), entry = now ?? opened;
   const [edit, setEdit] = useState(false);
   const [locate, setLocate] = useState(false);
   const p = printOf(db, entry);
+  if (!now && !edit && !locate) return <GoneSheet entry={opened} onClose={onClose} />;
   if (edit) return <EditEntrySheet entry={entry} onClose={onClose} />;
   if (locate) return <LocateSheet entry={entry} onClose={onClose} />;
-  const step = (d: number) => { const undo = updateEntries([{ ...entry, qty: entry.qty + d }]); say(entry.qty + d ? `Now ${plural(entry.qty + d, 'copy', 'copies')}` : 'Removed from your collection', 'Undo', undo); onClose(); };
+  const step = (d: number) => { const r = stepEntry(entry.id, d); if (!r) return; say(r.qty ? `Now ${plural(r.qty, 'copy', 'copies')}` : 'Removed from your collection', 'Undo', r.undo); onClose(); };
   return (
     <Sheet title={p?.card.name ?? db.card(entry.oid)?.name ?? entry.name ?? 'Card'} onClose={onClose}>
       <MenuItem icon="search" onClick={() => go(`card/${entry.oid}?p=${p?.id ?? ''}`)}>View card</MenuItem>

@@ -15,7 +15,7 @@ const note = (r: Record) => { try { localStorage.setItem(key(), JSON.stringify({
 /** Hands over the file. Whether it was then kept is out of our sight, so this only notes that it was made. */
 export async function saveBackup() {
   const d = getData();
-  if (await giveFile(`mtg-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backup(d.entries, d.binders, d.decks, d.goals, d.searches), 'application/json')) note({ made: Date.now() });
+  if (await giveFile(`mtg-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backup(d.entries, d.binders, d.decks, d.goals, d.searches, d.emptied), 'application/json')) note({ made: Date.now() });
 }
 
 export interface Checked { ok: boolean; text: string; lists: { title: string; items: string[] }[] }

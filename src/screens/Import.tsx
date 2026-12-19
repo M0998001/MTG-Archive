@@ -6,7 +6,7 @@ import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
 import { addDeckCard, addEntries, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
 import { LANGS, type Binder, type DeckCard } from '../store/types.ts';
-import { binderLabel } from '../core/binders.ts';
+import { binderLabel, routeKey, routes } from '../core/binders.ts';
 import { layoutFor, onPage, placeText, wrongPlace } from '../core/places.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
 import { BinderSelect, FINISH_NAME } from '../ui/cards-ui.tsx';
@@ -104,16 +104,15 @@ export function Import({ mode: first }: { mode?: string }) {
   const guessed = good.filter((r) => r.match === 'guess');
   const copies = good.reduce((n, r) => n + r.qty, 0);
   const have = data.entries.reduce((n, e) => n + e.qty, 0);
-  const named = [...new Set(good.map((r) => r.binder).filter((b): b is string => !!b))];
-  /** The binder a name in the file means. When two here share the name, only the full label says which. */
-  const theirs = (n: string) => data.binders.find((b) => binderLabel(b, data.binders).toLowerCase() === n.trim().toLowerCase());
-  const shared = [...new Set(useFileBinders ? named.filter((n) => !theirs(n) && data.binders.some((b) => b.name.trim().toLowerCase() === n.trim().toLowerCase())) : [])];
+  /** Where each binder in the file will end up here, decided once and shown before anything is added. */
+  const route = useMemo(() => routes(good, data.binders), [result, skipChanged, data.binders]);
+  const named = [...route.values()], to = (r: ImportResult['rows'][number]) => (r.binder ? route.get(routeKey(r)) : undefined);
   /** Locations from the file that can't be used as they are, and pockets that already hold something else. */
   const [share, setShare] = useState<boolean>();
   const placing = useMemo(() => {
     const wrong: string[] = [], full: string[] = [], drop = new Set<ImportResult['rows'][number]>(), taken = new Set<ImportResult['rows'][number]>();
     if (useFileBinders && mode === 'collection') for (const r of good) if (r.place && r.binder) {
-      const b = theirs(r.binder);
+      const b = to(r)?.to;
       if (!b) continue;
       const what = `${r.print!.card.name}: ${r.binder}, ${placeText(r.place)}`, why = wrongPlace(b, r.place);
       if (why) { wrong.push(`${what}. In ${b.name} ${why}.`); drop.add(r); continue; }
@@ -138,18 +137,18 @@ export function Import({ mode: first }: { mode?: string }) {
   };
   const undecided = unsure || (placing.full.length > 0 && share === undefined);
   const toCollection = () => {
-    const ids = new Map(named.flatMap((n) => { const b = theirs(n); return b ? [[n.toLowerCase(), b.id] as const] : []; }));
+    const ids = new Map(named.flatMap((n) => (n.to ? [[n.key, n.to.id] as const] : [])));
     const fresh: Binder[] = [];
-    if (useFileBinders) for (const n of named) if (!ids.has(n.toLowerCase())) {
+    if (useFileBinders) for (const { key, name: n } of named) if (!ids.has(key)) {
       const b: Binder = { id: newId(), kind: 'binder', name: n.slice(0, 60), color: BINDER_COLORS[(data.binders.length + fresh.length) % BINDER_COLORS.length][0], order: data.binders.length + fresh.length, added: Date.now(),
-        ...layoutFor(good.flatMap((r) => (r.binder?.toLowerCase() === n.toLowerCase() && r.place ? [r.place] : [])), good.find((r) => r.binder?.toLowerCase() === n.toLowerCase() && r.layout)?.layout) };
-      fresh.push(b); ids.set(n.toLowerCase(), b.id);
+        ...layoutFor(good.flatMap((r) => (r.binder && routeKey(r) === key && r.place ? [r.place] : [])), good.find((r) => r.binder && routeKey(r) === key && r.layout)?.layout) };
+      fresh.push(b); ids.set(key, b.id);
     }
     const undoBinders = save(fresh), made = new Map(fresh.map((b) => [b.id, b]));
-    const placeOf = (r: ImportResult['rows'][number], to: string | undefined) => (r.place && to && !placing.drop.has(r) && !(placing.taken.has(r) && !share) && !(made.get(to) && wrongPlace(made.get(to)!, r.place)) ? { place: r.place } : {});
-    const undo = addEntries(good.map((r): NewEntry => { const to = useFileBinders && r.binder ? ids.get(r.binder.toLowerCase()) : undefined; return {
+    const placeOf = (r: ImportResult['rows'][number], id: string | undefined) => (r.place && id && !placing.drop.has(r) && !(placing.taken.has(r) && !share) && !(made.get(id) && wrongPlace(made.get(id)!, r.place)) ? { place: r.place } : {});
+    const undo = addEntries(good.map((r): NewEntry => { const id = useFileBinders && r.binder ? ids.get(routeKey(r)) : undefined; return {
       ...refOf(r.print!), qty: r.qty, finish: r.finish, condition: r.condition, lang: r.lang,
-      binder: to ?? binder, ...placeOf(r, to), ...(r.note ? { note: r.note.slice(0, 200) } : {}),
+      binder: id ?? binder, ...placeOf(r, id), ...(r.note ? { note: r.note.slice(0, 200) } : {}),
     }; }));
     void finish(() => { undo(); undoBinders(); }, '', `Imported ${plural(copies, 'card')}`);
   };
@@ -193,7 +192,7 @@ export function Import({ mode: first }: { mode?: string }) {
             {copies > 0 && mode === 'collection' && (
               <>
                 {named.length > 0 && <label className="check"><input type="checkbox" checked={useFileBinders} onChange={(e) => setUseFileBinders(e.target.checked)} /><span>Use the {plural(named.length, 'binder')} named in the file</span></label>}
-                {shared.length > 0 && <p className="problem">You have more than one binder called {shared.join(' and ')}, and the file doesn’t say which. These cards will go in a new binder of that name.</p>}
+                {useFileBinders && named.length > 0 && <details open={named.some((n) => n.unclear)}><summary>Where the cards will go</summary><ul className="routes">{named.slice(0, 100).map((n) => { const k = good.reduce((m, r) => (to(r) === n ? m + r.qty : m), 0); return <li key={n.key}><b>{n.name}</b>: {plural(k, 'card')}, {n.to ? `into your binder ${binderLabel(n.to, data.binders)}` : 'into a new binder'}{n.unclear && <small className="check-me"> You have more than one binder with this name, and the file doesn’t say which, so these get their own.</small>}</li>; })}</ul></details>}
                 {placing.wrong.length > 0 && <details open><summary>{plural(placing.wrong.length, 'location')} {placing.wrong.length === 1 ? 'doesn’t' : 'don’t'} fit the binder here. Those cards go in without one.</summary><ul>{placing.wrong.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
                 {placing.full.length > 0 && <div className="filter-group"><details open><summary>{plural(placing.full.length, 'pocket')} in the file already {placing.full.length === 1 ? 'holds' : 'hold'} another card. Choose what to do.</summary><ul>{placing.full.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>
                   <div className="action-row" role="group" aria-label="Pockets that already hold a card"><button type="button" className="chip" aria-pressed={share === true} onClick={() => setShare(true)}>Share those pockets</button><button type="button" className="chip" aria-pressed={share === false} onClick={() => setShare(false)}>Leave the location off</button></div></div>}

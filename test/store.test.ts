@@ -413,12 +413,12 @@ const goal = (more = {}): any => ({ id: uuid('g'), kind: 'goal', name: 'G', set:
 
 test('one copy or the whole stack can be put in a pocket, and undone', () => {
   S.save([bind('Commander')]); S.addEntries([E(4)]);
-  const undo = S.placeEntry(S.getData().entries[0], 1, uuid('Commander'), at(7, 5));
+  const { undo } = S.placeEntry(S.getData().entries[0], 'one', uuid('Commander'), at(7, 5)) as any;
   const placed = S.getData().entries.find((e) => e.place)!;
   assert.deepEqual([total(), placed.qty, whereText('Commander', placed.place)], [4, 1, 'Commander · Page 7 · Pocket 5']);
   assert.equal(S.getData().entries.find((e) => !e.place)!.binder, null, 'the other three stay where they were');
   undo(); assert.deepEqual(S.getData().entries.map((e) => [e.qty, e.place, e.binder]), [[4, undefined, null]]);
-  S.placeEntry(S.getData().entries[0], 4, uuid('Commander'), at(7, 5)); S.addEntries([E(1, { binder: uuid('Commander') })]);
+  S.placeEntry(S.getData().entries[0], 'all', uuid('Commander'), at(7, 5)); S.addEntries([E(1, { binder: uuid('Commander') })]);
   assert.deepEqual(S.getData().entries.map((e) => [e.qty, !!e.place]).sort(), [[1, false], [4, true]], 'a new copy has no pocket yet, so it is not filed with the rest');
   assert.equal(onPage(S.getData().entries, uuid('Commander'), 7).get(5)!.length, 1); assert.equal(onPage(S.getData().entries, uuid('Commander'), 7, 'back').size, 0);
 });
@@ -710,4 +710,120 @@ test('corrections, added copies and answers at random always agree, and never lo
     assert.ok(all[0].entries.length === 1 && all[0].entries[0].qty > 0 && all[0].decks[0].cards.length === 1 && all[0].decks[0].cards[0].qty > 0, `round ${round}`);
     assert.equal(S.pendingItems().length, 0);
   }
+});
+
+// Two tabs filing, removing and adding -------------------------------------------------------------------------------
+
+const X = uuid('X'), loose = (s = S) => s.getData().entries.find((e) => !e.place)!, rowsOnDisk = () => [...disk.items.values()].filter((x) => !x.deleted && x.kind === 'entry').map((x) => x.data as Entry);
+const shown = () => rowsOnDisk().filter((e) => e.qty > 0).map((e) => [e.qty, e.place?.pocket ?? 0]).sort();
+const owedOnDisk = () => rowsOnDisk().reduce((n, e) => n + Math.min(0, e.qty), 0);
+const filed = async (n: number) => { await S.clearStore(); S.save([bind('X')]); S.addEntries([E(n, { binder: X })]); await S.saved(); return tab(); };
+const put = (s: typeof S, which: 'one' | 'all', pocket: number, opened = loose(s)) => s.placeEntry(opened, which, X, at(1, pocket)) as any;
+
+test('filing from a form opened earlier counts from the copies there are now', async () => {
+  let T = await filed(2), opened = loose(); T.addEntries([E(1, { binder: X })]); await settled(S, T);
+  put(S, 'one', 2, opened); await settled(S, T); assert.deepEqual(shown(), [[1, 2], [2, 0]]);
+  T = await filed(2); opened = loose(); T.stepEntry(opened.id, -1); await settled(S, T);
+  put(S, 'one', 2, opened); await settled(S, T); assert.deepEqual(shown(), [[1, 2]]);
+  T = await filed(2); opened = loose(); T.stepEntry(opened.id, 1); await settled(S, T);
+  put(S, 'all', 2, opened); await settled(S, T); assert.deepEqual(shown(), [[3, 2]], 'all of them means all there are');
+  // Gone, or somewhere else: nothing is moved until the user has seen that.
+  T = await filed(2); opened = loose(); put(T, 'all', 5); await settled(S, T);
+  assert.deepEqual([put(S, 'one', 2, opened), shown()], [{ problem: 'changed' }, [[2, 5]]]);
+  T.removeEntries([opened.id]); await settled(S, T); assert.deepEqual([put(S, 'one', 2, opened), shown()], [{ problem: 'gone' }, []]);
+});
+test('two tabs filing copies at the same moment never add any', async () => {
+  for (const second of [1, 2]) for (const first of [0, 1]) {
+    const T = await filed(2), [a, b] = first ? [T, S] : [S, T];
+    const undo = put(a, 'one', 1).undo; put(b, 'one', second); await settled(S, T);
+    assert.deepEqual([shown(), owedOnDisk()], [[[1, 1], [1, second]], 0], `pocket ${second}`);
+    const again = await tab(); assert.equal(again.getData().entries.reduce((n, e) => n + e.qty, 0), 2, 'after opening again');
+    undo(); await settled(S, T); assert.deepEqual(shown(), [[1, 0], [1, second]], 'undo puts one back'); undo(); await settled(S, T); assert.equal(shown().length, 2);
+  }
+});
+test('moving more copies than there were is asked about, and the answer sets it right', async () => {
+  for (const answer of ['take', 'keep'] as const) {
+    const T = await filed(3); for (const s of [S, T]) { put(s, 'one', s === S ? 1 : 2); put(s, 'one', s === S ? 1 : 2); } await settled(S, T);
+    assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1]);
+    const [owed] = T.getData().emptied; assert.equal(owed.qty, -1); const l = T.candidates(owed); assert.equal(l.length, 2);
+    // It's kept by a backup, and a file without it isn't a match.
+    const now = { ...S.getData() }, file = readBackup(backup(now.entries, now.binders, now.decks, [], [], now.emptied))!; assert.deepEqual([file.skipped, file.owed!.length, compareBackup(now, file).exact, compareBackup(now, { ...file, owed: [] }).exact], [[], 1, true, false]);
+    const undo = T.settleOwed(owed.id, answer === 'take' ? l.find((e) => e.place!.pocket === 2)!.id : null); await settled(S, T);
+    assert.deepEqual([shown(), owedOnDisk()], answer === 'take' ? [[[1, 2], [2, 1]], 0] : [[[2, 1], [2, 2]], 0]);
+    undo(); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1]);
+    await S.clearStore(); const p = planReplace(S.getData(), file); S.save(p.put, p.remove); await S.saved(); assert.equal(owedOnDisk(), -1, 'and comes back from it');
+  }
+  // Removed in one tab while the other files a copy of it.
+  const T = await filed(2); S.removeEntries([loose().id]); put(T, 'one', 1); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [[[1, 1]], -1]);
+});
+test('joining the same stack from two tabs is not two lots of cards', async () => {
+  const T = await filed(2); S.addEntries([E(1, { binder: X, condition: 'LP' })]); await settled(S, T);
+  for (const s of [S, T]) s.editEntry(s.getData().entries.find((e) => e.condition === 'LP')!, { condition: 'NM' });
+  await settled(S, T); assert.equal(rowsOnDisk().reduce((n, e) => n + e.qty, 0), 3); assert.equal(owedOnDisk(), -1);
+});
+test('a form left open on removed cards brings nothing back', async () => {
+  const T = await filed(2), opened = loose(); T.removeEntries([opened.id]); await settled(S, T);
+  assert.deepEqual([S.editEntry(opened, { condition: 'LP' }), S.stepEntry(opened.id, 1), S.fateOf(opened.id)], [null, null, 'removed']);
+  await settled(S, T); assert.deepEqual(shown(), []); assert.equal((await tab()).getData().entries.length, 0);
+  // The same goes for a binder, goal or search.
+  const b = S.getData().binders[0]; T.save([], [b.id]); await settled(S, T); assert.equal(S.saveEdited(b, { ...b, name: 'Z' }), null); assert.equal(S.getData().binders.length, 0);
+  S.save([b]); await settled(S, T); T.save([{ ...b, label: 'Trade' }]); await settled(S, T); S.saveEdited(b, { ...b, name: 'Z' }); assert.deepEqual([S.getData().binders[0].name, S.getData().binders[0].label], ['Z', 'Trade']);
+});
+test('undoing a move leaves alone copies that were removed since', async () => {
+  const T = await filed(2), { undo } = put(S, 'one', 1); await settled(S, T);
+  T.removeEntries([T.getData().entries.find((e) => e.place)!.id]); await settled(S, T); undo(); await settled(S, T); assert.deepEqual(shown(), [[1, 0]]);
+});
+test('copies filed and added at random in two tabs and on a phone always add up', async () => {
+  const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S; let r = 23; const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
+  for (let round = 0; round < 60; round++) {
+    await C.forget(); cloud.rows.clear(); await new Promise((z) => setTimeout(z, 5)); await T.loadStore(); await T.catchUp();
+    S.save([bind('X')]); S.addEntries([E(3, { binder: X })]); await C.signIn('al', 'x'); await C.sync(); await settled(S, T); let want = 3;
+    for (let k = 0; k < 18; k++) {
+      const s = rnd(2) ? S : T, a = rnd(10), l = s.getData().entries, e = l[rnd(l.length)];
+      if (a < 5 && e) { const m = s.placeEntry(e, rnd(3) ? 'one' : 'all', X, rnd(5) ? at(1, 1 + rnd(3)) : undefined) as any; if (!rnd(4)) m.undo?.(); }
+      else if (a === 5) { s.addEntries([E(1, { binder: X })]); want++; }
+      else if (a === 6 && e && table('al').get(e.id)?.data) { const on = table('al').get(e.id)!; if (on.data.qty > 0) { const id = crypto.randomUUID(); fromOtherPhone('al', e.id, (d) => ({ ...d, qty: d.qty - 1, out: (d.out ?? 0) + 1 })); pushRows('al', 'other', [{ id, kind: 'entry', data: { ...on.data, id, qty: 1, out: undefined, place: at(2, 1) }, deleted: false, modified: Date.now(), rev: 0, seq: 1 }]); } }
+      else if (a === 7) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
+    }
+    for (let i = 0; i < 3; i++) { await settled(S, T); await C.sync(); } await new Promise((z) => setTimeout(z, 10));
+    const sum = (l: { qty: number }[]) => l.reduce((n, e) => n + e.qty, 0), online = [...table('al').values()].filter((x) => x.kind === 'entry' && !x.deleted).map((x) => x.data), both = (d: any) => sum(d.entries) + sum(d.emptied);
+    assert.deepEqual([both(S.getData()), both(T.getData()), sum(rowsOnDisk()), sum(online), S.pendingItems().length], [want, want, want, want, 0], `round ${round}`);
+  }
+});
+
+const add = (s: typeof S, board: 'main' | 'side', qty = 1) => s.editDeck(uuid('d'), (d) => ({ ...d, cards: s.addDeckCard(d.cards, { oid: bolt.card.oid, board, name: 'Lightning Bolt', qty }) }));
+const deckOf = async (...cards: any[]) => { await S.clearStore(); S.save([{ id: uuid('d'), kind: 'deck', name: 'D', format: 'modern', cards, added: 1, edited: 1 }]); await S.saved(); return tab(); };
+const deckRows = () => disk.items.get(uuid('d')).data.cards.map((c: any) => [c.board, c.qty]).sort();
+test('adding a card to a deck in two tabs adds two, whatever the clock says', async () => {
+  const now = Date.now;
+  try {
+    for (const board of ['main', 'side'] as const) for (const same of [true, false]) {
+      const T = await deckOf({ oid: bolt.card.oid, board, qty: 1 }); if (same) { const t = now(); Date.now = () => t; }
+      const undo = add(S, board); add(T, board); Date.now = now; await settled(S, T); assert.deepEqual(deckRows(), [[board, 3]]);
+      undo(); await settled(S, T); assert.deepEqual(deckRows(), [[board, 2]]); assert.equal((await tab()).getData().decks[0].cards[0].qty, 2);
+    }
+  } finally { Date.now = now; }
+  const T = await deckOf(); add(S, 'main'); add(T, 'main'); await settled(S, T); assert.deepEqual(deckRows(), [['main', 2]], 'also when neither had it yet');
+});
+test('moving the same deck cards in two tabs moves them once', async () => {
+  const line = (board: string, qty: number, more = {}) => ({ oid: bolt.card.oid, board, qty, ...more }), go = (s: typeof S, n: number, to: any) => s.editDeck(uuid('d'), (d) => ({ ...d, cards: s.changeDeckLine(d.cards, d.cards.find((c) => c.board === 'main')!, n, to) }));
+  let T = await deckOf(line('main', 2)); go(S, 1, { board: 'side' }); go(T, 1, { board: 'side' }); await settled(S, T); assert.deepEqual(deckRows(), [['side', 2]], 'one each is two');
+  T = await deckOf(line('main', 2), line('side', 1)); go(S, 2, { board: 'side' }); go(T, 2, { board: 'side' }); await settled(S, T); assert.deepEqual(deckRows(), [['side', 3]], 'both moved the same two');
+  T = await deckOf(line('main', 3)); go(S, 2, { board: 'side' }); go(T, 2, { board: 'maybe' }); await settled(S, T); assert.equal(deckRows().reduce((n: number, x: any) => n + x[1], 0), 3);
+  T = await deckOf(line('main', 4), line('side', 1)); add(S, 'main'); go(T, 2, { board: 'side' }); await settled(S, T); assert.deepEqual(deckRows(), [['main', 3], ['side', 3]]);
+});
+
+const { binderLabels, routes } = await import('../src/core/binders.ts');
+test('binders with one name, and one really named like a label, keep their cards apart in a spreadsheet', () => {
+  const l = [bind('1', { name: 'Trades', color: '#2f68b4' }), bind('2', { name: 'Trades', color: '#c2452d' }), bind('3', { name: 'Trades (blue)' })];
+  for (const order of [l, [...l].reverse()]) { const names = [...binderLabels(order).values()].map((n) => n.toLowerCase()); assert.equal(new Set(names).size, 3); assert.equal(binderLabels(order).get(l[2].id), 'Trades (blue)'); }
+  const csv = (style: any) => importAny(db, collectionCsv(db, l.map((b, i) => ({ ...E(i + 1, { binder: b.id }), id: uuid(`r${i}`), kind: 'entry' as const, added: 1 })), l, style)).rows;
+  for (const style of ['full', 'manabox', 'moxfield']) {
+    const rows = csv(style), into = (here: any[]) => { const r = routes(rows, here); return rows.map((x) => r.get(x.binderId ?? x.binder!.trim().toLowerCase())!); };
+    assert.deepEqual(into(l).map((x) => x.to?.id), l.map((b) => b.id), `${style}: back where they were`);
+    assert.equal(new Set(into([])).size, 3, `${style}: three new binders`); assert.ok(into([]).every((x) => !x.to));
+  }
+  assert.deepEqual(csv('full').map((r) => [r.binderId, r.qty]), l.map((b, i) => [b.id, i + 1]));
+  // A file that only says "Trades" can't say which, so its cards wait in one of their own.
+  const [r] = routes([{ binder: 'Trades' }], l).values(); assert.deepEqual([r.to, r.unclear], [undefined, true]);
 });

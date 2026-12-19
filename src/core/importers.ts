@@ -17,6 +17,8 @@ export interface ImportRow {
   /** Where in its binder, and what kind of binder the file says that is. */
   place?: Place;
   layout?: string;
+  /** Which binder it was, for telling apart two with one name. */
+  binderId?: string;
   note?: string;
   /** exact: the very printing was named. guess: the card was found but the printing is our pick. */
   match: 'exact' | 'guess' | 'none';
@@ -68,7 +70,7 @@ const COLUMNS: Record<string, string[]> = {
   condition: ['condition', 'cond'],
   lang: ['language', 'lang'],
   binder: ['binder name', 'folder name', 'binder', 'folder', 'list name', 'tags'],
-  layout: ['binder layout'], page: ['page'], side: ['side'], pocket: ['pocket'], divider: ['divider'], location: ['location'],
+  layout: ['binder layout'], binderId: ['binder id'], page: ['page'], side: ['side'], pocket: ['pocket'], divider: ['divider'], location: ['location'],
   note: ['note', 'notes', 'comment', 'comments'],
 };
 
@@ -203,7 +205,7 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
       rows.push({
         line: i + 2, raw, qty, print: found.print, match: found.match, hint: found.hint, finish: real,
         condition: condition ?? 'NM', lang: lang || (found.print?.lang ?? 'en'),
-        binder: get('binder') || undefined, note: get('note') || undefined, ...(place && get('binder') ? { place } : {}), ...(get('layout') ? { layout: get('layout') } : {}), said: `${said}${foils ? ', foil' : ''}`,
+        binder: get('binder') || undefined, note: get('note') || undefined, ...(place && get('binder') ? { place } : {}), ...(get('layout') ? { layout: get('layout') } : {}), ...(get('binder') && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(get('binderId')) ? { binderId: get('binderId').toLowerCase() } : {}), said: `${said}${foils ? ', foil' : ''}`,
         ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
       });
     };

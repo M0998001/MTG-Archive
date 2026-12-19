@@ -419,6 +419,38 @@ await step('a second tab follows along', async () => {
   await btn(t, 'Undo').click(); await btn(p, 'Undo').click(); await p.waitForTimeout(400); assert.equal(await all(), 77); await t.close();
   await p.goto(`http://localhost:${APP}/#/`); await p.getByText('77 cards').first().waitFor();
 });
+await step('two tabs filing, editing and adding at once keep the right number of cards', async () => {
+  const t = await p.context().newPage(); t.setDefaultTimeout(9000); const both = [p, t], sheet = (x) => x.locator('.sheet');
+  /** What's saved for a card, read from the device rather than the screen: [copies, pocket] for each stack. */
+  const saved = (name) => p.evaluate((name) => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.filter((x) => !x.deleted && x.kind === 'entry' && x.data.name === name && x.data.qty).map((x) => [x.data.qty, x.data.place?.pocket ?? 0]).sort()); }; }; }), name);
+  const atOnce = (label) => Promise.all(both.map((x) => x.evaluate((label) => { const l = [...document.querySelectorAll('button')].filter((b) => b.getAttribute('aria-label') === label || b.textContent === label); l[l.length - 1].click(); }, label)));
+  await p.goto(`http://localhost:${APP}/#/search`); await btn(p, 'All cards').click(); await p.getByRole('searchbox').fill('!"Harmonize"'); await btn(p, /^Harmonize/).first().click(); await btn(p, 'Add to collection').click(); await sheet(p).getByRole('button', { name: 'One more' }).click(); await btn(p, 'Add 2 copies').click(); await toast(p, 'Added 2');
+  await t.goto(p.url()); await t.reload(); const place = (x) => btn(x, 'Choose where these are kept').click();
+  const pick = async (x, pocket, one = true) => { await sheet(x).getByLabel('Binder').selectOption({ label: 'Trades' }); await sheet(x).getByLabel('Page', { exact: true }).fill('20'); await sheet(x).getByRole('button', { name: new RegExp(`^Pocket ${pocket},`) }).click(); if (one) await btn(x, 'Just one copy').click(); };
+  // 1. A copy is added while the other tab is choosing a pocket.
+  await place(p); await pick(p, 2); await btn(t, 'Add to collection').click(); await btn(t, 'Add 1 copy').click(); await btn(p, 'All 3 copies').waitFor(); await btn(p, 'Save this place').click(); await p.waitForTimeout(300);
+  assert.deepEqual(await saved('Harmonize'), [[1, 2], [2, 0]]);
+  // 2. Both tabs file one of the two left, at the same moment.
+  for (const x of both) await place(x); await pick(p, 5); await pick(t, 6); await atOnce('Save this place'); await p.waitForTimeout(500);
+  assert.deepEqual(await saved('Harmonize'), [[1, 2], [1, 5], [1, 6]]); await p.reload(); await t.reload(); await p.getByText('Trades · Page 20 · Pocket 6').waitFor(); assert.equal(await p.locator('.card-page .row').count(), 3); assert.equal(await t.locator('.card-page .row').count(), 3);
+  // 3. Copies removed in one tab while the other has them open.
+  const row = (x, n) => x.locator('.card-page .row', { hasText: `Pocket ${n}` }).locator('.row-main').click();
+  await row(p, 5); await sheet(p).getByLabel('Condition').selectOption('LP'); await sheet(p).getByLabel('Note').fill('from Sam'); await row(t, 5); await btn(t, 'Remove', { exact: true }).click(); await toast(t, 'Removed');
+  await p.getByRole('heading', { name: 'These copies were removed' }).waitFor(); await p.getByText('Note: from Sam').waitFor(); await shot(p, '57-removed-elsewhere'); await btn(p, 'Close').last().click(); await p.reload(); await p.locator('.card-page .row').nth(1).waitFor(); assert.deepEqual(await saved('Harmonize'), [[1, 2], [1, 6]]);
+  // Moved to another pocket instead: the form shows that first.
+  await btn(p, /Show where these are: .*Pocket 6/).click(); await sheet(p).getByRole('button', { name: /^Pocket 8,/ }).click(); await btn(t, /Show where these are: .*Pocket 6/).click(); await sheet(t).getByRole('button', { name: /^Pocket 9,/ }).click(); await btn(t, 'Move here', { exact: true }).last().click(); await toast(t, 'pocket 9');
+  await p.getByRole('heading', { name: 'This has changed' }).waitFor(); await shot(p, '58-moved-elsewhere'); await btn(p, 'See where it is').click(); await sheet(p).getByRole('button', { name: 'Pocket 9, this card is here' }).waitFor(); await btn(p, 'Done').click(); assert.deepEqual(await saved('Harmonize'), [[1, 2], [1, 9]]);
+  for (const n of [2, 9]) { await row(p, n); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed'); } assert.deepEqual(await saved('Harmonize'), []);
+  // 4. One more of a card for a deck, from each tab.
+  await p.goto(`http://localhost:${APP}/#/import?to=deck`); await p.getByLabel('Or paste a list').fill('1 Lightning Bolt\n1 Forest'); await p.getByLabel('Deck name').fill('Both at once'); await btn(p, /^Create deck with/).click(); await p.getByRole('heading', { name: 'Both at once' }).waitFor();
+  await t.goto(p.url()); for (const x of both) { await x.getByRole('searchbox').fill('Lightning Bolt'); await btn(x, /^Add Lightning Bolt to Both at once/).first().waitFor(); }
+  const name = await btn(p, /^Add Lightning Bolt to Both at once/).first().getAttribute('aria-label'); await atOnce(name); await p.waitForTimeout(500); await p.reload(); await p.getByRole('searchbox').fill('Lightning Bolt'); await btn(p, /^Add Lightning Bolt to Both at once, 3 in deck/).first().waitFor();
+  await p.getByRole('searchbox').fill(''); await btn(p, 'Deck options').click(); await btn(p, 'Delete deck').click(); await btn(p, 'Delete deck').last().click(); await toast(p, 'Deleted'); await t.close();
+  // 5. Three binders that could be taken for each other.
+  await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(`Quantity,Name,Binder,Binder ID\n1,Forest,Trades (blue),${crypto.randomUUID()}\n2,Forest,Trades (red),${crypto.randomUUID()}\n3,Forest,Trades (blue),${crypto.randomUUID()}`);
+  await p.getByText('Use the 3 binders named in the file').waitFor(); await p.getByText('Where the cards will go').click(); assert.deepEqual((await p.locator('.routes li').allInnerTexts()).map((x) => /\d+ cards?/.exec(x)[0]), ['1 card', '2 cards', '3 cards']); await shot(p, '59-routes', true);
+  await p.goto(`http://localhost:${APP}/#/`); await p.getByText('77 cards').first().waitFor();
+});
 await step('cards logged before this version open unchanged', async () => {
   const o = await phone();
   await o.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const d = r.result; const from = d.transaction('files').objectStore('files').get('carddb'); from.onsuccess = () => { const w = d.transaction('items', 'readwrite'); const id = '11111111-1111-4111-8111-111111111111';
@@ -438,7 +470,7 @@ await step('create an account and upload what was logged before', async () => {
   await shot(p, '17-account', true);
   await p.locator('form').getByRole('button', { name: 'Create account' }).last().click();
   await p.getByText('Synced just now').waitFor();
-  assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
+  assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry' and (data->>'qty')::int > 0"), '15');
 });
 await step('share a collection with a live link', async () => {
   await tab(p, 'Collection');
@@ -511,7 +543,7 @@ await step('signing out clears the device but not the account', async () => {
   assert.ok(await p.evaluate(() => { localStorage.setItem(`mtg-archive-scan-tray:${JSON.parse(localStorage.getItem('mtg-archive-session')).userId}`, JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
   await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card you haven’t added yet').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
   await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Every card has a place.' }).waitFor();
-  assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
+  assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry' and (data->>'qty')::int > 0"), '15');
 });
 await step('a reset link changes only the password', async () => {
   const s = mock.session('me@example.com');

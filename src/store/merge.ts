@@ -15,24 +15,29 @@ export const lineKey = (c: Pick<DeckCard, 'oid' | 'board' | 'print'>) => `${c.oi
 
 export const lineId = (c: DeckCard) => c.id ?? lineKey(c);
 
-type Count = { qty: number; counted?: Counted };
+type Count = { qty: number; counted?: Counted; out?: number };
+/** Copies that went to another stack since `base`, on one side. */
+const movedSince = (base: Count | null | undefined, x: Count | null | undefined) => Math.max(0, (x?.out ?? 0) - (base?.out ?? 0));
 /**
  * How many copies there are once both sides' changes are in. Copies added or removed on each side all count. A number someone set
  * replaces the old one, so two people setting the same number leave that number, and two different numbers need an answer.
+ * Copies moved elsewhere on both sides may leave none. More moved than there were leaves less than none, so the total stays right.
  * @returns the number to use, and the other one if the user has to choose
  */
 function mixCounts(base: Count | undefined, ours: Count, theirs: Count, ask: boolean): Count & { other?: number } {
   const set = (x: Count) => !same(x.counted, base?.counted);
   const to = (x: Count) => x.counted?.qty ?? x.qty;
-  const both = set(ours) && set(theirs), q = (x: Count, qty: number): Count => ({ qty, ...(x.counted ? { counted: x.counted } : {}) });
+  const both = set(ours) && set(theirs), moved = movedSince(base, ours) + movedSince(base, theirs), q = (x: Count, qty: number): Count => ({ qty, ...(x.counted ? { counted: x.counted } : {}) });
   if (both) {
     const a = to(ours), b = to(theirs), since = ours.qty - a + theirs.qty - b;
     if (a === b) return q(theirs, a + since);
     if (!ask) return theirs;
-    return a + since > 0 && b + since > 0 ? { ...q(ours, a + since), other: b + since } : { ...q(ours, ours.qty), ...(ours.qty !== theirs.qty ? { other: theirs.qty } : {}) };
+    return moved || (a + since > 0 && b + since > 0) ? { ...q(ours, a + since), other: b + since } : { ...q(ours, ours.qty), ...(ours.qty !== theirs.qty ? { other: theirs.qty } : {}) };
   }
   const qty = ours.qty + theirs.qty - (base?.qty ?? 0), from = set(ours) ? ours : theirs;
   if (qty > 0 || !ask) return q(from, qty);
+  if (moved) return q(from, Math.max(qty, -moved));
+  if (base && base.qty <= 0) return q(from, qty);
   // Neither side got rid of the card, so adding up two changes must never do it for them.
   return { ...q(ours, ours.qty), ...(ours.qty !== theirs.qty ? { other: theirs.qty } : {}) };
 }
@@ -43,20 +48,27 @@ function mergeCards(base: DeckCard[], ours: DeckCard[], theirs: DeckCard[], ask:
   const at = (l: DeckCard[]) => new Map(l.map((c) => [lineId(c), c]));
   const b = at(base), o = at(ours), t = at(theirs);
   const out = new Map<string, DeckCard>();
+  const settledAlone = new Set<string>();
   for (const k of new Set([...o.keys(), ...t.keys()])) {
     const x = o.get(k), y = t.get(k), z = b.get(k);
     let n: Count & { other?: number };
-    if (x && y) n = x.qty === y.qty ? { ...(same(y.counted, z?.counted) ? x : y) } : mixCounts(z, x, y, ask);
+    // Adding a card on each side is two cards. Setting the same number on each side is that number.
+    if (x && y) n = mixCounts(z, x, y, ask);
     else {
       // One side took the line off. If the other set a new number for it, someone has to choose. Copies added there stay.
       const kept = (x ?? y)!;
       n = z && !same(kept.counted, z.counted) && ask ? { ...kept, other: 0 } : { ...kept, qty: kept.qty - (z?.qty ?? 0) };
     }
     const { qty } = n;
+    // A number someone set stands on its own, so it isn't weighed against the other lines below.
+    for (const l of [x, y]) if (l && !same(l.counted, z?.counted)) settledAlone.add(l.oid);
+    if (n.other !== undefined) settledAlone.add((x ?? y)!.oid);
     if (qty <= 0) continue;
     // One side may have moved the line while the other chose its printing. Keep both changes.
     const line: DeckCard = { ...(y ?? x)!, qty };
     if (n.counted) line.counted = n.counted; else delete line.counted;
+    const gone = (z?.out ?? 0) + movedSince(z, x) + movedSince(z, y);
+    if (gone) line.out = gone; else delete line.out;
     if (x && y) for (const p of ['board', 'print', 'name'] as const) if (!z || x[p] !== z[p]) Object.assign(line, { [p]: x[p] });
     if (!line.print) delete line.print;
     if (x?.id ?? y?.id) line.id = x?.id ?? y?.id;
@@ -65,8 +77,21 @@ function mergeCards(base: DeckCard[], ours: DeckCard[], theirs: DeckCard[], ask:
     out.set(lineKey(line), twin ? { ...twin, qty: twin.qty + qty } : line);
     if (n.other !== undefined) asked.set(lineKey(line), n.other - qty);
   }
+  // Moving the same copies on both sides puts them in the new place twice. A move never changes how many there are, so the extra ones come off.
+  const sum = (l: Iterable<DeckCard>, oid: string) => { let n = 0; for (const c of l) if (c.oid === oid) n += c.qty; return n; };
+  for (const oid of new Set([...out.values()].map((c) => c.oid))) {
+    if (settledAlone.has(oid)) continue;
+    let extra = sum(out.values(), oid) - Math.max(0, sum(ours, oid) + sum(theirs, oid) - sum(base, oid));
+    const rose = (m: Map<string, DeckCard>, c: DeckCard) => Math.max(0, (m.get(lineId(c))?.qty ?? 0) - (b.get(lineId(c))?.qty ?? 0));
+    for (const by of [(c: DeckCard) => Math.min(rose(o, c), rose(t, c)), (c: DeckCard) => rose(t, c)]) for (const [k, c] of out) {
+      const n = c.oid === oid ? Math.min(extra, by(c), c.qty) : 0;
+      if (n <= 0) continue;
+      extra -= n;
+      if (c.qty > n) out.set(k, { ...c, qty: c.qty - n }); else out.delete(k);
+    }
+  }
   // Asked once every line is settled, because two of them may have become one.
-  return { cards: [...out.values()], asked: [...asked].map(([k, more]) => { const line = out.get(k)!; return question(line, line.qty + more, lineId(line)); }) };
+  return { cards: [...out.values()], asked: [...asked].flatMap(([k, more]) => { const line = out.get(k); return line ? [question(line, line.qty + more, lineId(line))] : []; }) };
 }
 
 export const PRINTING = ['print', 'oid', 'name', 'set', 'num'];
@@ -94,7 +119,7 @@ export const openClashes = (d: Item): Clash[] => (d.clash ?? []).filter((c) => (
  * @returns the combined version, or null if it should be gone
  */
 export function merge(base: Item | null, ours: Item | null, theirs: Item | null, ask = true): Item | null {
-  if (same(ours, theirs) && (ours?.kind !== 'entry' || same(base, ours) || !base)) return ours;
+  if (same(ours, theirs) && ((ours?.kind !== 'entry' && ours?.kind !== 'deck') || same(base, ours) || !base)) return ours;
   if (same(base, theirs)) return ours;
   if (same(base, ours)) return theirs;
 
@@ -106,7 +131,9 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
       // If that side set a new number instead, the two disagree about whether the card is still here.
       if (ask && !same(kept.counted, (base as Entry).counted)) return { ...kept, clash: [...(kept.clash ?? []).filter((c) => c.field !== 'qty'), question(kept, 0)] };
       const extra = kept.qty - (base as Entry).qty;
-      return extra > 0 ? { ...kept, qty: extra } : null;
+      // Removed on one side, and moved somewhere else on the other: the copies that moved are still counted there, so they're owed here.
+      const owed = Math.min(movedSince(base as Entry, kept), -extra);
+      return extra > 0 || owed > 0 ? { ...kept, qty: extra > 0 ? extra : -owed } : null;
     }
     return kept;
   }
@@ -118,7 +145,7 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
   for (const k of new Set([...Object.keys(o), ...Object.keys(b)])) {
     const fields = k === 'print' ? PRINTING : k === 'binder' ? WHERE : [k];
     const eq = (x: Record<string, unknown>, y: Record<string, unknown>) => (k === 'print' ? same(x.print, y.print) : fields.every((f) => same(x[f], y[f])));
-    if (k === 'clash' || k === 'place' || k === 'counted' || k === 'qty' || eq(o, b) || eq(o, t)) continue;
+    if (k === 'clash' || k === 'place' || k === 'counted' || k === 'qty' || k === 'out' || eq(o, b) || eq(o, t)) continue;
     // A printing's set and number go with it, never with the other side's printing.
     if (PRINTING.includes(k) && k !== 'print' && ours.kind === 'entry' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
     const keepOurs = () => { for (const f of fields) if (f in o || f in out) out[f] = o[f]; };
@@ -140,8 +167,10 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
 
   if (ours.kind === 'entry' && theirs.kind === 'entry') {
     const n = base ? mixCounts(base as Entry, ours, theirs, ask) : ours.qty > theirs.qty ? ours : theirs;
-    if (n.qty <= 0) return null;
+    const gone = base ? ((base as Entry).out ?? 0) + movedSince(base as Entry, ours) + movedSince(base as Entry, theirs) : Math.max(ours.out ?? 0, theirs.out ?? 0);
+    if (n.qty <= 0 && !gone) return null;
     out.qty = n.qty;
+    if (gone) out.out = gone; else delete out.out;
     if (n.counted) out.counted = n.counted; else delete out.counted;
     if ('other' in n) clashes.push(question(n, n.other!));
   }

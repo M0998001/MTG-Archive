@@ -22,8 +22,8 @@ const mayOpen = (c: SafetyCopy, who: string | null) => (c.owner !== null ? c.own
 export const listSafety = async (who: string | null): Promise<SafetyCopy[]> => (await all().catch(() => [])).filter((c) => mayOpen(c, who));
 
 /** Returns only once the copy has been written and read back. Throws if it couldn't be, so nothing is replaced without it. */
-export async function keepSafety(why: string, d: { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[] }, owner: string | null, by?: string) {
-  const copy: SafetyCopy = { made: new Date().toISOString(), why, cards: d.entries.reduce((n, e) => n + e.qty, 0), text: backup(d.entries, d.binders, d.decks, d.goals, d.searches), owner, ...(by ? { by } : {}) };
+export async function keepSafety(why: string, d: { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[]; emptied?: Entry[] }, owner: string | null, by?: string) {
+  const copy: SafetyCopy = { made: new Date().toISOString(), why, cards: d.entries.reduce((n, e) => n + e.qty, 0), text: backup(d.entries, d.binders, d.decks, d.goals, d.searches, d.emptied), owner, ...(by ? { by } : {}) };
   const others = await all();
   const mine = others.filter((c) => c.owner === owner).slice(0, KEEP - 1);
   await idb.set('files', KEY, [copy, ...mine, ...others.filter((c) => c.owner !== owner)]);
