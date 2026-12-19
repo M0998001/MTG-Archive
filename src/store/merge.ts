@@ -114,7 +114,20 @@ const WHERE = ['binder', 'place'];
 export const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'], goal: ['name'], search: ['name', 'rule'] };
 const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes', goal: undefined, search: undefined };
 const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-const bothNotes = (a: string, b: string, between: string) => (a.includes(b) ? a : b.includes(a) ? b : `${a}${between}${b}`);
+/**
+ * Two versions of a note, one after the other. Only a whole note that's already there is left out: "signed" and "unsigned" are different
+ * notes, however alike they look. Anything either version says is kept, because words that come back are easier to fix than words that are lost.
+ */
+function bothNotes(ours: unknown, theirs: unknown, between: string): string | undefined {
+  const parts = (x: unknown) => String(x ?? '').split(between).map((p) => p.trim()).filter(Boolean), mine = parts(ours);
+  return [...mine, ...parts(theirs).filter((p) => !mine.includes(p))].join(between) || undefined;
+}
+
+type Fits = (print: string, finish: string) => boolean | undefined;
+let fits: Fits = () => undefined;
+/** Tell this whether a printing comes in a finish, once the card database is open. Until then, and for a printing it doesn't have, it's unknown. */
+export const setFits = (f: Fits) => { fits = f; };
+export const finishFits = (print: string, finish: string) => fits(print, finish);
 
 /** The stack or deck line a question about copies is for. */
 export const askedAbout = (d: Item, c: Clash): (Count & { oid: string }) | undefined => (d.kind === 'entry' ? d : d.kind === 'deck' ? d.cards.find((x) => lineId(x) === c.line) : undefined);
@@ -155,25 +168,43 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
   const b = (base ?? {}) as Record<string, unknown>, o = ours as unknown as Record<string, unknown>;
   const t = theirs as unknown as Record<string, unknown>;
   const note = NOTE[ours.kind], clashes: Clash[] = [];
+  const asked = (x: Record<string, unknown>) => (x.clash as Clash[] | undefined) ?? [];
+  const has = (l: Clash[], c: Clash) => l.some((x) => same(x, c));
+  // Keeping what's in use is as much an answer as taking the other, so someone who answered a question has said what they want there.
+  const said = (x: Record<string, unknown>, k: string) => ask && asked(b).some((c) => c.field === k && !has(asked(x), c));
+  if (ours.kind === 'entry') {
+    // A printing and its finish are checked together, because not every printing comes in every finish.
+    const moved = (x: Record<string, unknown>, k: string) => !same(x[k], b[k]) || said(x, k), use = (x: Record<string, unknown>) => { for (const f of [...PRINTING, 'finish']) if (f in x) out[f] = x[f]; else delete out[f]; };
+    const [oP, oF, tP, tF] = [moved(o, 'print'), moved(o, 'finish'), moved(t, 'print'), moved(t, 'finish')], alike = same(o.print, t.print) && same(o.finish, t.finish);
+    if ((oP || oF) && !alike) {
+      const split = (oP && tP && !same(o.print, t.print)) || (oF && tF && !same(o.finish, t.finish)), p = oP ? o : t, f = oF ? o : t;
+      const whole = (x: Record<string, unknown>) => same(p.print, x.print) && same(f.finish, x.finish);
+      if (!tP && !tF) use(o);
+      else if (!split && (whole(o) || whole(t) || fits(String(p.print), String(f.finish)))) { use(p); out.finish = f.finish; }
+      else if (ask) {
+        use(o);
+        clashes.push(same(o.print, t.print) ? { field: 'finish', other: { finish: t.finish } } : { field: 'print', other: { ...pick(t, PRINTING), ...(same(o.finish, t.finish) ? {} : { finish: t.finish }) } });
+      }
+    }
+  }
   for (const k of new Set([...Object.keys(o), ...Object.keys(b)])) {
-    const fields = k === 'print' ? PRINTING : k === 'binder' ? WHERE : [k];
-    const eq = (x: Record<string, unknown>, y: Record<string, unknown>) => (k === 'print' ? same(x.print, y.print) : fields.every((f) => same(x[f], y[f])));
-    if (k === 'clash' || k === 'place' || k === 'counted' || k === 'qty' || k === 'out' || k === 'cut' || k === 'gave' || k === 'got' || eq(o, b) || eq(o, t)) continue;
+    if (ours.kind === 'entry' && (k === 'print' || k === 'finish')) continue;
+    const fields = k === 'binder' ? WHERE : [k];
+    const eq = (x: Record<string, unknown>, y: Record<string, unknown>) => fields.every((f) => same(x[f], y[f]));
+    if (k === 'clash' || k === 'place' || k === 'counted' || k === 'qty' || k === 'out' || k === 'cut' || k === 'gave' || k === 'got' || (eq(o, b) && !said(o, k)) || eq(o, t)) continue;
     // A printing's set and number go with it, never with the other side's printing.
-    if (PRINTING.includes(k) && k !== 'print' && ours.kind === 'entry' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
+    if (PRINTING.includes(k) && ours.kind === 'entry' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
     const keepOurs = () => { for (const f of fields) if (f in o || f in out) out[f] = o[f]; };
-    const bothChanged = !eq(t, b);
+    const bothChanged = !eq(t, b) || said(t, k);
     if (!bothChanged) keepOurs();
     else if (!ask) continue;
-    else if (k === note) out[k] = o[k] && t[k] ? bothNotes(String(o[k]), String(t[k]), k === 'notes' ? '\n\n' : ' / ') : o[k] || t[k];
+    else if (k === note) out[k] = bothNotes(o[k], t[k], k === 'notes' ? '\n\n' : ' / ');
     else {
-      if (ASK[ours.kind].includes(k)) clashes.push({ field: k, other: k === 'print' ? pick(t, PRINTING) : { [k]: t[k] ?? null, ...(k === 'binder' && (o.place || t.place) ? { place: t.place ?? null } : {}) } });
+      if (ASK[ours.kind].includes(k)) clashes.push({ field: k, other: { [k]: t[k] ?? null, ...(k === 'binder' && (o.place || t.place) ? { place: t.place ?? null } : {}) } });
       keepOurs();
     }
   }
   // Earlier questions stay until either side has answered them.
-  const asked = (x: Record<string, unknown>) => (x.clash as Clash[] | undefined) ?? [];
-  const has = (l: Clash[], c: Clash) => l.some((x) => same(x, c));
   for (const c of [...asked(o), ...asked(t)]) if (!has(clashes, c) && (!has(asked(b), c) || (has(asked(o), c) && has(asked(t), c)))) clashes.push(c);
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   out.added = Math.max(ours.added, theirs.added);

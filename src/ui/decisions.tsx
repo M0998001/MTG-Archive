@@ -5,8 +5,8 @@ import { formatName } from '../core/formats.ts';
 import { placeText } from '../core/places.ts';
 import { askedAbout, lineId, openClashes, otherCount } from '../store/merge.ts';
 import { candidates, settle, settleOwed, useData } from '../store/store.ts';
-import { CONDITION_NAME, LANGS, BOARD_NAME, type Clash, type Condition, type Deck, type Item, type Place } from '../store/types.ts';
-import type { Finish } from '../core/cards.ts';
+import { CONDITION_NAME, LANGS, BOARD_NAME, type Clash, type Condition, type Deck, type Entry, type Item, type Place } from '../store/types.ts';
+import { FINISH_BIT, FINISHES, type Finish } from '../core/cards.ts';
 import { ruleName, type Rule } from '../core/rule.ts';
 import { NO_BINDER, useDB, useEnv } from './app-context.ts';
 import { FINISH_NAME } from './cards-ui.tsx';
@@ -44,7 +44,15 @@ export function Decisions({ only }: { only?: string } = {}) {
   /** A binder and the pocket in it are one answer. */
   const value = (c: Clash, x: Record<string, unknown>) => [word(c.field, x[c.field]), c.field === 'binder' && x.place ? placeText(x.place as Place) : ''].filter(Boolean).join(' · ');
   const answer = (d: Item, c: Clash, other: boolean) => (c.field === 'qty' ? copies(other ? otherCount(d, c) : askedAbout(d, c)!.qty) : value(c, other ? c.other : d as unknown as Record<string, unknown>));
-  const choose = (d: Item, c: Clash, other: boolean) => { if (all === 1) setOpen(false); const undo = settle(d.id, c, other); say(`${FIELD[c.field]}: ${answer(d, c, other)}`, 'Undo', undo); };
+  const choose = (d: Item, c: Clash, other: boolean, label: string, finish?: Finish) => { if (all === 1) setOpen(false); const undo = settle(d.id, c, other, finish); say(`${FIELD[c.field]}: ${label}`, 'Undo', undo); };
+  /** The answers that are possible. A printing that doesn't come in the finish logged is offered in each one it does come in, so nobody's finish is changed without asking. */
+  const choices = (d: Item, c: Clash): { label: string; other: boolean; finish?: Finish }[] => {
+    if (d.kind !== 'entry' || (c.field !== 'print' && c.field !== 'finish')) return [false, true].map((other) => ({ label: answer(d, c, other), other }));
+    const p = db.printById(String(c.field === 'print' ? c.other.print : d.print)), want = (c.other.finish ?? d.finish) as Finish, made = !p || !!(p.finishes & FINISH_BIT[want]);
+    if (c.field === 'finish') return [{ label: answer(d, c, false), other: false }, ...(made ? [{ label: answer(d, c, true), other: true }] : [])];
+    const each = made ? [want] : FINISHES.filter((f) => p!.finishes & FINISH_BIT[f]), named = !made || c.other.finish !== undefined, full = (x: string, f: Finish) => (named ? `${x}, ${FINISH_NAME[f].toLowerCase()}` : x);
+    return [{ label: full(answer(d, c, false), d.finish), other: false }, ...each.map((f) => ({ label: full(answer(d, c, true), f), other: true, ...(f !== d.finish || named ? { finish: f } : {}) }))];
+  };
   return (
     <>
       <div className="notice"><p>{list.length > 0 && `${plural(list.length, 'detail')} ${list.length === 1 ? 'was' : 'were'} changed differently on two devices. Both versions are kept until you choose. `}{owed.length > 0 && `${plural(owed.length, 'card')} ${owed.length === 1 ? 'was' : 'were'} moved in two places at once, and there weren’t enough copies for both.`}</p><Button onClick={() => setOpen(true)}>Choose</Button></div>
@@ -61,7 +69,10 @@ export function Decisions({ only }: { only?: string } = {}) {
           {list.map(({ d, c }, i) => (
             <div key={`${d.id}${c.field}${i}`} className="filter-group" role="group" aria-label={`${title(d, c)}, ${FIELD[c.field]}`}>
               <h3>{title(d, c)}: {FIELD[c.field].toLowerCase()}</h3>
-              <div className="action-row"><Button onClick={() => choose(d, c, false)}>{answer(d, c, false)}</Button><Button onClick={() => choose(d, c, true)}>{answer(d, c, true)}</Button></div>
+              {(() => { const l = choices(d, c); return <>
+                <div className="action-row">{l.map((x) => <Button key={x.label} onClick={() => choose(d, c, x.other, x.label, x.finish)}>{x.label}</Button>)}</div>
+                {l.length < 2 && <p className="hint">The other version says {answer(d, c, true).toLowerCase()}, but {word('print', (d as Entry).print)} doesn’t come in it. If yours is, choose its printing under Edit copies first.</p>}
+              </>; })()}
             </div>
           ))}
         </Sheet>

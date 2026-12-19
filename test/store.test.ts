@@ -68,7 +68,7 @@ function pushRows(u: string, device: string, items: any[]) {
 
 const S = await import('../src/store/store.ts');
 const C = await import('../src/store/cloud.ts');
-const { merge, otherCount } = await import('../src/store/merge.ts');
+const { merge, otherCount, setFits } = await import('../src/store/merge.ts');
 const { compareBackup, planMissing, planReplace, readBackup } = await import('../src/core/restore.ts');
 const { keepSafety, listSafety } = await import('../src/store/safety.ts') as any;
 const { backup } = await import('../src/core/exporters.ts');
@@ -688,28 +688,37 @@ test('a confirmed printing doesn’t vouch for a doubtful scan that comes later'
   assert.deepEqual(addScan(t, s, 'b', true).length, 2, 'or one that looks like another printing');
   assert.deepEqual(addScan(t, s, 'b').map((x) => x.qty), [2], 'a certain one needs no look, so it joins');
 });
+const alpha = db.printBySetNumber('lea', '161')!, m10 = db.printBySetNumber('m10', '146')!, comes = (print: string, finish: string) => { const p = db.printById(print); return p && !!(p.finishes & { nonfoil: 1, foil: 2, etched: 4 }[finish]!); }, pair = (e: any) => [db.printById(e.print)!.set.code, e.finish];
 test('corrections, added copies and answers at random always agree, and never lose the card', async () => {
   const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S, oid = bolt.card.oid;
+  setFits(comes);
   let r = 11; const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
   for (let round = 0; round < 40; round++) {
     await C.forget(); cloud.rows.clear(); await new Promise((z) => setTimeout(z, 5)); await T.loadStore(); await T.catchUp();
     S.addEntries([E(4)]); S.save([{ id: uuid('d'), kind: 'deck', name: 'D', format: 'modern', cards: [{ oid, qty: 4, board: 'side' }], added: 1, edited: 1 }]);
     await C.signIn('al', 'x'); await C.sync(); await new Promise((z) => setTimeout(z, 15)); const id = S.getData().entries[0].id;
+    // Taking copies out one at a time in two places can rightly leave none. In every other round the card has to stay.
+    const takes = round % 4 === 0;
     for (let k = 0; k < 20; k++) {
       const X = rnd(2) ? S : T, n = 1 + rnd(4), a = rnd(12), [e] = X.getData().entries, [d] = X.getData().decks;
-      if (a < 4) X.editEntry(e, { qty: n });
+      if (!e) { await new Promise((z) => setTimeout(z, rnd(4))); continue; }
+      if (a < 2) X.editEntry(e, { qty: n });
+      else if (a < 4) X.editEntry(e, [{ condition: (['NM', 'LP', 'HP'] as const)[rnd(3)] }, { note: ['signed', 'unsigned', 'paid'][rnd(3)] }, { finish: comes(e.print, 'foil') && rnd(2) ? 'foil' : 'nonfoil' }, ((p) => ({ ...refOf(p), finish: comes(p.id, e.finish) ? e.finish : 'nonfoil' as const }))(rnd(2) ? alpha : m10)][rnd(4)]);
       else if (a < 6) X.editDeck(d.id, (x) => ({ ...x, cards: X.countDeckCard(x.cards, { oid, board: 'side', qty: n }) }));
-      else if (a < 7) X.stepEntry(e.id, e.qty > 1 && rnd(2) ? -1 : 1);
-      else if (a < 8) fromOtherPhone('al', id, (x) => ({ ...x, qty: n, counted: { id: `o${round}-${k}`, qty: n } }));
-      else if (a < 9) { const q = e.clash?.[0]; if (q) X.settle(id, q, !!rnd(2) && otherCount(e, q) > 0); }
+      else if (a < 7) X.stepEntry(e.id, takes && rnd(2) ? -1 : 1);
+      else if (a < 8 && !table('al').get(id)!.deleted) fromOtherPhone('al', id, (x) => ({ ...x, qty: n, counted: { id: `o${round}-${k}`, qty: n } }));
+      else if (a < 9) { const q = e.clash?.[0]; if (q) X.settle(id, q, !!rnd(2) && (q.field !== 'qty' || otherCount(e, q) > 0)); }
       else if (a < 10) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
     }
     for (let i = 0; i < 3; i++) { await settled(S, T); await C.sync(); } await new Promise((z) => setTimeout(z, 10));
-    const all = [S.getData(), T.getData(), { entries: [disk.items.get(id).data], decks: [disk.items.get(uuid('d')).data] }, { entries: [table('al').get(id)!.data], decks: [table('al').get(uuid('d'))!.data] }];
+    const all = [S.getData(), T.getData(), { entries: [disk.items.get(id).data].filter(Boolean), decks: [disk.items.get(uuid('d')).data] }, { entries: [table('al').get(id)!.data].filter(Boolean), decks: [table('al').get(uuid('d'))!.data] }];
     for (const x of all) assert.deepEqual([x.entries, x.decks], [all[0].entries, all[0].decks], `round ${round}`);
+    assert.equal(S.pendingItems().length, 0); if (takes && !all[0].entries.length) continue;
     assert.ok(all[0].entries.length === 1 && all[0].entries[0].qty > 0 && all[0].decks[0].cards.length === 1 && all[0].decks[0].cards[0].qty > 0, `round ${round}`);
-    assert.equal(S.pendingItems().length, 0);
+    // Whatever was chosen, the card in use is one that was made, and so is the one in any open question about it.
+    const now = all[0].entries[0], real = (x: any) => comes(x.print, x.finish); assert.ok(real(now) && (now.clash ?? []).every((c) => c.field !== 'print' || real({ ...now, ...c.other }) || !('finish' in c.other)), `round ${round}: ${JSON.stringify(now)}`);
   }
+  setFits(() => undefined);
 });
 
 // Two tabs filing, removing and adding -------------------------------------------------------------------------------
@@ -931,4 +940,78 @@ test('a move that’s too late to undo is still remembered as a move', async () 
   const one = loose(), before = one.id, { undo } = put(S, 'all', 1); T.placeEntry(loose(T), 'all', X, at(1, 3)); // T moves it at the same moment, without having heard
   S.placeEntry(S.getData().entries.find((e) => e.place?.pocket === 1)!, 'all', X, at(1, 2)); S.removeEntries([S.getData().entries[0].id]); undo(); await settled(S, T);
   const row = rowsOnDisk().find((e) => e.id === before)!; assert.ok((row.out ?? 0) >= 1, JSON.stringify(row));
+});
+
+// Notes, printings and opposite answers ----------------------------------------------------------------------------
+
+/** Both tabs save from a form opened on the same copies, one after hearing from the other or neither having heard. Returns the copies as a fresh tab reads them. */
+const saveBoth = async (first: Partial<Entry>, then: Partial<Entry>, heard: boolean, start: Partial<Entry> = {}) => {
+  await S.clearStore(); S.save([bind('X'), bind('Y'), bind('Z')]); S.addEntries([E(2, { binder: X, ...start })]); await S.saved(); const T = await tab(), opened = loose();
+  T.editEntry(opened, first); if (heard) await settled(S, T); S.editEntry(opened, then); await settled(S, T);
+  const fresh = (await tab()).getData().entries; assert.deepEqual(fresh, S.getData().entries); assert.deepEqual(fresh, T.getData().entries); assert.equal(fresh.length, 1); return fresh[0];
+};
+test('two notes are both kept unless they are the same note', async () => {
+  for (const heard of [true, false]) for (const [a, b] of [['unsigned', 'signed'], ['signed', 'unsigned'], ['unpaid', 'paid'], ['paid', 'unpaid'], ['signed by Sam', 'signed']]) {
+    const { note } = await saveBoth({ note: a }, { note: b }, heard); assert.deepEqual(note!.split(' / ').sort(), [a, b].sort());
+  }
+  assert.equal((await saveBoth({ note: 'signed' }, { note: 'signed' }, true)).note, 'signed', 'the same note is one note');
+  assert.deepEqual((await saveBoth({ note: 'b' }, { note: 'c' }, true, { note: 'a' })).note!.split(' / ').sort(), ['b', 'c'], 'the note both replaced is gone');
+  assert.equal((await saveBoth({ note: 'a / b / c' }, { note: 'a' }, false, { note: 'a / b' })).note, 'a / b / c', 'shortening it on one side never loses what the other still says');
+  assert.deepEqual((await saveBoth({ note: 'unsigned' }, { note: 'signed' }, true, { note: 'signed / traded' })).note, 'signed / unsigned');
+  // Hearing the same change again adds nothing.
+  const e = (note?: string): any => ({ ...E(1), id: 'n', kind: 'entry', added: 1, ...(note ? { note } : {}) }), once = merge(e(), e('signed'), e('unsigned')) as Entry;
+  assert.equal((merge(e(), once, e('unsigned')) as Entry).note, once.note); assert.equal((merge(e('unsigned'), once, e('unsigned')) as Entry).note, once.note);
+  const d = (notes?: string): any => ({ id: 'd', kind: 'deck', name: 'D', format: 'modern', cards: [], added: 1, edited: 1, notes }), own = 'fast\n\nfast\n\nslow';
+  assert.equal((merge(d('x'), d(own), d('x')) as Deck).notes, own); assert.equal((merge(d(), d('unpaid'), d('paid')) as Deck).notes, 'unpaid\n\npaid');
+});
+test('two edits never make a finish the printing doesn’t come in', async () => {
+  const made = comes, ref = (p: any) => refOf(p);
+  for (const known of [true, false]) { setFits(known ? made : () => undefined); try {
+    for (const heard of [true, false]) for (const flip of [true, false]) {
+      const bad = [{ finish: 'foil' as const }, ref(alpha)], e = await saveBoth(bad[+flip], bad[+!flip], heard);
+      // One real card is in use, the other is kept, and nothing in between exists.
+      assert.equal(e.clash?.length, 1); const other = { ...e, ...e.clash![0].other }; assert.deepEqual([pair(e), pair(other)].sort(), [['2xm', 'foil'], ['lea', 'nonfoil']]); assert.ok(made(e.print, e.finish) && made(other.print as string, other.finish));
+      S.settle(e.id, e.clash![0], true); assert.deepEqual([pair(S.getData().entries[0]), S.getData().entries[0].clash], [pair(other), undefined]);
+      const file = readBackup(backup([e], [bind('X')], []))!; assert.deepEqual([file.skipped, file.entries[0].clash], [[], e.clash]);
+    }
+    // Magic 2010 has foils, so there both edits can stand, if the card database is there to say so.
+    const ok = await saveBoth({ finish: 'foil' }, ref(m10), true); assert.deepEqual([pair(ok), ok.clash?.length ?? 0], known ? [['m10', 'foil'], 0] : [['m10', 'nonfoil'], 1]);
+    // Two printings and two finishes are one question about which card it is.
+    const two = await saveBoth({ ...ref(m10), finish: 'foil' }, ref(alpha), true); assert.deepEqual([two.clash!.length, two.clash![0].field, two.clash![0].other.finish], [1, 'print', 'foil']);
+    const same = await saveBoth(ref(m10), { ...ref(m10), finish: 'foil' }, true); assert.deepEqual([pair(same), same.clash], [['m10', 'foil'], undefined]);
+    // An undo doesn't make one either.
+    await filed(1); const [e] = S.getData().entries, r = S.editEntry(e, ref(m10))!; S.editEntry(S.getData().entries[0], { ...ref(alpha), finish: 'nonfoil' }); r.undo(); assert.deepEqual(pair(S.getData().entries[0]), ['lea', 'nonfoil']);
+    // Answering an older question can't make one: the user names a finish it does come in.
+    if (known) { const q = { field: 'print', other: ref(alpha) }; S.save([{ ...E(1, { finish: 'foil' }), id: uuid('old'), kind: 'entry', added: 1, clash: [q] } as any]); S.settle(uuid('old'), q, true); const at0 = () => S.getData().entries.find((x) => x.id === uuid('old'))!; assert.deepEqual([pair(at0()), at0().clash?.length], [['2xm', 'foil'], 1]); S.settle(uuid('old'), q, true, 'nonfoil'); assert.deepEqual([pair(at0()), at0().clash], [['lea', 'nonfoil'], undefined]); }
+  } finally { setFits(() => undefined); } }
+});
+test('opposite answers to the same question open it again, and the same answer closes it', async () => {
+  const kinds: [string, Partial<Entry>, Partial<Entry>, (e: Entry) => unknown][] = [['count', { qty: 3 }, { qty: 4 }, (e) => e.qty], ['condition', { condition: 'LP' }, { condition: 'HP' }, (e) => e.condition], ['binder', { binder: uuid('Y') }, { binder: uuid('Z') }, (e) => e.binder], ['printing', refOf(m10), refOf(alpha), (e) => e.print]];
+  for (const [what, a, b, value] of kinds) for (const flip of [true, false]) for (const answers of [[true, false], [false, true], [true, true], [false, false]]) {
+    const e = await saveBoth(a, b, false), T = await tab(), all = [value(e), value({ ...e, ...e.clash![0].other } as Entry)].sort(), q = e.clash![0];
+    const tabs = flip ? [T, S] : [S, T]; answers.forEach((x, i) => tabs[i].settle(e.id, q, x)); await settled(S, T);
+    const [now] = (await tab()).getData().entries, same = answers[0] === answers[1]; assert.deepEqual(S.getData().entries, [now]);
+    assert.equal(now.clash?.length ?? 0, same ? 0 : 1, `${what} ${answers}`);
+    if (same) assert.deepEqual(value(now), answers[0] ? (what === 'count' ? otherCount(e, q) : value({ ...e, ...q.other } as Entry)) : value(e));
+    else { const c = now.clash![0]; assert.deepEqual([value(now), what === 'count' ? otherCount(now, c) : value({ ...now, ...c.other } as Entry)].sort(), all); S.settle(now.id, c, true); await settled(S, T); assert.equal(T.getData().entries[0].clash, undefined, 'and can be answered for good'); }
+  }
+  // The same in a deck, for its name and for a count.
+  const T = await deckOf({ oid: bolt.card.oid, board: 'main', qty: 1 }), set = (s: typeof S, n: number) => s.editDeck(uuid('d'), (d) => ({ ...d, name: `D${n}`, cards: s.countDeckCard(d.cards, { oid: bolt.card.oid, board: 'main', qty: n }) }));
+  set(S, 3); set(T, 4); await settled(S, T); const qs = S.getData().decks[0].clash!; assert.equal(qs.length, 2); for (const q of qs) { S.settle(uuid('d'), q, true); T.settle(uuid('d'), q, false); } await settled(S, T); assert.equal((await tab()).getData().decks[0].clash!.length, 2);
+  // A phone that answered while offline, and one that answers the same or the opposite.
+  for (const [mine, theirs] of [[false, 'HP'], [false, 'LP'], [true, 'LP'], [true, 'HP']] as const) {
+    await C.forget(); cloud.rows.clear(); S.addEntries([E(1, { condition: 'LP' })]); const id = S.getData().entries[0].id, q = { field: 'condition', other: { condition: 'HP' } }; S.save([{ ...S.getData().entries[0], clash: [q] }]); await C.signIn('al', 'x'); await C.sync();
+    cloud.offline = true; S.settle(id, q, mine); await C.sync(); await S.saved(); fromOtherPhone('al', id, ({ clash: _, ...d }) => ({ ...d, condition: theirs })); cloud.offline = false; await C.sync(); await C.sync();
+    const [e] = S.getData().entries, agree = (mine ? 'HP' : 'LP') === theirs; assert.deepEqual([e.clash?.length ?? 0, table('al').get(id)!.data.clash?.length ?? 0], agree ? [0, 0] : [1, 1], `${mine} ${theirs}`);
+  }
+});
+test('a backup missing one of two identical questions is not an exact match', async () => {
+  const { T } = await twice(); S.addEntries([E(3, { binder: X })]); await settled(S, T);
+  for (const s of [S, T]) for (let i = 0; i < 2; i++) put(s, 'one', s === S ? 5 : 6); await settled(S, T);
+  const d = S.getData(), file = readBackup(backup(d.entries, d.binders, [], [], [], d.emptied))!; assert.equal(file.owed!.length, 2);
+  assert.equal(compareBackup(d, file).exact, true); assert.equal(compareBackup(d, { ...file, owed: [...file.owed!].reverse(), entries: [...file.entries].reverse() }).exact, true, 'whatever the order');
+  for (const i of [0, 1]) { const r = compareBackup(d, { ...file, owed: [file.owed![i]] }); assert.equal(r.exact, false); assert.match(r.different[0], /1 in the file and 2 here/); }
+  // The same for two stacks with the same question, against one stack of two.
+  const c = [{ field: 'condition', other: { condition: 'HP' } }], e = (id: string, qty: number): any => ({ ...E(qty), id: uuid(id), kind: 'entry', added: 1, clash: c }), of = (...entries: any[]) => ({ entries, binders: [], decks: [] });
+  assert.equal(compareBackup(of(e('1', 1), e('2', 1)), of(e('1', 2))).exact, false); assert.equal(compareBackup(of(e('1', 1), e('2', 1)), of(e('2', 1), e('1', 1))).exact, true);
 });

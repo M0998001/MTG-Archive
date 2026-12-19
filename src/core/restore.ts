@@ -31,7 +31,7 @@ function readClash(kind: Item['kind'], x: any): Clash | null {
   if (f === 'qty' && (kind === 'entry' || kind === 'deck')) return whole(o.qty) && whole(x.at) && token(x.over) && (kind === 'entry' || text(x.line)) ? { field: f, other: { qty: o.qty }, at: x.at, over: x.over, ...(kind === 'deck' ? { line: x.line } : {}) } : null;
   if (!ASK[kind].includes(f)) return null;
   const v = o[f], one = (ok: boolean): Clash | null => (ok ? { field: f, other: { [f]: v } } : null);
-  if (f === 'print') return id(v) && id(o.oid) ? { field: f, other: Object.fromEntries(PRINTING.filter((k) => text(o[k])).map((k) => [k, o[k]])) } : null;
+  if (f === 'print') return id(v) && id(o.oid) && (o.finish === undefined || FINISHES.includes(o.finish)) ? { field: f, other: Object.fromEntries([...PRINTING, 'finish'].filter((k) => text(o[k])).map((k) => [k, o[k]])) } : null;
   if (f === 'binder') { const place = cleanPlace(o.place); return v === null || id(v) ? { field: f, other: { binder: v, ...(place ? { place } : o.place === null ? { place: null } : {}) } } : null; }
   if (f === 'rule') { const rule = readRule(v); return rule && { field: f, other: { rule } }; }
   return one(f === 'finish' ? FINISHES.includes(v) : f === 'condition' ? CONDITIONS.includes(v) : text(v) && v.length <= 200);
@@ -277,7 +277,7 @@ export function compareBackup(now: Data, file: Data): Compared {
   const side = (d: Data) => {
     const stacks = new Map<string, { e: Entry; binder: string; clash: string; qty: number }>();
     for (const e of d.entries) {
-      const name = known(d, e.binder), clash = asked(d, e), k = [e.oid, e.print, e.finish, e.condition, e.lang, name, e.note ?? '', placeText(e.place), clash].join('|');
+      const name = known(d, e.binder), clash = asked(d, e), k = [e.oid, e.print, e.finish, e.condition, e.lang, name, e.note ?? '', placeText(e.place), clash, clash && e.qty].join('|');
       const s = stacks.get(k);
       if (s) s.qty += e.qty; else stacks.set(k, { e, binder: name, clash, qty: e.qty });
     }
@@ -299,10 +299,13 @@ export function compareBackup(now: Data, file: Data): Compared {
   out.onlyInFile.push(...rest(inFile)); out.onlyHere.push(...rest(here));
 
   // Every detail counts, because it decides which stacks the copy could be taken from.
-  const debts = (d: Data) => new Map(owing(d).map((e) => [[e.oid, e.print, e.finish, e.condition, e.lang, known(d, e.binder), e.note ?? '', placeText(e.place), e.qty].join('|'), e]));
-  const [inBackup, open] = [debts(file), debts(now)], gone = new Set<string>();
-  for (const [k, e] of [...inBackup, ...open]) if (inBackup.has(k) !== open.has(k)) gone.add(e.name ?? 'card');
-  for (const n of gone) out.different.push(`${n}: copies moved in two places at once, waiting for an answer`);
+  const debts = (d: Data) => { const m = new Map<string, { name: string; n: number }>(); for (const e of owing(d)) { const k = [e.oid, e.print, e.finish, e.condition, e.lang, known(d, e.binder), e.note ?? '', placeText(e.place), e.qty].join('|'); m.set(k, { name: e.name ?? 'card', n: (m.get(k)?.n ?? 0) + 1 }); } return m; };
+  const [inBackup, open] = [debts(file), debts(now)];
+  // Two questions can look the same, so they're counted rather than only looked for.
+  for (const k of new Set([...inBackup.keys(), ...open.keys()])) {
+    const a = inBackup.get(k)?.n ?? 0, z = open.get(k)?.n ?? 0;
+    if (a !== z) out.different.push(`${(inBackup.get(k) ?? open.get(k))!.name}: questions about copies moved in two places at once, ${a} in the file and ${z} here`);
+  }
 
   const pair = <T extends Binder | Deck | Goal | Saved>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
     const { pairs, unclear } = pairUp<T>(f, h), taken = new Set([...pairs.values()].map((y) => y.id));

@@ -2,6 +2,8 @@ import { Component, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCards, updateCards, type LoadedDB } from './core/loader.ts';
 import { startCloud, useCloud } from './store/cloud.ts';
+import { FINISH_BIT, type Finish } from './core/cards.ts';
+import { setFits } from './store/merge.ts';
 import { getData, loadStore, retrySave, save, useData } from './store/store.ts';
 import { printOf, refOf } from './core/resolve.ts';
 import type { CardDB } from './core/cards.ts';
@@ -107,7 +109,7 @@ function App() {
   const { resetting } = useCloud();
   const route = useRoute();
 
-  const load = () => { setBad(''); loadCards((d, t) => setProgress(d / t)).then(setDb).catch((e) => setBad(e.message ?? String(e))); };
+  const load = () => { setBad(''); loadCards((d, t) => setProgress(d / t)).then((d) => { setFits((print, finish) => { const p = d.db.printById(print); return p && !!(p.finishes & FINISH_BIT[finish as Finish]); }); setDb(d); }).catch((e) => setBad(e.message ?? String(e))); };
   useEffect(load, []);
   useEffect(() => {
     if (!db) return;

@@ -1,7 +1,7 @@
 // The user's data. Kept in memory for speed, saved to the device on every change, and synced when signed in.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
-import { askedAbout, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
+import { askedAbout, finishFits, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
 import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
@@ -449,21 +449,27 @@ function reopen() {
 }
 const bare = (e: Entry): Entry => { const x = { ...e }; if (!x.gave?.length) delete x.gave; if (!x.got?.length) delete x.got; return x; };
 
-/** Answer one question left by two devices changing the same thing: keep the version in use, or take the other. */
-export function settle(id: string, asked: Clash, takeOther: boolean): () => void {
+/**
+ * Answer one question left by two devices changing the same thing: keep the version in use, or take the other.
+ * @param finish for a printing that doesn't come in the finish logged, the finish the user says it is
+ */
+export function settle(id: string, asked: Clash, takeOther: boolean, finish?: Entry['finish']): () => void {
   const now = live(items.get(id));
   const c = now?.clash?.find((x) => same(x, asked));
   if (!now || !c) return () => {};
   const left = now.clash!.filter((x) => x !== c);
-  let next = { ...now, ...(takeOther && c.field !== 'qty' ? c.other : {}), clash: left.length ? left : undefined } as Item;
-  if (takeOther && c.field === 'qty') {
-    const qty = otherCount(now, c), line = askedAbout(now, c);
+  let next = { ...now, ...(takeOther && c.field !== 'qty' ? c.other : {}), ...(finish ? { finish } : {}), clash: left.length ? left : undefined } as Item;
+  // Keeping the number in use is saying what it is, just like taking the other. Nothing impossible is ever saved as an answer.
+  if (next.kind === 'entry' && c.field !== 'qty' && finishFits(next.print, next.finish) === false && takeOther) return () => {};
+  if (c.field === 'qty') {
+    const line = askedAbout(now, c), qty = takeOther ? otherCount(now, c) : line?.qty ?? 0;
     if (next.kind === 'entry') next = countAs(next, qty);
     if (next.kind === 'deck') next = { ...next, cards: next.cards.flatMap((x) => (x !== line ? [x] : qty ? [countAs(x, qty)] : [])), edited: Date.now() };
   }
   if (!left.length) delete next.clash;
   if (next.kind === 'entry' && !next.place) delete next.place;
-  return next.kind === 'entry' ? updateEntries([next]) : save([next]);
+  // It keeps its own place in the collection even if it's now just like another stack, so a different answer given elsewhere can still be compared.
+  return next.kind === 'entry' && next.qty <= 0 ? save([], [id]) : save([next]);
 }
 
 /** Delete a binder. Its cards either stay in the collection, outside any binder, or go with it. */

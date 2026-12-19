@@ -6,7 +6,8 @@ import { deleteBinder, moveEntries, removeEntries, save, stepEntry, useData } fr
 import type { Entry, Saved } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
 import { Browse } from '../ui/browse.tsx';
-import { BinderSheet, EditEntrySheet, GoneSheet } from '../ui/cards-ui.tsx';
+import { BinderSheet, EditEntrySheet, FINISH_NAME, GoneSheet } from '../ui/cards-ui.tsx';
+import { FINISH_BIT } from '../core/cards.ts';
 import { Decisions } from '../ui/decisions.tsx';
 import { Dividers } from '../ui/dividers.tsx';
 import { ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
@@ -121,17 +122,19 @@ function SmartRow({ saved }: { saved: Saved }) {
 }
 const smartCount = (n: number | undefined) => (n === undefined ? 'Paused. Open it to see why' : n ? `${plural(n, 'card')} right now` : 'Nothing matches right now');
 
-/** Cards whose printing the database can't find. They're still counted and exported, and can be fixed here. */
+/** Cards whose printing the database can't find, or that are logged in a finish it doesn't come in. They're still counted and exported, and can be fixed here. */
 function LostCards({ entries }: { entries: Entry[] }) {
   const db = useDB();
-  const lost = useMemo(() => entries.filter((e) => !printOf(db, e)), [entries, db]);
+  const odd = (e: Entry) => { const p = printOf(db, e); return !!p && !(p.finishes & FINISH_BIT[e.finish]); };
+  const lost = useMemo(() => entries.filter((e) => !printOf(db, e) || odd(e)), [entries, db]);
+  const count = (l: Entry[]) => plural(l.reduce((n, e) => n + e.qty, 0), 'card'), strange = lost.filter(odd), unknown = lost.filter((e) => !odd(e));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Entry>();
   if (!lost.length) return null;
   return (
     <>
-      <div className="notice"><p>{plural(lost.reduce((n, e) => n + e.qty, 0), 'card')} can’t be matched to a printing. They’re still counted and exported.</p><Button onClick={() => setOpen(true)}>Review</Button></div>
-      {open && !editing && <Sheet title="Cards to review" onClose={() => setOpen(false)}>{lost.map((e) => <MenuItem key={e.id} icon="warn" detail={[e.set && `${e.set.toUpperCase()} #${e.num}`, db.card(e.oid) ? 'Choose its printing' : 'Not in the card database'].filter(Boolean).join('. ')} onClick={() => setEditing(e)}>{e.qty} {db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}</MenuItem>)}</Sheet>}
+      <div className="notice"><p>{[unknown.length > 0 && `${count(unknown)} can’t be matched to a printing.`, strange.length > 0 && `${count(strange)} ${strange.length === 1 && strange[0].qty === 1 ? 'is' : 'are'} logged in a finish that printing doesn’t come in.`, 'They’re still counted and exported.'].filter(Boolean).join(' ')}</p><Button onClick={() => setOpen(true)}>Review</Button></div>
+      {open && !editing && <Sheet title="Cards to review" onClose={() => setOpen(false)}>{lost.map((e) => <MenuItem key={e.id} icon="warn" detail={[e.set && `${e.set.toUpperCase()} #${e.num}`, odd(e) ? `This printing doesn’t come in ${FINISH_NAME[e.finish].toLowerCase()}. Choose its printing or finish` : db.card(e.oid) ? 'Choose its printing' : 'Not in the card database'].filter(Boolean).join('. ')} onClick={() => setEditing(e)}>{e.qty} {db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}</MenuItem>)}</Sheet>}
       {editing && <EditEntrySheet entry={editing} onClose={() => setEditing(undefined)} />}
     </>
   );

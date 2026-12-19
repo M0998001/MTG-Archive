@@ -62,10 +62,11 @@ export function BinderSelect({ value, onChange }: { value: string | null; onChan
 
 export interface CopyDetails { finish: Finish; condition: Condition; lang: string; binder: string | null }
 export function CopyFields({ value, onChange, print }: { value: CopyDetails; onChange: (v: CopyDetails) => void; print?: Printing }) {
-  const finishes = print ? FINISHES.filter((f) => print.finishes & FINISH_BIT[f]) : FINISHES;
+  // One that the printing doesn't come in is still shown if that's what was logged, so the box never says something else.
+  const finishes = print ? FINISHES.filter((f) => print.finishes & FINISH_BIT[f] || f === value.finish) : FINISHES, wrong = !!print && !(print.finishes & FINISH_BIT[value.finish]);
   return (
     <div className="fields-2">
-      <Select label="Finish" value={value.finish} onChange={(finish) => onChange({ ...value, finish })} options={finishes.map((f) => [f, FINISH_NAME[f]])} />
+      <Select label="Finish" value={value.finish} onChange={(finish) => onChange({ ...value, finish })} options={finishes.map((f) => [f, wrong && f === value.finish ? `${FINISH_NAME[f]}, not made` : FINISH_NAME[f]])} />
       <Select label="Condition" value={value.condition} onChange={(condition) => onChange({ ...value, condition })} options={CONDITIONS.map((c) => [c, CONDITION_NAME[c]])} />
       <Select label="Language" value={value.lang} onChange={(lang) => onChange({ ...value, lang })} options={Object.entries(LANGS)} />
       <BinderSelect value={value.binder} onChange={(binder) => onChange({ ...value, binder })} />
