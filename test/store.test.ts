@@ -699,7 +699,7 @@ test('corrections, added copies and answers at random always agree, and never lo
       const X = rnd(2) ? S : T, n = 1 + rnd(4), a = rnd(12), [e] = X.getData().entries, [d] = X.getData().decks;
       if (a < 4) X.editEntry(e, { qty: n });
       else if (a < 6) X.editDeck(d.id, (x) => ({ ...x, cards: X.countDeckCard(x.cards, { oid, board: 'side', qty: n }) }));
-      else if (a < 7) X.updateEntries([{ ...e, qty: e.qty + 1 }]);
+      else if (a < 7) X.stepEntry(e.id, e.qty > 1 && rnd(2) ? -1 : 1);
       else if (a < 8) fromOtherPhone('al', id, (x) => ({ ...x, qty: n, counted: { id: `o${round}-${k}`, qty: n } }));
       else if (a < 9) { const q = e.clash?.[0]; if (q) X.settle(id, q, !!rnd(2) && otherCount(e, q) > 0); }
       else if (a < 10) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
@@ -777,13 +777,14 @@ test('copies filed and added at random in two tabs and on a phone always add up'
   const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S; let r = 23; const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
   for (let round = 0; round < 60; round++) {
     await C.forget(); cloud.rows.clear(); await new Promise((z) => setTimeout(z, 5)); await T.loadStore(); await T.catchUp();
-    S.save([bind('X')]); S.addEntries([E(3, { binder: X })]); await C.signIn('al', 'x'); await C.sync(); await settled(S, T); let want = 3;
+    S.save([bind('X')]); S.addEntries([E(3, { binder: X })]); await C.signIn('al', 'x'); await C.sync(); await settled(S, T); let want = 3; const later: (() => void)[] = [];
     for (let k = 0; k < 18; k++) {
-      const s = rnd(2) ? S : T, a = rnd(10), l = s.getData().entries, e = l[rnd(l.length)];
-      if (a < 5 && e) { const m = s.placeEntry(e, rnd(3) ? 'one' : 'all', X, rnd(5) ? at(1, 1 + rnd(3)) : undefined) as any; if (!rnd(4)) m.undo?.(); }
+      const s = rnd(2) ? S : T, a = rnd(11), l = s.getData().entries, e = l[rnd(l.length)];
+      if (a < 5 && e) { const m = s.placeEntry(e, rnd(3) ? 'one' : 'all', X, rnd(5) ? at(1, 1 + rnd(3)) : undefined) as any; if (m.undo) later.push(m.undo); }
+      else if (a === 9 && later.length) later.splice(rnd(later.length), 1)[0]();
       else if (a === 5) { s.addEntries([E(1, { binder: X })]); want++; }
       else if (a === 8 && s.getData().emptied.some((x) => x.qty < 0)) { const q = s.getData().emptied.find((x) => x.qty < 0)!, c = s.candidates(q); if (c.length) { const undo = s.settleOwed(q.id, c[rnd(c.length)].id); if (!rnd(4)) undo(); } }
-      else if (a === 6 && e && table('al').get(e.id)?.data) { const on = table('al').get(e.id)!; if (on.data.qty > 0) { const id = crypto.randomUUID(); fromOtherPhone('al', e.id, (d) => ({ ...d, qty: d.qty - 1, out: (d.out ?? 0) + 1 })); pushRows('al', 'other', [{ id, kind: 'entry', data: { ...on.data, id, qty: 1, out: undefined, place: at(2, 1) }, deleted: false, modified: Date.now(), rev: 0, seq: 1 }]); } }
+      else if (a === 6 && e && table('al').get(e.id)?.data) { const on = table('al').get(e.id)!; if (on.data.qty > 0) { const id = crypto.randomUUID(); fromOtherPhone('al', e.id, (d) => ({ ...d, qty: d.qty - 1, out: (d.out ?? 0) + 1 })); pushRows('al', 'other', [{ id, kind: 'entry', data: { ...on.data, id, qty: 1, out: undefined, gave: undefined, got: undefined, cut: undefined, place: at(2, 1) }, deleted: false, modified: Date.now(), rev: 0, seq: 1 }]); } }
       else if (a === 7) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
     }
     for (let i = 0; i < 3; i++) { await settled(S, T); await C.sync(); } await new Promise((z) => setTimeout(z, 10));
@@ -903,4 +904,31 @@ test('a question about a grade comes back with its own stack, not lost in a twin
   const e = { ...E(2), id: uuid('e'), kind: 'entry', added: 1, name: 'Lightning Bolt', clash: [{ field: 'condition', other: { condition: 'HP' } }] } as any;
   const p = planMissing({ entries: [{ ...E(1), id: uuid('f'), kind: 'entry', added: 1 } as any], binders: [], decks: [] }, { entries: [e], binders: [], decks: [] }, S.newId);
   assert.ok(p.put.some((x) => x.kind === 'entry' && x.clash?.length));
+});
+test('two undos into the same stack at once take back both copies', async () => {
+  for (const how of ['add', 'move'] as const) {
+    const T = await filed(how === 'move' ? 2 : 1); if (how === 'add') { S.removeEntries([loose().id]); await settled(S, T); }
+    const undo: (() => void)[] = []; for (const s of [S, T]) { undo.push(how === 'add' ? s.addEntries([E(1, { binder: X, place: at(1, 1) })]) : put(s, 'one', 1).undo); await settled(S, T); }
+    undo.forEach((u) => u()); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [how === 'add' ? [] : [[2, 0]], 0], how);
+  }
+});
+test('a stack that already owes a copy keeps count when more is owed', () => {
+  const e = (qty: number, more = {}): any => ({ ...E(1), id: 'q', kind: 'entry', added: 1, qty, ...more }), named = (id: string) => [`1>${id}`];
+  const q = (a: any, b: any) => { const r = merge(e(-1, { out: 4 }), a, b) as Entry; return r.qty; };
+  for (const flip of [false, true]) { const m = (a: any, b: any) => (flip ? q(b, a) : q(a, b));
+    assert.equal(m(e(-2, { out: 5 }), e(-2, { out: 5 })), -3); assert.equal(m(e(0, { out: 4, got: named('a') }), e(-3, { out: 6 })), -2); assert.equal(m(e(0, { out: 4, got: named('a') }), e(0, { out: 4, got: named('a') })), 0); }
+});
+test('a disagreement waits until every stack it’s about has arrived', async () => {
+  await C.forget(); cloud.rows.clear(); const { q, at: pocket } = await twice(), p1 = pocket(1).id, late = uuid('late'); await C.signIn('al', 'x'); await C.sync();
+  S.settleOwed(q, p1); await C.sync(); const on = table('al').get(p1)!.data;
+  // The other phone named a stack this one hasn't heard of. Its answer arrives first, and the stack afterwards.
+  fromOtherPhone('al', q, (d) => ({ ...d, qty: d.qty + 1, got: [...d.got, `1>${late}`].sort() })); await C.sync(); await S.saved(); await new Promise((r) => setTimeout(r, 10)); assert.equal(S.getData().entries.find((e) => e.id === p1)!.qty, 1, 'not taken back yet');
+  pushRows('al', 'other', [{ id: late, kind: 'entry', data: { ...on, id: late, qty: 1, gave: [`${q}>1`], place: at(3, 3) }, deleted: false, modified: Date.now(), rev: 0, seq: 1 }]); await C.sync(); await settled(S); await C.sync();
+  assert.deepEqual([S.getData().entries.find((e) => e.id === p1)!.qty, S.getData().entries.find((e) => e.id === late)!.qty, owedOnDisk()], [2, 2, -1], 'then both are put back and the question is open');
+});
+test('a move that’s too late to undo is still remembered as a move', async () => {
+  const T = await filed(1); S.addEntries([E(1, { binder: X, place: at(1, 1) })]); await settled(S, T);
+  const one = loose(), before = one.id, { undo } = put(S, 'all', 1); T.placeEntry(loose(T), 'all', X, at(1, 3)); // T moves it at the same moment, without having heard
+  S.placeEntry(S.getData().entries.find((e) => e.place?.pocket === 1)!, 'all', X, at(1, 2)); S.removeEntries([S.getData().entries[0].id]); undo(); await settled(S, T);
+  const row = rowsOnDisk().find((e) => e.id === before)!; assert.ok((row.out ?? 0) >= 1, JSON.stringify(row));
 });

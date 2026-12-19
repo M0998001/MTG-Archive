@@ -271,6 +271,19 @@ export function save(list: Item[], removeIds: string[] = []): () => void {
       extra -= k;
       x.next = n(x.next) - k > 0 || x.now ? { ...x.next as Entry, qty: n(x.next) - k } : null;
     }
+    // Copies going back where they came from have moved, and any others were taken out. Saying which lets two people undo at once.
+    const real = (d: Item | null) => (d?.kind === 'entry' ? d.qty + (d.gave?.length ?? 0) - (d.got?.length ?? 0) : 0);
+    let returned = back.reduce((k, x) => k + Math.max(0, real(x.next) - real(x.now)), 0);
+    for (const x of back) {
+      const less = real(x.now) - real(x.next);
+      if (less <= 0 || x.now?.kind !== 'entry' || (x.next && !same((x.next as Entry).counted, x.now.counted))) continue;
+      const moved = Math.min(returned, less), cut = less - moved;
+      returned -= moved;
+      if (!x.next && !moved) continue;
+      x.next = { ...(x.next ?? { ...x.now, qty: 0 }) as Entry, ...(moved ? { out: (x.now.out ?? 0) + moved } : {}), ...(cut ? { cut: (x.now.cut ?? 0) + cut } : {}) };
+    }
+    // What has left a stack stays on its record, even if the move is taken back or turns out to be too late to take back.
+    for (const x of back) if (x.next?.kind === 'entry' && x.now?.kind === 'entry') for (const k of ['out', 'cut'] as const) if ((x.now[k] ?? 0) > (x.next[k] ?? 0)) x.next = { ...x.next, [k]: x.now[k] };
     void commit(back.flatMap(({ s, now, next }) => (same(next, now) ? [] : [changed(s.id, s.kind, next)])));
   };
 }
@@ -425,8 +438,8 @@ function reopen() {
     for (const [n, l] of by) {
       if (l.length < 2) continue;
       const name = `${e.id}>${n}`, named = l.map((k) => part(k)[1]).filter(Boolean);
-      // An answer and the stack it names can arrive apart. Until both are here, taking it back would count a copy twice.
-      if (!named.every((id) => { const x = at(id); return !x || x.gave?.includes(name); })) continue;
+      // An answer and the stack it names can arrive apart. Until both are here, taking it back would lose or double a copy.
+      if (!named.every((id) => items.get(id)?.deleted || at(id)?.gave?.includes(name))) continue;
       const q = at(e.id)!, got = q.got!.filter((k) => !l.includes(k));
       out.set(e.id, { ...q, qty: q.qty - l.length, got });
       for (const id of named) { const x = at(id); if (x) out.set(id, { ...x, qty: x.qty + 1, gave: x.gave!.filter((k) => k !== name) }); }

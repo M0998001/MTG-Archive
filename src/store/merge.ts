@@ -42,8 +42,9 @@ function mixCounts(base: Count | undefined, ours: Count, theirs: Count, ask: boo
   }
   const qty = ours.qty + theirs.qty - (base?.qty ?? 0), from = set(ours) ? ours : theirs;
   if (qty > 0 || !ask) return q(from, qty);
-  if (moved) return q(from, Math.max(qty, -moved));
+  // A stack that already owes copies can come to owe more. The limit below is only for one that had some.
   if (base && base.qty <= 0) return q(from, qty);
+  if (moved) return q(from, Math.max(qty, -moved));
   if (base && cutSince(base, ours) + cutSince(base, theirs)) {
     // Copies taken out one at a time on each side are different copies, so two of two leaves none. Any other mix that comes to nothing is a question.
     if (qty === 0 && [ours, theirs].every((x) => base.qty - x.qty <= cutSince(base, x))) return q(from, 0);
