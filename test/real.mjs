@@ -156,7 +156,7 @@ try {
     // Goals for real sets: every card, every ordinary printing, every printing.
     const goals = {};
     for (const set of ['lea', 'fdn', 'dmu', '2xm']) { const t = performance.now(), n = (count, variants) => T.goalRows(db, { set, count, variants, finish: 'any' }, []).length; goals[set] = [n('cards', false), n('prints', false), n('prints', true), `${Math.round(performance.now() - t)} ms`]; }
-    { const list = db.cards.filter((c) => !(c.flags & 12)).slice(0, 2000).map((c) => ({ oid: c.oid })), mine = list.map((x, i) => ({ id: `g${i}`, kind: 'entry', oid: x.oid, print: db.defaultPrinting(db.card(x.oid)).id, qty: 1, finish: 'nonfoil' })), run = (l) => { const t = performance.now(); T.goalRows(db, { list: l, count: 'cards', variants: false, finish: 'both' }, mine); return Math.round((performance.now() - t) * 10) / 10; }; goals['a list of 2,000, then again'] = [run(list), run(list)]; }
+    { const list = db.cards.filter((c) => !(c.flags & 12)).slice(0, 2000).map((c) => ({ oid: c.oid })), mine = list.map((x, i) => ({ id: `g${i}`, kind: 'entry', oid: x.oid, print: db.defaultPrinting(db.card(x.oid)).id, qty: 1, finish: 'nonfoil' })), run = (l) => { const t = performance.now(); T.goalRows(db, { list: l, count: 'cards', variants: false, finish: 'both' }, mine); return Math.round((performance.now() - t) * 10) / 10; }; timed['a goal of 2,000 cards, then again'] = [run(list), run(list)]; }
     const ti = performance.now(); T.nameIndex(db); const indexMs = performance.now() - ti;
 
     const mk = (name) => db.byName(name);
