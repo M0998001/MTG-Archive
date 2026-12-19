@@ -35,7 +35,7 @@ try {
     console.log(`Camera scan took ${Date.now() - t} ms from opening the screen: ${row.replace(/\s+/g, ' ')}`);
     const [name, set, play] = (await import('node:fs')).readFileSync(`${video}.txt`, 'utf8').split('|');
     assert.ok(row.includes(name), `expected ${name}`);
-    assert.ok(row.includes(set) || row.includes('Check the set'), `expected ${set}, or a warning to check it`);
+    assert.ok(row.includes(set) || row.includes('Check edition'), `expected ${set}, or a warning to check it`);
     const count = () => p.locator('.tray .stepper output').first().innerText().then(Number);
     if (play === 'swap') {
       await p.waitForFunction(() => Number(document.querySelector('.tray .stepper output')?.textContent) >= 2, null, { timeout: 40000 });
@@ -88,6 +88,9 @@ try {
     const timed = {};
     const search = (q, o) => { const t = performance.now(); const c = T.compileQuery(q, env); const r = T.searchCards(c, env, o); timed[q] = [r.length, Math.round(performance.now() - t)]; return r; };
     search('bolt'); search('o:"draw a card" c:u mv<=2'); search('t:elf f:commander'); search('s:lea'); search('a:guay', { printings: true }); search('is:reserved'); search('banned:commander'); search('t:land produces:g -t:basic'); search('is:commander id=wubrg');
+    // Goals for real sets: every card, every ordinary printing, every printing.
+    const goals = {};
+    for (const set of ['lea', 'fdn', 'dmu', '2xm']) { const t = performance.now(), n = (count, variants) => T.goalRows(db, { set, count, variants, finish: 'any' }, []).length; goals[set] = [n('cards', false), n('prints', false), n('prints', true), `${Math.round(performance.now() - t)} ms`]; }
     const ti = performance.now(); T.nameIndex(db); const indexMs = performance.now() - ti;
 
     const mk = (name) => db.byName(name);
@@ -151,10 +154,11 @@ try {
       const told = typeof got !== 'string' && (got.print.id === x.id || !got.printSure || !got.sure || T.lookalikes(db, got.print).some((l) => l.id === x.id));
       fixed.push(`${told || typeof got === 'string' ? 'ok' : 'SILENT'} ${set} ${number}: ${typeof got === 'string' ? got : `${got.print.set.code} ${got.print.number}${got.printSure ? '' : ', check'}`}`);
     }
-    return { fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, res, misses, avgMs: Math.round(ms / n) };
+    return { goals, fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, res, misses, avgMs: Math.round(ms / n) };
   }, COUNT);
   console.log(JSON.stringify({ ...out, misses: undefined, fixed: undefined }, null, 1));
   console.log(out.misses.join('\n'));
+  for (const [set, [cards, plain, all]] of Object.entries(out.goals)) assert.ok(cards > 100 && cards <= plain && plain <= all, `goal for ${set}`);
   console.log(out.fixed.map((f) => `FIXED ${f}`).join('\n'));
   const sum = (k) => Object.values(out.res).reduce((n, r) => n + r[k], 0);
   console.log(`TOTAL of ${sum('n')}: ${sum('name')} right name, ${sum('exact')} exact printing, ${sum('wrongPrint')} wrong printing (${sum('warned')} said to check, ${sum('twinOffered')} offered the look-alike, ${sum('silent')} silent)`);

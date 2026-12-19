@@ -19,11 +19,12 @@ import { DeckPage } from './screens/DeckPage.tsx';
 import { Scan } from './screens/Scan.tsx';
 import { Stats } from './screens/Stats.tsx';
 import { Settings } from './screens/Settings.tsx';
+import { GoalPage, Goals } from './screens/Goals.tsx';
 import { Import } from './screens/Import.tsx';
 import { SharedPage } from './screens/SharedPage.tsx';
 
 const TABS: [string, string, IconName, string[]][] = [
-  ['', 'Collection', 'collection', ['', 'binder', 'import', 'settings']],
+  ['', 'Collection', 'collection', ['', 'binder', 'import', 'settings', 'goals', 'goal']],
   ['search', 'Search', 'search', ['search', 'card']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['decks', 'Decks', 'decks', ['decks', 'deck']],
@@ -36,6 +37,8 @@ function Screen() {
   switch (a) {
     case '': return <Collection />;
     case 'binder': return <BinderPage key={b} id={b} />;
+    case 'goals': return <Goals />;
+    case 'goal': return <GoalPage key={b} id={b} />;
     case 'search': return <Search />;
     case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} />;
     case 'decks': return <Decks />;
@@ -114,7 +117,7 @@ function App() {
 
   if (problem === 'load') {
     return (
-      <div className="loading"><h1>MTG Archive</h1>
+      <div className="loading"><h1><img src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></h1>
         <p role="alert">Your saved cards couldn’t be opened, so editing is off to keep them safe. Close any other tabs with the app and try again. Private Browsing also blocks saving.</p>
         <Button kind="main" onClick={() => location.reload()}>Try again</Button>
       </div>
@@ -123,8 +126,7 @@ function App() {
   if (!db || !ready) {
     return (
       <div className="loading">
-        <div className="loading-box" aria-hidden="true"><i /><i /><i /></div>
-        <h1>MTG Archive</h1>
+        <h1><img src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></h1>
         {bad ? <><p>{navigator.onLine ? bad : 'You’re offline. Connect once to download the card database, and after that it works anywhere.'}</p><Button kind="main" onClick={load}>Try again</Button></>
           : <p role="status">{progress > 0 && progress < 1 ? `Downloading every paper card, ${Math.round(progress * 100)}%` : progress >= 1 ? 'Sorting the cards' : 'Opening your archive'}</p>}
         {progress > 0 && !bad && <progress value={progress} max={1} aria-label="Download" />}
@@ -141,6 +143,22 @@ function App() {
     </AppContext.Provider>
   );
 }
+
+/**
+ * Follow the text size set on the iPhone, within limits the layout can hold. Elsewhere the browser's own size applies.
+ * Very large sizes stop at one and three quarters, where names still fit beside their pictures.
+ */
+function fitText() {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;font:-apple-system-body';
+  if (!probe.style.font) return;
+  document.body.append(probe);
+  const size = parseFloat(getComputedStyle(probe).fontSize);
+  probe.remove();
+  if (size) document.documentElement.style.fontSize = `${Math.min(28, Math.max(16, size))}px`;
+}
+fitText();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fitText(); });
 
 void navigator.storage?.persist?.().catch(() => {});
 loadStore().finally(() => void startCloud());

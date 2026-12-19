@@ -3,27 +3,30 @@ import type { ReactNode } from 'react';
 
 export interface Bar { key: string; label: ReactNode; n: number; color?: string; note?: string }
 
-export function Bars({ bars, title, total }: { bars: Bar[]; title: string; total?: number }) {
+/** @param onOpen shows the cards behind a bar */
+export function Bars({ bars, title, total, onOpen }: { bars: Bar[]; title: string; total?: number; onOpen?: (key: string) => void }) {
   const max = Math.max(1, ...bars.map((b) => b.n));
   return (
     <ul className="bars" aria-label={title}>
-      {bars.map((b) => (
-        <li key={b.key}>
+      {bars.map((b) => {
+        const inside = <>
           <span className="bar-label">{b.label}</span>
           <span className="bar-track"><span className={`bar ${b.color ?? ''}`} style={{ width: `${(b.n / max) * 100}%` }} /></span>
           <span className="bar-value">{b.n.toLocaleString()}{total ? <small> {Math.round((b.n / total) * 100)}%</small> : null}</span>
-        </li>
-      ))}
+        </>;
+        return <li key={b.key}>{onOpen && b.n ? <button type="button" className="bar-btn" onClick={() => onOpen(b.key)}>{inside}</button> : inside}</li>;
+      })}
     </ul>
   );
 }
 
-export function Columns({ values, labels, title }: { values: number[]; labels: string[]; title: string }) {
+export function Columns({ values, labels, title, onOpen }: { values: number[]; labels: string[]; title: string; onOpen?: (i: number) => void }) {
   const max = Math.max(1, ...values);
   return (
     <ol className="columns" aria-label={title}>
       {values.map((n, i) => (
-        <li key={labels[i]}>
+        <li key={labels[i]} className={onOpen && n ? 'col-open' : undefined}>
+          {onOpen && n > 0 && <button type="button" className="col-btn" aria-label={`Show the ${n} at ${labels[i]}`} onClick={() => onOpen(i)} />}
           <span className="col-value">{n || ''}</span>
           <span className="col" style={{ height: `${(n / max) * 100}%` }} />
           <span className="col-label">{labels[i]}</span>

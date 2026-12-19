@@ -45,7 +45,8 @@ if (reader !== 'none') {
   await cp('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', `${v}/lang/eng.traineddata.gz`);
 } else console.warn('tesseract.js is not installed, so this build has no card scanner.');
 
-const shell = ['./', js, css, 'config.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png'];
+const shell = ['./', js, css, 'config.json', 'manifest.webmanifest', 'icons/small.svg', 'icons/icon-180.png', 'icons/icon-192.png',
+  'brand/wordmark-on-dark.svg', 'art/meridian.webp', 'art/ember.webp', 'art/vesper.webp'];
 const version = createHash('sha256').update(html).update(await readFile('src/sw.js')).update(JSON.stringify(config)).digest('hex').slice(0, 10);
 await writeFile(`${out}/sw.js`, (await readFile('src/sw.js', 'utf8')).replace('%VERSION%', version).replace('%READER%', reader).replace('%FILES%', JSON.stringify(shell)));
 if (!existsSync(`${out}/data/meta.json`)) console.warn('No card database found. Run "npm run cards" first.');

@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
 import { lineId, lineKey, merge, same } from './merge.ts';
-import type { Binder, Board, Deck, DeckCard, Entry, Item, Kind } from './types.ts';
+import type { Binder, Board, Deck, DeckCard, Entry, Goal, Item, Kind, Place } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
 export interface Stored {
@@ -38,6 +38,7 @@ export interface Snapshot {
   entries: Entry[];
   binders: Binder[];
   decks: Deck[];
+  goals: Goal[];
   owned: Map<string, number>;
   ownedPrints: Map<string, number>;
   inDecks: Map<string, number>;
@@ -57,8 +58,15 @@ export const getEpoch = () => epoch;
 
 const live = (s: Stored | undefined): Item | null => (s && !s.deleted ? s.data : null);
 
+/** The same copies in another binder. Their old pocket doesn't go with them. */
+function inBinder(e: Entry, binder: string | null): Entry {
+  if (e.binder === binder) return e;
+  const { place: _, ...rest } = e;
+  return { ...rest, binder };
+}
+
 function build(): Snapshot {
-  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [];
+  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [];
   const owned = new Map<string, number>(), ownedPrints = new Map<string, number>(), inDecks = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of items.values()) {
@@ -66,14 +74,17 @@ function build(): Snapshot {
     if (!d) continue;
     if (d.kind === 'entry') { entries.push(d); bump(owned, d.oid, d.qty); bump(ownedPrints, d.print, d.qty); }
     else if (d.kind === 'binder') binders.push(d);
-    else { decks.push(d); for (const c of d.cards) if (c.board !== 'maybe') bump(inDecks, c.oid, c.qty); }
+    else if (d.kind === 'goal') goals.push(d);
+    else if (d.kind === 'deck') { decks.push(d); for (const c of d.cards) if (c.board !== 'maybe') bump(inDecks, c.oid, c.qty); }
   }
   // An entry whose binder was deleted on another device falls back to "not in a binder".
   const known = new Set(binders.map((b) => b.id));
-  for (let i = 0; i < entries.length; i++) if (entries[i].binder && !known.has(entries[i].binder!)) entries[i] = { ...entries[i], binder: null };
-  binders.sort((a, b) => a.order - b.order || a.added - b.added);
+  for (let i = 0; i < entries.length; i++) if (entries[i].binder && !known.has(entries[i].binder!)) entries[i] = inBinder(entries[i], null);
+  const pinned = (x: { pinned?: boolean }) => (x.pinned ? 0 : 1);
+  binders.sort((a, b) => pinned(a) - pinned(b) || a.order - b.order || a.added - b.added);
   decks.sort((a, b) => b.edited - a.edited);
-  return { ready, problem, full, epoch, entries, binders, decks, owned, ownedPrints, inDecks };
+  goals.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
+  return { ready, problem, full, epoch, entries, binders, decks, goals, owned, ownedPrints, inDecks };
 }
 function publish() {
   snapshot = build();
@@ -246,7 +257,7 @@ export function save(list: Item[], removeIds: string[] = []): () => void {
 export const newId = (): string => crypto.randomUUID();
 
 const sameStack = (a: Omit<Entry, 'id' | 'kind' | 'added' | 'qty'>, b: Entry) =>
-  !a.clash && !b.clash && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang && a.binder === b.binder && (a.note ?? '') === (b.note ?? '');
+  !a.clash && !b.clash && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang && a.binder === b.binder && (a.note ?? '') === (b.note ?? '') && same(a.place, b.place);
 
 export type NewEntry = Omit<Entry, 'id' | 'kind' | 'added'>;
 
@@ -289,7 +300,14 @@ export function updateEntries(list: Entry[]): () => void {
 
 export function moveEntries(ids: string[], binder: string | null): () => void {
   const set = new Set(ids);
-  return updateEntries(snapshot.entries.filter((e) => set.has(e.id)).map((e) => ({ ...e, binder })));
+  return updateEntries(snapshot.entries.filter((e) => set.has(e.id))  .map((e) => inBinder(e, binder)));
+}
+
+/** Put some or all copies of a stack in a pocket or behind a divider. Copies left behind stay where they were. */
+export function placeEntry(e: Entry, copies: number, binder: string | null, place?: Place): () => void {
+  const { place: _, ...rest } = e;
+  const there: Entry = { ...rest, binder, ...(place ? { place } : {}) };
+  return updateEntries(copies >= e.qty ? [there] : [{ ...e, qty: e.qty - copies }, { ...there, id: newId(), qty: copies }]);
 }
 
 /** Answer one question left by two devices changing the same thing: keep the version in use, or take the other. */
@@ -300,6 +318,7 @@ export function settle(id: string, field: string, takeOther: boolean): () => voi
   const left = now.clash!.filter((x) => x !== c);
   const next = { ...now, ...(takeOther ? c.other : {}), clash: left.length ? left : undefined } as Item;
   if (!left.length) delete next.clash;
+  if (next.kind === 'entry' && !next.place) delete next.place;
   return next.kind === 'entry' ? updateEntries([next]) : save([next]);
 }
 
@@ -307,7 +326,7 @@ export function settle(id: string, field: string, takeOther: boolean): () => voi
 export function deleteBinder(id: string, withCards: boolean): () => void {
   const inside = snapshot.entries.filter((e) => e.binder === id);
   if (withCards) return save([], [id, ...inside.map((e) => e.id)]);
-  const undoMove = updateEntries(inside.map((e) => ({ ...e, binder: null })));
+  const undoMove = updateEntries(inside.map((e) => inBinder(e, null)));
   const undoDelete = save([], [id]);
   return () => { undoDelete(); undoMove(); };
 }

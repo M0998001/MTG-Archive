@@ -15,7 +15,7 @@ const note = (r: Record) => { try { localStorage.setItem(key(), JSON.stringify({
 /** Hands over the file. Whether it was then kept is out of our sight, so this only notes that it was made. */
 export async function saveBackup() {
   const d = getData();
-  if (await giveFile(`mtg-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backup(d.entries, d.binders, d.decks), 'application/json')) note({ made: Date.now() });
+  if (await giveFile(`mtg-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backup(d.entries, d.binders, d.decks, d.goals), 'application/json')) note({ made: Date.now() });
 }
 
 export interface Checked { ok: boolean; text: string; lists: { title: string; items: string[] }[] }
@@ -27,11 +27,11 @@ export function checkBackup(text: string): Checked {
   if (!b) return no('That isn’t a backup from this app.');
   if (b.skipped.length) return { ok: false, text: `${plural(b.skipped.length, 'item')} in that file can’t be read. Save a new backup.`, lists: [{ title: 'Can’t be read', items: b.skipped }] };
   const d = getData();
-  const count = (x: { entries: { qty: number }[]; binders: unknown[]; decks: unknown[] }) => [x.entries.reduce((n, e) => n + e.qty, 0), x.binders.length, x.decks.length] as const;
+  const count = (x: { entries: { qty: number }[]; binders: unknown[]; decks: unknown[]; goals?: unknown[] }) => [x.entries.reduce((n, e) => n + e.qty, 0), x.binders.length, x.decks.length, x.goals?.length ?? 0] as const;
   const [file, here] = [count(b), count(d)];
-  const say = ([c, n, k]: readonly [number, number, number]) => `${plural(c, 'card')}, ${plural(n, 'binder')} and ${plural(k, 'deck')}`;
+  const say = ([c, n, k, g]: readonly [number, number, number, number]) => (g ? `${plural(c, 'card')}, ${plural(n, 'binder')}, ${plural(k, 'deck')} and ${plural(g, 'goal')}` : `${plural(c, 'card')}, ${plural(n, 'binder')} and ${plural(k, 'deck')}`);
   const r = compareBackup(d, b);
-  if (r.exact) { note({ checked: Date.now() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, details and notes.`, lists: [] }; }
+  if (r.exact) { note({ checked: Date.now() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, locations and notes.`, lists: [] }; }
   const sameTotals = file.every((n, i) => n === here[i]);
   return {
     ok: false,

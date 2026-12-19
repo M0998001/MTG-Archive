@@ -1,6 +1,7 @@
 import type { CardDB, Printing } from './cards.ts';
+import { placeText } from './places.ts';
 import { printOf } from './resolve.ts';
-import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry } from '../store/types.ts';
+import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry, type Goal } from '../store/types.ts';
 
 const cell = (v: string | number | undefined) => {
   let s = String(v ?? '');
@@ -31,8 +32,8 @@ export function collectionCsv(db: CardDB, entries: Entry[], binders: Binder[], s
     return csv([['Count', 'Tradelist Count', 'Name', 'Edition', 'Condition', 'Language', 'Foil', 'Tags', 'Collector Number', 'Alter', 'Proxy'],
       ...rows.map(({ e, p, binder }) => [e.qty, 0, p.card.name, p.set.code, CONDITION_NAME[e.condition].replace(/ (\w)/, (x) => x.toUpperCase()), LANGS[e.lang] ?? e.lang, e.finish === 'nonfoil' ? '' : e.finish, binder, p.number, 'False', 'False'])]);
   }
-  return csv([['Quantity', 'Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Condition', 'Language', 'Binder', 'Rarity', 'Mana cost', 'Mana value', 'Type', 'Note', 'Scryfall ID'],
-    ...rows.map(({ e, p, binder }) => [e.qty, p.card.name, p.set.code.toUpperCase(), p.set.name, p.number, e.finish, e.condition, LANGS[e.lang] ?? e.lang, binder, p.rarity, p.card.mana, p.card.mv, p.card.type, e.note, p.id])]);
+  return csv([['Quantity', 'Name', 'Set code', 'Set name', 'Collector number', 'Finish', 'Condition', 'Language', 'Binder', 'Location', 'Rarity', 'Mana cost', 'Mana value', 'Type', 'Note', 'Scryfall ID'],
+    ...rows.map(({ e, p, binder }) => [e.qty, p.card.name, p.set.code.toUpperCase(), p.set.name, p.number, e.finish, e.condition, LANGS[e.lang] ?? e.lang, binder, placeText(e.place), p.rarity, p.card.mana, p.card.mv, p.card.type, e.note, p.id])]);
 }
 
 export function collectionText(db: CardDB, entries: Entry[]): string {
@@ -65,6 +66,6 @@ export function deckText(db: CardDB, deck: Deck, opts: { printings?: boolean; ma
   return [...part('Commander', 'command'), ...part('Deck', 'main'), ...part('Sideboard', 'side'), ...(opts.maybe ? part('Maybeboard', 'maybe') : [])].join('\n\n') + '\n';
 }
 
-export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[] }
-export const backup = (entries: Entry[], binders: Binder[], decks: Deck[]): string =>
-  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks } satisfies Backup, null, 1);
+export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[] }
+export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = []): string =>
+  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks, goals } satisfies Backup, null, 1);

@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo } from 'react';
 import type { CardDB } from '../core/cards.ts';
 import type { Meta } from '../core/loader.ts';
 import type { QueryEnv } from '../core/query.ts';
+import { whereText } from '../core/places.ts';
 import { useData } from '../store/store.ts';
 
 export interface App { db: CardDB; meta: Meta }
@@ -15,7 +16,15 @@ export function useEnv(): QueryEnv {
   const d = useData();
   return useMemo(() => {
     const names = new Map(d.binders.map((b) => [b.id, b.name]));
-    return { db, owned: d.owned, ownedPrints: d.ownedPrints, inDecks: d.inDecks, binderName: (id) => (id ? names.get(id) ?? NO_BINDER : NO_BINDER) };
+    let places: Map<string, string> | undefined;
+    const placeOf = (oid: string, print?: string) => {
+      if (!places) {
+        places = new Map();
+        for (const e of d.entries) if (e.place && e.binder) for (const k of [e.oid, e.print]) if (!places.has(k)) places.set(k, whereText(names.get(e.binder) ?? '', e.place));
+      }
+      return places.get(print ?? oid);
+    };
+    return { db, placeOf, owned: d.owned, ownedPrints: d.ownedPrints, inDecks: d.inDecks, binderName: (id) => (id ? names.get(id) ?? NO_BINDER : NO_BINDER) };
   }, [db, d]);
 }
 

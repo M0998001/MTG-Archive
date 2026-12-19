@@ -240,7 +240,7 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
               if (!p) return <div key={s.key} className="row lost-row"><span><b>{s.qty} {s.name ?? 'Unknown card'}</b><br /><span className="check-me">Its printing isn’t in the database any more. Remove it and scan or search again.</span></span><Button label={`Remove ${s.name ?? 'unknown card'}`} onClick={() => setTray((t) => t.filter((x) => x.key !== s.key))}>Remove</Button></div>;
               const twins = s.picked ? [] : [...new Set(twinsOf(db, s, p).map((x) => x.set.name))];
               return <CardRow key={s.key} card={p.card} print={p} onClick={() => setEditing(s.key)}
-                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check the set', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
+                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check edition', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
                 end={<Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
             })}
             {unsure > 0 && (

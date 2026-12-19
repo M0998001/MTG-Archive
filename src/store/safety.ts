@@ -1,7 +1,7 @@
 // Copies set aside automatically before anything replaces the user's cards. Each belongs to one account, or to this device if none was signed in.
 import { backup } from '../core/exporters.ts';
 import { idb } from './idb.ts';
-import type { Binder, Deck, Entry } from './types.ts';
+import type { Binder, Deck, Entry, Goal } from './types.ts';
 
 export interface SafetyCopy {
   made: string; why: string; cards: number; text: string;
@@ -22,8 +22,8 @@ const mayOpen = (c: SafetyCopy, who: string | null) => (c.owner !== null ? c.own
 export const listSafety = async (who: string | null): Promise<SafetyCopy[]> => (await all().catch(() => [])).filter((c) => mayOpen(c, who));
 
 /** Returns only once the copy has been written and read back. Throws if it couldn't be, so nothing is replaced without it. */
-export async function keepSafety(why: string, d: { entries: Entry[]; binders: Binder[]; decks: Deck[] }, owner: string | null, by?: string) {
-  const copy: SafetyCopy = { made: new Date().toISOString(), why, cards: d.entries.reduce((n, e) => n + e.qty, 0), text: backup(d.entries, d.binders, d.decks), owner, ...(by ? { by } : {}) };
+export async function keepSafety(why: string, d: { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[] }, owner: string | null, by?: string) {
+  const copy: SafetyCopy = { made: new Date().toISOString(), why, cards: d.entries.reduce((n, e) => n + e.qty, 0), text: backup(d.entries, d.binders, d.decks, d.goals), owner, ...(by ? { by } : {}) };
   const others = await all();
   const mine = others.filter((c) => c.owner === owner).slice(0, KEEP - 1);
   await idb.set('files', KEY, [copy, ...mine, ...others.filter((c) => c.owner !== owner)]);

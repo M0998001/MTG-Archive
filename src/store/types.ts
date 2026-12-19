@@ -25,6 +25,8 @@ export interface Entry {
   lang: string;
   /** Binder id, or null when the card is not in a binder. */
   binder: string | null;
+  /** Where in that binder or box. Only ever shown to the owner. */
+  place?: Place;
   note?: string;
   added: number;
   /** What the card was when it was logged, so it can still be listed and repaired if the database loses track of it. */
@@ -34,6 +36,9 @@ export interface Entry {
   clash?: Clash[];
 }
 
+/** A pocket on a page, numbered across each row from the top left, or a named divider in a box. */
+export interface Place { page?: number; side?: 'back'; pocket?: number; divider?: string }
+
 /** Something two devices changed differently. One version is in use, and this is the other, kept until the user chooses. */
 export interface Clash { field: string; other: Record<string, unknown> }
 
@@ -42,6 +47,15 @@ export interface Binder {
   kind: 'binder';
   name: string;
   color: string;
+  /** One of the illustrated covers, "print:" and a printing id for a card's art, or "color". A binder without one gets an illustration. */
+  cover?: string;
+  /** A short label above the name, such as Trade. */
+  label?: string;
+  pinned?: boolean;
+  /** A box with dividers, rather than a binder with pages. */
+  box?: boolean;
+  /** Pockets on each side of a page. 9 unless it says otherwise. */
+  pockets?: 4 | 9 | 12;
   order: number;
   added: number;
   clash?: Clash[];
@@ -75,5 +89,22 @@ export interface Deck {
   clash?: Clash[];
 }
 
-export type Item = Entry | Binder | Deck;
+/** A checklist. Progress is worked out from the collection and never stored, so nothing here can add a card. */
+export interface Goal {
+  id: string;
+  kind: 'goal';
+  name: string;
+  /** A set's code, or else a list. */
+  set?: string;
+  list?: { oid: string; print?: string; name?: string }[];
+  /** One of each card name, or one of each printing. */
+  count: 'cards' | 'prints';
+  variants: boolean;
+  finish: 'any' | 'foil' | 'both';
+  pinned?: boolean;
+  added: number;
+  clash?: Clash[];
+}
+
+export type Item = Entry | Binder | Deck | Goal;
 export type Kind = Item['kind'];

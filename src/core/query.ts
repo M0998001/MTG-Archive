@@ -1,5 +1,6 @@
 // The search language. It follows Scryfall's syntax where the two overlap, and adds terms for the user's own cards.
 import {
+  mainType,
   CARD, COLOR_BIT, COLOR_NAME, FINISH_BIT, PRINT, RARITIES, isExtra, plain, subtypes,
   type Card, type CardDB, type Printing,
 } from './cards.ts';
@@ -14,6 +15,8 @@ export interface QueryEnv {
   ownedPrints?: Map<string, number>;
   /** Copies of each card used across decks, by oracle id. */
   inDecks?: Map<string, number>;
+  /** Where the owner keeps a card, such as "Commander · Page 7 · Pocket 5". With a printing id, only that printing. */
+  placeOf?: (oid: string, print?: string) => string | undefined;
   binderName?: (id: string | null) => string;
 }
 
@@ -172,6 +175,7 @@ function isTest(v: string, env: QueryEnv, view: View): Node | null {
     case 'ownedany': return cardNode((c) => (env.owned?.get(c.oid) ?? 0) > 0);
     case 'indeck': return cardNode((c) => (env.inDecks?.get(c.oid) ?? 0) > 0);
     case 'spare': return { print: false, test: (c, p) => copies(c, p) > 0 && (env.owned?.get(c.oid) ?? 0) > (env.inDecks?.get(c.oid) ?? 0) };
+    case 'placed': return printNode((_c, _p, e) => !!e?.place);
     case 'unsorted': return printNode((_c, _p, e) => !!e && e.binder === null);
     default: return null;
   }
@@ -303,6 +307,9 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
     case 'cond': case 'condition': { const v = value.toUpperCase(); return printNode((_c, _p, e) => !!e && e.condition === v); }
     case 'finish': return isTest(value.toLowerCase(), env, view);
     case 'binder': { const v = plain(value); return printNode((_c, _p, e) => !!e && plain(env.binderName?.(e.binder) ?? '').includes(v)); }
+    case 'page': { const n = parseInt(value, 10); return printNode((_c, _p, e) => !!e?.place?.page && cmp(e.place.page, op, n)); }
+    // The one heading a card is filed under in Stats, so an artifact creature is only a creature.
+    case 'kind': { const v = plain(value); return cardNode((c) => mainType(c).toLowerCase() === v); }
     case 'note': { const v = plain(value); return printNode((_c, _p, e) => !!e && plain(e.note ?? '').includes(v)); }
     case 'sub': case 'subtype': { const v = plain(value); return cardNode((c) => subtypes(c.type).some((s) => plain(s) === v)); }
     default:

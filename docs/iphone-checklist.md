@@ -13,6 +13,9 @@ Use a spare device, or save a full backup first.
 | Store the scanner in Settings, turn on airplane mode, close and reopen | Search, decks and the scanner all work | |
 | Scan the same 20 cards every time: some doubles, foils, sleeved cards, and a promo or a card from The List | Count the right names, the right printings, and any wrong printing that was added without a check | |
 | Lock the phone while scanning, then unlock it | The camera comes back, or offers to restart. No scans are lost | |
+| Find a card whose pocket you've saved, using only the app and the binder | The page and pocket match, and you didn't need to edit anything | |
+| Fill one page of a binder from **Pages** | Each card lands in the pocket you tapped, and Undo takes it back | |
+| Set the iPhone to dark mode, then to its largest text size | Covers, pockets and buttons stay readable and nothing runs off the side | |
 | Turn on larger text and VoiceOver. Find a printing, change the quantity, save a note | Everything can be reached, and the set and number are read out | |
 | On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |
 

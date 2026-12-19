@@ -6,7 +6,7 @@
 create table if not exists public.records (
   user_id  uuid   not null default auth.uid() references auth.users (id) on delete cascade,
   id       uuid   not null,
-  kind     text   not null check (kind in ('entry', 'binder', 'deck')),
+  kind     text   not null check (kind in ('entry', 'binder', 'deck', 'goal')),
   data     jsonb,
   deleted  boolean not null default false,
   modified bigint not null default 0,  -- when the user made the change, in milliseconds, from their device
@@ -18,6 +18,9 @@ alter table public.records drop column if exists changes;
 alter table public.records add column if not exists seen     jsonb not null default '{}';   -- for each device, the number of its last change that this version includes
 alter table public.records add column if not exists received timestamptz not null default now();
 create index if not exists records_rev  on public.records (user_id, rev);
+-- Tables made by an earlier version of this file didn't know about goals.
+alter table public.records drop constraint if exists records_kind_check;
+alter table public.records add constraint records_kind_check check (kind in ('entry', 'binder', 'deck', 'goal'));
 create index if not exists records_kind on public.records (user_id, kind, id) where not deleted;
 create sequence if not exists public.records_rev_seq;
 drop trigger  if exists stamp_record on public.records;
@@ -109,7 +112,7 @@ begin
 
   result := jsonb_build_object('kind', s.kind, 'owner', s.owner_name, 'updated',
     (select max(r.received) from public.records r where r.user_id = s.user_id
-      and (s.kind = 'collection' and r.kind <> 'deck' or r.id = s.target or s.kind = 'binder' and r.kind = 'entry' and r.data ->> 'binder' = s.target::text)));
+      and (s.kind = 'collection' and r.kind in ('entry', 'binder') or r.id = s.target or s.kind = 'binder' and r.kind = 'entry' and r.data ->> 'binder' = s.target::text)));
 
   if s.kind = 'deck' then
     return result || jsonb_build_object('deck', (

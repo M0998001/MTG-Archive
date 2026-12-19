@@ -402,3 +402,67 @@ test('each printing has its own line in a deck', () => {
   assert.deepEqual(c.map((l) => l.qty), [2, 1], 'without a choice it joins the first line');
   assert.equal(S.setDeckCard(c, { oid: 'x', board: 'main', print: 'leb', qty: 0 }).length, 1);
 });
+
+// Places, covers and goals --------------------------------------------------------------------------------------
+
+const { whereText, onPage, cleanPlace } = await import('../src/core/places.ts');
+const { goalRows, goalRule } = await import('../src/core/goals.ts');
+const at = (page: number, pocket: number, side?: 'back') => ({ page, pocket, ...(side ? { side } : {}) });
+const bind = (n: string, more = {}): any => ({ id: uuid(n), kind: 'binder', name: n, color: '#5b6470', order: 0, added: 1, ...more });
+const goal = (more = {}): any => ({ id: uuid('g'), kind: 'goal', name: 'G', set: '2xm', count: 'prints', variants: true, finish: 'any', added: 1, ...more });
+
+test('one copy or the whole stack can be put in a pocket, and undone', () => {
+  S.save([bind('Commander')]); S.addEntries([E(4)]);
+  const undo = S.placeEntry(S.getData().entries[0], 1, uuid('Commander'), at(7, 5));
+  const placed = S.getData().entries.find((e) => e.place)!;
+  assert.deepEqual([total(), placed.qty, whereText('Commander', placed.place)], [4, 1, 'Commander · Page 7 · Pocket 5']);
+  assert.equal(S.getData().entries.find((e) => !e.place)!.binder, null, 'the other three stay where they were');
+  undo(); assert.deepEqual(S.getData().entries.map((e) => [e.qty, e.place, e.binder]), [[4, undefined, null]]);
+  S.placeEntry(S.getData().entries[0], 4, uuid('Commander'), at(7, 5)); S.addEntries([E(1, { binder: uuid('Commander') })]);
+  assert.deepEqual(S.getData().entries.map((e) => [e.qty, !!e.place]).sort(), [[1, false], [4, true]], 'a new copy has no pocket yet, so it is not filed with the rest');
+  assert.equal(onPage(S.getData().entries, uuid('Commander'), 7).get(5)!.length, 1); assert.equal(onPage(S.getData().entries, uuid('Commander'), 7, 'back').size, 0);
+});
+test('a pocket does not follow a card to another binder', () => {
+  S.save([bind('A'), bind('B')]); S.addEntries([E(1)]); S.placeEntry(S.getData().entries[0], 1, uuid('A'), at(2, 3));
+  const undo = S.moveEntries([S.getData().entries[0].id], uuid('B')); assert.equal(S.getData().entries[0].place, undefined);
+  undo(); assert.deepEqual(S.getData().entries[0].place, at(2, 3));
+  S.deleteBinder(uuid('A'), false); assert.deepEqual([S.getData().entries[0].binder, S.getData().entries[0].place], [null, undefined]);
+});
+test('two phones filing one card in different pockets are asked, and binder and pocket stay together', async () => {
+  S.save([bind('A'), bind('B')]); S.addEntries([E(1)]); await C.signIn('al', 'x'); await C.sync();
+  const id = S.getData().entries[0].id;
+  S.placeEntry(S.getData().entries[0], 1, uuid('A'), at(1, 1)); fromOtherPhone('al', id, (d) => ({ ...d, binder: uuid('B'), place: at(9, 9) })); await C.sync();
+  let [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('A'), at(1, 1), [{ field: 'binder', other: { binder: uuid('B'), place: at(9, 9) } }]]);
+  S.settle(id, 'binder', true); [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('B'), at(9, 9), undefined]);
+  // One phone files it, the other only regrades it.
+  await C.sync(); S.updateEntries([{ ...S.getData().entries[0], condition: 'LP' }]); fromOtherPhone('al', id, (d) => ({ ...d, place: at(2, 2) })); await C.sync();
+  [e] = S.getData().entries; assert.deepEqual([e.condition, e.place, e.clash], ['LP', at(2, 2), undefined]);
+});
+test('places, covers and goals survive a backup, and older backups leave goals alone', () => {
+  S.save([bind('Commander', { cover: 'ember', label: 'Trade', pinned: true, pockets: 12 }), goal(), goal({ id: uuid('g2'), name: 'L', set: undefined, list: [{ oid: bolt.card.oid }], count: 'cards' })]);
+  S.addEntries([E(2)]); S.placeEntry(S.getData().entries[0], 2, uuid('Commander'), at(3, 11, 'back'));
+  const all = { ...snap(), goals: structuredClone(S.getData().goals) }, file = readBackup(backup(all.entries, all.binders, all.decks, all.goals))!;
+  assert.deepEqual([compareBackup(all, file).exact, file.skipped], [true, []]);
+  assert.deepEqual(compareBackup(all, { ...file, entries: file.entries.map((e) => ({ ...e, place: at(3, 12, 'back') })) }).different, ['2 Lightning Bolt: location'].map((x) => x.replace('Lightning Bolt', file.entries[0].name ?? 'card')));
+  S.save([], [uuid('g2')]); const p = planMissing({ ...snap(), goals: S.getData().goals }, file, S.newId); assert.deepEqual([p.newGoals, p.put.length], [['L'], 1]);
+  const old = readBackup(JSON.stringify({ ...JSON.parse(backup(all.entries, all.binders, all.decks)), goals: undefined }))!;
+  assert.equal(old.goals, undefined); assert.deepEqual(planReplace({ ...snap(), goals: S.getData().goals }, old).remove, []);
+  assert.deepEqual(planReplace({ ...snap(), goals: S.getData().goals }, { ...file, goals: [] }).lostGoals, ['G']);
+  assert.deepEqual([cleanPlace({ page: 0, pocket: 1 }), cleanPlace({ page: 1, pocket: 13 }), cleanPlace({ divider: ' Red ' })], [undefined, undefined, { divider: 'Red' }]);
+});
+test('a goal counts owned copies only, and spares do not fill other gaps', () => {
+  const rows = (g: any) => goalRows(db, g, S.getData().entries), got = (g: any) => rows(g).filter((r) => r.have).length;
+  S.save([goal()]); assert.equal(S.getData().entries.length, 0, 'making a goal adds no cards');
+  assert.equal(got(goal()), 0); S.addEntries([E(4)]); assert.equal(got(goal()), 1);
+  const all = rows(goal()).length; assert.ok(all > 1);
+  S.addEntries([E(1, { finish: 'foil' })]); assert.equal(got(goal()), 1, 'a foil of the same printing is the same slot unless foils count separately');
+  assert.ok(rows(goal({ finish: 'both' })).length > all); assert.equal(got(goal({ finish: 'both' })), 2); assert.equal(got(goal({ finish: 'foil' })), 1);
+  const m10 = db.printBySetNumber('m10', '146')!, list = { set: undefined, list: [{ oid: bolt.card.oid, print: m10.id }, { oid: bolt.card.oid, print: bolt.id }, { oid: bolt.card.oid, print: bolt.id }] };
+  assert.deepEqual([rows(goal({ ...list, count: 'cards' })).length, got(goal({ ...list, count: 'cards' }))], [1, 1], 'any edition fills a card');
+  assert.deepEqual([rows(goal(list)).length, got(goal(list))], [2, 1], 'the same printing listed twice is one slot');
+  assert.equal(goalRule(db, goal({ variants: false })), 'One of each printing in Double Masters. Showcase, borderless, promo and other variants are left out. Any finish counts.');
+});
+test('cards added to a goal on two phones are all kept', () => {
+  const L = (...l: string[]) => goal({ set: undefined, list: l.map((oid) => ({ oid })) });
+  assert.deepEqual((merge(L('a', 'b'), L('a', 'b', 'c'), L('b', 'd')) as any).list.map((x: any) => x.oid).sort(), ['b', 'c', 'd']);
+});

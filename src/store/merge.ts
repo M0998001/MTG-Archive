@@ -1,5 +1,5 @@
 // Combines two sets of changes to the same item. Used when another phone changed it too, and by Undo.
-import type { Clash, Deck, DeckCard, Entry, Item } from './types.ts';
+import type { Clash, Deck, DeckCard, Entry, Goal, Item } from './types.ts';
 
 /** Same content, whatever order the fields are in. Missing and undefined count as the same. */
 export function same(a: unknown, b: unknown): boolean {
@@ -38,9 +38,11 @@ function mergeCards(base: DeckCard[], ours: DeckCard[], theirs: DeckCard[]): Dec
 }
 
 const PRINTING = ['print', 'oid', 'name', 'set', 'num'];
+/** A pocket only means something in its own binder, so the two always change together. */
+const WHERE = ['binder', 'place'];
 /** Choices that can't be combined. If both sides made a different one, the user is asked. */
-const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'] };
-const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes' };
+const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'], goal: ['name'] };
+const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes', goal: undefined };
 const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 const bothNotes = (a: string, b: string, between: string) => (a.includes(b) ? a : b.includes(a) ? b : `${a}${between}${b}`);
 
@@ -72,16 +74,18 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
   const t = theirs as unknown as Record<string, unknown>;
   const note = NOTE[ours.kind], clashes: Clash[] = [];
   for (const k of new Set([...Object.keys(o), ...Object.keys(b)])) {
-    if (k === 'clash' || same(o[k], b[k]) || same(o[k], t[k])) continue;
+    const fields = k === 'print' ? PRINTING : k === 'binder' ? WHERE : [k];
+    const eq = (x: Record<string, unknown>, y: Record<string, unknown>) => (k === 'print' ? same(x.print, y.print) : fields.every((f) => same(x[f], y[f])));
+    if (k === 'clash' || k === 'place' || eq(o, b) || eq(o, t)) continue;
     // A printing's set and number go with it, never with the other side's printing.
-    if (PRINTING.includes(k) && k !== 'print' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
-    const keepOurs = () => { for (const f of k === 'print' ? PRINTING : [k]) out[f] = o[f]; };
-    const bothChanged = !same(t[k], b[k]);
+    if (PRINTING.includes(k) && k !== 'print' && ours.kind === 'entry' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
+    const keepOurs = () => { for (const f of fields) if (f in o || f in out) out[f] = o[f]; };
+    const bothChanged = !eq(t, b);
     if (!bothChanged) keepOurs();
     else if (!ask) continue;
     else if (k === note) out[k] = o[k] && t[k] ? bothNotes(String(o[k]), String(t[k]), k === 'notes' ? '\n\n' : ' / ') : o[k] || t[k];
     else {
-      if (ASK[ours.kind].includes(k)) clashes.push({ field: k, other: k === 'print' ? pick(t, PRINTING) : { [k]: t[k] ?? null } });
+      if (ASK[ours.kind].includes(k)) clashes.push({ field: k, other: k === 'print' ? pick(t, PRINTING) : { [k]: t[k] ?? null, ...(k === 'binder' && (o.place || t.place) ? { place: t.place ?? null } : {}) } });
       keepOurs();
     }
   }
@@ -101,6 +105,12 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
   if (ours.kind === 'deck' && theirs.kind === 'deck') {
     out.cards = base ? mergeCards((base as Deck).cards, ours.cards, theirs.cards) : mergeCards([], ours.cards, theirs.cards.filter((c) => !ours.cards.some((x) => lineKey(x) === lineKey(c) || lineId(x) === lineId(c))));
     out.edited = Math.max(ours.edited, theirs.edited);
+  }
+  if (ours.kind === 'goal' && theirs.kind === 'goal' && ours.list && theirs.list) {
+    // Cards either side added stay, and cards either side took off go.
+    const id = (x: { oid: string; print?: string }) => `${x.oid}/${x.print ?? ''}`;
+    const was = new Set((base as Goal | null)?.list?.map(id)), mine = new Set(ours.list.map(id)), other = new Set(theirs.list.map(id));
+    out.list = [...theirs.list, ...ours.list.filter((x) => !other.has(id(x)))].filter((x) => !was.has(id(x)) || (mine.has(id(x)) && other.has(id(x))));
   }
   return out as unknown as Item;
 }

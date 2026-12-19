@@ -24,7 +24,7 @@ const inBinders = (n: number) => n.toLocaleString();
 
 export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone: () => void }) {
   const data = useData();
-  const has = data.entries.length + data.binders.length + data.decks.length > 0;
+  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length > 0;
   const [mode, setMode] = useState<'missing' | 'replace'>('missing');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -51,9 +51,11 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
       <table className="change-table"><thead><tr><th /><th>Now</th><th>After</th></tr></thead><tbody>
         {([['Cards', plan.cards], ['Binders', plan.binders], ['Decks', plan.decks]] as const).map(([n, [x, y]]) => <tr key={n}><th>{n}</th><td>{inBinders(x)}</td><td>{x === y ? inBinders(y) : <b>{inBinders(y)}</b>}</td></tr>)}
       </tbody></table>
-      {plan.kept > 0 && <p className="hint">{plural(plan.kept, 'stack')} {plan.kept === 1 ? 'has' : 'have'} different details now than in the backup, such as condition or binder. {plan.kept === 1 ? 'It stays' : 'They stay'} as {plan.kept === 1 ? 'it is' : 'they are'} now.</p>}
+      {plan.kept > 0 && <p className="hint">{plural(plan.kept, 'stack')} {plan.kept === 1 ? 'has' : 'have'} different details now than in the backup, such as condition, binder or pocket. {plan.kept === 1 ? 'It stays' : 'They stay'} as {plan.kept === 1 ? 'it is' : 'they are'} now.</p>}
       {plan.lostDecks.length > 0 && <p className="problem">These decks will be removed: {plan.lostDecks.join(', ')}.</p>}
       {plan.newDecks.length > 0 && <p className="hint">Decks to bring back: {plan.newDecks.join(', ')}.</p>}
+      {plan.lostGoals.length > 0 && <p className="problem">These goals will be removed: {plan.lostGoals.join(', ')}.</p>}
+      {plan.newGoals.length > 0 && <p className="hint">Goals to bring back: {plan.newGoals.join(', ')}.</p>}
       {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
       {unsure && (
         <div className="filter-group">

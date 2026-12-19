@@ -3,12 +3,13 @@ import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, RARITIES } from '../core/cards.ts';
 import { closestFirst, comparator, compileQuery, filterParts, filtersToQuery, NO_FILTERS, searchCards, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
 import { printingsCsv, printingsText } from '../core/exporters.ts';
+import { whereText } from '../core/places.ts';
 import { nameIndex } from '../core/names.ts';
 import { printOf } from '../core/resolve.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from './app-context.ts';
-import { Button, Chip, copyText, Empty, Field, giveFile, IconButton, MenuItem, plural, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
+import { Button, Chip, copyText, Empty, Field, giveFile, IconButton, MenuItem, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
 import { CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
 import { Icon } from './icons.tsx';
 
@@ -143,9 +144,10 @@ export interface BrowseProps {
   defaultSort?: SortKey;
   top?: ReactNode;
   readOnly?: boolean;
+  onGoal?: (rows: Row[], perPrint: boolean) => void;
 }
 
-export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top, readOnly }: BrowseProps) {
+export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top, readOnly, onGoal }: BrowseProps) {
   const db = env.db;
   const mine = !!entries;
   const [text, setText] = useKept(`${id}-text`, '');
@@ -208,12 +210,12 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
         </div>
       ) : rows.length ? (
         <>
-          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}{!mine && !readOnly && <button type="button" className="link" onClick={() => setSheet('export')}>Export this list</button>}</p>
+          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}{!mine && !readOnly && <button type="button" className="link" onClick={() => setSheet('export')}>Export or make a goal</button>}</p>
           {layout === 'grid'
-            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30} render={(r) => <CardTile row={r} showSet={perPrint} count={r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid))} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
-            : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76} render={(r) => (
+            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid))} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
+            : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => (
                 <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)}
-                  sub={<>{r.entry && !printOf(db, r.entry) ? <span className="check-me">Printing unknown</span> : <PrintLine print={r.print} />}{r.entry && entryLine(r.entry) && <span>{entryLine(r.entry)}</span>}</>}
+                  sub={<>{r.entry && !printOf(db, r.entry) ? <span className="check-me">Printing unknown</span> : <PrintLine print={r.print} />}{(() => { const where = r.entry ? whereText(env.binderName!(r.entry.binder), r.entry.place) : env.placeOf?.(r.card.oid, perPrint ? r.print.id : undefined), more = r.entry && entryLine(r.entry); return (where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>; })()}</>}
                   end={(() => { const n = r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)); return n ? <span className="qty">{n}×</span> : null; })()} />
               )} />}
         </>
@@ -226,8 +228,9 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
 
       {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} count={rows.length} mine={mine} perPrint={perPrint} onClose={() => setSheet('')} />}
       {sheet === 'export' && (
-        <Sheet title="Export this list" onClose={() => setSheet('')}>
+        <Sheet title="Use this list" onClose={() => setSheet('')}>
           <p className="hint">{plural(rows.length, perPrint ? 'printing' : 'card')} from this search.</p>
+          {onGoal && rows.length <= 2000 && <MenuItem icon="star" detail="A checklist that fills in as you log cards" onClick={() => { setSheet(''); onGoal(rows, perPrint); }}>Make a goal of it</MenuItem>}
           <MenuItem icon="list" detail="One line per card, with set and number" onClick={() => { void copyText(printingsText(rows.map((r) => r.print)), 'List copied'); setSheet(''); }}>Copy as text</MenuItem>
           <MenuItem icon="download" detail="For Excel, Numbers or Google Sheets" onClick={() => { void giveFile(`card-list-${new Date().toISOString().slice(0, 10)}.csv`, printingsCsv(rows.map((r) => r.print), env.ownedPrints), 'text/csv'); setSheet(''); }}>Spreadsheet (CSV)</MenuItem>
         </Sheet>

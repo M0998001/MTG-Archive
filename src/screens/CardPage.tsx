@@ -7,6 +7,8 @@ import type { Entry } from '../store/types.ts';
 import { useDB, useEnv } from '../ui/app-context.ts';
 import { AddSheet, AddToDeckSheet, CardRow, EditEntrySheet, entryLine, PrintLine, PrintPicker } from '../ui/cards-ui.tsx';
 import { Button, CardImage, Empty, Header, Mana, plural, RulesText } from '../ui/parts.tsx';
+import { whereText } from '../core/places.ts';
+import { LocateSheet } from '../ui/locate.tsx';
 import { go } from '../ui/router.ts';
 import { NewDeckSheet } from './Decks.tsx';
 
@@ -33,6 +35,7 @@ export function CardPage({ oid, printId }: { oid: string; printId?: string }) {
   const [back, setBack] = useState(false);
   const [sheet, setSheet] = useState<'' | 'add' | 'deck' | 'newdeck'>('');
   const [editing, setEditing] = useState<Entry>();
+  const [locating, setLocating] = useState<Entry>();
   if (!card) return <><Header title="Card" backTo="search" /><main><Empty title="This card isn’t in the database">It may have been added to Scryfall recently. New cards arrive every week.</Empty></main></>;
   const asked = printId ? db.printById(printId) : undefined;
   const print = asked?.card === card ? asked : db.defaultPrinting(card);
@@ -69,7 +72,7 @@ export function CardPage({ oid, printId }: { oid: string; printId?: string }) {
           <h2>Your copies</h2>
           {mine.length ? mine.map((e) => {
             const p = printOf(db, e) ?? print;
-            return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span>{[env.binderName!(e.binder), entryLine(e)].filter(Boolean).join(', ')}</span></>} end={<span className="qty">{e.qty}×</span>} />;
+            return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span className={e.place && 'row-where'}>{whereText(env.binderName!(e.binder), e.place) || env.binderName!(e.binder)}</span>{entryLine(e) && <span>{entryLine(e)}</span>}</>} end={<span className="row-ends"><span className="qty">{e.qty}×</span><Button label={e.place ? `Show where these are: ${whereText(env.binderName!(e.binder), e.place)}` : 'Choose where these are kept'} icon="pin" onClick={() => setLocating(e)}>{e.place ? 'Find' : 'Place'}</Button></span>} />;
           }) : <p className="hint">You haven’t logged this card yet.</p>}
           {inDecks.length > 0 && <p className="deck-links">In {inDecks.map((d, i) => <span key={d.id}>{i > 0 && ', '}<button type="button" className="link" onClick={() => go(`deck/${d.id}`)}>{d.name}</button></span>)}</p>}
         </section>
@@ -82,6 +85,7 @@ export function CardPage({ oid, printId }: { oid: string; printId?: string }) {
       {sheet === 'add' && <AddSheet print={print} onClose={() => setSheet('')} />}
       {sheet === 'deck' && <AddToDeckSheet print={print} onClose={() => setSheet('')} onNew={() => setSheet('newdeck')} />}
       {sheet === 'newdeck' && <NewDeckSheet first={print} onClose={() => setSheet('')} />}
+      {locating && <LocateSheet entry={locating} onClose={() => setLocating(undefined)} />}
       {editing && <EditEntrySheet entry={editing} onClose={() => setEditing(undefined)} />}
     </>
   );

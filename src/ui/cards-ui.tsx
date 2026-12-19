@@ -5,10 +5,12 @@ import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
 import { printOf, refOf } from '../core/resolve.ts';
 import { addDeckCard, addEntries, getData, newId, save, updateEntries, useData, editDeck } from '../store/store.ts';
-import { CONDITION_NAME, CONDITIONS, LANGS, type Board, type Condition, type Entry } from '../store/types.ts';
+import { CONDITION_NAME, CONDITIONS, LANGS, type Binder, type Board, type Condition, type Entry } from '../store/types.ts';
 import { canBeCommander, ruleFor, formatName } from '../core/formats.ts';
 import { BINDER_COLORS, NO_BINDER, useDB } from './app-context.ts';
-import { Button, CardImage, cx, Field, Mana, MenuItem, plural, say, Select, SetIcon, Sheet, Stepper, usePref } from './parts.tsx';
+import { POCKETS, pocketsOf } from '../core/places.ts';
+import { ART, coverOf, CoverPicker } from './shelf.tsx';
+import { Button, CardImage, cx, Field, Mana, MenuItem, plural, say, Segmented, Select, SetIcon, Sheet, Stepper, usePref } from './parts.tsx';
 import { Icon } from './icons.tsx';
 
 export const FINISH_NAME: Record<Finish, string> = { nonfoil: 'Nonfoil', foil: 'Foil', etched: 'Etched foil' };
@@ -126,8 +128,8 @@ export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () =
   const [note, setNote] = useState(entry.note ?? '');
   const [d, setD] = useState<CopyDetails>({ finish: entry.finish, condition: entry.condition, lang: entry.lang, binder: entry.binder });
   const commit = (n: number) => {
-    const { note: _old, ...rest } = entry;
-    const undo = updateEntries([{ ...rest, ...d, qty: n, ...(print ? refOf(print) : {}), ...(note.trim() ? { note: note.trim() } : {}) }]);
+    const { note: _old, place, ...rest } = entry;
+    const undo = updateEntries([{ ...rest, ...d, qty: n, ...(place && d.binder === entry.binder ? { place } : {}), ...(print ? refOf(print) : {}), ...(note.trim() ? { note: note.trim() } : {}) }]);
     say(n ? 'Saved' : 'Removed from your collection', 'Undo', undo);
     onClose();
   };
@@ -170,9 +172,15 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
   const old = binders.find((b) => b.id === id);
   const [name, setName] = useState(old?.name ?? '');
   const [color, setColor] = useState(old?.color ?? BINDER_COLORS[binders.length % BINDER_COLORS.length][0]);
+  const [cover, setCover] = useState(() => (old ? coverOf(old, binders) : ART[binders.length % ART.length][0]));
+  const [label, setLabel] = useState(old?.label ?? '');
+  const [box, setBox] = useState(!!old?.box);
+  const [pockets, setPockets] = useState(pocketsOf(old));
   const submit = () => {
     if (!name.trim()) return;
-    const b = old ? { ...old, name: name.trim(), color } : { id: newId(), kind: 'binder' as const, name: name.trim(), color, order: binders.length, added: Date.now() };
+    const { label: _l, box: _b, pockets: _p, ...rest } = old ?? {} as Partial<Binder>;
+    const more = { cover, ...(label.trim() ? { label: label.trim() } : {}), ...(box ? { box } : {}), ...(!box && pockets !== 9 ? { pockets } : {}) };
+    const b: Binder = old ? { ...(rest as Binder), name: name.trim(), color, ...more } : { id: newId(), kind: 'binder' as const, name: name.trim(), color, ...more, order: binders.length, added: Date.now() };
     save([b]);
     say(old ? 'Binder saved' : `Created ${b.name}`);
     onClose(b.id);
@@ -182,6 +190,13 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
       <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Field label="Name">{(fid) => <input id={fid} value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Trades, Rares, Green" />}</Field>
       </form>
+      <CoverPicker value={cover} color={color} binder={id} onChange={setCover} />
+      <Field label="Label" hint="Shows above the name. Leave it empty to number the binder.">{(fid) => <input id={fid} value={label} maxLength={20} placeholder="Trade" onChange={(e) => setLabel(e.target.value)} />}</Field>
+      <div className="filter-group"><h3>How cards are kept in it</h3>
+        <Segmented label="Kind" value={box ? 'box' : 'pages'} onChange={(v) => setBox(v === 'box')} options={[['pages', 'Pages with pockets'], ['box', 'Box with dividers']]} />
+        {!box && <Segmented label="Pockets on a page" value={String(pockets)} onChange={(v) => setPockets(+v as 4 | 9 | 12)} options={POCKETS.map((n) => [String(n), `${n} pockets`])} />}
+      </div>
+      <h3>{cover === 'color' ? 'Color' : 'Color in the compact view'}</h3>
       <div className="swatches" role="group" aria-label="Color">
         {BINDER_COLORS.map(([c, n]) => <button type="button" key={c} style={{ background: c }} aria-label={n} aria-pressed={c === color} onClick={() => setColor(c)}>{c === color && <Icon name="check" size={20} />}</button>)}
       </div>

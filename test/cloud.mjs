@@ -16,7 +16,7 @@ try {
   const entry = (i, more) => ({ id: i, kind: 'entry', data: { id: i, kind: 'entry', qty: 1, ...more } });
 
   const first = await push(a, { id: binder, kind: 'binder', data: { id: binder, name: 'Trades' } }, { id: other, kind: 'binder', data: { id: other, name: 'Secret' } },
-    entry(e1, { binder, note: 'private note', hidden: 'private field' }), entry(e2, { binder: other, qty: 9 }), { id: deck, kind: 'deck', data: { id: deck, name: 'Elves', notes: 'private plan', cards: [] } });
+    entry(e1, { binder, place: { page: 7, pocket: 5 }, note: 'private note', hidden: 'private field' }), entry(e2, { binder: other, qty: 9 }), { id: deck, kind: 'deck', data: { id: deck, name: 'Elves', notes: 'private plan', cards: [] } });
   assert.ok(first.every((r) => r.ok));
   assert.equal((await rows(b)).length, 0, 'other users see nothing');
   await push(b, entry(e1, { qty: 77 }));

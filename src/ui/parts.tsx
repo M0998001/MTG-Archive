@@ -9,14 +9,13 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 // Page frame -------------------------------------------------------------------------------------------------
 
-export function Header({ title, sub, backTo, actions, children }: { title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
+export function Header({ title, sub, backTo, actions, children, brand }: { /** Show the app's name in place of the title, which then goes on the page itself. */ brand?: boolean; title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
   return (
     <header className="header">
       <div className="header-row">
         {backTo !== undefined && <IconButton icon="back" label="Back" onClick={() => back(backTo)} />}
         <div className="header-text">
-          <h1>{title}</h1>
-          {sub && <p>{sub}</p>}
+          {brand ? <img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /> : <><h1>{title}</h1>{sub && <p>{sub}</p>}</>}
         </div>
         <div className="header-actions">{actions}</div>
       </div>
@@ -240,6 +239,9 @@ export function CardImage({ print, size = 'normal', face = 'front', eager }: { p
     </span>
   );
 }
+
+/** How much larger than usual the reader's text is, for rows whose height has to be known ahead of time. */
+export const remScale = () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
 
 // Long lists -------------------------------------------------------------------------------------------------
 

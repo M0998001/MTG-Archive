@@ -3,13 +3,16 @@
 A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a collection, binders and decks, reads cards with the camera, and works offline once installed.
 
 - **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and there are no prices.
-- **Collection and binders.** Log printing, finish, condition, language and notes. Move cards between binders, with undo everywhere. A warning stays up if a change can't be saved.
+- **Collection and binders.** A shelf of illustrated covers, or your own card art, with favorites pinned in front. Log printing, finish, condition, language and notes, with undo everywhere.
+- **Where it is.** Give a card a page, side and pocket in a binder, or a divider in a box. Search and the card's page then say “Commander · Page 7 · Pocket 5”, and a binder can be filled page by page.
+- **Goals.** Pick a set or paste a list, choose what counts, and see what's left. Progress comes only from cards you own.
+- **Nothing lost quietly.** A warning stays up if a change can't be saved.
 - **Search.** Filters, or typed searches such as `t:elf id<=bg mv<=3 f:commander`. The same search works on your own cards, plus terms like `is:spare` and `cond:lp`. With every printing shown, `is:owned` means that printing, so `s:lea -is:owned unique:prints` lists what you're missing from a set. Any result list can be exported.
 - **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set. Cards that could be another printing wait until you've checked them. Photos never leave the phone.
 - **Decks.** Checks legality in 14 paper formats, suggests cards you own, cards you don't, or every legal card, and shows what the deck is short on.
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
-- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account.
+- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, goals and where cards are kept are never included.
 
 ## Put it online
 
@@ -46,8 +49,10 @@ Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs
 - GitHub turns off scheduled runs in public repositories after 60 days without a commit. If new cards stop arriving, open **Actions > Publish** and turn it back on.
 - When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies, and two different notes are joined. If both changed the same detail, such as the condition, the app keeps both versions and asks which is right.
 - Updated `supabase/schema.sql`? Run the whole file in the SQL Editor again. It's safe to repeat.
-- The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are listed side by side for you to pick from.
+- The scanner reads English names best. Cards whose printing it isn't sure of say **Check edition**. Reprints that look the same, such as promo-stamped cards and The List, are listed side by side for you to pick from.
 - Suggestions use Scryfall's community tags and how widely a card is played in Commander. They are a starting point, and are strongest for Commander decks.
+- The covers, emblem and wordmark come from the app's own design kit and contain no official game art. Card art used as a cover names its artist.
+- If the old icon stays on your Home Screen after the redesign, remove the app and add it again **only after saving a backup**, because removing it deletes the cards stored in it.
 
 ## Work on the code
 

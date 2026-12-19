@@ -7,10 +7,16 @@ import type { Deck } from '../store/types.ts';
 import { NO_BINDER, useDB } from '../ui/app-context.ts';
 import { Browse } from '../ui/browse.tsx';
 import { CardRow } from '../ui/cards-ui.tsx';
-import { Button, Empty, Header, plural, say, Segmented, Select } from '../ui/parts.tsx';
+import { Button, Empty, Header as PlainHeader, plural, say, Segmented, Select } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+
 import { DeckLegality, DeckStats, groupDeck } from './DeckPage.tsx';
 import { CollectionStatsView } from './Stats.tsx';
+
+/** A shared page is often the first thing someone sees of the app, so its name comes first. */
+function Header(p: Parameters<typeof PlainHeader>[0]) {
+  return <><div className="shared-brand"><img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></div><PlainHeader {...p} /></>;
+}
 
 export function SharedPage({ token }: { token: string }) {
   const [data, setData] = useState<Shared | null>();

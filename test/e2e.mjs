@@ -64,7 +64,7 @@ Elves,"Lathril, Blade of the Elves",FDN,242,normal,1,near_mint,en
 ,Not A Real Card,XXX,1,normal,1,near_mint,en`;
 
 await step('first visit offers ways to start', async () => {
-  await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
+  await p.getByRole('heading', { name: 'Every card has a place.' }).waitFor();
   await shot(p, '01-welcome');
 });
 await step('search, filter and open a card', async () => {
@@ -111,11 +111,11 @@ await step('import a spreadsheet with binders', async () => {
   await p.getByText('1 line didn’t match a card').waitFor();
   await shot(p, '07-import', true);
   await btn(p, 'Import 77 cards').click();
-  await p.locator('.divider', { hasText: 'Trades' }).waitFor();
+  await p.locator('.cover', { hasText: 'Trades' }).waitFor();
   await shot(p, '08-collection', true);
 });
 await step('browse a binder, select and move cards', async () => {
-  await p.locator('.divider', { hasText: 'Trades' }).click();
+  await p.locator('.cover', { hasText: 'Trades' }).click();
   await btn(p, 'Select', { exact: true }).click();
   await btn(p, /Counterspell/).click();
   await btn(p, 'Move', { exact: true }).click();
@@ -135,7 +135,7 @@ await step('edit a stack', async () => {
 await step('everything is still there after closing the app', async () => {
   await p.waitForTimeout(300);
   await p.goto(`http://localhost:${APP}/#/`); await p.reload();
-  await p.locator('.divider', { hasText: 'Trades' }).waitFor();
+  await p.locator('.cover', { hasText: 'Trades' }).waitFor();
   await p.getByText('77 cards').first().waitFor();
   await btn(p, 'All cards').click();
   await p.getByRole('searchbox').fill('cond:hp');
@@ -190,7 +190,60 @@ await step('looking at printings, filters go by the printing, and missing ones c
   await btn(p, 'Filters').click(); await p.getByLabel('Your copies').selectOption({ label: 'Any printing, owned' }); await btn(p, 'Show 4 results').click(); await btn(p, /Remove filter Owned/).click();
   await tab(p, 'Stats'); await btn(p, 'Show what’s missing from Double Masters').click(); await p.locator('.count', { hasText: 'printing' }).waitFor();
   assert.ok(!(await p.locator('.tile').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label')))).some((x) => /copies|copy$/.test(x)), 'nothing owned is listed as missing');
-  await btn(p, 'Export this list').click(); await shot(p, '24-missing'); await btn(p, /Copy as text/).click(); await toast(p, 'List copied'); await p.getByRole('searchbox').fill('');
+  await btn(p, 'Export or make a goal').click(); await shot(p, '24-missing'); await btn(p, /Copy as text/).click(); await toast(p, 'List copied'); await p.getByRole('searchbox').fill('');
+});
+await step('the shelf shows covers, and binders can be pinned, arranged and given another cover', async () => {
+  await tab(p, 'Collection'); await btn(p, 'Binders').click(); const names = () => p.locator('.cover > b').allInnerTexts();
+  await p.locator('.cover').first().waitFor(); assert.deepEqual(await names(), ['Trades', 'Elves']);
+  const art = await p.locator('.cover').evaluateAll((l) => Promise.all(l.map((c) => new Promise((ok) => { const m = /url\("(.+?)"\)/.exec(getComputedStyle(c).backgroundImage), i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = m?.[1] ?? ''; }))));
+  assert.deepEqual(art, [1200, 1200], 'cover pictures load');
+  await btn(p, 'Arrange').click(); await btn(p, 'Pin Elves').click(); await shot(p, '30-arrange'); await btn(p, 'Done').click(); assert.deepEqual(await names(), ['Elves', 'Trades']);
+  await btn(p, 'Arrange').click(); await btn(p, 'Pin Elves').click(); assert.deepEqual(await names(), ['Trades', 'Elves']); await btn(p, 'Move Elves up').click(); assert.deepEqual(await names(), ['Elves', 'Trades']); await btn(p, 'Move Elves down').click();
+  await btn(p, 'Compact').click(); await btn(p, 'Done').click(); await p.locator('.divider', { hasText: 'Trades' }).waitFor(); await shot(p, '31-compact', true);
+  await btn(p, 'Arrange').click(); await btn(p, 'Covers').click(); await btn(p, 'Done').click();
+  await p.locator('.cover', { hasText: 'Trades' }).click(); await btn(p, 'Binder options').click(); await btn(p, /Edit binder/).click();
+  await btn(p, /Ember/).click(); await p.getByLabel('Label').fill('Trade'); await shot(p, '32-edit-binder', true); await btn(p, 'Save binder').click(); await toast(p, 'Binder saved');
+});
+await step('a card can be put in a pocket and found again', async () => {
+  await btn(p, /^Lightning Bolt/).first().click(); await btn(p, /Choose its place/).click();
+  const sheet = p.locator('.sheet'), pocket = (n) => sheet.getByRole('button', { name: new RegExp(`^Pocket ${n},`) });
+  await sheet.getByLabel('Page', { exact: true }).fill('7'); await pocket(5).click(); await btn(p, 'Save this place').click(); await toast(p, '4 copies: Trades, page 7, pocket 5');
+  // Reading the place takes no editing, and the card page says it outright.
+  await tab(p, 'Search'); await p.getByRole('searchbox').fill('!"Lightning Bolt"'); await btn(p, /^Lightning Bolt/).first().click(); await p.getByText('Trades · Page 7 · Pocket 5').waitFor();
+  await btn(p, /Show where these are/).click(); await sheet.getByRole('button', { name: 'Pocket 5, this card is here' }).waitFor(); await shot(p, '33-locate');
+  // Move one copy, then take it back.
+  await pocket(3).click(); await btn(p, 'Just one copy').click(); await btn(p, 'Move here', { exact: true }).last().click(); await toast(p, 'Lightning Bolt: Trades, page 7, pocket 3'); assert.equal(await p.locator('.card-page .row').count(), 2);
+  await btn(p, 'Undo').click(); await p.waitForTimeout(300); assert.equal(await p.locator('.card-page .row').count(), 1);
+  // Search results in a list say where the card is.
+  await btn(p, 'Back').click(); await btn(p, 'Sort and layout').click(); await btn(p, 'List', { exact: true }).click(); await btn(p, 'Close').click(); await p.locator('.row-where', { hasText: 'Trades · Page 7 · Pocket 5' }).waitFor(); await shot(p, '34-search-list');
+  await btn(p, 'Sort and layout').click(); await btn(p, 'Pictures').click(); await btn(p, 'Close').click();
+});
+await step('a half-sorted binder can be filled page by page', async () => {
+  await tab(p, 'Collection'); await p.locator('.cover', { hasText: 'Trades' }).click(); await btn(p, 'Pages', { exact: true }).click();
+  await p.getByText('without a pocket').waitFor(); await p.getByLabel('Page', { exact: true }).fill('7'); await btn(p, /^Pocket 5, holds 4 Lightning Bolt/).waitFor();
+  await btn(p, 'Pocket 6, empty').click(); await btn(p, /Serra Angel/).first().click(); await toast(p, 'Serra Angel: page 7, pocket 6'); await shot(p, '35-pages');
+  // A pocket that's taken says what's in it before anything is shared.
+  await btn(p, /^Pocket 6, holds/).click(); await btn(p, /Serra Angel/).last().click(); await btn(p, /Find or move it/).click();
+  const sheet = p.locator('.sheet'); await sheet.getByRole('button', { name: /^Pocket 5,/ }).click(); await p.getByText('Pocket 5 already holds 4 Lightning Bolt').waitFor(); assert.ok(await btn(p, 'Move here', { exact: true }).last().isDisabled()); await shot(p, '36-occupied');
+  await btn(p, 'Share this pocket').click(); await btn(p, 'Move here', { exact: true }).last().click(); await p.locator('.pocket-n', { hasText: '5×' }).waitFor(); await btn(p, 'Undo').click(); await btn(p, /^Pocket 6, holds/).waitFor();
+  await btn(p, /Show$/).click().catch(() => {}); await btn(p, 'Cards', { exact: true }).click();
+});
+await step('a goal fills in from owned cards and lists what is missing', async () => {
+  await tab(p, 'Collection'); await btn(p, 'New goal').click(); await p.getByLabel('Set', { exact: true }).fill('2xm'); await btn(p, /^Double Masters/).click(); await btn(p, 'One of each printing').click();
+  await p.getByText(/^2 of \d+$/).waitFor(); await shot(p, '37-new-goal', true); await btn(p, 'Create goal').click(); await p.getByRole('heading', { name: 'Double Masters' }).waitFor();
+  const need = Number(/of (\d+)/.exec(await p.locator('.goal-sum').innerText())[1]); await p.getByText('One of each printing in Double Masters.').waitFor(); assert.equal(await p.locator('.goal-sum ~ .virtual .row').count(), Math.min(need - 2, await p.locator('.goal-sum ~ .virtual .row').count()));
+  assert.equal(await p.locator('.row', { hasText: 'Lightning Bolt' }).count(), 0, 'what is owned is not listed as missing'); await shot(p, '38-goal');
+  // Looking at a missing card doesn't tick it off. Logging it does.
+  await p.locator('.row', { hasText: 'Damnation' }).locator('.row-main').click(); await btn(p, 'Back').click(); await p.getByText(`2 of ${need} collected`).waitFor();
+  await p.locator('.row', { hasText: 'Damnation' }).locator('.row-main').click(); await btn(p, 'Add to collection').click(); await btn(p, 'Add 1 copy').click(); await toast(p, 'Added 1 Damnation'); await btn(p, 'Back').click(); await p.getByText(`3 of ${need} collected`).waitFor();
+  await btn(p, 'Export the missing list').click(); await btn(p, /Copy as text/).click(); await toast(p, 'List copied');
+  await p.locator('.row', { hasText: 'Wrath of God' }).waitFor(); await btn(p, 'Owned', { exact: true }).click(); await p.locator('.row', { hasText: 'Damnation' }).locator('.row-main').click();
+  await p.locator('.card-page .row .row-main').click(); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed');
+  await tab(p, 'Collection'); await p.locator('.goal-card', { hasText: 'Double Masters' }).getByText(`2 / ${need}`).waitFor(); await shot(p, '39-home', true);
+});
+await step('bars in the statistics open the cards behind them', async () => {
+  await tab(p, 'Stats'); const bar = p.getByRole('list', { name: 'Cards by type' }).getByRole('button', { name: /^Creature/ }), n = Number((await bar.locator('.bar-value').innerText()).split(/\s/)[0]);
+  await bar.click(); await p.locator('.count', { hasText: `${n} cards` }).waitFor(); await p.getByRole('searchbox').fill(''); await btn(p, 'Binders').click();
 });
 await step('doubtful scans are checked before they are added', async () => {
   const idOf = async (q, name) => { await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill(q); await btn(p, name).click(); return new URLSearchParams(p.url().split('?')[1]).get('p'); };
@@ -216,7 +269,7 @@ await step('a saved backup can be checked', async () => {
   await p.goto(`http://localhost:${APP}/#/settings`);
   await p.getByLabel('Backup file to check').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: [], binders: [], decks: [] })) });
   await p.getByText('it holds 0 cards, 0 binders and 0 decks').waitFor();
-  const real = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); const l = q.result.filter((x) => !x.deleted).map((x) => x.data), of = (k) => l.filter((x) => x.kind === k); ok({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: of('entry'), binders: of('binder'), decks: of('deck') }); }; }; }));
+  const real = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); const l = q.result.filter((x) => !x.deleted).map((x) => x.data), of = (k) => l.filter((x) => x.kind === k); ok({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: of('entry'), binders: of('binder'), decks: of('deck'), goals: of('goal') }); }; }; }));
   const give = (b) => p.getByLabel('Backup file to check').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(b)) });
   await give(real); await p.getByText('Exact match.').waitFor();
   await give({ ...real, entries: real.entries.map((e) => (e.note ? { ...e, note: 'changed' } : e)) }); await p.getByText('the totals are the same').waitFor(); await p.getByText('1 Serra Angel: note').waitFor(); await shot(p, '23-settings', true);
@@ -302,14 +355,14 @@ await step('a friend opens the link without an account', async () => {
   await f.goto(link); await f.reload();
   await f.getByRole('heading', { name: 'Al’s collection' }).waitFor();
   await f.getByText('77 cards').first().waitFor();
-  assert.ok(!(await f.content()).includes('Grandpa'));
+  assert.ok(!(await f.content()).includes('Grandpa')); assert.ok(!/Page 7|Pocket/.test(await f.content()), 'where cards are kept is never shared');
   await shot(f, '19-shared-dark');
   await f.getByRole('searchbox').fill('t:elf'); await f.locator('.count', { hasText: '9 cards' }).waitFor();
-  await tab(f, 'Collection'); await f.getByRole('heading', { name: 'Start your archive' }).waitFor();
+  await tab(f, 'Collection'); await f.getByRole('heading', { name: 'Every card has a place.' }).waitFor();
   await f.context().close();
 });
 await step('a second phone gets the same collection, and edits travel both ways', async () => {
-  const q = await phone();
+  const q = await phone({ colorScheme: 'dark' });
   await q.goto(`http://localhost:${APP}/#/settings`);
   await q.getByLabel('Email').fill('me@example.com'); await q.getByLabel('Password').fill('wrong');
   await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click();
@@ -317,7 +370,8 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.getByLabel('Password').fill('correct horse');
   await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click();
   await q.getByText('Synced just now').waitFor();
-  await tab(q, 'Collection'); await q.getByText('77 cards').first().waitFor();
+  await tab(q, 'Collection'); await q.getByText('77 cards').first().waitFor(); await q.locator('.goal-card', { hasText: 'Double Masters' }).waitFor(); await q.locator('.cover', { hasText: 'Trade' }).first().waitFor(); await shot(q, '40-dark-home', true);
+  await q.locator('.goal-card').click(); await shot(q, '41-dark-goal'); await btn(q, 'Back').click(); await q.locator('.cover', { hasText: 'Trade' }).first().click(); await btn(q, /^Lightning Bolt/).first().click(); await btn(q, /Find or move it/).click(); await shot(q, '42-dark-locate'); await btn(q, 'Done').click(); await tab(q, 'Collection');
   await tab(q, 'Decks'); await q.getByText('Elf Party').click(); await btn(q, 'Deck options').click(); await btn(q, /Name, format/).click();
   await q.getByRole('textbox', { name: 'Name' }).fill('Elf Parade'); await btn(q, 'Save deck').click();
   await q.waitForTimeout(2500);
@@ -346,7 +400,7 @@ await step('an expired sign-in renews itself', async () => {
 await step('signing out clears the device but not the account', async () => {
   assert.ok(await p.evaluate(() => { localStorage.setItem(`mtg-archive-scan-tray:${JSON.parse(localStorage.getItem('mtg-archive-session')).userId}`, JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
   await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card you haven’t added yet').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
-  await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
+  await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Every card has a place.' }).waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
 });
 await step('a reset link changes only the password', async () => {
@@ -372,7 +426,15 @@ await step('opens and searches with no connection', async () => {
   await ctx.close();
 });
 await step('no page is wider than the phone', async () => {
-  for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), r); }
+  await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.cover').first().waitFor();
+  // With the largest text the app allows, and on the narrowest iPhone.
+  await p.setViewportSize({ width: 320, height: 568 }); await p.evaluate(() => { document.documentElement.style.fontSize = '28px'; });
+  for (const r of ['', 'goals', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(120); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)) <= 320, `${r} with large text`); await shot(p, `large-${r || 'home'}`); }
+  const fits = async (what) => { await p.waitForTimeout(150); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth, ...[...document.querySelectorAll('.sheet-body')].map((x) => x.scrollWidth))) <= 320, `${what} with large text`); await shot(p, `large-${what}`, true); };
+  await p.goto(`http://localhost:${APP}/#/`); await p.locator('.cover').first().waitFor(); await fits('shelf'); await p.locator('.cover').first().click(); await btn(p, 'Pages', { exact: true }).click(); await fits('pages');
+  await btn(p, 'Pocket 1, empty').click(); await p.locator('.sheet .row-main').first().click(); await fits('locate'); await btn(p, /Save this place|Cancel/).first().click();
+  await p.evaluate(() => { document.documentElement.style.fontSize = ''; }); await p.setViewportSize({ width: 390, height: 844 });
+  for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)) <= 390, r); }
 });
 assert.deepEqual(errors, []);
 console.log(`${safari ? 'WebKit' : 'Chrome'}: ${steps.length} steps passed, 0 failed, ${skipped.length} skipped${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
