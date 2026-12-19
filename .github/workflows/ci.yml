@@ -12,8 +12,9 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - run: npm view tesseract.js versions --json | tail -5; npm view tesseract.js dependencies dist-tags; npm view @tesseract.js-data/eng version; npm view react version; npm view @types/react version; npm view @types/react-dom version; npm view esbuild version; npm view typescript version; npm view playwright version; npm view @fontsource-variable/archivo version
-      - run: npm install --no-audit --no-fund
-      - run: ls -la node_modules/tesseract.js/dist node_modules/tesseract.js-core node_modules/@tesseract.js-data/eng node_modules/@tesseract.js-data/eng/*
-      - run: node scripts/build-cards.mjs --out out
-      - run: cat package-lock.json | gzip -9 | base64 -w 200
+      - run: |
+          H='-H User-Agent:MTG-Archive/1.0 -H Accept:*/*'
+          curl -s $H https://api.scryfall.com/bulk-data | head -c 4000; echo
+          curl -s $H https://api.scryfall.com/cards/named?exact=Sol+Ring | head -c 6000; echo
+          curl -sI $H https://cards.scryfall.io/normal/front/0/0/0000579f-7b35-4ed3-b44c-db2a538066fe.jpg -H Origin:https://example.com
+          curl -sI $H https://svgs.scryfall.io/sets/lea.svg -H Origin:https://example.com
