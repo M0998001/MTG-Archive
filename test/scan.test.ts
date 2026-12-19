@@ -21,9 +21,14 @@ test('the small print picks the printing', () => {
   assert.deepEqual([modern.prints.map((p) => p.set.code), modern.certain], [['2xm'], true]);
   const smudged = readPrinting(db, bolt, 'C 0I29\nZXM * EN');
   assert.equal(smudged.prints[0].set.code, '2xm');
+  const numberOnly = readPrinting(db, bolt, '129/332 C');
+  assert.equal(numberOnly.certain, false, 'a number alone could be from any set');
   const nothing = readPrinting(db, bolt, '');
   assert.deepEqual([nothing.prints.length, nothing.certain], [4, false]);
   assert.equal(readPrinting(db, db.byName('Damnation')!, '').certain, true, 'a card printed once needs no small print');
+});
+test('a short name surrounded by noise is still found', () => {
+  assert.equal(readName(db, 'ee SE TE - Forest =f a v5 ®')?.card.name, 'Forest');
 });
 test('light text on dark is flipped for reading', () => {
   const data = new Uint8ClampedArray(100).fill(20); data.fill(230, 0, 12);

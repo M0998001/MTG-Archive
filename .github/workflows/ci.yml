@@ -34,4 +34,12 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run cards
       - run: npm run build
-      - run: node test/real.mjs
+      - name: Read photos of 120 real cards
+        run: node test/real.mjs
+      - name: Scan a modern and an old card with the camera
+        run: |
+          node test/real.mjs --make-video /tmp/new.mjpeg --card 2xm/129
+          node test/real.mjs --video /tmp/new.mjpeg --expect "Lightning Bolt.*Double Masters #129"
+          node test/real.mjs --make-video /tmp/old.mjpeg --card 4ed/52
+          node test/real.mjs --video /tmp/old.mjpeg --expect "Serra Angel.*Fourth Edition"
+      - run: base64 -w 180 package-lock.json | sed 's/^/LOCK /'

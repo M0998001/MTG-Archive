@@ -27,7 +27,7 @@ function isServiceRole(key) {
   try { return JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).role === 'service_role'; } catch { return false; }
 }
 
-const html = (await readFile('public/index.html', 'utf8')).replace('%CSS%', css).replace('%JS%', js);
+const html = (await readFile('public/index.html', 'utf8')).replace(' %CLOUD%', config.supabaseUrl ? ` ${new URL(config.supabaseUrl).origin}` : '').replace('%CSS%', css).replace('%JS%', js);
 await writeFile(`${out}/index.html`, html);
 
 // The scanner's text reader is served from our own site, so it works offline and sends nothing elsewhere.

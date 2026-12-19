@@ -267,6 +267,9 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
       }
       s += 0.15 * (jobs.length - 1);
     }
+    // In 60-card formats, more of what the deck already does matters more than cards that reward it.
+    if (!rule.command) for (const t of card.tags) { const n = db.tags[t]; if (n.startsWith('makes:')) themes.set(n.slice(6), 1.3); }
+    if (!rule.command && /\b(Instant|Sorcery)\b/.test(card.type)) themes.set('spells', Math.max(1, themes.get('spells') ?? 0));
     const fits = [...themes].map(([t, w]) => ({ t, w, s: Math.min(2, (themeW.get(t) ?? 0) * Math.min(w, 1.6)) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s);
     const hitThemes = fits.filter((x) => x.w >= 0.5).map((x) => x.t);
     if (fits.length) s += fits[0].s + 0.35 * (fits[1]?.s ?? 0);
@@ -283,7 +286,7 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     s += (rule.command ? 5.5 : 3) * fame;
     if (!reasons.length && rank <= 600) reasons.push('Widely played in these colors');
     // Cards much pricier than the rest of the deck are harder to use, above all in fast 60-card formats.
-    if (!isLand && a.averageMv) s -= Math.max(0, card.mv - a.averageMv - (rule.command ? 2 : 1)) * (rule.command ? 0.3 : 0.6);
+    if (!isLand && a.averageMv) s -= Math.max(0, card.mv - a.averageMv - (rule.command ? 2 : 0.5)) * (rule.command ? 0.3 : 0.9);
     if (!opts.ownedOnly && owned) s += 0.15;
     if (!reasons.length && !opts.role && !opts.theme && !opts.ownedOnly) continue;
     if (!reasons.length) reasons.push(roles.length ? ROLES[roles[0]].name : 'Legal in your deck');
