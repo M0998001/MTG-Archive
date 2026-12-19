@@ -1,0 +1,77 @@
+// Downloads Scryfall's bulk card file and writes the compact card database to public/data.
+// Usage: node scripts/build-cards.mjs [--out dir] [--sample file.json]
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
+import { createGunzip, gzipSync } from 'node:zlib';
+import { parseArgs } from 'node:util';
+import { Compactor } from './compact.mjs';
+
+const { values: args } = parseArgs({
+  options: { out: { type: 'string', default: 'public/data' }, sample: { type: 'string' } },
+});
+const HEADERS = { 'User-Agent': 'MTG-Archive/1.0 (github.com/M0998001/MTG-Archive)', Accept: '*/*' };
+
+async function get(url, tries = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, { headers: HEADERS });
+      if (res.ok) return res;
+      if (i === tries || (res.status < 500 && res.status !== 429)) throw Object.assign(new Error(`${res.status} from ${url}`), { final: true });
+    } catch (e) {
+      if (e.final || i === tries) throw e;
+    }
+    await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+  }
+}
+
+/** Scryfall writes one card per line, which lets us read a 500 MB file without holding it all. */
+async function* cardsFrom(url) {
+  const res = await get(url);
+  let stream = Readable.fromWeb(res.body);
+  if (/\.gz($|\?)/.test(url)) stream = stream.pipe(createGunzip());
+  for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+    const text = line.trim().replace(/,$/, '');
+    if (text.length < 3) continue; // "[" and "]"
+    yield JSON.parse(text);
+  }
+}
+
+const compactor = new Compactor();
+let sets = [];
+let updated;
+if (args.sample) {
+  const sample = JSON.parse(await readFile(args.sample, 'utf8'));
+  sample.cards.forEach((c) => compactor.add(c));
+  sets = sample.sets ?? [];
+  updated = sample.updated ?? new Date().toISOString();
+} else {
+  const bulk = await (await get('https://api.scryfall.com/bulk-data')).json();
+  const item = bulk.data.find((d) => d.type === 'default_cards');
+  updated = item.updated_at;
+  console.log(`Downloading ${item.name} (${(item.size / 1e6).toFixed(0)} MB, ${updated})`);
+  for await (const card of cardsFrom(item.download_uri)) compactor.add(card);
+  await new Promise((r) => setTimeout(r, 150));
+  sets = (await (await get('https://api.scryfall.com/sets')).json()).data;
+}
+
+const { cards, prints, counts } = compactor.finish(sets);
+if (!args.sample && (counts.prints < 80000 || counts.cards < 28000)) {
+  // Never replace a good database with a truncated one.
+  throw new Error(`Only found ${counts.prints} printings of ${counts.cards} cards. Refusing to publish.`);
+}
+
+await mkdir(args.out, { recursive: true });
+const files = {};
+for (const [name, data] of Object.entries({ cards, prints })) {
+  const raw = Buffer.from(JSON.stringify(data));
+  const gz = gzipSync(raw, { level: 9 });
+  const hash = createHash('sha256').update(raw).digest('hex').slice(0, 10);
+  // ".bin" stops hosts from unpacking it on the way: the app does that itself.
+  const file = `${name}-${hash}.bin`;
+  await writeFile(`${args.out}/${file}`, gz);
+  files[name] = { file, bytes: gz.length, raw: raw.length };
+}
+await writeFile(`${args.out}/meta.json`, JSON.stringify({ schema: 1, updated, counts, files }));
+console.log(JSON.stringify({ counts, files }, null, 2));

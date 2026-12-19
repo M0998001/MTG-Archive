@@ -1,0 +1,19 @@
+name: Check
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm view tesseract.js versions --json | tail -5; npm view tesseract.js dependencies dist-tags; npm view @tesseract.js-data/eng version; npm view react version; npm view @types/react version; npm view @types/react-dom version; npm view esbuild version; npm view typescript version; npm view playwright version; npm view @fontsource-variable/archivo version
+      - run: npm install --no-audit --no-fund
+      - run: ls -la node_modules/tesseract.js/dist node_modules/tesseract.js-core node_modules/@tesseract.js-data/eng node_modules/@tesseract.js-data/eng/*
+      - run: node scripts/build-cards.mjs --out out
+      - run: cat package-lock.json | gzip -9 | base64 -w 200
