@@ -26,11 +26,11 @@ async function get(url, tries = 4) {
   }
 }
 
-/** Scryfall writes one card per line, which lets us read a 500 MB file without holding it all. */
-async function* cardsFrom(url) {
+/** Bulk files hold one record per line, so even the largest can be read without holding it all. */
+async function* rowsFrom(url) {
   const res = await get(url);
   let stream = Readable.fromWeb(res.body);
-  if (/\.gz($|\?)/.test(url)) stream = stream.pipe(createGunzip());
+  if (/\.gz($|\?)/.test(url) && res.headers.get('content-encoding') !== 'gzip') stream = stream.pipe(createGunzip());
   for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
     const text = line.trim().replace(/,$/, '');
     if (text.length < 3) continue; // "[" and "]"
@@ -50,8 +50,8 @@ if (args.sample) {
   const bulk = await (await get('https://api.scryfall.com/bulk-data')).json();
   const item = bulk.data.find((d) => d.type === 'default_cards');
   updated = item.updated_at;
-  console.log(`Downloading ${item.name} (${(item.size / 1e6).toFixed(0)} MB, ${updated})`);
-  for await (const card of cardsFrom(item.download_uri)) compactor.add(card);
+  console.log(`Downloading ${item.name} (${updated})`);
+  for await (const card of rowsFrom(item.jsonl_download_uri ?? item.download_uri)) compactor.add(card);
   await new Promise((r) => setTimeout(r, 150));
   sets = (await (await get('https://api.scryfall.com/sets')).json()).data;
 }

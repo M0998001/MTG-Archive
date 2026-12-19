@@ -12,9 +12,15 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
+      - run: node scripts/build-cards.mjs --out out
       - run: |
-          H='-H User-Agent:MTG-Archive/1.0 -H Accept:*/*'
-          curl -s $H https://api.scryfall.com/bulk-data | head -c 4000; echo
-          curl -s $H https://api.scryfall.com/cards/named?exact=Sol+Ring | head -c 6000; echo
-          curl -sI $H https://cards.scryfall.io/normal/front/0/0/0000579f-7b35-4ed3-b44c-db2a538066fe.jpg -H Origin:https://example.com
-          curl -sI $H https://svgs.scryfall.io/sets/lea.svg -H Origin:https://example.com
+          cat > t.mjs <<'X'
+          import {createInterface} from 'node:readline'; import {Readable} from 'node:stream'; import {createGunzip} from 'node:zlib';
+          const H={headers:{'User-Agent':'MTG-Archive/1.0',Accept:'*/*'}};
+          const b=await (await fetch('https://api.scryfall.com/bulk-data',H)).json();
+          const u=b.data.find(d=>d.type==='oracle_tags').jsonl_download_uri;
+          const r=await fetch(u,H); let n=0; const all=[];
+          for await(const l of createInterface({input:Readable.fromWeb(r.body).pipe(createGunzip())})){ if(n++<2) console.log(l.slice(0,900)); try{const t=JSON.parse(l); all.push([t.label??t.slug??t.name,(t.taggings??t.oracle_ids??[]).length])}catch{} }
+          console.log(n, all.filter(x=>x[1]>=150).sort((a,b)=>b[1]-a[1]).map(x=>x.join(':')).join(', '));
+          X
+          node t.mjs
