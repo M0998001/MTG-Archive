@@ -302,13 +302,15 @@ export function DeckStats({ deck }: { deck: Deck }) {
   const lands = library.filter((d) => mainType(d.card) === 'Land').reduce((n, d) => n + d.qty, 0);
   const types = [...TYPES, 'Other'].map((t) => ({ key: t, label: t, n: list.filter((d) => mainType(d.card) === t).reduce((n, d) => n + d.qty, 0) })).filter((x) => x.n);
   const cols = [...colorsOf(a.identity) as string[], ...(a.pips.C ? ['C'] : [])];
-  const [hand, setHand] = useState<Resolved[]>([]);
+  // Kept while the app is open, so looking at one of the cards and coming back shows the same hand.
+  const [drawn, setDrawn] = useKept<string[]>(`hand-${deck.id}`, []);
+  const hand = drawn.flatMap((k) => library.find((d) => lineKey(d) === k) ?? []);
   if (!list.length) return <Empty title="Nothing to measure yet">Add some cards and their numbers appear here.</Empty>;
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const drawHand = () => {
     const cards = library.flatMap((d) => Array<Resolved>(d.qty).fill(d));
     for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
-    setHand(cards.slice(0, 7));
+    setDrawn(cards.slice(0, 7).map(lineKey));
   };
   return (
     <>
