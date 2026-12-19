@@ -217,7 +217,7 @@ export function SetIcon({ set, rarity }: { set: SetInfo; rarity?: string }) {
 const frameClass = (c: Card) => { const l = colorsOf(c.colors); return /\bLand\b/.test(c.type) ? 'L' : l.length > 1 ? 'M' : l[0] ?? 'C'; };
 
 /** The card picture, with a readable stand-in while it loads or when there is no connection. */
-export function CardImage({ print, size = 'normal', face = 'front', eager }: { print: Printing; size?: 'small' | 'normal' | 'large'; face?: 'front' | 'back'; eager?: boolean }) {
+export function CardImage({ print, size = 'normal', face = 'front', eager, named }: { print: Printing; size?: 'small' | 'normal' | 'large'; face?: 'front' | 'back'; eager?: boolean; /** The card's name is written beside it, so a screen reader needn't say it twice. */ named?: boolean }) {
   const url = imageUrl(print, size, face);
   const [state, setState] = useState<'loading' | 'ok' | 'bad'>('loading');
   useEffect(() => setState('loading'), [url]);
@@ -226,7 +226,7 @@ export function CardImage({ print, size = 'normal', face = 'front', eager }: { p
   return (
     <span className={cx('card-img', `card-${size}`)}>
       {state !== 'ok' && (
-        <span className={`card-proxy f-${frameClass(c)}`} aria-hidden={state === 'loading'}>
+        <span className={`card-proxy f-${frameClass(c)}`} aria-hidden={named || state === 'loading'}>
           <span className="proxy-top"><b>{f.name}</b><Mana cost={f.mana} /></span>
           <span className="proxy-type">{f.type}</span>
           <span className="proxy-text">{f.text}</span>
@@ -234,7 +234,7 @@ export function CardImage({ print, size = 'normal', face = 'front', eager }: { p
         </span>
       )}
       {state !== 'bad' && !(print.flags & PRINT.noImage && size === 'small') && (
-        <img src={url} alt={f.name} loading={eager ? 'eager' : 'lazy'} decoding="async" className={state === 'ok' ? 'in' : ''} onLoad={() => setState('ok')} onError={() => setState('bad')} />
+        <img src={url} alt={named ? '' : f.name} loading={eager ? 'eager' : 'lazy'} decoding="async" className={state === 'ok' ? 'in' : ''} onLoad={() => setState('ok')} onError={() => setState('bad')} />
       )}
     </span>
   );

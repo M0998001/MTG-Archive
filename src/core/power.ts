@@ -34,24 +34,41 @@ const isChanger = (c: Card) => !!(c.flags & 2);
 
 const has = (db: CardDB, c: Card, t: string) => c.tags.some((x) => db.tags[x] === t);
 export interface Rule { text: string; /** The lowest bracket this allows. */ at: number; cards: Card[] }
-export interface Floor { bracket: number; rules: Rule[]; changers: Card[]; combos: Combo[] }
+/** Something the rules only limit if the deck means to do it, which no list of cards can show. */
+export interface Ask extends Rule { id: 'loops' | 'turns'; question: string; /** What the player said, if they have. */ meant?: boolean }
+export interface Floor {
+  /** The lowest bracket allowed by what can be counted, along with whatever the player has said they mean to do. */
+  bracket: number;
+  /** The same if everything still unanswered turns out to be meant. */
+  most: number;
+  rules: Rule[]; asks: Ask[]; changers: Card[]; combos: Combo[] }
 
 /** The lowest bracket the deck fits by the written rules. A table can always agree to something else. */
-export function bracketFloor(db: CardDB, list: Resolved[], complete: Combo[]): Floor {
-  const cards = list.map((d) => d.card), rules: Rule[] = [];
+export function bracketFloor(db: CardDB, list: Resolved[], complete: Combo[], meant: Deck['meant'] = {}): Floor {
+  const cards = list.map((d) => d.card), rules: Rule[] = [], asks: Ask[] = [];
   const add = (l: Card[], at: number, text: string) => { if (l.length && at > 1) rules.push({ text, at, cards: l }); };
   const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
   const changers = cards.filter(isChanger), fast = changers.filter((c) => changerKind(c) === FAST_MANA);
   add(changers, changers.length > 6 ? 5 : changers.length > 3 ? 4 : 3, n(changers.length, 'Game Changer'));
   add(fast, fast.length > 3 ? 5 : 4, `${n(fast.length, 'Game Changer')} for fast mana`);
   const pairs = complete.filter(twoCard);
-  add([...new Set(pairs.flatMap((c) => c.cards))], 4, n(pairs.length, 'two-card combo'));
+  if (pairs.length) asks.push({ id: 'loops', text: n(pairs.length, 'two-card combo'), at: 4, cards: [...new Set(pairs.flatMap((c) => c.cards))], question: 'Is a combo like this part of the plan?', meant: meant.loops });
   const turns = cards.filter((c) => has(db, c, 'power:extraturn'));
-  if (turns.length > 1) add(turns, 4, `${turns.length} cards that take extra turns`);
+  if (turns.length > 1) asks.push({ id: 'turns', text: `${turns.length} cards that take extra turns`, at: 4, cards: turns, question: 'Do you mean to take several extra turns in a row?', meant: meant.turns });
   // The tag also covers planeswalkers whose last ability touches lands, which nobody builds a deck around.
   add(cards.filter((c) => has(db, c, 'power:landdenial') && !/Planeswalker/.test(c.type) && /\blands?\b/i.test(c.text)), 5, 'Mass land denial');
   rules.sort((a, b) => b.at - a.at);
-  return { bracket: Math.max(1, ...rules.map((r) => r.at)), rules, changers, combos: pairs };
+  const bracket = Math.max(1, ...rules.map((r) => r.at), ...asks.filter((a) => a.meant).map((a) => a.at));
+  return { bracket, most: Math.max(bracket, ...asks.filter((a) => a.meant !== false).map((a) => a.at)), rules, asks, changers, combos: pairs };
+}
+
+/** Lists the check relies on that came through empty, so it can say what it isn't seeing. */
+const SIGNALS: Record<string, string> = { 'power:extraturn': 'extra turns', 'power:landdenial': 'mass land denial', 'power:overrun': 'finishers that pump a whole team', 'power:altwin': 'other ways to win' };
+const blindTo = new WeakMap<CardDB, string[]>();
+export function blindSpots(db: CardDB): string[] {
+  let l = blindTo.get(db);
+  if (!l) { const seen = new Set(db.cards.flatMap((c) => c.tags.map((t) => db.tags[t]))); blindTo.set(db, (l = Object.entries(SIGNALS).filter(([t]) => !seen.has(t)).map(([, name]) => name))); }
+  return l;
 }
 
 // Practice games ----------------------------------------------------------------------------------------------
@@ -68,6 +85,12 @@ interface Fact {
   /** What it adds each turn it stays: attackers, damage to everyone, and size. */
   more: number; drip: number; swell: number; overrun: boolean; turn: boolean; combat: boolean;
   spell: boolean; react: boolean;
+  /** Does something that isn't understood. It helps a deck that can attack, but can't win by itself. */
+  vague: number;
+  /** Can deal damage: it attacks, makes things that do, or drains. */
+  hurts: boolean;
+  /** Has an ability that spare mana can go into. */
+  sink: boolean;
 }
 const facts = new WeakMap<Card, Fact>();
 function factOf(db: CardDB, c: Card): Fact {
@@ -97,9 +120,10 @@ function factOf(db: CardDB, c: Card): Fact {
     burst: !land && ((ramp && once) || (!permanent && add)) ? Math.max(1, amount) : why('tokens-treasure') ? 1 : 0, sick: creature, lands: finds ? (/(up to )?two/.test(finds[0]) ? 2 : 1) : 0,
     draw: draws && !engine ? Math.min(7, num(draws[1])) : 0, engine,
     tutor: why('tutor') ? (why('tutor-any') ? () => true : why('tutor-creature') ? (x) => /Creature/.test(x.type) : why('tutor-spell') ? (x) => /Instant|Sorcery/.test(x.type) : why('tutor-artifact') ? (x) => /Artifact|Enchantment/.test(x.type) : (x) => x.mv <= 3) : undefined,
-    power: creature ? Math.max(0, statValue(c.power) ?? 0) || (/\*|x/i.test(c.power ?? '') ? 3 : 0) : boost ? Math.min(6, +boost[2]) : /Planeswalker/.test(front) ? 1 : 0, haste: c.keywords.includes('Haste'),
+    power: creature ? Math.max(0, statValue(c.power) ?? 0) || (/\*|x/i.test(c.power ?? '') ? 3 : 0) : boost ? Math.min(6, +boost[2]) : 0, vague: /Planeswalker/.test(front) ? 1 : 0, hurts: false,
+    sink: permanent && !land && [...t.matchAll(/((?:\{[^}]+\})+)[^:.\n]*:([^.\n]*)/g)].some((m) => /\{(\d|x|[wubrg])/.test(m[1]) && !/^\s*add\b/.test(m[2])), haste: c.keywords.includes('Haste'),
     bodies: makesTokens ? Math.min(6, num(makesTokens[1])) * Math.max(1, Math.min(6, +makesTokens[2])) : 0, each: each ? num(each[1] ?? each[2]) * 3 : 0, grows: anthem ? Math.min(4, num(anthem[1])) : 0, more: 0, drip: 0, swell: counters ? 1.5 : 0,
-    overrun: has(db, c, 'power:overrun'), turn: has(db, c, 'power:extraturn'), combat: has(db, c, 'power:extracombat'), spell: !permanent,
+    overrun: has(db, c, 'power:overrun'), turn: has(db, c, 'power:extraturn'), combat: /\badditional combat phase/.test(t), spell: !permanent,
     react: !permanent && (why('removal') || why('counter') || why('wipe') || why('protection')) && !draws,
   };
   if (often) {
@@ -108,14 +132,17 @@ function factOf(db: CardDB, c: Card): Fact {
     if (each) f.drip = num(each[1] ?? each[2]) * 4;
   }
   // Nobody can read every card's text with rules like these, so anything not understood counts as an ordinary play for its cost.
-  if (!land && !f.power && !f.bodies && !f.each && !f.draw && !f.engine && !f.mana && !f.burst && !f.lands && !f.tutor && !f.grows && !f.overrun && !f.react) f.power = Math.min(5, f.mv * 0.6);
+  if (!land && !f.power && !f.bodies && !f.each && !f.draw && !f.engine && !f.mana && !f.burst && !f.lands && !f.tutor && !f.grows && !f.overrun && !f.react && !f.combat && !f.turn) f.vague = Math.max(f.vague, Math.min(5, f.mv * 0.6));
+  f.hurts = (creature && (f.power > 0 || f.swell > 0)) || f.bodies > 0 || f.each > 0 || f.drip > 0;
   facts.set(c, f);
   return f;
 }
 
 export interface Plays {
-  /** The turn the deck wins on when nobody stops it: the middle game, and the range half of all games fall in. */
+  /** The turn the deck wins on when nobody stops it: the middle game, and the range half of all games fall in. A game with no win counts as the last turn. */
   turn: number; early: number; late: number;
+  /** How many of the games it won by the last turn. */
+  finished: number;
   /** How many of the games a combo ended. */
   comboShare: number;
   /** Mana to spend on turns 1 to 8, on average. */
@@ -136,7 +163,7 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
   const combos = complete.filter((c) => !c.needs.length).slice(0, 60).map((c) => ({ cards: c.cards.map((x) => factOf(db, x)), wins: wins(c), mana: Math.min(c.mana, 12) }));
   const inCombo = new Set(combos.flatMap((c) => c.cards));
   const turns: number[] = [], mana = new Array(8).fill(0), leadTurns: number[] = [];
-  let byCombo = 0, kept = 0, stuck = 0;
+  let byCombo = 0, kept = 0, stuck = 0, finished = 0;
   let seed = 17; for (const f of deck) seed = (seed * 31 + f.card.index) | 0;
   const rnd = dice(seed);
   for (let g = 0; g < games; g++) {
@@ -149,7 +176,7 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
       if (lands >= 2 && lands <= 5 || (lands === 1 && cheap >= 2)) { if (!tries) kept++; break; }
     }
     const zone = [...lead], board = new Set<Fact>();
-    let lands = 0, rocks = 0, sick = 0, burst = 0, colors = 0, engines = 0, damage = 0, power = 0, fresh = 0, bodies = 0, grows = 0, more = 0, drip = 0, swell = 0, won = LAST_TURN, combo = false, nextTurnWin = false;
+    let lands = 0, rocks = 0, sick = 0, burst = 0, colors = 0, engines = 0, damage = 0, power = 0, fresh = 0, bodies = 0, grows = 0, more = 0, drip = 0, swell = 0, idle = 0, sinks = 0, able = false, won = 0, combo = false, nextTurnWin = false;
     const draw = (k: number) => { for (let i = 0; i < k && lib.length; i++) hand.push(lib.shift()!); };
     const missing = () => { let best: Fact[] | undefined; for (const c of combos) { const m = c.cards.filter((f) => !board.has(f) && !hand.includes(f) && !zone.includes(f)); if (m.length && (!best || m.length < best.length)) best = m; } return best; };
     for (let t = 1; t <= LAST_TURN; t++) {
@@ -176,14 +203,14 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
           for (const f of c.cards) { if (board.has(f)) continue; if (!hand.includes(f) && !zone.includes(f) || f.need & ~colors) { ok = false; break; } cost += f.mv; }
           if (ok && cost <= have) { if (c.wins) { won = t; combo = true; } else nextTurnWin = true; break; }
         }
-        if (won < LAST_TURN) break;
+        if (won) break;
         let pick: Fact | undefined, best = 0;
         for (const f of [...hand, ...zone]) {
           if (f.land || !castable(f) || f.react || (f.spell && inCombo.has(f) && !f.tutor && !f.draw)) continue;
           const growth = f.mana || f.lands;
-          let v = growth && t <= 6 ? 60 - f.mv * 4 + f.mana * 5 : f.engine ? 50 - f.mv : zone.includes(f) ? 48 : f.tutor ? (combos.length ? 46 : 20) : f.draw ? 30 + f.draw * 2 - f.mv : 10 + (f.power + f.bodies) * 1.5 + f.each + f.grows * 3;
+          let v = growth && t <= 6 ? 60 - f.mv * 4 + f.mana * 5 : f.engine ? 50 - f.mv : zone.includes(f) ? 48 : f.tutor ? (combos.length ? 46 : 20) : f.draw ? 30 + f.draw * 2 - f.mv : 10 + (f.power + f.vague + f.bodies) * 1.5 + f.each + f.grows * 3;
           if (f.burst && f.mv === 0) v = 70;
-          if (f.overrun) v = board.size >= 4 ? 65 : 1;
+          if (f.overrun || f.combat) v = board.size >= 4 && able ? 65 : 1;
           if (v > best) { best = v; pick = f; }
         }
         if (!pick) break;
@@ -197,6 +224,7 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
         if (f.engine) engines++;
         draw(f.draw);
         if (f.tutor) { const want = missing()?.find((x) => f.tutor!(x.card)) ?? lib.filter((x) => !x.land && f.tutor!(x.card)).sort((a, b) => +b.engine - +a.engine || b.power - a.power)[0]; const at = want ? lib.indexOf(want) : -1; if (at >= 0) hand.push(...lib.splice(at, 1)); }
+        able ||= f.hurts; idle += f.vague; if (f.sink) sinks++;
         if (f.haste) rush += f.power; else fresh += f.power;
         fresh += f.bodies; more += f.more; drip += f.drip; swell += f.swell;
         grows += f.grows; damage += f.each;
@@ -204,21 +232,23 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
         if (f.turn) extra++;
         if (f.combat) extra += 0.8;
       }
-      if (won < LAST_TURN) break;
-      // Mana with nothing to spend it on still finds some use.
-      power += rush + Math.min(2, have * 0.15);
+      if (won) break;
+      // Spare mana only does something if there's an ability to put it into.
+      power += rush + (sinks ? Math.min(2, have * 0.15) : 0);
       const attackers = Math.min(20, board.size * 0.5 + bodies);
-      damage += extra * (power + bodies + attackers * (grows + attackBonus));
+      // Nothing is dealt until something that can deal it is out.
+      if (able) damage += extra * (power + idle + bodies + attackers * (grows + attackBonus));
       if (damage >= 120) { won = t; break; }
     }
     if (combo) byCombo++;
-    turns.push(won);
+    if (won) finished++;
+    turns.push(won || LAST_TURN);
   }
   turns.sort((a, b) => a - b); leadTurns.sort((a, b) => a - b);
   // Whole turns are coarse, so the middle is averaged over the games around it.
   const mid = turns.slice(Math.floor(games * 0.35), Math.ceil(games * 0.65));
   return {
-    turn: mid.reduce((a, b) => a + b, 0) / mid.length, early: turns[Math.floor(games * 0.25)], late: turns[Math.floor(games * 0.75)], comboShare: byCombo / games,
+    turn: mid.reduce((a, b) => a + b, 0) / mid.length, early: turns[Math.floor(games * 0.25)], late: turns[Math.floor(games * 0.75)], comboShare: byCombo / games, finished: finished / games,
     mana: mana.map((m) => m / games), keeps: kept / games, stuck: stuck / games, lead: leadTurns[Math.floor(leadTurns.length / 2)] ?? 0,
   };
 }
@@ -229,6 +259,10 @@ export interface Power {
   score: number; plays: Plays; parts: Part[]; floor: Floor;
   /** The bracket it plays like, whatever the rules allow. */
   like: number;
+  /** Cards that win in a way the practice games can't play out. */
+  otherWins: Card[];
+  /** Whether the list of known combos was there to check. Without it, finding none means nothing. */
+  checked: boolean;
   combos: Combo[]; almost: { combo: Combo; missing: Card }[]; answers: number;
 }
 /** Measured over Wizards' 206 preconstructed Commander decks, so there's something familiar to compare with. */
@@ -246,11 +280,11 @@ const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 const answerWeight = (f: Fact) => (f.mv <= 1 ? 1.4 : f.mv === 2 ? 1.15 : f.mv === 3 ? 0.9 : 0.6);
 const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toString();
 
-export function powerOf(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, spellbook?: ComboDB): Power {
+export function powerOf(db: CardDB, deck: Pick<Deck, 'cards' | 'format' | 'meant'>, spellbook?: ComboDB): Power {
   const list = resolve(db, deck).filter((d) => d.board === 'main' || d.board === 'command');
   const lead = new Set(list.filter((d) => d.board === 'command').map((d) => d.card.oid));
   const { complete, almost } = spellbook?.find(new Set(list.map((d) => d.card.oid)), lead) ?? { complete: [], almost: [] };
-  const floor = bracketFloor(db, list, complete), plays = practice(db, list, complete);
+  const floor = bracketFloor(db, list, complete, deck.meant), plays = practice(db, list, complete);
   const is = (id: string) => list.filter((d) => purpose(id)!.why(db, d.card) !== undefined);
   const answer = list.filter((d) => !/\bLand\b/.test(frontType(d.card)) && (purpose('interaction')!.why(db, d.card) ?? purpose('protection')!.why(db, d.card)) !== undefined);
   const answers = answer.reduce((n, d) => n + d.qty * answerWeight(factOf(db, d.card)), 0);
@@ -262,12 +296,14 @@ export function powerOf(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, spellb
   const strong = Math.min(1.2, floor.changers.length * 0.06);
   const score = clamp(Math.round((speed + held + steady + strong) * 2) / 2, 1, 10);
   const like = score <= 3 ? 1 : score <= 5.5 ? 2 : score <= 7 ? 3 : score <= 8.5 ? 4 : 5;
+  const otherWins = list.map((d) => d.card).filter((c) => has(db, c, 'power:altwin') && !complete.some((x) => wins(x) && x.cards.includes(c)));
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const parts: Part[] = [
-    { id: 'speed', name: 'Speed', level: speed, text: `Left alone, it wins around turn ${Math.round(plays.turn)}. ${plays.early === plays.late ? '' : `Half of the practice games ended between turns ${plays.early} and ${plays.late}. `}${plays.comboShare >= 0.1 ? `A combo finished ${pct(plays.comboShare)} of them. ` : ''}It has about ${oneDecimal(plays.mana[3])} mana on turn 4.`, cards: cheapFirst(is('ramp')) },
+    { id: 'speed', name: 'Speed', level: speed, text: `${plays.finished >= 0.5 ? `Left alone, it wins around turn ${Math.round(plays.turn)}. ${plays.early === plays.late || plays.finished < 0.75 ? '' : `Half of the practice games ended between turns ${plays.early} and ${plays.late}. `}${plays.finished < 0.995 ? `${pct(plays.finished)} of them ended by turn ${LAST_TURN}. ` : ''}`
+      : `No win by turn ${LAST_TURN} in ${plays.finished ? `${pct(1 - plays.finished)} of the` : 'any of the'} practice games. ${otherWins.length ? '' : 'They found little or nothing here that deals damage. '}`}${plays.comboShare >= 0.1 ? `A combo finished ${pct(plays.comboShare)} of them. ` : ''}It has about ${oneDecimal(plays.mana[3])} mana on turn 4.`, cards: cheapFirst(is('ramp')) },
     { id: 'answers', name: 'Answers', level: clamp(answers / 2.4, 0, 10), text: `${answer.reduce((n, d) => n + d.qty, 0)} cards that stop other players or protect its own plan, counting cheap ones for more.`, cards: cheapFirst(answer) },
     { id: 'steady', name: 'Consistency', level: clamp(5 + steady * 8, 0, 10), text: `It keeps its first hand ${pct(plays.keeps)} of the time, and is stuck on two mana on turn 4 in ${pct(plays.stuck)} of games. ${found} cards draw or find others.`, cards: cheapFirst(finders) },
     { id: 'cards', name: 'Strongest cards', level: clamp(floor.changers.length * 1.1, 0, 10), text: floor.changers.length ? `${floor.changers.length} of Wizards’ Game Changers.` : 'None of Wizards’ Game Changers.', cards: floor.changers },
   ];
-  return { score, plays, parts, floor, like, combos: complete, almost, answers };
+  return { score, plays, parts, floor, like, otherWins, checked: !!spellbook, combos: complete, almost, answers };
 }

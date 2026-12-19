@@ -45,7 +45,7 @@ export function SearchField({ value, onChange, placeholder, env, onPick, onSubmi
             const n = own(s), face = s.back ? s.card.faces?.[1] : undefined, name = face?.name ?? s.card.name;
             return (
               <button type="button" key={`${s.card.oid}${s.print.id}`} className="suggest-row" onClick={() => { done(); onPick(s); }}>
-                <CardImage print={s.print} size="small" face={s.back ? 'back' : 'front'} />
+                <CardImage print={s.print} size="small" face={s.back ? 'back' : 'front'} named />
                 <span className="suggest-text"><b>{name}</b><small>{s.guess ? 'Did you mean this? ' : ''}{s.print !== env.db.defaultPrinting(s.card) ? `${s.print.set.name} #${s.print.number}` : face ? `Other side of ${s.card.faces![0].name}` : s.card.type.split(' // ')[0]}</small></span>
                 <span className="suggest-end"><Mana cost={face ? face.mana : s.card.mana} />{n > 0 && <small>Own {n}</small>}</span>
               </button>

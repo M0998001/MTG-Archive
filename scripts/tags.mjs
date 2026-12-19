@@ -45,9 +45,9 @@ export const THEME_TAGS = {
   grouphug: { makes: ['group-hug'], pays: [] },
 };
 
-// Things the power check looks for.
+// Things the power check looks for. Extra combats are read from the cards' own text instead, because no source tag covers them.
 export const POWER_TAGS = {
-  extraturn: ['extra-turn'], landdenial: ['mass-land-denial'], overrun: ['overrun'], altwin: ['alternate-win-condition'], extracombat: ['extra-combat'],
+  extraturn: ['extra-turn'], landdenial: ['mass-land-denial'], overrun: ['overrun'], altwin: ['alternate-win-condition'],
 };
 
 /** @returns names of the app's tags and, for each oracle id, the tags it has. */

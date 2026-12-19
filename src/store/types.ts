@@ -99,6 +99,8 @@ export interface Deck {
   format: string;
   cards: DeckCard[];
   notes?: string;
+  /** What the player has said about the deck, for rules that depend on it: whether its loops, and its extra turns, are the plan. */
+  meant?: { loops?: boolean; turns?: boolean };
   added: number;
   edited: number;
   clash?: Clash[];

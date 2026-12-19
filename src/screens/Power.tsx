@@ -3,12 +3,12 @@ import type { Card } from '../core/cards.ts';
 import { ComboDB, type Combo, type RawCombos } from '../core/combos.ts';
 import { loadExtra } from '../core/extras.ts';
 import { formatName, ruleFor } from '../core/formats.ts';
-import { bracket, BRACKETS, changerKind, powerOf, RULES_FROM, TYPICAL } from '../core/power.ts';
+import { blindSpots, bracket, BRACKETS, changerKind, powerOf, RULES_FROM, TYPICAL, type Ask } from '../core/power.ts';
 import type { Deck } from '../store/types.ts';
 import { useApp } from '../ui/app-context.ts';
 import { CardRow } from '../ui/cards-ui.tsx';
-import { Button, Empty, plural } from '../ui/parts.tsx';
-import { useData } from '../store/store.ts';
+import { Button, Chip, Empty, plural } from '../ui/parts.tsx';
+import { editDeck, useData } from '../store/store.ts';
 import { go } from '../ui/router.ts';
 
 let book: { file: string; db: ComboDB } | undefined;
@@ -46,6 +46,8 @@ export function PowerTab({ deck }: { deck: Deck }) {
   if (!led || size < 60) return <Empty title={led ? 'A few more cards first' : 'Choose a commander first'}>{led ? `The deck has ${size} of ${full} cards. The power check starts at 60, when there’s enough to play with.` : 'The power check plays practice games with your deck, so it needs to know who leads it.'}</Empty>;
   if (!p) return <p className="hint" role="status">Looking up known combos</p>;
   const official = deck.format === 'commander', { floor } = p;
+  const open = floor.asks.filter((a) => a.meant === undefined), blind = blindSpots(db);
+  const answer = (a: Ask, yes: boolean) => editDeck(deck.id, (d) => ({ ...d, meant: { ...d.meant, [a.id]: a.meant === yes ? undefined : yes } }));
   const mine = p.almost.filter((a) => owned.has(a.missing.oid) && db.legality(a.missing, deck.format) === 'legal').slice(0, 5);
   return (
     <>
@@ -56,15 +58,24 @@ export function PowerTab({ deck }: { deck: Deck }) {
           <p>{official && <>{bracket(p.like).name}. {bracket(p.like).about} </>}Most preconstructed decks land between {TYPICAL.low} and {TYPICAL.high}.</p>
         </div>
       </section>
-      <p className="hint">This is an estimate from 300 practice games with nobody getting in the way, so use it to start a conversation. It can’t see clever plays, politics or how well you pilot.{size !== full && ` The deck has ${size} of ${full} cards, so this will change.`}</p>
-      {failed && !combos && <div className="notice"><p>The list of known combos couldn’t be downloaded, so combos aren’t counted yet.</p><Button onClick={retry}>Try again</Button></div>}
+      <p className="hint">This is an estimate from 300 practice games with nobody getting in the way, so use it to start a conversation. It can’t see clever plays, politics or how well you pilot, and a card it doesn’t understand counts as an ordinary one.{size !== full && ` The deck has ${size} of ${full} cards, so this will change.`}</p>
+      {failed && !combos && <div className="notice"><p>The list of known combos couldn’t be downloaded, so this score leaves combos out.</p><Button onClick={retry}>Try again</Button></div>}
+
+      {blind.length > 0 && <p className="hint">The card data came without its lists of {blind.join(', ')}, so those aren’t counted.</p>}
+      {p.otherWins.length > 0 && <div><p className="hint">The practice games only win by damage or a known combo. They can’t play out these, so the deck may be stronger than its score:</p><CardLinks cards={p.otherWins} /></div>}
 
       {official && (
         <section>
-          <h2>By the rules: {floor.bracket === 1 ? 'fits any bracket' : floor.bracket === 5 ? 'Bracket 5' : `Bracket ${floor.bracket} or higher`}</h2>
+          <h2>{floor.bracket === 1 ? 'Nothing listed rules out any bracket' : floor.bracket === 5 ? 'Its cards put it in Bracket 5' : `Its cards put it in Bracket ${floor.bracket} or higher`}</h2>
+          {!p.checked && <p className="check-me"><b>Combo check unavailable.</b> A two-card combo could put it in Bracket 4, and this can’t tell.</p>}
+          {open.length > 0 && floor.most > floor.bracket && <p>It depends on what you mean to do. It could be Bracket {floor.most}.</p>}
+          {floor.asks.length > 0 && <ul className="rule-list asks">{floor.asks.map((a) => (
+            <li key={a.id}><b>{a.text}</b><CardLinks cards={a.cards} /><span>{a.question}</span>
+              <div className="chips" role="group" aria-label={a.question}><Chip on={a.meant === true} onClick={() => answer(a, true)}>Yes, Bracket {a.at} or higher</Chip><Chip on={a.meant === false} onClick={() => answer(a, false)}>No, it’s incidental</Chip></div></li>
+          ))}</ul>}
           {floor.rules.length ? <ul className="rule-list">{floor.rules.map((r) => (
             <li key={r.text}><b>{r.text}</b><span>Allowed from Bracket {r.at}, {bracket(r.at).name}</span><CardLinks cards={r.cards} /></li>
-          ))}</ul> : <p className="hint">No Game Changers, two-card combos, extra-turn chains or mass land denial.</p>}
+          ))}</ul> : <p className="hint">No Game Changers{floor.asks.length ? '' : `,${p.checked ? ' known two-card combos,' : ''} extra-turn chains`} or mass land denial found.</p>}
           {floor.bracket > p.like && <p className="hint">The rules put it higher than it plays. If those cards are only here for fun, say so before the game. The brackets are about what you mean to do.</p>}
           {p.like > Math.max(2, floor.bracket) && <p className="hint">It plays faster than its cards suggest, so a Bracket {floor.bracket === 1 ? '1 or 2' : floor.bracket} table may find it strong.</p>}
           <details><summary>What the brackets mean</summary>
@@ -90,7 +101,7 @@ export function PowerTab({ deck }: { deck: Deck }) {
       {combos && (
         <section>
           <h2>Combos in the deck</h2>
-          {p.combos.length ? p.combos.slice(0, 12).map((c) => <ComboItem key={c.id} combo={c} />) : <p className="hint">None that are known.</p>}
+          {p.combos.length ? p.combos.slice(0, 12).map((c) => <ComboItem key={c.id} combo={c} />) : <p className="hint">None that this list knows.</p>}
           {p.combos.length > 12 && <p className="hint">And {p.combos.length - 12} more.</p>}
         </section>
       )}
@@ -98,7 +109,7 @@ export function PowerTab({ deck }: { deck: Deck }) {
         <section>
           <h2>One card away, and you own it</h2>
           {mine.map((a) => <div key={a.combo.id}><CardRow card={a.missing} print={db.defaultPrinting(a.missing)} onClick={() => go(`card/${a.missing.oid}`)} sub={<span>With {a.combo.cards.filter((c) => c !== a.missing).map(front).join(' and ')}: {a.combo.makes.slice(0, 2).join(', ').toLowerCase()}</span>} /></div>)}
-          <p className="hint">Adding a two-card combo moves a deck to Bracket 4 or higher.</p>
+          <p className="hint">Adding a two-card combo moves a deck to Bracket 4 or higher if it’s part of the plan.</p>
         </section>
       )}
       {combos && <p className="hint">Combos come from <a href="https://commanderspellbook.com" target="_blank" rel="noreferrer">Commander Spellbook</a>, {combos.count.toLocaleString()} of the best known.</p>}

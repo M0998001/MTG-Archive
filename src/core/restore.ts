@@ -68,7 +68,7 @@ export function readBackup(raw: string): ReadBackup | null {
   const decks = b.decks.filter((x) => (text(x?.name) && Array.isArray(x.cards) ? fresh(x, `Deck “${x.name}”`) : (skipped.push('A damaged deck'), false))).map((x): Deck => {
     const cards = x.cards.filter((c) => { const ok = id(c?.oid) && count(c.qty) && BOARDS.includes(c.board) && (c.print === undefined || id(c.print)); if (!ok) skipped.push(`${c?.name ?? 'A card'} in “${x.name}”`); return ok; })
       .map((c): DeckCard => ({ ...(text(c.id) ? { id: c.id } : {}), oid: c.oid, ...(c.print ? { print: c.print } : {}), qty: c.qty, board: c.board, ...(text(c.name) ? { name: c.name } : {}), ...counted(c) }));
-    return { id: x.id, kind: 'deck', name: x.name, format: text(x.format) ? x.format : 'casual', cards, added: time(x.added), edited: time(x.edited), ...(text(x.notes) ? { notes: x.notes } : {}), ...asked('deck', x, `deck “${x.name}”`) };
+    return { id: x.id, kind: 'deck', name: x.name, format: text(x.format) ? x.format : 'casual', cards, added: time(x.added), edited: time(x.edited), ...(text(x.notes) ? { notes: x.notes } : {}), ...(x.meant && typeof x.meant === 'object' ? { meant: { ...(typeof x.meant.loops === 'boolean' ? { loops: x.meant.loops } : {}), ...(typeof x.meant.turns === 'boolean' ? { turns: x.meant.turns } : {}) } } : {}), ...asked('deck', x, `deck “${x.name}”`) };
   });
   if (b.goals !== undefined && !Array.isArray(b.goals)) fail('This backup file is damaged.');
   const goals = b.goals?.filter((x) => (text(x?.name) && (text(x.set) || Array.isArray(x.list)) ? fresh(x, `Goal “${x.name}”`) : (skipped.push('A damaged goal'), false))).map((x): Goal => ({
@@ -285,7 +285,7 @@ export function compareBackup(now: Data, file: Data): Compared {
     for (const n of unclear) out.unclear.push(`${what} “${n}”: ${f.filter((x) => nameKey(x) === nameKey({ name: n })).length} in the file, ${h.filter((x) => nameKey(x) === nameKey({ name: n })).length} here`);
   };
   pair(file.binders, now.binders, 'Binder', (x, y) => [...(x.color !== y.color ? ['color'] : []), ...(x.cover !== y.cover ? ['cover'] : []), ...((x.label ?? '') !== (y.label ?? '') ? ['label'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : []), ...(!x.box !== !y.box || (x.pockets ?? 9) !== (y.pockets ?? 9) ? ['page layout'] : [])]);
-  pair(file.decks, now.decks, 'Deck', (x, y) => [...(x.format !== y.format ? ['format'] : []), ...(sameCards(x.cards, y.cards) ? [] : ['cards']), ...((x.notes ?? '') !== (y.notes ?? '') ? ['notes'] : [])]);
+  pair(file.decks, now.decks, 'Deck', (x, y) => [...(x.format !== y.format ? ['format'] : []), ...(sameCards(x.cards, y.cards) ? [] : ['cards']), ...((x.notes ?? '') !== (y.notes ?? '') ? ['notes'] : []), ...(same(x.meant ?? {}, y.meant ?? {}) ? [] : ['answers about its power'])]);
   pair(file.goals ?? [], now.goals ?? [], 'Goal', (x, y) => [...(x.set !== y.set || !same(x.list, y.list) ? ['cards'] : []), ...(x.count !== y.count || x.variants !== y.variants || x.finish !== y.finish ? ['what counts'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : [])]);
   pair(file.searches ?? [], now.searches ?? [], 'Saved search', (x, y) => [...(same(pointTo(x.rule, ids), y.rule) ? [] : ['what it looks for']), ...(!x.pinned !== !y.pinned || !x.shelf !== !y.shelf ? ['pin'] : []), ...(x.cover !== y.cover ? ['cover'] : [])]);
   out.exact = !out.onlyInFile.length && !out.onlyHere.length && !out.different.length;

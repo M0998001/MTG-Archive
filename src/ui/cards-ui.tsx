@@ -25,7 +25,7 @@ export function CardRow({ card, print, onClick, sub, end, selected }: { card: Ca
   return (
     <div className={cx('row', selected && 'row-on')}>
       <button type="button" className="row-main" onClick={onClick} aria-pressed={selected}>
-        <CardImage print={print} size="small" />
+        <CardImage print={print} size="small" named />
         <span className="row-text">
           <span className="row-name"><b>{card.name}</b><Mana cost={card.mana} /></span>
           <span className="row-sub">{sub ?? <PrintLine print={print} />}</span>
@@ -85,7 +85,7 @@ export function PrintPicker({ card, value, onPick }: { card: Card; value?: numbe
       <div className="print-scroll">
         {list.slice(0, 150).map((p) => (
           <button type="button" key={p.index} className={cx('print-opt', p.index === value && 'on')} aria-pressed={p.index === value} onClick={() => onPick(p)}>
-            <CardImage print={p} size="small" />
+            <CardImage print={p} size="small" named />
             <span>{p.set.code.toUpperCase()} #{p.number}</span>
             <small>{p.released.slice(0, 4)}{ownedPrints.get(p.id) ? `, own ${ownedPrints.get(p.id)}` : ''}</small>
           </button>

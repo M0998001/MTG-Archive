@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { Combos, variants } from '../scripts/combos.mjs';
 import { pack, unpack } from '../scripts/prices.mjs';
 import { ComboDB, twoCard, wins } from '../src/core/combos.ts';
-import { bracketFloor, LISTED, paceScore, powerOf, practice } from '../src/core/power.ts';
-import { ageText, money, Prices, valueOf } from '../src/core/prices.ts';
+import { blindSpots, bracketFloor, LISTED, paceScore, powerOf, practice } from '../src/core/power.ts';
+import { ageText, deckPrice, money, Prices, usualFinish, valueOf } from '../src/core/prices.ts';
 import { resolve } from '../src/core/formats.ts';
 import { printOf } from '../src/core/resolve.ts';
 import { addScan, sendScans, splitScan, type Scanned } from '../src/scan/tray.ts';
@@ -38,13 +38,32 @@ test('the bracket floor follows the rules of December 2026', () => {
   const at = (...l: string[]) => bracketFloor(db, resolve(db, deckOf(...l.map((n) => line(n)))), book.find(new Set(l.map((n) => card(n).oid))).complete);
   assert.deepEqual([at('Cultivate').bracket, at('Cultivate').rules.length], [1, 0]);
   assert.equal(at('Demonic Tutor').bracket, 3, 'one Game Changer');
-  assert.equal(at('Kitchen Finks', 'Elvish Archdruid').bracket, 4, 'a two-card combo');
+  // Whether a combo or a run of extra turns is the plan is for the player to say.
+  const loop = at('Kitchen Finks', 'Elvish Archdruid'); assert.deepEqual([loop.bracket, loop.most, loop.asks.map((a) => a.id)], [1, 4, ['loops']], 'a two-card combo');
+  const turns = (meant?: any) => bracketFloor(db, resolve(db, deckOf(line('Sample Hourglass'), line('Sample Sundial'))), [], meant);
+  assert.deepEqual([turns(), turns({ turns: true }), turns({ turns: false }), turns({ loops: true })].map((f) => [f.bracket, f.most]), [[1, 4], [4, 4], [1, 1], [1, 4]]);
+  assert.equal(at('Sample Hourglass').asks.length, 0, 'one extra turn is no chain');
   assert.equal(at('Llanowar Elves', 'Æther Vial', 'Imperious Perfect').bracket, 1, 'three cards and something else');
   // Four Game Changers is Bracket 4, and seven is Bracket 5.
   const list = resolve(db, deckOf()), many = (n: number) => bracketFloor(db, Array.from({ length: n }, () => ({ ...list[0], card: { ...card('Demonic Tutor') } })), []).bracket;
   assert.deepEqual([3, 4, 6, 7].map(many), [3, 4, 4, 5]);
   const fast = { ...card('Sol Ring'), name: 'Mana Vault', flags: 2 };
   assert.equal(bracketFloor(db, [{ ...list[0], card: fast }], []).bracket, 4, 'one piece of listed fast mana');
+});
+test('a deck with nothing that deals damage is never said to win', () => {
+  const run = (...l: DeckCard[]) => powerOf(db, { format: 'commander', cards: [line('Sample Sentry', 1, 'command'), ...l] }, book);
+  for (const p of [run(line('Island', 99)), run(line('Island', 60), line('Sample Relic', 39)), run(line('Island', 60), line('Counterspell', 39))]) {
+    assert.deepEqual([p.plays.finished, p.plays.comboShare], [0, 0]); assert.match(p.parts[0].text, /^No win by turn 16 in any of the practice games/); assert.ok(p.score <= 2.5, String(p.score));
+  }
+  // One attacker changes that, and other ways to win are named rather than guessed at.
+  assert.ok(run(line('Island', 60), line('Sample Beast // Sample Roar', 39)).plays.finished > 0.9);
+  const odd = run(line('Island', 60), line('Sample Triumph', 39)); assert.deepEqual([odd.plays.finished, odd.otherWins.map((c) => c.name)], [0, ['Sample Triumph']]);
+  assert.equal(powerOf(db, deckOf()).checked, false, 'no combo list is not the same as no combos');
+});
+test('extra combats count, from the words on the card', () => {
+  const run = (n: string) => powerOf(db, { format: 'commander', cards: [line('Lathril, Blade of the Elves', 1, 'command'), line('Forest', 25), line('Mountain', 15), line('Tarmogoyf', 39), line(n, 20)] }, book).plays.turn;
+  assert.ok(run('Sample Assault') < run('Fireball') - 0.3, `${run('Sample Assault')} and ${run('Fireball')}`);
+  assert.deepEqual(blindSpots(db), ['mass land denial']);
 });
 test('practice games are repeatable, and reward mana, combos and bigger threats', () => {
   const run = (...l: DeckCard[]) => powerOf(db, deckOf(...l), book);
@@ -87,6 +106,17 @@ test('a total counts market prices only, and says how many cards have none', () 
   assert.equal(money(123456), '$1,234.56');
   const t = new Date('2026-12-18T20:00:00Z'), after = (h: number) => ageText(t, t.getTime() + h * 36e5);
   assert.deepEqual([0.2, 1, 5, 47, 73].map(after), ['less than an hour ago', '1 hour ago', '5 hours ago', '47 hours ago', '3 days ago']);
+});
+
+test('a deck’s total never borrows another edition’s price', () => {
+  const at = (set: string, n: string) => db.printBySetNumber(set, n)!, d = (set: string, n: string, qty = 1): DeckCard => ({ oid: at(set, n).card.oid, print: at(set, n).id, qty, board: 'main' });
+  const none = new Map<string, number>();
+  assert.deepEqual(deckPrice(db, prices, [d('m10', '146', 2)], none), { total: 346, counted: 2, standIn: 0, standInCards: 0, unpriced: 0, gap: 0, gapUnpriced: 0, short: 0 });
+  const p = deckPrice(db, prices, [d('lea', '161'), d('lea', '39', 3)], new Map([[card('Lightning Bolt').oid, 1], [card('Serra Angel').oid, 3]]));
+  assert.deepEqual(p, { total: 0, counted: 0, standIn: 173, standInCards: 1, unpriced: 3, gap: 173, gapUnpriced: 3, short: 4 });
+  assert.equal(deckPrice(db, prices, [{ oid: card('Lightning Bolt').oid, print: uuid('gone'), qty: 1, board: 'main' }], none).standInCards, 1, 'nor when the chosen printing has left the database');
+  assert.equal(deckPrice(db, prices, [{ oid: card('Lightning Bolt').oid, qty: 1, board: 'main' }], none).total, 173, 'with none chosen, the cheapest is the answer');
+  const only = (finishes: number) => usualFinish({ finishes } as any); assert.deepEqual([only(1), only(3), only(2), only(4), only(6)], ['nonfoil', 'nonfoil', 'foil', 'etched', 'foil']);
 });
 
 test('scans keep the binder they were scanned into, and can be divided or copied', () => {

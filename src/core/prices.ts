@@ -1,6 +1,6 @@
 // What cards sell for, and how old each price is.
-import type { Finish, Printing } from './cards.ts';
-import type { Entry } from '../store/types.ts';
+import { FINISH_BIT, type CardDB, type Finish, type Printing } from './cards.ts';
+import type { DeckCard, Entry } from '../store/types.ts';
 
 export interface RawPrices { taken: string; prints: string; from: number; market: number[][]; low: number[][]; since: number[][] }
 const SLOT: Record<Finish, number> = { nonfoil: 0, foil: 1, etched: 2 };
@@ -31,6 +31,32 @@ export class Prices {
     for (const print of prints) for (const finish of ['nonfoil', 'foil', 'etched'] as Finish[]) { const { market } = this.of(print, finish); if (market && (!best || market < best.market)) best = { print, finish, market }; }
     return best;
   }
+}
+
+/** The finish a printing is bought in when none was asked for: regular if it comes in one, or whatever it does come in. */
+export const usualFinish = (p: Printing): Finish => (['nonfoil', 'foil', 'etched'] as Finish[]).find((f) => p.finishes & FINISH_BIT[f]) ?? 'nonfoil';
+
+export interface DeckPrice {
+  /** Cards at the printing chosen for them, or at their cheapest one if none was chosen. */
+  total: number; counted: number;
+  /** Cards whose chosen printing has no price, and what their cheapest editions would come to instead. Never part of the total. */
+  standIn: number; standInCards: number;
+  /** Cards with no price in any printing. */
+  unpriced: number;
+  /** Cards not owned: what their cheapest printings come to, and how many of them have no price at all. */
+  gap: number; gapUnpriced: number; short: number;
+}
+export function deckPrice(db: CardDB, prices: Prices, cards: DeckCard[], missing: Map<string, number>): DeckPrice {
+  const out: DeckPrice = { total: 0, counted: 0, standIn: 0, standInCards: 0, unpriced: 0, gap: 0, gapUnpriced: 0, short: 0 };
+  const least = (oid: string) => { const c = db.card(oid); return c && prices.cheapest(c.prints.map((i) => db.printing(i)))?.market; };
+  for (const c of cards) {
+    if (c.board === 'maybe') continue;
+    const chosen = c.print ? db.printById(c.print) : undefined, cheap = least(c.oid);
+    const n = c.print ? chosen && prices.of(chosen, usualFinish(chosen)).market : cheap;
+    if (n) { out.total += n * c.qty; out.counted += c.qty; } else if (cheap) { out.standIn += cheap * c.qty; out.standInCards += c.qty; } else out.unpriced += c.qty;
+  }
+  for (const [oid, n] of missing) { const cheap = least(oid); out.short += n; if (cheap) out.gap += cheap * n; else out.gapUnpriced += n; }
+  return out;
 }
 
 /** Older than this and something has gone wrong, since new prices come every day. */

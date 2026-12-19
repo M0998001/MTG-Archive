@@ -4,7 +4,7 @@ import { allocate } from '../core/allocate.ts';
 import { FINISH_BIT, FINISHES, type Card, type Finish } from '../core/cards.ts';
 import { loadExtra } from '../core/extras.ts';
 import { updateCards } from '../core/loader.ts';
-import { ageText, hoursOld, money, Prices, STALE_HOURS, valueOf, type Price, type RawPrices } from '../core/prices.ts';
+import { ageText, deckPrice, hoursOld, money, Prices, STALE_HOURS, valueOf, type Price, type RawPrices } from '../core/prices.ts';
 import { printOf } from '../core/resolve.ts';
 import { useData } from '../store/store.ts';
 import { NO_BINDER, useApp, useDB, useEnv } from '../ui/app-context.ts';
@@ -97,21 +97,19 @@ function Mine({ prices }: { prices: Prices }) {
 function Decks({ prices }: { prices: Prices }) {
   const db = useDB();
   const { decks, entries } = useData();
-  const rows = useMemo(() => decks.map((d) => {
-    let all = 0, gap = 0, unknown = 0;
-    const cost = (oid: string, print?: string) => { const c = db.card(oid); if (!c) return undefined; const own = print ? db.printById(print) : undefined; return (own && prices.of(own, own.finishes & FINISH_BIT.nonfoil ? 'nonfoil' : 'foil').market) ?? prices.cheapest(c.prints.map((i) => db.printing(i)))?.market; };
-    for (const c of d.cards) if (c.board !== 'maybe') { const n = cost(c.oid, c.print); if (n === undefined) unknown += c.qty; else all += n * c.qty; }
-    const { missing } = allocate(d.cards, entries);
-    for (const [oid, n] of missing) gap += (cost(oid) ?? 0) * n;
-    return { d, all, gap, unknown, short: [...missing.values()].reduce((a, b) => a + b, 0) };
-  }), [decks, entries, prices, db]);
+  const rows = useMemo(() => decks.map((d) => ({ d, ...deckPrice(db, prices, d.cards, allocate(d.cards, entries).missing) })), [decks, entries, prices, db]);
   if (!decks.length) return <Empty title="No decks yet" action={<Button kind="main" icon="decks" onClick={() => go('decks')}>Go to decks</Button>}>Build a deck to see what it would cost.</Empty>;
   return (
     <section>
-      <div className="plain-list">{rows.map(({ d, all, gap, short, unknown }) => (
-        <button type="button" key={d.id} className="plain-row deck-price" onClick={() => go(`deck/${d.id}`)}><span>{d.name}<small>{short ? `${money(gap)} for the ${plural(short, 'card')} you don’t own` : 'You own every card'}{unknown > 0 && `. ${plural(unknown, 'card')} without a price`}</small></span><b>{money(all)}</b><Icon name="chevron" size={18} /></button>
-      ))}</div>
-      <p className="hint">Each card counts at the printing you chose for it, or its cheapest one if you didn’t choose.</p>
+      <div className="plain-list">{rows.map(({ d, ...p }) => {
+        const gap = p.short - p.gapUnpriced, notes = [
+          !p.short ? 'You own every card' : gap ? `${money(p.gap)} to buy ${p.gapUnpriced ? `${gap} of the ${p.short} cards` : p.short === 1 ? 'the card' : `the ${p.short} cards`} you don’t own${p.gapUnpriced ? `. No price for the other ${p.gapUnpriced}` : ''}` : `No price for the ${plural(p.short, 'card')} you don’t own`,
+          p.standInCards > 0 && `Not counted: ${plural(p.standInCards, 'card')} whose chosen printing has no price. The cheapest editions would add ${money(p.standIn)}`,
+          p.unpriced > 0 && `Not counted: ${plural(p.unpriced, 'card')} with no price in any printing`,
+        ].filter((x): x is string => !!x);
+        return <button type="button" key={d.id} className="plain-row deck-price" onClick={() => go(`deck/${d.id}`)}><span>{d.name}{notes.map((x) => <small key={x}>{x}.</small>)}</span><b>{p.counted ? money(p.total) : '–'}</b><Icon name="chevron" size={18} /></button>;
+      })}</div>
+      <p className="hint">The total counts each card at the printing you chose for it, or its cheapest one if you didn’t choose. What you’d still need to buy is always the cheapest printing.</p>
     </section>
   );
 }
