@@ -161,7 +161,8 @@ export function analyze(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>): Analy
       const expected = (base.get(id) ?? 0.01) * nonland;
       return { id, count: n, weight: (w - expected) / Math.sqrt(expected + 1) };
     })
-    .filter((t) => t.weight > 1 && (t.count >= 3 || list.some((d) => d.board === 'command' && (themesOf(db, d.card).get(t.id) ?? 0) >= 0.6)))
+    // A theme needs a commander that rewards it, or several cards that share it.
+    .filter((t) => t.weight > 1 && (t.count >= 3 || list.some((d) => d.board === 'command' && (themesOf(db, d.card).get(t.id) ?? 0) >= (t.count >= 2 ? 0.6 : 1))))
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 4);
 
@@ -251,44 +252,66 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
       const makes = bitCount(card.produces & a.identity);
       const colors = bitCount(a.identity);
       if (!opts.role && a.landsShort === 0) continue;
-      s += 0.5 + (colors > 1 && makes > 1 ? makes * 1.1 : 0);
+      s += 0.5 + (colors > 1 && makes > 1 ? makes * 0.8 : 0);
       if (makes > 1) reasons.push(makes >= colors && colors > 1 ? 'Makes all your colors' : `Makes ${makes} of your colors`);
       if (/enters tapped\.|enters the battlefield tapped\./i.test(card.text)) s -= 0.8;
     }
-    for (const r of roles) {
-      if (r === 'land') continue;
-      const need = needs.get(r) ?? 0;
-      if (need > 0) {
-        const info = a.roles.find((x) => x.role === r)!;
-        s += 1 + need * 2;
-        reasons.push(`Adds ${ROLES[r].one} (you have ${info.have}, aim for ${info.want})`);
-      } else s += 0.25;
+    // Count the job the deck needs most, plus a little for versatility. Adding jobs up would favor cards that do a bit of everything.
+    const jobs = roles.filter((r) => r !== 'land').map((r) => ({ r, need: needs.get(r) ?? 0 })).sort((x, y) => y.need - x.need);
+    if (jobs.length) {
+      const top = jobs[0];
+      if (top.need > 0) {
+        const info = a.roles.find((x) => x.role === top.r)!;
+        s += 0.8 + top.need * 1.4;
+        reasons.push(`Adds ${ROLES[top.r].one} (you have ${info.have}, aim for ${info.want})`);
+      }
+      s += 0.15 * (jobs.length - 1);
     }
-    const hitThemes: string[] = [];
-    for (const [t, w] of themes) {
-      const tw = themeW.get(t);
-      if (tw) { s += tw * w; if (w >= 0.5) hitThemes.push(t); }
-    }
+    const fits = [...themes].map(([t, w]) => ({ t, w, s: Math.min(2, (themeW.get(t) ?? 0) * Math.min(w, 1.6)) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s);
+    const hitThemes = fits.filter((x) => x.w >= 0.5).map((x) => x.t);
+    if (fits.length) s += fits[0].s + 0.35 * (fits[1]?.s ?? 0);
     if (hitThemes.length) reasons.push(`Fits your ${hitThemes.slice(0, 2).map((t) => themeName(t).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())).join(' and ')} theme`);
     if (a.tribe) {
       const is = subtypes(frontType(card)).includes(a.tribe);
       const names = mentions(card, a.tribe);
-      if (names) { s += 2.4; reasons.push(`Supports ${a.tribe}s`.replace('Elfs', 'Elves').replace('Merfolks', 'Merfolk').replace('Dwarfs', 'Dwarves').replace('Wolfs', 'Wolves').replace('Allys', 'Allies')); }
-      else if (is) { s += 1.5; reasons.push(`Is a${/^[AEIOU]/.test(a.tribe) ? 'n' : ''} ${a.tribe}`); }
+      if (names) { s += 2.2 + (is ? 0.6 : 0); reasons.unshift(`Supports ${pluralType(a.tribe)}`); }
+      else if (is) { s += 1.3; reasons.unshift(`Is a${/^[AEIOU]/.test(a.tribe) ? 'n' : ''} ${a.tribe}`); }
     }
-    // Popularity breaks ties and keeps obscure cards from crowding out staples.
+    // How widely a card is played in Commander. It says less about other formats, so it counts for less there.
     const rank = card.rank ?? bigRank;
-    s += 3.2 * Math.max(0, 1 - Math.log10(rank + 10) / Math.log10(bigRank)) * (rule.command ? 1 : 0.6) + (rank < bigRank ? 0.2 : -0.4);
+    const fame = Math.max(0, 1 - Math.log10(rank + 25) / Math.log10(bigRank));
+    s += (rule.command ? 5.5 : 3) * fame;
     if (!reasons.length && rank <= 600) reasons.push('Widely played in these colors');
-    if (!isLand && card.mv >= 7) s -= 0.6;
+    // Cards much pricier than the rest of the deck are harder to use, above all in fast 60-card formats.
+    if (!isLand && a.averageMv) s -= Math.max(0, card.mv - a.averageMv - (rule.command ? 2 : 1)) * (rule.command ? 0.3 : 0.6);
     if (!opts.ownedOnly && owned) s += 0.15;
     if (!reasons.length && !opts.role && !opts.theme && !opts.ownedOnly) continue;
     if (!reasons.length) reasons.push(roles.length ? ROLES[roles[0]].name : 'Legal in your deck');
     out.push({ card, score: s, reasons, roles, themes: hitThemes, owned });
   }
   out.sort((x, y) => y.score - x.score || x.card.index - y.card.index);
-  return out.slice(0, opts.limit ?? 60);
+  return mixed(out, opts.limit ?? 60);
 }
+
+/** Take the best cards, but ease off a kind of card each time one is chosen, so the list isn't ten of the same thing. */
+function mixed(list: Suggestion[], limit: number): Suggestion[] {
+  const pool = list.slice(0, limit * 4);
+  const seen = new Map<string, number>();
+  const kind = (s: Suggestion) => s.roles[0] ?? s.themes[0] ?? '';
+  const out: Suggestion[] = [];
+  while (out.length < limit && pool.length) {
+    let best = 0, top = -Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const v = pool[i].score - 0.12 * (seen.get(kind(pool[i])) ?? 0);
+      if (v > top) { top = v; best = i; }
+    }
+    const [pick] = pool.splice(best, 1);
+    seen.set(kind(pick), (seen.get(kind(pick)) ?? 0) + 1);
+    out.push(pick);
+  }
+  return out;
+}
+const pluralType = (t: string) => { const p = PLURAL[t.toLowerCase()]; return p ? p[0].toUpperCase() + p.slice(1) : `${t}s`; };
 
 /** Cards that do the least for the deck's plan, worst first. Used when a deck is over its size. */
 export function weakest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Analysis, limit = 8): { card: Card; reason: string }[] {

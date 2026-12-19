@@ -7,11 +7,13 @@ export interface NameRead { card: Card; score: number; sure: boolean }
 /** Pick the card named in a block of text from the top of the card. */
 export function readName(db: CardDB, text: string): NameRead | null {
   const lines = text.split('\n').map((l) => l.trim()).filter((l) => l.replace(/[^a-z]/gi, '').length >= 3);
+  // A long name read almost perfectly is far better evidence than a short word that happens to match exactly.
+  const weigh = (m: { card: Card; score: number }) => m.score - 0.6 / m.card.name.length;
   let best: { card: Card; score: number } | null = null, second = 0;
   for (const line of lines) {
     for (const m of nameIndex(db).match(line, 3)) {
-      if (!best || m.score > best.score) { if (best && best.card !== m.card) second = Math.max(second, best.score); best = m; }
-      else if (m.card !== best.card) second = Math.max(second, m.score);
+      if (!best || weigh(m) > weigh(best)) { if (best && best.card !== m.card) second = Math.max(second, best.score - 0.1); best = m; }
+      else if (m.card !== best.card) second = Math.max(second, weigh(m));
     }
   }
   if (!best || best.score < 0.66) return null;

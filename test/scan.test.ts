@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readName, readPrinting } from '../src/scan/identify.ts';
-import { cleanText, fingerprint, PRINT_H, PRINT_W, similarity } from '../src/scan/image.ts';
+import { cleanText, fingerprint, liftText, PRINT_H, PRINT_W, similarity } from '../src/scan/image.ts';
 import { sampleDB } from './sample.ts';
 
 const db = sampleDB();
@@ -11,6 +11,9 @@ test('a clear name is accepted and noise is not', () => {
   assert.equal(readName(db, 'Lightning Bolt')?.sure, true);
   assert.equal(readName(db, 'wm ee oS |\n~~ a'), null);
   assert.notEqual(readName(db, 'Elvish')?.sure, true, 'half a name shared by several cards is not enough');
+});
+test('a long name read well beats a short word read perfectly', () => {
+  assert.equal(readName(db, "Elvish Visionaty 2\nForest")?.card.name, 'Elvish Visionary');
 });
 test('the small print picks the printing', () => {
   const bolt = db.byName('Lightning Bolt')!;
@@ -26,6 +29,12 @@ test('light text on dark is flipped for reading', () => {
   const data = new Uint8ClampedArray(100).fill(20); data.fill(230, 0, 12);
   const out = cleanText({ data, width: 10, height: 10 });
   assert.equal(out.data[50], 255); assert.equal(out.data[0], 0);
+});
+test('white writing is lifted off a patterned background', () => {
+  const w = 60, h = 30, d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const ink = x >= 28 && x < 32; const i = (y * w + x) * 4; d[i] = ink ? 240 : 90 + 60 * ((x >> 3) % 2); d[i + 1] = ink ? 240 : 60; d[i + 2] = ink ? 240 : 40; }
+  const o = liftText(d, w, h, true);
+  assert.ok(o.data[15 * w + 30] < 60 && o.data[15 * w + 10] > 200);
 });
 test('picture comparison survives brightness changes and tells art apart', () => {
   const make = (seed: number, gain = 1, lift = 0) => { const d = new Uint8ClampedArray(PRINT_W * PRINT_H * 4); for (let i = 0; i < d.length; i++) d[i] = (128 + 90 * Math.sin((i >> 2) * 0.13 * seed + (i % 4))) * gain + lift; return fingerprint(d); };

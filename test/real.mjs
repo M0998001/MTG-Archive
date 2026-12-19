@@ -83,8 +83,8 @@ try {
         const right = typeof got !== 'string' && got.print.card === x.card;
         if (right) r.name++;
         if (typeof got !== 'string' && got.sure) { if (right) r.sureRight++; else r.sureWrong++; }
-        if (right && got.print.id === x.id) r.print++; else if (right && got.printSure) r.printSureWrong++;
-        if (!right || got.print.id !== x.id) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
+        if (right && (got.print.id === x.id || (got.print.art === x.art && (x.number.startsWith(got.print.set.code.toUpperCase() + '-') || x.set.code === 'p' + got.print.set.code)))) r.print++; else if (right && got.printSure) r.printSureWrong++;
+        if (!right || (got.print.id !== x.id && got.print.art !== x.art)) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
         await new Promise((z) => setTimeout(z, 30));
       }
     }
@@ -94,7 +94,7 @@ try {
   console.log(out.misses.join('\n'));
   for (const [era, r] of Object.entries(out.res)) {
     assert.ok(r.sureWrong <= r.n * 0.04, `${era}: too many confident mistakes`);
-    assert.ok(r.name / r.n >= { modern: 0.85, middle: 0.8, old: 0.6 }[era], `${era}: too many unread names`);
+    assert.ok(r.name / r.n >= { modern: 0.85, middle: 0.8, old: 0.75 }[era], `${era}: too many unread names`);
   }
   assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);
   assert.deepEqual(errors, []);

@@ -1,7 +1,7 @@
 // Reads a card from a picture: name, then small print, then artwork if the printing is still unclear.
 import { imageUrl, type CardDB, type Printing } from '../core/cards.ts';
 import { likelyFirst, readName, readPrinting } from './identify.ts';
-import { cleanText, fingerprint, PRINT_H, PRINT_W, sharpness, similarity, toGray } from './image.ts';
+import { cleanText, fingerprint, liftText, PRINT_H, PRINT_W, sharpness, similarity, toGray } from './image.ts';
 
 interface Worker { recognize(img: unknown, opts?: unknown): Promise<{ data: { text: string; confidence: number } }>; setParameters(p: Record<string, string>): Promise<unknown>; terminate(): Promise<unknown> }
 
@@ -48,11 +48,12 @@ function grab(src: Source, b: Box, w: number, h: number): ImageData {
   return g.getImageData(0, 0, c.width, c.height);
 }
 /** A strip of the card, given as shares of its width and height, enlarged and cleaned for reading. */
-function strip(src: Source, card: Box, x: number, y: number, w: number, h: number, outWidth: number) {
+type Prep = 'plain' | 'light' | 'dark';
+function strip(src: Source, card: Box, x: number, y: number, w: number, h: number, outWidth: number, prep: Prep = 'plain') {
   const b = { x: card.x + card.w * x, y: card.y + card.h * y, w: card.w * w, h: card.h * h };
   const img = grab(src, b, outWidth, (outWidth * b.h) / b.w);
   const gray = toGray(img.data, img.width, img.height);
-  const clean = cleanText(gray);
+  const clean = prep === 'plain' ? cleanText(gray) : liftText(img.data, img.width, img.height, prep === 'light');
   const c = document.createElement('canvas');
   c.width = img.width; c.height = img.height;
   const out = new ImageData(img.width, img.height);
@@ -93,14 +94,33 @@ async function byArtwork(src: Source, card: Box, list: Printing[]): Promise<{ pr
 export interface ReadResult { print: Printing; score: number; sure: boolean; printSure: boolean; text: string }
 export type ReadProblem = 'blurry' | 'unreadable';
 
+/**
+ * Ways of reading a name, best first. Modern cards print it in black on a plain bar, which the first handles.
+ * Older ones print it in white on a textured frame, which needs the others. Measured on real cards in test/real.mjs.
+ */
+const PASSES: { prep: Prep; at: [number, number, number, number] }[] = [
+  { prep: 'plain', at: [0.03, 0.025, 0.84, 0.1] },
+  { prep: 'light', at: [0.05, 0.036, 0.8, 0.062] },
+  { prep: 'light', at: [0.05, 0.03, 0.8, 0.08] },
+  { prep: 'dark', at: [0.03, 0.025, 0.84, 0.1] },
+];
+// People usually scan cards of a kind together, so start with whatever worked last.
+let lastPass = 0;
+
 /** Look only at the name. Quick enough to run over and over on live video. */
 export async function glance(db: CardDB, src: Source, card: Box): Promise<{ name: NonNullable<ReturnType<typeof readName>>; text: string } | ReadProblem> {
   const { name } = await startReader();
-  const top = strip(src, card, 0.03, 0.025, 0.84, 0.1, 1000);
-  if (top.sharp < 3) return 'blurry';
-  const { data } = await name.recognize(top.canvas);
-  const found = readName(db, data.text);
-  return found ? { name: found, text: data.text } : 'unreadable';
+  let best: { name: NonNullable<ReturnType<typeof readName>>; text: string } | null = null;
+  for (const i of [lastPass, ...PASSES.keys()].filter((x, k, l) => l.indexOf(x) === k)) {
+    const { prep, at } = PASSES[i];
+    const s = strip(src, card, ...at, 1000, prep);
+    if (s.sharp < 3) return 'blurry';
+    const { data } = await name.recognize(s.canvas);
+    const found = readName(db, data.text);
+    if (found && (!best || (found.sure && !best.name.sure) || (found.sure === best.name.sure && found.score > best.name.score))) best = { name: found, text: data.text };
+    if (found?.sure) { lastPass = i; break; }
+  }
+  return best ?? 'unreadable';
 }
 
 export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<ReturnType<typeof glance>>): Promise<ReadResult | ReadProblem> {

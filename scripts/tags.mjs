@@ -30,7 +30,7 @@ export const THEME_TAGS = {
   mill: { makes: ['mill-opponent', 'mill-each'], pays: ['synergy-mill'] },
   discard: { makes: ['discard'], pays: ['discard-matters'] },
   draw: { makes: ['wheel', 'repeatable-pure-draw'], pays: ['draw-matters', 'second-draw-matters', 'hand-size-matters'] },
-  burn: { makes: ['pinger', 'burn-player-each'], pays: ['synergy-burn'] },
+  burn: { makes: ['burn-player'], pays: ['synergy-burn', 'pinger', 'burn-player-each'] },
   attacking: { makes: ['gives-haste'], pays: ['attacking-matters', 'gives-saboteur'] },
   energy: { makes: ['energy-generator'], pays: ['counter-fuel-energy'] },
   poison: { makes: ['poison-mechanics', 'poisonous'], pays: ['repeatable-proliferate'] },
