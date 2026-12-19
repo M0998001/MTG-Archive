@@ -1,1 +1,73 @@
-# MTG-Archive
+# MTG Archive
+
+A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a collection, binders and decks, reads cards with the camera, and works offline once installed.
+
+- **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and there are no prices.
+- **Collection and binders.** Log printing, finish, condition, language and notes. Move cards between binders, with undo everywhere.
+- **Search.** Filters, or typed searches such as `t:elf id<=bg mv<=3 f:commander`. The same search works on your own cards, plus terms like `is:spare` and `cond:lp`.
+- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. Photos never leave the phone.
+- **Decks.** Checks legality in 14 paper formats, suggests cards from your collection or from all legal cards, and shows what the deck is short on.
+- **Statistics** for the collection and each deck.
+- **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups.
+- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account.
+
+## Put it online
+
+You do this once. It takes about 15 minutes.
+
+### 1. Publish the site
+
+1. On GitHub, open this repository's **Settings**. At the bottom of **General**, choose **Change visibility** and make it public. GitHub's free plan only publishes sites from public repositories. Your collection is never stored in the repository.
+2. In **Settings > Pages**, set **Source** to **GitHub Actions**.
+3. Open the **Actions** tab, choose **Publish**, then **Run workflow**.
+
+After about three minutes the app is at `https://<your GitHub name>.github.io/MTG-Archive/`. Accounts and sharing stay off until step 2 below. Everything else works.
+
+### 2. Turn on accounts and sharing
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open its **SQL Editor**, paste in all of [`supabase/schema.sql`](supabase/schema.sql), and press **Run**.
+3. In **Authentication > URL Configuration**, set **Site URL** to your app's address, including the `/` at the end.
+4. Decide how sign-up works, in **Authentication > Sign In / Providers > Email**:
+   - Turn **Confirm email** off to let people sign up right away. This is the simple choice for you and some friends.
+   - Or leave it on and connect an email service under **Authentication > Emails > SMTP Settings**. Supabase's built-in email only reaches members of your own Supabase team, so you need this for confirmation and for "Forgot password" to work for other people.
+5. In the project's **API Keys** settings, copy the **publishable** key (it starts with `sb_publishable_`). Also copy the project URL (`https://….supabase.co`).
+6. Edit [`public/config.json`](public/config.json) on GitHub, paste both in, and commit. The site republishes by itself.
+
+The publishable key is meant to be public. The rules in `schema.sql` are what keep each person's cards private. Never put the **secret** key here. The build refuses it if you do.
+
+### 3. Install it on your iPhone
+
+Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs iOS 16.4 or later. The first launch downloads the card database, about 6 MB.
+
+## Good to know
+
+- Supabase pauses free projects that go about a week with little activity. The app keeps working on the phone, and syncing resumes after you press **Restore** in the Supabase dashboard.
+- GitHub turns off scheduled runs in public repositories after 60 days without a commit. If new cards stop arriving, open **Actions > Publish** and turn it back on.
+- The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are logged as the original printing unless you change them.
+- Suggestions use Scryfall's community tags and how widely a card is played in Commander. They are a starting point, and are strongest for Commander decks.
+
+## Work on the code
+
+```sh
+npm ci
+npm run cards     # download and build the card database
+npm run dev       # build the app and serve it at http://localhost:8080
+npm test          # search, deck rules, import and export, scanning logic
+```
+
+| Folder | What's in it |
+| --- | --- |
+| `src/core` | Cards, search, format rules, suggestions, import and export |
+| `src/store` | Saving on the device, accounts, syncing, share links |
+| `src/scan` | Reading a card from a picture |
+| `src/screens`, `src/ui` | What you see |
+| `scripts` | Card database and app builds |
+| `supabase` | The cloud database and its access rules |
+| `test` | `core` and `scan` are quick. `cloud.mjs` and `e2e.mjs` need Postgres. `real.mjs` uses the full database and real card pictures |
+
+Every push to a branch runs all of them.
+
+---
+
+MTG Archive is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.

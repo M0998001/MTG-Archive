@@ -2,14 +2,14 @@
 // Run after "npm run cards" and "npm run build":
 //   node test/real.mjs [--cards 120]                     reads photos made from random real cards
 //   node test/real.mjs --make-video f.mjpeg --card 2xm/129   films one card
-//   node test/real.mjs --video f.mjpeg --expect "Name"       points the Scan screen's camera at that film
+//   node test/real.mjs --video f.mjpeg                   points the Scan screen's camera at that film
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { build } from 'esbuild';
 import { chromium, devices } from 'playwright';
 
 const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
-const COUNT = Number(arg('--cards', 120)), video = arg('--video', ''), expectName = arg('--expect', '');
+const COUNT = Number(arg('--cards', 120)), video = arg('--video', '');
 await build({ entryPoints: ['test/real-entry.ts'], bundle: true, format: 'esm', outfile: 'dist/real-test.js', target: 'chrome120' });
 const server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...process.env, PORT: '8092' } });
 await new Promise((r) => server.stdout.once('data', r));
@@ -35,7 +35,8 @@ try {
     await p.waitForTimeout(4000);
     assert.equal(await p.locator('.tray .row').count(), 1, 'one card held still is counted once');
     assert.equal(await p.locator('.tray .stepper output').first().innerText(), '1');
-    assert.match(row, new RegExp(expectName));
+    const [name, set] = (await import('node:fs')).readFileSync(`${video}.txt`, 'utf8').split('|');
+    assert.ok(row.includes(name) && row.includes(set), `expected ${name} from ${set}`);
     await finish(0);
   }
 
@@ -46,9 +47,10 @@ try {
     const frames = await p.evaluate(async ([set, number]) => {
       const T = await import('/real-test.js');
       const { db } = await T.loadCards(() => {});
-      const bmp = await createImageBitmap(await (await fetch(T.imageUrl(db.printBySetNumber(set, number), 'large'))).blob());
+      const print = /^\d/.test(number) ? db.printBySetNumber(set, number) : db.byName(number).prints.map((i) => db.printing(i)).find((x) => x.set.code === set);
+      const bmp = await createImageBitmap(await (await fetch(T.imageUrl(print, 'large'))).blob());
       const c = document.createElement('canvas'); c.width = 1920; c.height = 1080;
-      const g = c.getContext('2d'); const out = [];
+      const g = c.getContext('2d'); const out = [`${print.card.name}|${print.set.name}`];
       for (let k = 0; k < 24; k++) {
         g.filter = 'none'; g.fillStyle = '#5b4a3a'; g.fillRect(0, 0, 1920, 1080);
         g.filter = 'blur(0.7px) brightness(0.9)'; g.setTransform(1, 0, 0, 1, 960 + 3 * Math.sin(k), 500 + 3 * Math.cos(k)); g.rotate(0.012);
@@ -58,8 +60,9 @@ try {
       }
       return out;
     }, [set, number]);
-    (await import('node:fs')).writeFileSync(film, Buffer.concat(frames.map((f) => Buffer.from(f, 'base64'))));
-    console.log(`Filmed ${set}/${number}`);
+    (await import('node:fs')).writeFileSync(film, Buffer.concat(frames.slice(1).map((f) => Buffer.from(f, 'base64'))));
+    (await import('node:fs')).writeFileSync(`${film}.txt`, frames[0]);
+    console.log(`Filmed ${frames[0]}`);
     await finish(0);
   }
 
