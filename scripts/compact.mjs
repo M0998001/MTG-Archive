@@ -171,8 +171,11 @@ export class Compactor {
     });
   }
 
-  /** @param sets Scryfall set objects, used for icons, sizes and release dates. */
-  finish(sets = []) {
+  /**
+   * @param sets Scryfall set objects, used for icons, sizes and release dates.
+   * @param tags Result of resolveTags.
+   */
+  finish(sets = [], tags = { names: [], cards: new Map() }) {
     const setInfo = new Map(sets.map((s) => [s.code, s]));
     const cnValue = (cn) => parseInt(cn.replace(/^\D+/, ''), 10) || 0;
     const prints = this.prints.sort((a, b) =>
@@ -242,10 +245,12 @@ export class Compactor {
       const r = { ...o.rec, g: o.legal.join(''), D: best.get(i).i };
       if (/^n+$/.test(r.g)) delete r.g;
       if (o.rank != null) r.r = o.rank;
+      const t = tags.cards.get(r.i);
+      if (t) r.T = t;
       return r;
     });
     return {
-      cards: { formats: FORMATS, keywords: this.keywords, cards },
+      cards: { formats: FORMATS, keywords: this.keywords, tags: tags.names, cards },
       prints: {
         ...cols, id: cols.id.join(''), r: cols.r.join(''), l: cols.l, langs, artists, sets: outSets,
       },

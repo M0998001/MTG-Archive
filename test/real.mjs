@@ -1,0 +1,102 @@
+// Checks the built app against the full card database and real card pictures. Needs internet access.
+// Run after "npm run cards" and "npm run build": node test/real.mjs [--cards 120] [--video file.y4m]
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { build } from 'esbuild';
+import { chromium, devices } from 'playwright';
+
+const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
+const COUNT = Number(arg('--cards', 120)), video = arg('--video', ''), expectName = arg('--expect', '');
+await build({ entryPoints: ['test/real-entry.ts'], bundle: true, format: 'esm', outfile: 'dist/real-test.js', target: 'chrome120' });
+const server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...process.env, PORT: '8092' } });
+await new Promise((r) => server.stdout.once('data', r));
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: video ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] : [] });
+const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
+const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, permissions: video ? ['camera'] : [] });
+const p = await ctx.newPage();
+const errors = [];
+p.on('pageerror', (e) => errors.push(e.message));
+const finish = async (code) => { await browser.close(); server.kill(); process.exit(code); };
+try {
+  await p.goto('http://localhost:8092/');
+  await p.getByRole('navigation').waitFor({ timeout: 60000 });
+  if (video) {
+    await p.getByRole('navigation').getByRole('button', { name: 'Scan' }).click();
+    const t = Date.now();
+    await p.locator('.tray .row').first().waitFor({ timeout: 45000 });
+    const row = await p.locator('.tray .row').first().innerText();
+    console.log(`Camera scan took ${Date.now() - t} ms from opening the screen: ${row.replace(/\s+/g, ' ')}`);
+    await p.waitForTimeout(4000);
+    assert.equal(await p.locator('.tray .row').count(), 1, 'one card held still is counted once');
+    assert.equal(await p.locator('.tray .stepper output').first().innerText(), '1');
+    assert.match(row, new RegExp(expectName));
+    await finish(0);
+  }
+
+  const out = await p.evaluate(async (COUNT) => {
+    const T = await import('/real-test.js');
+    const t0 = performance.now();
+    const { db } = await T.loadCards(() => {});
+    const loadMs = performance.now() - t0;
+    const env = { db, owned: new Map(), inDecks: new Map(), ownedPrints: new Map() };
+    const timed = {};
+    const search = (q, o) => { const t = performance.now(); const c = T.compileQuery(q, env); const r = T.searchCards(c, env, o); timed[q] = [r.length, Math.round(performance.now() - t)]; return r; };
+    search('bolt'); search('o:"draw a card" c:u mv<=2'); search('t:elf f:commander'); search('s:lea'); search('a:guay', { printings: true }); search('is:reserved'); search('banned:commander'); search('t:land produces:g -t:basic'); search('is:commander id=wubrg');
+    const ti = performance.now(); T.nameIndex(db); const indexMs = performance.now() - ti;
+
+    const mk = (name) => db.byName(name);
+    const decks = { 'Lathril, Blade of the Elves': ['Llanowar Elves', 'Elvish Archdruid', 'Beast Whisperer'], "Atraxa, Praetors' Voice": ['Doubling Season', 'Deepglow Skate'], 'Krenko, Mob Boss': ['Goblin Chieftain'], 'Sythis, Harvest\'s Hand': ['Enchantress\'s Presence'] };
+    const suggestions = {};
+    for (const [c, rest] of Object.entries(decks)) {
+      const deck = { format: 'commander', cards: [{ oid: mk(c).oid, qty: 1, board: 'command' }, ...rest.map((n) => ({ oid: mk(n).oid, qty: 1, board: 'main' }))] };
+      const t = performance.now(); const a = T.analyze(db, deck); const s = T.suggest(db, deck, a, { owned: new Map(), ownedOnly: false, limit: 14 });
+      suggestions[c] = { ms: Math.round(performance.now() - t), tribe: a.tribe, themes: a.themes.map((x) => x.id), top: s.map((x) => x.card.name) };
+    }
+    const deck60 = { format: 'modern', cards: ['Lightning Bolt', 'Monastery Swiftspear', 'Lava Spike'].map((n) => ({ oid: mk(n).oid, qty: 4, board: 'main' })) };
+    { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; }
+
+    // Photos: real card pictures, tilted, shifted, dimmed, softened and made grainy.
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const pools = { modern: [], middle: [], old: [] };
+    for (let i = 0; i < db.printCount; i++) {
+      const x = db.printing(i);
+      if (x.lang !== 'en' || x.card.flags & 12 || x.flags & (32 | 1024 | 256) || x.card.layout === 'split' || x.set.type === 'memorabilia' || x.set.type === 'funny') continue;
+      const y = +x.released.slice(0, 4); pools[y >= 2015 ? 'modern' : y >= 2003 ? 'middle' : 'old'].push(x);
+    }
+    const res = {}; const misses = []; let ms = 0, n = 0;
+    for (const [era, share] of [['modern', 0.5], ['middle', 0.25], ['old', 0.25]]) {
+      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, print: 0, printSureWrong: 0 });
+      for (let k = 0; k < COUNT * share; k++) {
+        const x = pools[era][Math.floor(rnd() * pools[era].length)];
+        const blob = await (await fetch(T.imageUrl(x, 'large'))).blob();
+        const bmp = await createImageBitmap(blob);
+        const c = document.createElement('canvas'); c.width = 1080; c.height = 1500; const g = c.getContext('2d');
+        g.fillStyle = `hsl(${rnd() * 360} 25% ${20 + rnd() * 45}%)`; g.fillRect(0, 0, 1080, 1500);
+        const w = 960 * (0.97 + rnd() * 0.06), h = w * 88 / 63;
+        g.filter = `blur(${0.4 + rnd() * 1.1}px) brightness(${0.7 + rnd() * 0.45})`;
+        g.translate(540 + (rnd() - 0.5) * 26, 750 + (rnd() - 0.5) * 26); g.rotate((rnd() - 0.5) * 0.06);
+        g.drawImage(bmp, -w / 2, -h / 2, w, h); g.resetTransform(); g.filter = 'none';
+        const im = g.getImageData(0, 0, 1080, 1500); for (let i = 0; i < im.data.length; i += 4) { const e = (rnd() - 0.5) * 22; im.data[i] += e; im.data[i + 1] += e; im.data[i + 2] += e; } g.putImageData(im, 0, 0);
+        const bw = 960, bh = bw * 88 / 63;
+        const t = performance.now(); const got = await T.read(db, c, { x: 540 - bw / 2, y: 750 - bh / 2, w: bw, h: bh }); ms += performance.now() - t; n++;
+        r.n++;
+        const right = typeof got !== 'string' && got.print.card === x.card;
+        if (right) r.name++;
+        if (typeof got !== 'string' && got.sure) { if (right) r.sureRight++; else r.sureWrong++; }
+        if (right && got.print.id === x.id) r.print++; else if (right && got.printSure) r.printSureWrong++;
+        if (!right || got.print.id !== x.id) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
+        await new Promise((z) => setTimeout(z, 30));
+      }
+    }
+    return { loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, res, misses, avgMs: Math.round(ms / n) };
+  }, COUNT);
+  console.log(JSON.stringify({ ...out, misses: undefined }, null, 1));
+  console.log(out.misses.join('\n'));
+  for (const [era, r] of Object.entries(out.res)) {
+    assert.ok(r.sureWrong <= r.n * 0.04, `${era}: too many confident mistakes`);
+    assert.ok(r.name / r.n >= { modern: 0.85, middle: 0.8, old: 0.6 }[era], `${era}: too many unread names`);
+  }
+  assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);
+  assert.deepEqual(errors, []);
+  await finish(0);
+} catch (e) { console.error(e); await finish(1); }

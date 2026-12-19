@@ -1,0 +1,122 @@
+import { Component, useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { loadCards, updateCards, type LoadedDB } from './core/loader.ts';
+import { startCloud, useCloud } from './store/cloud.ts';
+import { loadStore, setSaveErrorHook, useData } from './store/store.ts';
+import { AppContext } from './ui/app-context.ts';
+import { Icon, type IconName } from './ui/icons.tsx';
+import { Button, cx, Empty, Header, say, Toasts } from './ui/parts.tsx';
+import { go, useRoute } from './ui/router.ts';
+import { BinderPage, Collection } from './screens/Collection.tsx';
+import { Search } from './screens/Search.tsx';
+import { CardPage } from './screens/CardPage.tsx';
+import { Decks } from './screens/Decks.tsx';
+import { DeckPage } from './screens/DeckPage.tsx';
+import { Scan } from './screens/Scan.tsx';
+import { Stats } from './screens/Stats.tsx';
+import { Settings } from './screens/Settings.tsx';
+import { Import } from './screens/Import.tsx';
+import { SharedPage } from './screens/SharedPage.tsx';
+
+const TABS: [string, string, IconName, string[]][] = [
+  ['', 'Collection', 'collection', ['', 'binder', 'import', 'settings']],
+  ['search', 'Search', 'search', ['search', 'card']],
+  ['scan', 'Scan', 'scan', ['scan']],
+  ['decks', 'Decks', 'decks', ['decks', 'deck']],
+  ['stats', 'Stats', 'stats', ['stats']],
+];
+
+function Screen() {
+  const r = useRoute();
+  const [a = '', b = ''] = r.path;
+  switch (a) {
+    case '': return <Collection />;
+    case 'binder': return <BinderPage key={b} id={b} />;
+    case 'search': return <Search />;
+    case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} />;
+    case 'decks': return <Decks />;
+    case 'deck': return <DeckPage key={b} id={b} />;
+    case 'scan': return <Scan binder={r.params.get('b') ?? undefined} />;
+    case 'stats': return <Stats />;
+    case 'settings': return <Settings />;
+    case 'import': return <Import mode={r.params.get('to') ?? undefined} />;
+    case 'shared': return <SharedPage key={b} token={b} />;
+    default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
+  }
+}
+
+function TabBar() {
+  const r = useRoute();
+  const at = r.path[0] ?? '';
+  return (
+    <nav className="tabs" aria-label="Main">
+      {TABS.map(([to, label, icon, has]) => (
+        <button type="button" key={label} aria-current={has.includes(at) ? 'page' : undefined} className={cx(to === 'scan' && 'tab-scan')} onClick={() => go(to)}>
+          <Icon name={icon} /><span>{label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+class Guard extends Component<{ children: ReactNode; at: string }, { error?: Error; at: string }> {
+  state: { error?: Error; at: string } = { at: this.props.at };
+  static getDerivedStateFromError = (error: Error) => ({ error });
+  static getDerivedStateFromProps = (p: { at: string }, s: { at: string }) => (p.at === s.at ? null : { at: p.at, error: undefined });
+  render() {
+    if (!this.state.error) return this.props.children;
+    return <><Header title="Something broke" backTo="" /><main><Empty title="This screen ran into a problem" action={<Button kind="main" onClick={() => location.reload()}>Reload</Button>}>Your cards are safe. Details: {this.state.error.message}</Empty></main></>;
+  }
+}
+
+function App() {
+  const [db, setDb] = useState<LoadedDB>();
+  const [progress, setProgress] = useState(0);
+  const [bad, setBad] = useState('');
+  const { ready } = useData();
+  const { resetting } = useCloud();
+  const route = useRoute();
+
+  const load = () => { setBad(''); loadCards((d, t) => setProgress(d / t)).then(setDb).catch((e) => setBad(e.message ?? String(e))); };
+  useEffect(load, []);
+  useEffect(() => {
+    if (!db) return;
+    // Look for new cards a little after start-up, so it never slows down opening the app.
+    const t = setTimeout(() => { updateCards(db.meta).then((n) => { if (n) say('New cards are ready', 'Reload', () => location.reload()); }).catch(() => {}); }, 4000);
+    return () => clearTimeout(t);
+  }, [db]);
+  useEffect(() => { if (resetting) go('settings', { replace: true }); }, [resetting]);
+
+  if (!db || !ready) {
+    return (
+      <div className="loading">
+        <div className="loading-box" aria-hidden="true"><i /><i /><i /></div>
+        <h1>MTG Archive</h1>
+        {bad ? <><p>{navigator.onLine ? bad : 'You’re offline. Connect once to download the card database, and after that it works anywhere.'}</p><Button kind="main" onClick={load}>Try again</Button></>
+          : <p role="status">{progress > 0 && progress < 1 ? `Downloading every paper card, ${Math.round(progress * 100)}%` : progress >= 1 ? 'Sorting the cards' : 'Opening your archive'}</p>}
+        {progress > 0 && !bad && <progress value={progress} max={1} aria-label="Download" />}
+      </div>
+    );
+  }
+  return (
+    <AppContext.Provider value={db}>
+      <Guard at={route.key}><Screen /></Guard>
+      <TabBar />
+      <Toasts />
+    </AppContext.Provider>
+  );
+}
+
+setSaveErrorHook((e) => {
+  const full = (e as Error)?.name === 'QuotaExceededError';
+  say(full ? 'This device is out of storage, so that change wasn’t saved. Free some space and try again.' : 'That change couldn’t be saved on this device. Export a backup from Settings.');
+});
+void navigator.storage?.persist?.().catch(() => {});
+loadStore().catch(() => say('Saved cards couldn’t be opened. Private Browsing blocks storage.')).finally(() => void startCloud());
+createRoot(document.getElementById('root')!).render(<App />);
+
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) say('The app was updated', 'Reload', () => location.reload()); });
+}

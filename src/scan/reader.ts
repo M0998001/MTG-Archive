@@ -1,0 +1,128 @@
+// Reads a card from a picture: name, then small print, then artwork if the printing is still unclear.
+import { imageUrl, type CardDB, type Printing } from '../core/cards.ts';
+import { likelyFirst, readName, readPrinting } from './identify.ts';
+import { cleanText, fingerprint, PRINT_H, PRINT_W, sharpness, similarity, toGray } from './image.ts';
+
+interface Worker { recognize(img: unknown, opts?: unknown): Promise<{ data: { text: string; confidence: number } }>; setParameters(p: Record<string, string>): Promise<unknown>; terminate(): Promise<unknown> }
+
+let workers: Promise<{ name: Worker; small: Worker }> | undefined;
+
+/** The text reader is about 5 MB, so it is only loaded when the scanner first opens. It runs entirely on the phone. */
+export function startReader(): Promise<{ name: Worker; small: Worker }> {
+  return (workers ??= (async () => {
+    const base = new URL('vendor/tesseract/', document.baseURI).href;
+    if (!('Tesseract' in window)) {
+      await new Promise<void>((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = `${base}tesseract.min.js`;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('The card reader could not be loaded. Check your connection and try again.'));
+        document.head.append(s);
+      });
+    }
+    const T = (window as any).Tesseract;
+    const make = async (params: Record<string, string>): Promise<Worker> => {
+      const w = await T.createWorker('eng', 1, { workerPath: `${base}worker.min.js`, corePath: `${base}core`, langPath: `${base}lang`, workerBlobURL: false });
+      await w.setParameters(params);
+      return w;
+    };
+    const [name, small] = await Promise.all([make({ tessedit_pageseg_mode: '6' }), make({ tessedit_pageseg_mode: '6' })]);
+    return { name, small };
+  })().catch((e) => { workers = undefined; throw e; }));
+}
+export async function stopReader() {
+  const w = await workers?.catch(() => undefined);
+  workers = undefined;
+  await Promise.all([w?.name.terminate(), w?.small.terminate()]);
+}
+
+export interface Box { x: number; y: number; w: number; h: number }
+type Source = HTMLVideoElement | HTMLCanvasElement | ImageBitmap;
+
+function grab(src: Source, b: Box, w: number, h: number): ImageData {
+  const c = document.createElement('canvas');
+  c.width = Math.round(w); c.height = Math.round(h);
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, c.width, c.height);
+  return g.getImageData(0, 0, c.width, c.height);
+}
+/** A strip of the card, given as shares of its width and height, enlarged and cleaned for reading. */
+function strip(src: Source, card: Box, x: number, y: number, w: number, h: number, outWidth: number) {
+  const b = { x: card.x + card.w * x, y: card.y + card.h * y, w: card.w * w, h: card.h * h };
+  const img = grab(src, b, outWidth, (outWidth * b.h) / b.w);
+  const gray = toGray(img.data, img.width, img.height);
+  const clean = cleanText(gray);
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const out = new ImageData(img.width, img.height);
+  for (let i = 0; i < clean.data.length; i++) { out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = clean.data[i]; out.data[i * 4 + 3] = 255; }
+  c.getContext('2d')!.putImageData(out, 0, 0);
+  return { canvas: c, sharp: sharpness(gray) };
+}
+
+const prints = new Map<string, Promise<Float32Array | null>>();
+function pictureOf(p: Printing): Promise<Float32Array | null> {
+  let f = prints.get(p.id);
+  if (!f) {
+    f = (async () => {
+      try {
+        const res = await fetch(imageUrl(p, 'small'), { mode: 'cors' });
+        if (!res.ok) return null;
+        const bmp = await createImageBitmap(await res.blob());
+        const d = grab(bmp, { x: 0, y: 0, w: bmp.width, h: bmp.height }, PRINT_W, PRINT_H);
+        bmp.close();
+        return fingerprint(d.data);
+      } catch { return null; }
+    })();
+    prints.set(p.id, f);
+  }
+  return f;
+}
+
+/** Compare the photo with pictures of each candidate printing. */
+async function byArtwork(src: Source, card: Box, list: Printing[]): Promise<{ print: Printing; sure: boolean } | null> {
+  // One picture per artwork and frame is enough; more than this takes too long on a phone connection.
+  const pool = list.slice(0, 48);
+  const mine = fingerprint(grab(src, card, PRINT_W, PRINT_H).data);
+  const scored = (await Promise.all(pool.map(async (p) => { const f = await pictureOf(p); return f && { p, s: similarity(mine, f) }; }))).filter((x) => !!x).sort((a, b) => b.s - a.s);
+  if (!scored.length || scored[0].s < 0.35) return null;
+  return { print: scored[0].p, sure: scored.length === 1 || scored[0].s - scored[1].s > 0.05 };
+}
+
+export interface ReadResult { print: Printing; score: number; sure: boolean; printSure: boolean; text: string }
+export type ReadProblem = 'blurry' | 'unreadable';
+
+/** Look only at the name. Quick enough to run over and over on live video. */
+export async function glance(db: CardDB, src: Source, card: Box): Promise<{ name: NonNullable<ReturnType<typeof readName>>; text: string } | ReadProblem> {
+  const { name } = await startReader();
+  const top = strip(src, card, 0.03, 0.025, 0.84, 0.1, 1000);
+  if (top.sharp < 3) return 'blurry';
+  const { data } = await name.recognize(top.canvas);
+  const found = readName(db, data.text);
+  return found ? { name: found, text: data.text } : 'unreadable';
+}
+
+export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<ReturnType<typeof glance>>): Promise<ReadResult | ReadProblem> {
+  const first = known ?? (await glance(db, src, card));
+  if (typeof first === 'string') return first;
+  const { small } = await startReader();
+  const c = first.name.card;
+  const bottom = strip(src, card, 0.02, 0.915, 0.6, 0.075, 1100);
+  const { data } = await small.recognize(bottom.canvas);
+  const narrowed = readPrinting(db, c, data.text);
+  let print = likelyFirst(db, c, narrowed.prints);
+  let printSure = narrowed.certain;
+  if (!printSure && narrowed.prints.length > 1) {
+    const art = await byArtwork(src, card, narrowed.prints);
+    if (art) { print = art.print; printSure = art.sure; }
+  }
+  return { print, score: first.name.score, sure: first.name.sure, printSure, text: `${first.text.trim()}\n${data.text.trim()}` };
+}
+
+export const CARD_RATIO = 63 / 88;
+/** The largest card-shaped box centered in a picture, for photos that were not lined up with the guide. */
+export function centeredBox(w: number, h: number, fill = 1): Box {
+  const bw = Math.min(w, h * CARD_RATIO) * fill, bh = bw / CARD_RATIO;
+  return { x: (w - bw) / 2, y: (h - bh) / 2, w: bw, h: bh };
+}

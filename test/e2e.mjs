@@ -1,0 +1,244 @@
+// Drives the built app in a phone-sized browser, with a sample card set and the Supabase stand-in.
+// Run: node test/e2e.mjs [--shots dir] (needs psql and PG* variables)
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { chromium, devices } from 'playwright';
+import { startMock } from './supabase-mock.mjs';
+
+const shots = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : '';
+if (shots) mkdirSync(shots, { recursive: true });
+const CLOUD = 54400, APP = 8091;
+const run = (...a) => execFileSync('node', a, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, SUPABASE_URL: `http://127.0.0.1:${CLOUD}`, SUPABASE_KEY: 'sb_publishable_test' } });
+run('test/sample.ts', '--write', '/tmp/mtg-sample.json');
+run('scripts/build-cards.mjs', '--sample', '/tmp/mtg-sample.json', '--out', '/tmp/mtg-data');
+run('scripts/build.mjs');
+execFileSync('cp', ['-r', '/tmp/mtg-data', 'dist/data']);
+const mock = await startMock(CLOUD);
+const server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...process.env, PORT: String(APP) } });
+await new Promise((r) => server.stdout.once('data', r));
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+const errors = [];
+const phone = async (opts = {}) => {
+  const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
+  const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'light', ...opts });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${APP}` });
+  // Pictures come from Scryfall; tests run without it and use the stand-in card faces.
+  await ctx.route(/scryfall\.io/, (r) => r.abort());
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(9000);
+  p.on('pageerror', (e) => errors.push(`${p.url()} ${e.message}`));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) errors.push(m.text()); });
+  await p.goto(`http://localhost:${APP}/`);
+  await p.getByRole('navigation').waitFor();
+  return p;
+};
+const shot = async (p, name, full) => { if (shots) { await p.waitForTimeout(350); await p.screenshot({ path: `${shots}/${name}.png`, fullPage: !!full }); } };
+const tab = (p, n) => p.getByRole('navigation').getByRole('button', { name: n }).click();
+const btn = (p, n, o = {}) => p.getByRole('button', { name: n, ...o });
+const toast = (p, t) => p.locator('.toast', { hasText: t }).waitFor();
+const steps = [];
+const step = async (name, f) => { try { await f(); steps.push(name); console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}\n${e.message}`); if (shots) await p.screenshot({ path: `${shots}/fail.png` }); await finish(1); } };
+async function finish(code) { await browser.close(); server.kill(); mock.close(); process.exit(code); }
+
+const p = await phone();
+const LIST = `Binder Name,Name,Set code,Collector number,Foil,Quantity,Condition,Language
+Trades,Lightning Bolt,2XM,129,foil,4,near_mint,en
+Trades,Counterspell,ICE,64,normal,2,light_played,en
+Trades,Serra Angel,LEA,39,normal,1,played,en
+Elves,Llanowar Elves,M10,189,normal,4,near_mint,en
+Elves,Elvish Archdruid,FDN,215,foil,1,near_mint,en
+Elves,Imperious Perfect,CMR,236,normal,2,near_mint,en
+Elves,Beast Whisperer,FDN,98,normal,1,near_mint,ja
+Elves,"Lathril, Blade of the Elves",FDN,242,normal,1,near_mint,en
+,Sol Ring,CMR,472,normal,3,near_mint,en
+,Black Lotus,LEA,232,normal,1,near_mint,en
+,Putrefy,CMR,289,normal,2,near_mint,en
+,Forest,FDN,280,normal,30,near_mint,en
+,Swamp,FDN,280,normal,20,near_mint,en
+,Delver of Secrets // Insectile Aberration,ISD,51,normal,4,near_mint,en
+,Overgrown Tomb,2XM,400,normal,1,near_mint,en
+,Not A Real Card,XXX,1,normal,1,near_mint,en`;
+
+await step('first visit offers ways to start', async () => {
+  await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
+  await shot(p, '01-welcome');
+});
+await step('search, filter and open a card', async () => {
+  await tab(p, 'Search');
+  await shot(p, '02-search-help');
+  await p.getByRole('searchbox').fill('bolt');
+  await p.locator('.tile', { hasText: 'Lightning Bolt' }).click();
+  await p.getByRole('heading', { name: 'Where it’s legal' }).waitFor();
+  assert.equal(await p.locator('.legality li').count(), 14);
+  await shot(p, '03-card', true);
+});
+await step('add a card to the collection, then undo', async () => {
+  await btn(p, 'Add to collection').click();
+  await btn(p, 'One more').click();
+  await p.getByLabel('Finish').selectOption('foil');
+  await shot(p, '04-add-sheet');
+  await btn(p, 'Add 2 copies').click();
+  await toast(p, 'Added 2 Lightning Bolt');
+  await p.locator('.card-page .qty', { hasText: '2×' }).waitFor();
+  await btn(p, 'Undo').click();
+  await p.getByText('You haven’t logged this card yet.').waitFor();
+});
+await step('filters narrow results and can be removed', async () => {
+  await btn(p, 'Back').click();
+  assert.equal(await p.getByRole('searchbox').inputValue(), 'bolt', 'search is remembered when coming back');
+  await p.getByRole('searchbox').fill('');
+  await btn(p, 'Filters').click();
+  await btn(p, 'Green', { exact: true }).click();
+  await btn(p, 'Creature', { exact: true }).click();
+  await p.getByLabel('Mana value, at most').fill('3');
+  await shot(p, '05-filters');
+  await btn(p, /^Show \d+ results?$/).click();
+  await p.locator('.count').waitFor();
+  await shot(p, '06-results');
+  await btn(p, /Remove filter Creature/).click();
+  await btn(p, /Remove filter Mana value 3 or less/).waitFor();
+});
+await step('import a spreadsheet with binders', async () => {
+  await tab(p, 'Collection');
+  await btn(p, 'Import a list').click();
+  await p.getByLabel('Or paste a list').fill(LIST);
+  await p.getByRole('heading', { name: 'Found 77 cards' }).waitFor();
+  await p.getByText('1 line didn’t match a card').waitFor();
+  await shot(p, '07-import', true);
+  await btn(p, 'Import 77 cards').click();
+  await p.locator('.divider', { hasText: 'Trades' }).waitFor();
+  await shot(p, '08-collection', true);
+});
+await step('browse a binder, select and move cards', async () => {
+  await p.locator('.divider', { hasText: 'Trades' }).click();
+  await btn(p, 'Select', { exact: true }).click();
+  await btn(p, /Counterspell/).click();
+  await btn(p, 'Move', { exact: true }).click();
+  await p.locator('.sheet').getByRole('button', { name: 'Elves' }).click();
+  await toast(p, 'Moved 2 cards to Elves');
+  await p.locator('.count', { hasText: '5 cards' }).waitFor();
+  await shot(p, '09-binder');
+});
+await step('edit a stack', async () => {
+  await btn(p, /Serra Angel/).click();
+  await btn(p, 'Edit copies').click();
+  await p.getByLabel('Condition').selectOption('HP');
+  await p.getByLabel('Note').fill('From Grandpa');
+  await btn(p, 'Save', { exact: true }).click();
+  await toast(p, 'Saved');
+});
+await step('everything is still there after closing the app', async () => {
+  await p.waitForTimeout(300);
+  await p.goto(`http://localhost:${APP}/#/`); await p.reload();
+  await p.locator('.divider', { hasText: 'Trades' }).waitFor();
+  await p.getByText('77 cards').first().waitFor();
+  await btn(p, 'All cards').click();
+  await p.getByRole('searchbox').fill('cond:hp');
+  await p.locator('.count', { hasText: /^1 card$/ }).waitFor();
+  await p.getByRole('searchbox').fill('');
+});
+await step('build a deck with suggestions', async () => {
+  await tab(p, 'Decks');
+  await btn(p, 'New deck').last().click();
+  await p.getByLabel('Name').fill('Elf Party');
+  await btn(p, 'Create deck').click();
+  await p.getByLabel('Add a card by name').fill('lathril');
+  await btn(p, 'Add', { exact: true }).click();
+  await toast(p, 'is your commander');
+  for (const n of ['llanowar', 'archdruid', 'perfect']) { await p.getByLabel('Add a card by name').fill(n); await btn(p, 'Add', { exact: true }).first().click(); await p.locator('.quick-list').getByRole('button', { name: '1 in deck' }).waitFor(); }
+  await p.getByLabel('Add a card by name').fill('');
+  await btn(p, 'Suggest').click();
+  await p.getByText('Elf creatures').waitFor();
+  await shot(p, '10-suggest-owned', true);
+  await btn(p, 'Add them').click();
+  await toast(p, 'basic lands');
+  await btn(p, 'All legal cards').click();
+  await btn(p, /^Removal/).click();
+  await p.getByRole('heading', { name: 'Removal to add' }).waitFor();
+  await btn(p, 'Add', { exact: true }).first().click();
+  await btn(p, /^Removal/).click();
+  await shot(p, '11-suggest-all', true);
+  await btn(p, 'Cards', { exact: true }).click();
+  await shot(p, '12-deck', true);
+  await btn(p, 'Stats').first().click();
+  await btn(p, 'Draw a test hand').click();
+  await shot(p, '13-deck-stats', true);
+  await btn(p, /^Legal/).click();
+  await p.getByRole('heading', { name: 'Not legal in Commander yet' }).waitFor();
+  await shot(p, '14-deck-legal', true);
+});
+await step('collection statistics', async () => { await tab(p, 'Stats'); await p.getByRole('heading', { name: 'Set progress' }).waitFor(); await shot(p, '15-stats', true); });
+await step('the scanner explains itself when there is no camera', async () => { await tab(p, 'Scan'); await p.getByText(/No camera found|camera is turned off/).waitFor(); await shot(p, '16-scan-none'); });
+
+let link;
+await step('create an account and upload what was logged before', async () => {
+  await p.goto(`http://localhost:${APP}/#/settings`);
+  await btn(p, 'Create account').first().click();
+  await p.getByLabel('Email').fill('me@example.com'); await p.getByLabel('Password').fill('correct horse');
+  await shot(p, '17-account', true);
+  await p.locator('form').getByRole('button', { name: 'Create account' }).last().click();
+  await p.getByText('Synced just now').waitFor();
+  assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
+});
+await step('share a collection with a live link', async () => {
+  await tab(p, 'Collection');
+  await btn(p, 'Import, export and share').click();
+  await btn(p, /Share collection/).click();
+  await p.getByLabel('Your name on the page').fill('Al');
+  await btn(p, 'Create link').click();
+  link = await p.locator('.share-url').innerText();
+  await shot(p, '18-share');
+  await btn(p, 'Close').click();
+});
+await step('a friend opens the link without an account', async () => {
+  const f = await phone({ colorScheme: 'dark' });
+  await f.goto(link); await f.reload();
+  await f.getByRole('heading', { name: 'Al’s collection' }).waitFor();
+  await f.getByText('77 cards').first().waitFor();
+  assert.ok(!(await f.content()).includes('Grandpa'));
+  await shot(f, '19-shared-dark');
+  await f.getByRole('searchbox').fill('t:elf'); await f.locator('.count', { hasText: '9 cards' }).waitFor();
+  await tab(f, 'Collection'); await f.getByRole('heading', { name: 'Start your archive' }).waitFor();
+  await f.context().close();
+});
+await step('a second phone gets the same collection, and edits travel both ways', async () => {
+  const q = await phone();
+  await q.goto(`http://localhost:${APP}/#/settings`);
+  await q.getByLabel('Email').fill('me@example.com'); await q.getByLabel('Password').fill('wrong');
+  await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click();
+  await q.getByText('don’t match an account').waitFor();
+  await q.getByLabel('Password').fill('correct horse');
+  await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click();
+  await q.getByText('Synced just now').waitFor();
+  await tab(q, 'Collection'); await q.getByText('77 cards').first().waitFor();
+  await tab(q, 'Decks'); await q.getByText('Elf Party').click(); await btn(q, 'Deck options').click(); await btn(q, /Name, format/).click();
+  await q.getByRole('textbox', { name: 'Name' }).fill('Elf Parade'); await btn(q, 'Save deck').click();
+  await q.waitForTimeout(2500);
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
+  await tab(p, 'Decks'); await p.getByText('Elf Parade').waitFor();
+  // Offline edits wait, then go out.
+  mock.ctl.down = true;
+  await p.getByText('Elf Parade').click(); await btn(p, 'Deck options').click(); await btn(p, 'Duplicate').click(); await toast(p, 'duplicated'); await p.waitForTimeout(2000);
+  await p.goto(`http://localhost:${APP}/#/settings`); await p.getByText('having trouble').waitFor();
+  mock.ctl.down = false; await btn(p, 'Sync now').click(); await p.getByText('Synced just now').waitFor();
+  assert.equal(await mock.psql("select count(*) from public.records where kind='deck'"), '2');
+  await q.context().close();
+});
+await step('an expired sign-in renews itself', async () => {
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('mtg-archive-session')); s.expires = 0; localStorage.setItem('mtg-archive-session', JSON.stringify(s)); });
+  const n = mock.ctl.refreshes; await p.reload(); await p.getByText('Synced just now').waitFor(); await p.waitForTimeout(500);
+  assert.equal(mock.ctl.refreshes, n + 1, 'exactly one renewal');
+});
+await step('signing out clears the device but not the account', async () => {
+  await btn(p, 'Sign out').click(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
+  await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
+  assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');
+});
+await step('no page is wider than the phone', async () => {
+  for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), r); }
+});
+assert.deepEqual(errors, []);
+console.log(`${steps.length} steps passed`);
+await finish(0);

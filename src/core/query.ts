@@ -1,6 +1,6 @@
 // The search language. It follows Scryfall's syntax where the two overlap, and adds terms for the user's own cards.
 import {
-  CARD, COLOR_BIT, FINISH_BIT, PRINT, RARITIES, isExtra, plain, subtypes,
+  CARD, COLOR_BIT, COLOR_NAME, FINISH_BIT, PRINT, RARITIES, isExtra, plain, subtypes,
   type Card, type CardDB, type Printing,
 } from './cards.ts';
 import type { Entry } from '../store/types.ts';
@@ -478,41 +478,50 @@ export const NO_FILTERS: Filters = {
 const q = (s: string) => (/[^\w/*+-]/.test(s) ? `"${s.replace(/"/g, '')}"` : s);
 const any = (key: string, list: string[]) => (list.length === 1 ? `${key}:${q(list[0])}` : `(${list.map((v) => `${key}:${q(v)}`).join(' or ')})`);
 
-/** Each active filter as a piece of query text, keyed so the UI can remove one at a time. */
-export function filterParts(f: Filters): { key: keyof Filters; query: string; clear: Partial<Filters> }[] {
-  const out: { key: keyof Filters; query: string; clear: Partial<Filters> }[] = [];
-  const add = (key: keyof Filters, query: string, clear?: Partial<Filters>) => out.push({ key, query, clear: clear ?? { [key]: NO_FILTERS[key] } });
+export interface FilterPart { key: keyof Filters; query: string; label: string; clear: Partial<Filters> }
+/** Each active filter as a piece of query text and a label, so the UI can show and remove them one at a time. */
+export function filterParts(f: Filters, name: { set?: (code: string) => string; format?: (f: string) => string; lang?: (l: string) => string; condition?: (c: string) => string } = {}): FilterPart[] {
+  const out: FilterPart[] = [];
+  const add = (key: keyof Filters, query: string, label: string, clear?: Partial<Filters>) => out.push({ key, query, label, clear: clear ?? { [key]: NO_FILTERS[key] } });
+  const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  const list = (l: string[]) => cap(l.join(' or '));
   if (f.colors.length) {
     const k = f.colorIn === 'identity' ? 'id' : 'c';
     const wubrg = f.colors.filter((c) => c !== 'C').join('').toLowerCase();
     const hasC = f.colors.includes('C');
-    if (f.colorMode === 'any') add('colors', `(${[...wubrg].map((c) => `${k}>=${c}`).concat(hasC ? [`${k}=c`] : []).join(' or ')})`);
-    else if (!wubrg) add('colors', `${k}=c`);
-    else add('colors', `${k}${{ exact: '=', within: '<=', all: '>=' }[f.colorMode]}${wubrg}`);
+    const names = f.colors.map((c) => COLOR_NAME[c].toLowerCase());
+    const label = { any: list(names), all: cap(names.join(' and ')), exact: `Only ${names.join(' and ')}`, within: `Within ${names.join(' and ')}` }[f.colorMode] + (k === 'id' ? ' identity' : '');
+    if (f.colorMode === 'any') add('colors', `(${[...wubrg].map((c) => `${k}>=${c}`).concat(hasC ? [`${k}=c`] : []).join(' or ')})`, label);
+    else if (!wubrg) add('colors', `${k}=c`, label);
+    else add('colors', `${k}${{ exact: '=', within: '<=', all: '>=' }[f.colorMode]}${wubrg}`, label);
   }
-  if (f.types.length) add('types', any('t', f.types));
-  if (f.subtype.trim()) add('subtype', `t:${q(f.subtype.trim())}`);
-  if (f.rarities.length) add('rarities', any('r', f.rarities));
-  if (f.sets.length) add('sets', any('s', f.sets));
-  if (f.format) add('format', `f:${f.format}`);
-  const range = (a: 'mvMin' | 'powMin' | 'touMin', b: 'mvMax' | 'powMax' | 'touMax', k: string) => {
-    if (f[a] !== '' && f[a] === f[b]) add(a, `${k}=${f[a]}`, { [a]: '', [b]: '' });
+  if (f.types.length) add('types', any('t', f.types), list(f.types));
+  if (f.subtype.trim()) add('subtype', `t:${q(f.subtype.trim())}`, cap(f.subtype.trim()));
+  if (f.rarities.length) add('rarities', any('r', f.rarities), list(f.rarities));
+  if (f.sets.length) add('sets', any('s', f.sets), f.sets.map((s) => name.set?.(s) ?? s.toUpperCase()).join(' or '));
+  if (f.format) add('format', `f:${f.format}`, `Legal in ${name.format?.(f.format) ?? f.format}`);
+  const range = (a: 'mvMin' | 'powMin' | 'touMin', b: 'mvMax' | 'powMax' | 'touMax', k: string, word: string) => {
+    if (f[a] !== '' && f[a] === f[b]) add(a, `${k}=${f[a]}`, `${word} ${f[a]}`, { [a]: '', [b]: '' });
     else {
-      if (f[a] !== '') add(a, `${k}>=${f[a]}`);
-      if (f[b] !== '') add(b, `${k}<=${f[b]}`);
+      if (f[a] !== '') add(a, `${k}>=${f[a]}`, `${word} ${f[a]} or more`);
+      if (f[b] !== '') add(b, `${k}<=${f[b]}`, `${word} ${f[b]} or less`);
     }
   };
-  range('mvMin', 'mvMax', 'mv');
-  range('powMin', 'powMax', 'pow');
-  range('touMin', 'touMax', 'tou');
-  if (f.text.trim()) add('text', `o:${q(f.text.trim())}`);
-  for (const k of f.keywords) add('keywords', `kw:${q(k)}`, { keywords: f.keywords.filter((x) => x !== k) });
-  if (f.artist.trim()) add('artist', `a:${q(f.artist.trim())}`);
-  if (f.finish) add('finish', `is:${f.finish}`);
-  if (f.owned) add('owned', f.owned === 'no' ? '-is:owned' : f.owned === 'spare' ? 'is:spare' : 'is:owned');
-  for (const t of f.traits) add('traits', `is:${t}`, { traits: f.traits.filter((x) => x !== t) });
-  if (f.conditions.length) add('conditions', any('cond', f.conditions));
-  if (f.langs.length) add('langs', any('lang', f.langs));
+  range('mvMin', 'mvMax', 'mv', 'Mana value');
+  range('powMin', 'powMax', 'pow', 'Power');
+  range('touMin', 'touMax', 'tou', 'Toughness');
+  if (f.text.trim()) add('text', `o:${q(f.text.trim())}`, `“${f.text.trim()}”`);
+  for (const k of f.keywords) add('keywords', `kw:${q(k)}`, k, { keywords: f.keywords.filter((x) => x !== k) });
+  if (f.artist.trim()) add('artist', `a:${q(f.artist.trim())}`, `Art by ${f.artist.trim()}`);
+  if (f.finish) add('finish', `is:${f.finish}`, cap(f.finish));
+  if (f.owned) add('owned', f.owned === 'no' ? '-is:owned' : f.owned === 'spare' ? 'is:spare' : 'is:owned', { no: 'Not owned', spare: 'Not in a deck', yes: 'Owned' }[f.owned]);
+  for (const t of f.traits) add('traits', `is:${t}`, TRAITS[t] ?? t, { traits: f.traits.filter((x) => x !== t) });
+  if (f.conditions.length) add('conditions', any('cond', f.conditions), f.conditions.map((c) => name.condition?.(c) ?? c).join(' or '));
+  if (f.langs.length) add('langs', any('lang', f.langs), f.langs.map((l) => name.lang?.(l) ?? l).join(' or '));
   return out;
 }
+export const TRAITS: Record<string, string> = {
+  legendary: 'Legendary', commander: 'Can be a commander', reserved: 'Reserved List', gamechanger: 'Game changer', dfc: 'Double-faced',
+  fullart: 'Full art', borderless: 'Borderless', showcase: 'Showcase', extended: 'Extended art', oldframe: 'Old frame', promo: 'Promo', reprint: 'Reprint', token: 'Token',
+};
 export const filtersToQuery = (f: Filters) => filterParts(f).map((p) => p.query).join(' ');

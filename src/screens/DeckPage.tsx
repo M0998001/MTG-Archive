@@ -1,0 +1,327 @@
+import { useDeferredValue, useMemo, useState } from 'react';
+import { COLOR_NAME, colorsOf, frontType, isExtra, mainType, TYPES, type Card, type CardDB } from '../core/cards.ts';
+import { deckText } from '../core/exporters.ts';
+import { canBeCommander, cardLegalityByFormat, checkDeck, copyLimit, formatName, resolve, ruleFor, type Resolved } from '../core/formats.ts';
+import { nameOf } from '../core/query.ts';
+import { plain } from '../core/cards.ts';
+import { analyze, ROLES, suggest, themeName, weakest, type Analysis, type Role } from '../core/suggest.ts';
+import { drawChance } from '../core/stats.ts';
+import { editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
+import { BOARD_NAME, BOARDS, type Board, type Deck } from '../store/types.ts';
+import { useDB } from '../ui/app-context.ts';
+import { CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
+import { Bars, Columns, Meter } from '../ui/charts.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
+import { go } from '../ui/router.ts';
+import { ShareSheet } from '../ui/share-sheet.tsx';
+import { FORMAT_OPTIONS } from './Decks.tsx';
+
+const printOf = (db: CardDB, d: { print?: string; card: Card }) => (d.print && db.printById(d.print)) || db.defaultPrinting(d.card);
+type Tab = 'cards' | 'suggest' | 'stats' | 'legal';
+
+export function groupDeck(list: Resolved[]): { title: string; n: number; cards: Resolved[] }[] {
+  const sort = (l: Resolved[]) => l.sort((a, b) => a.card.mv - b.card.mv || a.card.index - b.card.index);
+  const sum = (l: Resolved[]) => l.reduce((n, d) => n + d.qty, 0);
+  const out: { title: string; n: number; cards: Resolved[] }[] = [];
+  const push = (title: string, cards: Resolved[]) => { if (cards.length) out.push({ title, cards: sort(cards), n: sum(cards) }); };
+  push('Command zone', list.filter((d) => d.board === 'command'));
+  const name: Record<string, string> = { Sorcery: 'Sorceries' };
+  for (const t of [...TYPES, 'Other']) push(t === 'Other' ? t : name[t] ?? `${t}s`, list.filter((d) => d.board === 'main' && mainType(d.card) === t));
+  push('Sideboard', list.filter((d) => d.board === 'side'));
+  push('Maybeboard', list.filter((d) => d.board === 'maybe'));
+  return out;
+}
+
+export function DeckPage({ id }: { id: string }) {
+  const db = useDB();
+  const data = useData();
+  const deck = data.decks.find((d) => d.id === id);
+  const [tab, setTab] = useKept<Tab>(`deck-tab-${id}`, 'cards');
+  const [sheet, setSheet] = useState<'' | 'menu' | 'edit' | 'share' | 'delete' | 'export'>('');
+  const check = useMemo(() => deck && checkDeck(db, deck.cards, deck.format), [db, deck]);
+  if (!deck || !check) return <><Header title="Deck" backTo="decks" /><main><Empty title="This deck was deleted" action={<Button onClick={() => go('decks')}>Go to your decks</Button>} /></main></>;
+  const rule = ruleFor(deck.format);
+  const missing = () => {
+    const need = new Map<string, number>();
+    for (const c of deck.cards) if (c.board !== 'maybe') need.set(c.oid, (need.get(c.oid) ?? 0) + c.qty);
+    return [...need].flatMap(([oid, n]) => { const k = n - (data.owned.get(oid) ?? 0); const c = db.card(oid); return k > 0 && c ? [`${k} ${c.name.split(' // ')[0]}`] : []; });
+  };
+  const file = (deck.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'deck') + '.txt';
+  return (
+    <>
+      <Header title={deck.name} backTo="decks" sub={`${formatName(deck.format)}, ${check.count}${rule.exact ? ` of ${rule.size}` : ''} cards${check.side ? `, ${check.side} in sideboard` : ''}`} actions={<IconButton icon="more" label="Deck options" onClick={() => setSheet('menu')} />}>
+        <Segmented label="Deck view" value={tab} onChange={setTab} options={[['cards', 'Cards'], ['suggest', 'Suggest'], ['stats', 'Stats'], ['legal', check.legal ? 'Legal' : `Legal (${check.issues.length})`]]} />
+      </Header>
+      <main>
+        {tab === 'cards' && <CardsTab deck={deck} onLegal={() => setTab('legal')} issues={check.issues.length} />}
+        {tab === 'suggest' && <SuggestTab deck={deck} />}
+        {tab === 'stats' && <StatsTab deck={deck} />}
+        {tab === 'legal' && <LegalTab deck={deck} />}
+      </main>
+      {sheet === 'menu' && (
+        <Sheet title={deck.name} onClose={() => setSheet('')}>
+          <MenuItem icon="edit" onClick={() => setSheet('edit')}>Name, format and notes</MenuItem>
+          <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
+          <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
+          <MenuItem icon="list" detail="Cards in this deck that you don’t own" onClick={() => { const m = missing(); if (m.length) void copyText(m.join('\n'), `Copied ${plural(m.length, 'missing card')}`); else say('You own every card in this deck'); setSheet(''); }}>Copy missing cards</MenuItem>
+          <MenuItem icon="decks" onClick={() => { const nid = newId(); save([{ ...deck, id: nid, name: `${deck.name} copy`, added: Date.now(), edited: Date.now() }]); setSheet(''); go(`deck/${nid}`, { replace: true }); say('Deck duplicated'); }}>Duplicate</MenuItem>
+          <MenuItem icon="trash" danger onClick={() => setSheet('delete')}>Delete deck</MenuItem>
+        </Sheet>
+      )}
+      {sheet === 'edit' && <DeckSheet deck={deck} onClose={() => setSheet('')} />}
+      {sheet === 'share' && <ShareSheet kind="deck" target={deck.id} name={deck.name} onClose={() => setSheet('')} />}
+      {sheet === 'export' && (
+        <Sheet title="Export deck" onClose={() => setSheet('')}>
+          <MenuItem icon="list" detail="Works in Arena, MTGO, Moxfield, Archidekt and ManaBox" onClick={() => { void copyText(deckText(db, deck), 'Deck list copied'); setSheet(''); }}>Copy deck list</MenuItem>
+          <MenuItem icon="list" detail="Includes the set and number you chose for each card" onClick={() => { void copyText(deckText(db, deck, { printings: true, maybe: true }), 'Deck list copied'); setSheet(''); }}>Copy with printings</MenuItem>
+          <MenuItem icon="download" onClick={() => { void giveFile(file, deckText(db, deck, { printings: true, maybe: true }), 'text/plain'); setSheet(''); }}>Text file</MenuItem>
+        </Sheet>
+      )}
+      {sheet === 'delete' && <Confirm title={`Delete ${deck.name}?`} danger action="Delete deck" onClose={() => setSheet('')} onConfirm={() => { const undo = save([], [deck.id]); go('decks', { replace: true }); say(`Deleted ${deck.name}`, 'Undo', undo); }}>The cards stay in your collection.</Confirm>}
+    </>
+  );
+}
+
+function DeckSheet({ deck, onClose }: { deck: Deck; onClose: () => void }) {
+  const [name, setName] = useState(deck.name);
+  const [format, setFormat] = useState(deck.format);
+  const [notes, setNotes] = useState(deck.notes ?? '');
+  return (
+    <Sheet title="Edit deck" onClose={onClose} footer={<Button kind="main" wide disabled={!name.trim()} onClick={() => { editDeck(deck.id, (d) => ({ ...d, name: name.trim(), format, notes: notes.trim() || undefined })); onClose(); }}>Save deck</Button>}>
+      <Field label="Name">{(id) => <input id={id} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}</Field>
+      <Select label="Format" value={format} onChange={setFormat} options={FORMAT_OPTIONS} />
+      <Field label="Notes" hint="Only you can see these.">{(id) => <textarea id={id} rows={5} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+    </Sheet>
+  );
+}
+
+/** Where a newly added card belongs: the command zone if the deck still needs a commander and this card can be one. */
+function homeFor(deck: Deck, card: Card): Board {
+  return ruleFor(deck.format).command === 'commander' && !deck.cards.some((c) => c.board === 'command') && canBeCommander(card, deck.format) && !deck.cards.length ? 'command' : 'main';
+}
+
+function QuickAdd({ deck }: { deck: Deck }) {
+  const db = useDB();
+  const { owned } = useData();
+  const [text, setText] = useState('');
+  const q = useDeferredValue(plain(text.trim()));
+  const fi = db.formats.indexOf(deck.format);
+  const found = useMemo(() => {
+    if (q.length < 2) return [];
+    const words = q.split(/\s+/);
+    return db.cards
+      .filter((c) => !isExtra(c) && words.every((w) => nameOf(c).includes(w)))
+      .map((c) => ({ c, s: (nameOf(c) === q ? 4e6 : nameOf(c).startsWith(q) ? 2e6 : 0) + (owned.has(c.oid) ? 1e6 : 0) + (fi >= 0 && c.legal[fi] === 'n' ? -3e6 : 0) - (c.rank ?? 40000) }))
+      .sort((a, b) => b.s - a.s).slice(0, 8).map((x) => x.c);
+  }, [q, db, owned, fi]);
+  return (
+    <div className="quick-add">
+      <label className="search-box"><Icon name="plus" size={20} /><input type="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Add a card by name" placeholder="Add a card by name" value={text} onChange={(e) => setText(e.target.value)} /></label>
+      {found.length > 0 && (
+        <div className="quick-list">
+          {found.map((c) => {
+            const board = homeFor(deck, c);
+            const have = deck.cards.find((x) => x.oid === c.oid && x.board === board)?.qty ?? 0;
+            const l = fi >= 0 ? db.legality(c, deck.format) : 'legal';
+            return <CardRow key={c.oid} card={c} print={db.defaultPrinting(c)} onClick={() => go(`card/${c.oid}`)}
+              sub={<span>{[frontType(c), owned.get(c.oid) ? `own ${owned.get(c.oid)}` : '', l === 'banned' ? 'banned' : l === 'not_legal' ? 'not legal here' : ''].filter(Boolean).join(', ')}</span>}
+              end={<Button icon="plus" onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid: c.oid, board, qty: have + 1 }) })); say(board === 'command' ? `${c.name} is your commander` : `Added ${c.name}`, 'Undo', undo); }}>{have ? `${have} in deck` : 'Add'}</Button>} />;
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLegal: () => void }) {
+  const db = useDB();
+  const { owned } = useData();
+  const [layout, setLayout] = usePref<'list' | 'grid'>('deck-layout', 'list');
+  const [open, setOpen] = useState<{ oid: string; board: Board }>();
+  const groups = useMemo(() => groupDeck(resolve(db, deck)), [db, deck]);
+  const lost = deck.cards.filter((c) => !db.card(c.oid)).length;
+  const sel = open && deck.cards.find((c) => c.oid === open.oid && c.board === open.board);
+  return (
+    <>
+      <QuickAdd deck={deck} />
+      {!deck.cards.length ? <Empty title="An empty deck">{ruleFor(deck.format).command ? 'Start by adding your commander above. Suggestions will follow its colors and abilities.' : 'Add a few cards above. Once the deck has a direction, suggestions will build on it.'}</Empty> : (
+        <div className="deck-tools">
+          {issues > 0 ? <button type="button" className="link" onClick={onLegal}>{plural(issues, 'thing')} to fix before it’s legal</button> : <span className="ok"><Icon name="check" size={16} />Legal in {formatName(deck.format)}</span>}
+          <IconButton icon={layout === 'list' ? 'grid' : 'list'} label={layout === 'list' ? 'Show pictures' : 'Show as a list'} onClick={() => setLayout(layout === 'list' ? 'grid' : 'list')} />
+        </div>
+      )}
+      {lost > 0 && <p className="problem">{plural(lost, 'card')} in this deck can’t be found in the current card database.</p>}
+      {groups.map((g) => (
+        <section key={g.title} className="deck-group">
+          <h2>{g.title} <span>{g.n}</span></h2>
+          <div className={layout === 'grid' ? 'tile-grid' : ''}>
+            {g.cards.map((d) => {
+              const have = owned.get(d.oid) ?? 0;
+              return layout === 'grid'
+                ? <CardTile key={d.oid + d.board} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} onClick={() => setOpen(d)} />
+                : <CardRow key={d.oid + d.board} card={d.card} print={printOf(db, d)} onClick={() => setOpen(d)}
+                    sub={<span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />Owned</> : have ? `Own ${have} of ${d.qty}` : 'Not owned'}</span>}
+                    end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { oid: d.oid, board: d.board, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
+            })}
+          </div>
+        </section>
+      ))}
+      {open && sel && <DeckCardSheet deck={deck} oid={open.oid} board={open.board} onClose={() => setOpen(undefined)} />}
+    </>
+  );
+}
+
+function DeckCardSheet({ deck, oid, board, onClose }: { deck: Deck; oid: string; board: Board; onClose: () => void }) {
+  const db = useDB();
+  const [pick, setPick] = useState(false);
+  const card = db.card(oid)!;
+  const line = deck.cards.find((c) => c.oid === oid && c.board === board)!;
+  const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, qty }) }));
+  const moveTo = (to: Board) => {
+    const undo = editDeck(deck.id, (d) => { const there = d.cards.find((c) => c.oid === oid && c.board === to)?.qty ?? 0; return { ...d, cards: setDeckCard(setDeckCard(d.cards, { oid, board, qty: 0 }), { oid, board: to, qty: there + line.qty, print: line.print }) }; });
+    say(`Moved to ${BOARD_NAME[to].toLowerCase()}`, 'Undo', undo); onClose();
+  };
+  return (
+    <Sheet title={card.name} onClose={onClose}>
+      {pick ? <PrintPicker card={card} value={printOf(db, { print: line.print, card }).index} onPick={(p) => { editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, qty: line.qty, print: p.id }) })); onClose(); }} /> : (
+        <>
+          <div className="sheet-lead split"><span>Copies in {BOARD_NAME[board].toLowerCase()}</span><Stepper label="Copies" value={line.qty} min={1} onChange={set} /></div>
+          <MenuItem icon="search" onClick={() => go(`card/${oid}${line.print ? `?p=${line.print}` : ''}`)}>View card</MenuItem>
+          {card.prints.length > 1 && <MenuItem icon="photo" detail={plural(card.prints.length, 'printing')} onClick={() => setPick(true)}>Choose the printing</MenuItem>}
+          {BOARDS.filter((b) => b !== board && (b !== 'command' || (ruleFor(deck.format).command && (canBeCommander(card, deck.format) || deck.format === 'oathbreaker'))) && (b !== 'side' || ruleFor(deck.format).side > 0)).map((b) => <MenuItem key={b} icon="decks" onClick={() => moveTo(b)}>{b === 'command' ? 'Make this your commander' : `Move to ${BOARD_NAME[b].toLowerCase()}`}</MenuItem>)}
+          <MenuItem icon="trash" danger onClick={() => { const undo = set(0); say(`Removed ${card.name}`, 'Undo', undo); onClose(); }}>Remove from deck</MenuItem>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function SuggestTab({ deck }: { deck: Deck }) {
+  const db = useDB();
+  const data = useData();
+  const [from, setFrom] = usePref<'owned' | 'all'>('suggest-from', 'owned');
+  const [focus, setFocus] = useKept<string>(`suggest-focus-${deck.id}`, '');
+  const a = useMemo(() => analyze(db, deck), [db, deck]);
+  const list = useMemo(() => {
+    const [kind, v] = focus.split(':');
+    return suggest(db, deck, a, { owned: data.owned, ownedOnly: from === 'owned', role: kind === 'role' ? (v as Role) : undefined, theme: kind === 'theme' ? v : undefined, limit: 50 });
+  }, [db, deck, a, data.owned, from, focus]);
+  const rule = ruleFor(deck.format);
+  const over = a.size - rule.size;
+  const cuts = useMemo(() => (rule.exact && over > 0 ? weakest(db, deck, a, Math.min(12, over + 4)) : []), [db, deck, a, over, rule]);
+  if (!deck.cards.length) return <Empty title="Suggestions start with a card">{rule.command ? 'Add your commander first. Its colors and abilities decide what fits.' : 'Add a few cards first, so there is something to build on.'}</Empty>;
+  const short = a.roles.filter((r) => r.want && r.have < r.want);
+  const add = (oid: string, name: string, qty = 1) => {
+    const undo = editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board: 'main', qty: (d.cards.find((c) => c.oid === oid && c.board === 'main')?.qty ?? 0) + qty }) }));
+    say(`Added ${qty > 1 ? `${qty} ` : ''}${name}`, 'Undo', undo);
+  };
+  return (
+    <>
+      <Segmented label="Suggest from" value={from} onChange={setFrom} options={[['owned', 'Cards I own'], ['all', 'All legal cards']]} />
+      <section>
+        <h2>What the deck needs</h2>
+        <ul className="needs">
+          {a.roles.filter((r) => r.want).map((r) => (
+            <li key={r.role}><button type="button" aria-pressed={focus === `role:${r.role}`} onClick={() => setFocus(focus === `role:${r.role}` ? '' : `role:${r.role}`)}>
+              <span>{ROLES[r.role].name}</span><Meter have={r.have} want={r.want!} /><span className={r.have >= r.want! ? 'ok' : ''}>{r.have} of {r.want}</span>
+            </button></li>
+          ))}
+        </ul>
+        <p className="hint">{short.length ? 'Targets are common starting points, not rules. Tap one to see only cards that help with it.' : 'The basics are covered. Tap one to see more of that kind.'}</p>
+        {a.basics.length > 0 && a.size + a.landsShort <= rule.size + 5 && (
+          <div className="basics"><span>Lands for your costs: {a.basics.map((b) => `${b.qty} ${b.name}`).join(', ')}</span>
+            <Button onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: a.basics.reduce((cards, b) => { const c = db.byName(b.name); return c ? setDeckCard(cards, { oid: c.oid, board: 'main', qty: (cards.find((x) => x.oid === c.oid && x.board === 'main')?.qty ?? 0) + b.qty }) : cards; }, d.cards) })); say(`Added ${plural(a.landsShort, 'basic land')}`, 'Undo', undo); }}>Add them</Button></div>
+        )}
+      </section>
+      {(a.themes.length > 0 || a.tribe) && (
+        <section><h2>What it’s about</h2>
+          <div className="chips">
+            {a.tribe && <Chip on={focus === 'theme:tribe'} onClick={() => setFocus(focus === 'theme:tribe' ? '' : 'theme:tribe')}>{a.tribe} creatures</Chip>}
+            {a.themes.map((t) => <Chip key={t.id} on={focus === `theme:${t.id}`} onClick={() => setFocus(focus === `theme:${t.id}` ? '' : `theme:${t.id}`)}>{themeName(t.id)}</Chip>)}
+          </div>
+        </section>
+      )}
+      {cuts.length > 0 && (
+        <section><h2>Cards to cut</h2><p className="hint">The deck is {plural(over, 'card')} over. These do the least for its plan.</p>
+          {cuts.map(({ card, reason }) => <CardRow key={card.oid} card={card} print={db.defaultPrinting(card)} onClick={() => go(`card/${card.oid}`)} sub={<span>{reason}</span>} end={<Button icon="minus" onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid: card.oid, board: 'main', qty: 0 }) })); say(`Removed ${card.name}`, 'Undo', undo); }}>Cut</Button>} />)}
+        </section>
+      )}
+      <section>
+        <h2>{focus ? `${focus.startsWith('role') ? ROLES[focus.slice(5) as Role].name : focus === 'theme:tribe' ? `${a.tribe} cards` : themeName(focus.slice(6))} to add` : 'Cards to add'}</h2>
+        {list.map((s) => (
+          <CardRow key={s.card.oid} card={s.card} print={db.defaultPrinting(s.card)} onClick={() => go(`card/${s.card.oid}`)}
+            sub={<><span>{s.reasons.slice(0, 2).join('. ')}</span>{from === 'all' && s.owned > 0 && <span className="ok"><Icon name="check" size={14} />You own {s.owned}</span>}</>}
+            end={<Button icon="plus" onClick={() => add(s.card.oid, s.card.name)}>Add</Button>} />
+        ))}
+        {!list.length && <Empty title={from === 'owned' ? 'Nothing you own fits here' : 'Nothing more to suggest'} action={from === 'owned' ? <Button onClick={() => setFrom('all')}>Look at all legal cards</Button> : undefined}>{from === 'owned' ? `No other cards in your collection are legal in ${formatName(deck.format)}, in these colors${focus ? ' and of this kind' : ''}.` : 'Try another need or theme above.'}</Empty>}
+      </section>
+    </>
+  );
+}
+
+export function DeckStats({ deck }: { deck: Deck }) {
+  const db = useDB();
+  const a = useMemo(() => analyze(db, deck), [db, deck]);
+  const list = useMemo(() => resolve(db, deck).filter((d) => d.board === 'main' || d.board === 'command'), [db, deck]);
+  const library = list.filter((d) => d.board === 'main');
+  const size = library.reduce((n, d) => n + d.qty, 0);
+  const lands = library.filter((d) => mainType(d.card) === 'Land').reduce((n, d) => n + d.qty, 0);
+  const types = [...TYPES, 'Other'].map((t) => ({ key: t, label: t, n: list.filter((d) => mainType(d.card) === t).reduce((n, d) => n + d.qty, 0) })).filter((x) => x.n);
+  const cols = [...colorsOf(a.identity) as string[], ...(a.pips.C ? ['C'] : [])];
+  const [hand, setHand] = useState<Resolved[]>([]);
+  if (!list.length) return <Empty title="Nothing to measure yet">Add some cards and their numbers appear here.</Empty>;
+  const pct = (p: number) => `${Math.round(p * 100)}%`;
+  const drawHand = () => {
+    const cards = library.flatMap((d) => Array<Resolved>(d.qty).fill(d));
+    for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+    setHand(cards.slice(0, 7));
+  };
+  return (
+    <>
+      <section><h2>Mana curve</h2><p className="hint">Average mana value {a.averageMv.toFixed(2)}, not counting lands</p><Columns title="Cards at each mana value" values={a.curve} labels={['0', '1', '2', '3', '4', '5', '6', '7+']} /></section>
+      <section><h2>Card types</h2><Bars title="Cards by type" bars={types} /></section>
+      {cols.length > 0 && (
+        <section><h2>Colors</h2>
+          <table className="color-table"><thead><tr><th>Color</th><th>In costs</th><th>Cards that make it</th></tr></thead>
+            <tbody>{cols.map((c) => <tr key={c}><th><span className={`dot pip-${c}`} />{COLOR_NAME[c]}</th><td>{a.pips[c]}</td><td>{a.sources[c]}</td></tr>)}</tbody></table>
+          <p className="hint">If a color is common in costs but few cards make it, add lands or ramp for it.</p>
+        </section>
+      )}
+      <section><h2>What the cards do</h2><Bars title="Cards by role" bars={a.roles.filter((r) => r.have).map((r) => ({ key: r.role, label: ROLES[r.role].name, n: r.have }))} /></section>
+      {size >= 7 && (
+        <section><h2>Opening hand</h2>
+          <dl className="odds">
+            <div><dt>2 to 4 lands in your first 7 cards</dt><dd>{pct(drawChance(size, lands, 7, 2, 4))}</dd></div>
+            <div><dt>At least 3 lands by turn 3, on the draw</dt><dd>{pct(drawChance(size, lands, 10, 3))}</dd></div>
+            <div><dt>Lands you’ll see by turn 5, on average</dt><dd>{((lands / size) * Math.min(size, 12)).toFixed(1)}</dd></div>
+          </dl>
+          <Button icon="decks" onClick={drawHand}>{hand.length ? 'Draw another hand' : 'Draw a test hand'}</Button>
+          {hand.length > 0 && <div className="hand">{hand.map((d, i) => <CardTile key={i} row={{ card: d.card, print: printOf(db, d) }} onClick={() => go(`card/${d.oid}`)} />)}</div>}
+        </section>
+      )}
+    </>
+  );
+}
+const StatsTab = DeckStats;
+
+export function DeckLegality({ deck }: { deck: Pick<Deck, 'cards' | 'format'> }) {
+  const db = useDB();
+  const check = useMemo(() => checkDeck(db, deck.cards, deck.format), [db, deck]);
+  const all = useMemo(() => cardLegalityByFormat(db, deck.cards).filter((f) => f.format !== deck.format), [db, deck]);
+  return (
+    <>
+      <section><h2>{check.legal ? `Legal in ${formatName(deck.format)}` : `Not legal in ${formatName(deck.format)} yet`}</h2>
+        {check.issues.length ? <ul className="issues">{check.issues.map((i) => <li key={i.text}><Icon name="warn" size={20} />{i.oid ? <button type="button" className="link" onClick={() => go(`card/${i.oid}`)}>{i.text}</button> : <span>{i.text}</span>}</li>)}</ul> : <p className="ok"><Icon name="check" size={18} />Size, copies, colors and every card check out.</p>}
+      </section>
+      <section><h2>In other formats</h2><p className="hint">“Every card allowed” means no card is banned or left out, but the deck would need a different size or makeup.</p>
+        <ul className="format-list">{all.map((f) => (
+          <li key={f.format}><span>{formatName(f.format)}</span>
+            <span className={f.legal ? 'ok' : f.cardsNotAllowed.length ? 'muted' : ''}>{f.legal ? <><Icon name="check" size={16} />Legal as built</> : f.cardsNotAllowed.length ? (f.cardsNotAllowed.length <= 2 ? `Not allowed: ${f.cardsNotAllowed.join(', ')}` : `${f.cardsNotAllowed.length} cards not allowed`) : 'Every card allowed'}</span></li>
+        ))}</ul>
+      </section>
+    </>
+  );
+}
+const LegalTab = DeckLegality;
+export type { Analysis };

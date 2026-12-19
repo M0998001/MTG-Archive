@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { createGunzip, gzipSync } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import { Compactor } from './compact.mjs';
+import { resolveTags } from './tags.mjs';
 
 const { values: args } = parseArgs({
   options: { out: { type: 'string', default: 'public/data' }, sample: { type: 'string' } },
@@ -40,11 +41,13 @@ async function* rowsFrom(url) {
 
 const compactor = new Compactor();
 let sets = [];
+let tagRows = [];
 let updated;
 if (args.sample) {
   const sample = JSON.parse(await readFile(args.sample, 'utf8'));
   sample.cards.forEach((c) => compactor.add(c));
   sets = sample.sets ?? [];
+  tagRows = sample.tags ?? [];
   updated = sample.updated ?? new Date().toISOString();
 } else {
   const bulk = await (await get('https://api.scryfall.com/bulk-data')).json();
@@ -52,11 +55,14 @@ if (args.sample) {
   updated = item.updated_at;
   console.log(`Downloading ${item.name} (${updated})`);
   for await (const card of rowsFrom(item.jsonl_download_uri ?? item.download_uri)) compactor.add(card);
+  const tagItem = bulk.data.find((d) => d.type === 'oracle_tags');
+  if (tagItem) for await (const t of rowsFrom(tagItem.jsonl_download_uri)) tagRows.push(t);
+  else console.warn('Scryfall no longer lists card tags. Suggestions will fall back to popularity.');
   await new Promise((r) => setTimeout(r, 150));
   sets = (await (await get('https://api.scryfall.com/sets')).json()).data;
 }
 
-const { cards, prints, counts } = compactor.finish(sets);
+const { cards, prints, counts } = compactor.finish(sets, resolveTags(tagRows, args.sample ? undefined : console.log));
 if (!args.sample && (counts.prints < 80000 || counts.cards < 28000)) {
   // Never replace a good database with a truncated one.
   throw new Error(`Only found ${counts.prints} printings of ${counts.cards} cards. Refusing to publish.`);

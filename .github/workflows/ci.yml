@@ -5,24 +5,33 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  CHROME: /usr/bin/google-chrome
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 jobs:
-  probe:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - run: |
-          cat > t.mjs <<'X'
-          import {createInterface} from 'node:readline'; import {Readable} from 'node:stream'; import {createGunzip} from 'node:zlib';
-          const H={headers:{'User-Agent':'MTG-Archive/1.0',Accept:'*/*'}};
-          const b=await (await fetch('https://api.scryfall.com/bulk-data',H)).json();
-          const u=b.data.find(d=>d.type==='oracle_tags').jsonl_download_uri;
-          const r=await fetch(u,H); const T=new Map();
-          for await(const l of createInterface({input:Readable.fromWeb(r.body).pipe(createGunzip())})){ const t=JSON.parse(l); T.set(t.id,t) }
-          const set=(t,seen=new Set(),o=new Set())=>{ if(seen.has(t.id)) return o; seen.add(t.id); t.taggings.forEach(x=>o.add(x.oracle_id)); t.child_ids.forEach(c=>T.get(c)&&set(T.get(c),seen,o)); return o };
-          const re=/synerg|matter|ramp|removal|sweeper|draw|counterspell|tutor|sacrifice|token|counters|lifegain|mill|reanimat|graveyard|landfall|blink|flicker|cast-trigger|copy|equip|aura|artifact|enchant|typal|discard|wheel|proliferate|extra|group|treasure|protect|theft|anthem|haste|recursion|regrowth|mana-(dork|rock)|rock|hate|combat|saboteur|burn|pinger|drain|energy|poison|infect|land|advantage|death-trigger|clone|untap|storm|cost-reduc|spot/;
-          const out=[...T.values()].filter(t=>re.test(t.slug)).map(t=>[t.slug,set(t).size,t.parent_ids.length?'':'^']).filter(x=>x[1]>=60).sort((a,b)=>b[1]-a[1]);
-          const s=out.map(x=>x.join(':')).join(' '); for(let i=0;i<s.length;i+=900) console.log(s.slice(i,i+900));
-          X
-          node t.mjs
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "create role runner superuser login" -c "create database mtg owner runner"
+          echo "PGDATABASE=mtg" >> "$GITHUB_ENV"
+      - run: node test/cloud.mjs
+      - run: node test/e2e.mjs
+  real-cards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run cards
+      - run: npm run build
+      - run: node test/real.mjs

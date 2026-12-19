@@ -1,0 +1,87 @@
+import { useState } from 'react';
+import { CARD, hasBack, type Card } from '../core/cards.ts';
+import { formatName, RULES } from '../core/formats.ts';
+import { useData } from '../store/store.ts';
+import type { Entry } from '../store/types.ts';
+import { useDB, useEnv } from '../ui/app-context.ts';
+import { AddSheet, AddToDeckSheet, CardRow, EditEntrySheet, entryLine, PrintLine, PrintPicker } from '../ui/cards-ui.tsx';
+import { Button, CardImage, Empty, Header, Mana, plural, RulesText } from '../ui/parts.tsx';
+import { go } from '../ui/router.ts';
+import { NewDeckSheet } from './Decks.tsx';
+
+const STATE = { legal: 'Legal', not_legal: 'Not legal', banned: 'Banned', restricted: 'Restricted' } as const;
+
+export function Legality({ card }: { card: Card }) {
+  const db = useDB();
+  return (
+    <ul className="legality">
+      {db.formats.filter((f) => RULES[f]).map((f) => {
+        const l = db.legality(card, f);
+        const text = f === 'paupercommander' && l === 'restricted' ? 'Commander only' : STATE[l];
+        return <li key={f} className={`l-${l}`}><span>{formatName(f)}</span><b>{text}</b></li>;
+      })}
+    </ul>
+  );
+}
+
+export function CardPage({ oid, printId }: { oid: string; printId?: string }) {
+  const db = useDB();
+  const env = useEnv();
+  const data = useData();
+  const card = db.card(oid);
+  const [back, setBack] = useState(false);
+  const [sheet, setSheet] = useState<'' | 'add' | 'deck' | 'newdeck'>('');
+  const [editing, setEditing] = useState<Entry>();
+  if (!card) return <><Header title="Card" backTo="search" /><main><Empty title="This card isn’t in the database">It may have been added to Scryfall recently. New cards arrive every week.</Empty></main></>;
+  const asked = printId ? db.printById(printId) : undefined;
+  const print = asked?.card === card ? asked : db.defaultPrinting(card);
+  const mine = data.entries.filter((e) => e.oid === oid);
+  const inDecks = data.decks.filter((d) => d.cards.some((c) => c.oid === oid));
+  const faces = card.faces ?? [card];
+  const flags = [card.flags & CARD.reserved && 'On the Reserved List', card.flags & CARD.gameChanger && 'Commander game changer'].filter(Boolean);
+  return (
+    <>
+      <Header title={card.name.split(' // ')[0]} backTo="search" />
+      <main className="card-page">
+        <div className="card-hero">
+          <CardImage print={print} size="large" face={back ? 'back' : 'front'} eager />
+          {hasBack(print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}
+        </div>
+        <div className="action-row">
+          <Button kind="main" icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
+          <Button icon="decks" onClick={() => setSheet('deck')}>Add to deck</Button>
+        </div>
+
+        {faces.map((f, i) => (
+          <section key={i} className="card-text">
+            <h2>{f.name}<Mana cost={f.mana} /></h2>
+            <p className="type">{f.type}</p>
+            {f.text && <RulesText text={f.text} />}
+            {f.power != null && <p className="pt">{f.power}/{f.toughness}</p>}
+            {f.loyalty != null && <p className="pt">Loyalty {f.loyalty}</p>}
+            {f.defense != null && <p className="pt">Defense {f.defense}</p>}
+          </section>
+        ))}
+        <p className="print-facts"><PrintLine print={print} /><span>Illustrated by {print.artist || 'an unknown artist'}, {print.released.slice(0, 4)}</span>{flags.map((x) => <span key={String(x)}>{x}</span>)}</p>
+
+        <section>
+          <h2>Your copies</h2>
+          {mine.length ? mine.map((e) => {
+            const p = db.printById(e.print) ?? print;
+            return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span>{[env.binderName!(e.binder), entryLine(e)].filter(Boolean).join(', ')}</span></>} end={<span className="qty">{e.qty}×</span>} />;
+          }) : <p className="hint">You haven’t logged this card yet.</p>}
+          {inDecks.length > 0 && <p className="deck-links">In {inDecks.map((d, i) => <span key={d.id}>{i > 0 && ', '}<button type="button" className="link" onClick={() => go(`deck/${d.id}`)}>{d.name}</button></span>)}</p>}
+        </section>
+
+        <section><h2>Where it’s legal</h2><Legality card={card} /></section>
+
+        {card.prints.length > 1 && <section><h2>{plural(card.prints.length, 'printing')}</h2><PrintPicker card={card} value={print.index} onPick={(p) => { setBack(false); go(`card/${oid}?p=${p.id}`, { replace: true }); }} /></section>}
+        <p className="hint"><a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer">Rulings on Scryfall</a></p>
+      </main>
+      {sheet === 'add' && <AddSheet print={print} onClose={() => setSheet('')} />}
+      {sheet === 'deck' && <AddToDeckSheet print={print} onClose={() => setSheet('')} onNew={() => setSheet('newdeck')} />}
+      {sheet === 'newdeck' && <NewDeckSheet first={print} onClose={() => setSheet('')} />}
+      {editing && <EditEntrySheet entry={editing} onClose={() => setEditing(undefined)} />}
+    </>
+  );
+}

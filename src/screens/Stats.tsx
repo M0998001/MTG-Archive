@@ -1,0 +1,71 @@
+import { useMemo, useState } from 'react';
+import { COLOR_NAME } from '../core/cards.ts';
+import { collectionStats } from '../core/stats.ts';
+import { checkDeck, formatName } from '../core/formats.ts';
+import { useData } from '../store/store.ts';
+import { CONDITION_NAME, type Condition, type Entry } from '../store/types.ts';
+import { useDB } from '../ui/app-context.ts';
+import { FINISH_NAME } from '../ui/cards-ui.tsx';
+import { Bars, Columns } from '../ui/charts.tsx';
+import { Button, Empty, Header, plural, SetIcon } from '../ui/parts.tsx';
+import { go } from '../ui/router.ts';
+import type { Finish } from '../core/cards.ts';
+
+function byDecade(years: { key: string; n: number }[]) {
+  const m = new Map<string, number>();
+  for (const y of years) { const d = `${y.key.slice(0, 3)}0s`; m.set(d, (m.get(d) ?? 0) + y.n); }
+  return [...m].map(([key, n]) => ({ key, n }));
+}
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+export function CollectionStatsView({ entries }: { entries: Entry[] }) {
+  const db = useDB();
+  const s = useMemo(() => collectionStats(db, entries), [db, entries]);
+  const [allSets, setAllSets] = useState(false);
+  const sets = allSets ? s.sets : s.sets.slice(0, 8);
+  const decade = s.byYear.length > 12;
+  const years = decade ? byDecade(s.byYear) : s.byYear;
+  return (
+    <>
+      <dl className="facts">
+        <div><dt>Cards</dt><dd>{s.copies.toLocaleString()}</dd></div>
+        <div><dt>Different cards</dt><dd>{s.cards.toLocaleString()}</dd></div>
+        <div><dt>Foil or etched</dt><dd>{s.foils.toLocaleString()}</dd></div>
+        <div><dt>Sets</dt><dd>{s.sets.length.toLocaleString()}</dd></div>
+      </dl>
+      {s.unknown > 0 && <p className="problem">{plural(s.unknown, 'card')} can’t be found in the current card database, so {s.unknown === 1 ? 'it isn’t' : 'they aren’t'} counted below.</p>}
+      <section><h2>Colors</h2><p className="hint">Not counting lands</p><Bars title="Cards by color" total={s.byColor.reduce((n, x) => n + x.n, 0)} bars={s.byColor.map((x) => ({ ...x, label: x.key === 'multi' ? 'Multicolor' : COLOR_NAME[x.key], color: `bar-${x.key}` }))} /></section>
+      <section><h2>Types</h2><Bars title="Cards by type" total={s.copies - s.unknown} bars={s.byType.map((x) => ({ ...x, label: x.key }))} /></section>
+      <section><h2>Rarity</h2><Bars title="Cards by rarity" total={s.copies - s.unknown} bars={s.byRarity.map((x) => ({ ...x, label: cap(x.key) }))} /></section>
+      <section><h2>Mana value</h2><p className="hint">Not counting lands</p><Columns title="Cards at each mana value" values={s.curve} labels={['0', '1', '2', '3', '4', '5', '6', '7+']} /></section>
+      <section><h2>Set progress</h2><p className="hint">Different printings you own out of every paper printing in the set</p>
+        <ul className="set-progress">{sets.map((x) => (
+          <li key={x.code}><span className="set-name"><SetIcon set={db.set(x.code)!} /><span>{x.name}</span></span>
+            <span className="bar-track"><span className="bar" style={{ width: `${(x.owned / x.total) * 100}%` }} /></span><span className="bar-value">{x.owned} of {x.total}</span></li>
+        ))}</ul>
+        {s.sets.length > 8 && <Button kind="quiet" onClick={() => setAllSets(!allSets)}>{allSets ? 'Show fewer' : `Show all ${s.sets.length} sets`}</Button>}
+      </section>
+      <section><h2>{decade ? 'Decade printed' : 'Year printed'}</h2><Columns title="Cards by when they were printed" values={years.map((y) => y.n)} labels={years.map((y) => y.key)} /></section>
+      <section><h2>Finish</h2><Bars title="Cards by finish" bars={s.byFinish.map((x) => ({ ...x, label: FINISH_NAME[x.key as Finish] }))} /></section>
+      {s.byCondition.length > 1 && <section><h2>Condition</h2><Bars title="Cards by condition" bars={s.byCondition.map((x) => ({ ...x, label: CONDITION_NAME[x.key as Condition] }))} /></section>}
+    </>
+  );
+}
+
+export function Stats() {
+  const db = useDB();
+  const data = useData();
+  return (
+    <>
+      <Header title="Stats" />
+      <main className="stats">
+        {data.entries.length ? <CollectionStatsView entries={data.entries} /> : <Empty title="No numbers yet" action={<Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button>}>Log some cards and this page shows what your collection is made of.</Empty>}
+        {data.decks.length > 0 && (
+          <section><h2>Decks</h2>
+            <ul className="format-list">{data.decks.map((d) => { const c = checkDeck(db, d.cards, d.format); return <li key={d.id}><button type="button" className="link" onClick={() => go(`deck/${d.id}`)}>{d.name}</button><span className={c.legal ? 'ok' : 'muted'}>{c.legal ? `Legal in ${formatName(d.format)}` : `${formatName(d.format)}, not legal yet`}</span></li>; })}</ul>
+          </section>
+        )}
+      </main>
+    </>
+  );
+}

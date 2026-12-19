@@ -36,6 +36,8 @@ export interface Card {
   text: string;
   power?: string; toughness?: string; loyalty?: string; defense?: string;
   keywords: string[];
+  /** App tags such as "role:ramp", as indexes into CardDB.tags. */
+  tags: number[];
   legal: string;
   /** EDHREC rank: lower is more widely played. */
   rank?: number;
@@ -66,6 +68,7 @@ export interface Printing {
   flavorName?: string;
 }
 
+const NO_TAGS: number[] = [];
 const hex = (s: string) => `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
 
 export function plain(s: string): string {
@@ -77,6 +80,7 @@ export class CardDB {
   sets: SetInfo[] = [];
   formats: string[];
   keywords: string[];
+  tags: string[];
   printCount: number;
   private p: any;
   private byOid = new Map<string, Card>();
@@ -89,6 +93,7 @@ export class CardDB {
   constructor(cardsRaw: any, printsRaw: any) {
     this.formats = cardsRaw.formats;
     this.keywords = cardsRaw.keywords;
+    this.tags = cardsRaw.tags ?? [];
     this.p = printsRaw;
     const none = 'n'.repeat(this.formats.length);
     this.cards = cardsRaw.cards.map((r: any, index: number): Card => {
@@ -106,7 +111,7 @@ export class CardDB {
         power: r.p ?? front?.power, toughness: r.q ?? front?.toughness,
         loyalty: r.y ?? front?.loyalty ?? faces?.[1]?.loyalty, defense: r.e ?? front?.defense,
         keywords: (r.k ?? []).map((k: number) => this.keywords[k]),
-        legal: r.g ?? none, rank: r.r, produces: r.w ?? 0, flags: r.x ?? 0,
+        tags: r.T ?? NO_TAGS, legal: r.g ?? none, rank: r.r, produces: r.w ?? 0, flags: r.x ?? 0,
         faces, defaultPrint: r.D, prints: [],
       };
     });
@@ -131,6 +136,8 @@ export class CardDB {
       lang: p.langs[p.l[i]], released: p.d[i] ?? set.released, art: p.g[i], flavorName: p.v[i],
     });
   }
+
+  setCodeOf(i: number): string { return this.sets[this.p.s[i]].code; }
 
   card(oid: string): Card | undefined { return this.byOid.get(oid); }
 
@@ -181,6 +188,11 @@ export class CardDB {
     }
     const key = plain(name).trim().replace(/\s*\/{1,2}\s*/g, ' // ');
     return this.nameMap.get(key) ?? this.nameMap.get(key.split(' // ')[0]);
+  }
+
+  /** Alternate names printed on some versions of a card. */
+  flavorNames(): [string, Card][] {
+    return Object.keys(this.p.v).map((i) => [this.p.v[i], this.cards[this.p.o[+i]]]);
   }
 
   legality(c: Card, format: string): LegalState {
