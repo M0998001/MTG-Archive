@@ -1,8 +1,9 @@
 // Accounts, syncing and share links, over Supabase's web API.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
-import { applyRemote, beforeSend, clearStore, getData, getEpoch, markAllDirty, markSynced, newId, pendingItems, setChangeHook, retrySave, saved, setDevice, Stale, type Remote } from './store.ts';
+import { applyRemote, beforeSend, clearStore, getData, getEpoch, markAllDirty, markSynced, newId, pendingItems, setChangeHook, retrySave, saved, setDevice, Stale, subscribe, type Remote } from './store.ts';
 import { keepSafety, dropSafety } from './safety.ts';
+import { clearTray, moveTray } from '../scan/tray.ts';
 import type { Binder, Deck, Entry } from './types.ts';
 
 interface Config { supabaseUrl: string; supabaseKey: string }
@@ -170,7 +171,7 @@ async function adopt(s: Session, guest: 'add' | 'aside') {
     callOff();
     await clearStore();
   } else if (!owner && hasCards()) {
-    if (guest === 'add') await markAllDirty();
+    if (guest === 'add') { await markAllDirty(); moveTray(null, s.userId); }
     else {
       // Only let go of the cards once the copy is known to be good.
       try { await keepSafety('Cards logged here before signing in', getData(), null, s.userId); } catch (e) { refuse(); throw e; }
@@ -220,9 +221,10 @@ export async function forget() {
   clearTimeout(timer);
   keep(null);
   set({ sync: 'off', error: undefined, lastSync: undefined, owner: undefined, ownerId: undefined });
-  await clearStore();
+  clearTray(owner?.id ?? null);
+  // The cards and the note of whose they were go together, so another tab never sees one without the other.
+  await clearStore(['owner', 'cursor', 'lastSync', 'device']);
   await dropSafety(owner?.id ?? null);
-  await idb.del('meta', ['owner', 'cursor', 'lastSync', 'device']);
   setDevice('');
 }
 export async function deleteAccount() {
@@ -371,6 +373,13 @@ export async function startCloud() {
     const next = e.newValue ? (JSON.parse(e.newValue) as Session) : null;
     if (next?.userId !== state.session?.userId) callOff();
     void Promise.all([getOwner(), idb.get<string>('meta', 'device')]).then(([o, d]) => { setDevice(d ?? ''); set({ session: next, owner: next?.email ?? o?.email, ownerId: next?.userId ?? o?.id, sync: next ? 'idle' : 'off' }); });
+  });
+  // So does another tab emptying this device.
+  let cleared = getEpoch();
+  subscribe(() => {
+    if (getEpoch() === cleared) return;
+    cleared = getEpoch();
+    void getOwner().then((o) => { if (o?.id !== state.ownerId && getEpoch() === cleared) { callOff(); set({ owner: o?.email, ownerId: o?.id }); } }).catch(() => {});
   });
   addEventListener('online', () => void sync());
   document.addEventListener('visibilitychange', () => {

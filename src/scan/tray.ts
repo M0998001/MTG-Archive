@@ -1,16 +1,53 @@
 // Scanned cards waiting to be added. Kept on the device so closing the app mid-stack loses nothing.
 import type { Finish } from '../core/cards.ts';
 
-export interface Scanned { key: string; print: string; qty: number; finish: Finish; sure: boolean; /** The user chose the printing themselves. */ picked?: boolean; name?: string }
-const KEY = 'mtg-archive-scan-tray';
-export const loadTray = (): Scanned[] => { try { const t = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(t) ? t : []; } catch { return []; } };
-export const saveTray = (t: Scanned[]) => { try { if (t.length) localStorage.setItem(KEY, JSON.stringify(t)); else localStorage.removeItem(KEY); } catch { /* storage full: the tray still works until closed */ } };
-export const clearTray = () => localStorage.removeItem(KEY);
+export interface Scanned { key: string; print: string; qty: number; finish: Finish; sure: boolean; /** The user chose the printing themselves. */ picked?: boolean; name?: string;
+  /** The one set it was matched against, if the user chose one. Look-alikes from other sets don't count then. */
+  only?: string }
+/** Unfinished scans belong to the account in use, or to this device if there is none. */
+const OLD_KEY = 'mtg-archive-scan-tray';
+const keyOf = (owner: string | null | undefined) => `${OLD_KEY}:${owner ?? 'device'}`;
+const NONE: Scanned[] = [];
+const open = new Map<string, Scanned[]>();
+const listeners = new Set<() => void>();
+export const subscribeTray = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+
+const stored = (key: string): Scanned[] | null => { try { const t = JSON.parse(localStorage.getItem(key) ?? 'null'); return Array.isArray(t) && t.length ? t : null; } catch { return null; } };
+export function loadTray(owner?: string | null): Scanned[] {
+  const key = keyOf(owner);
+  let t = open.get(key);
+  if (!t) {
+    // Before trays had owners there was a single one, from when nobody could sign in.
+    t = stored(key) ?? (owner ? null : stored(OLD_KEY)) ?? NONE;
+    open.set(key, t);
+  }
+  return t;
+}
+export function saveTray(t: Scanned[], owner?: string | null) {
+  const key = keyOf(owner);
+  open.set(key, t.length ? t : NONE);
+  try {
+    if (t.length) localStorage.setItem(key, JSON.stringify(t)); else localStorage.removeItem(key);
+    if (!owner) localStorage.removeItem(OLD_KEY);
+  } catch { /* storage full: the tray still works until closed */ }
+  for (const f of listeners) f();
+}
+export const clearTray = (owner?: string | null) => saveTray([], owner);
+/** Cards logged without an account joined one, so their unfinished scans go along. */
+export function moveTray(from: string | null, to: string | null) {
+  const t = loadTray(from);
+  if (t.length) { saveTray(returnScans(loadTray(to), t), to); clearTray(from); }
+}
+// Another tab changed a tray.
+if (typeof window !== 'undefined') addEventListener('storage', (e) => { if (e.key?.startsWith(OLD_KEY)) { open.delete(e.key); for (const f of listeners) f(); } });
+
+/** A card needs a look before it's added if its set is in doubt, or another printing looks the same. */
+export const needsLook = (s: Scanned, twins: number) => !s.picked && (!s.sure || twins > 0);
 
 /** Put a newly read card on top. The same card again raises its count, and a doubtful reading is never hidden by a confident one. */
 export function addScan(tray: Scanned[], s: Omit<Scanned, 'key' | 'qty'>, key: string): Scanned[] {
   const [top, ...rest] = tray;
-  if (top && top.print === s.print && top.finish === s.finish) return [{ ...top, qty: top.qty + 1, sure: top.sure && s.sure }, ...rest];
+  if (top && top.print === s.print && top.finish === s.finish && top.only === s.only) return [{ ...top, qty: top.qty + 1, sure: top.sure && s.sure }, ...rest];
   return [{ ...s, key, qty: 1 }, ...tray];
 }
 /** Take out the scans that were added to the collection, leaving any read since. */

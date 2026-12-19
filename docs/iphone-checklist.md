@@ -1,0 +1,25 @@
+# iPhone checklist
+
+The automatic checks run in Chrome and in WebKit, the engine Safari uses. They can't hold a card up to a real camera, so these are worth doing by hand after a big change. Copy the table, fill it in, and keep the results with the version number shown at the bottom of Settings.
+
+Use a spare device, or save a full backup first.
+
+| Check | What should happen | Result |
+| --- | --- | --- |
+| Add to Home Screen, then open it from there | Opens full screen. Check whether cards logged in Safari are there too | |
+| Log a card with a note, close the app, reopen it | The card and the note are still there | |
+| Save a full backup to Files, then **Check a saved backup** | "Exact match" | |
+| Change only that note, then check the same file again | "The totals are the same, but the contents aren't", and it names the card | |
+| Store the scanner in Settings, turn on airplane mode, close and reopen | Search, decks and the scanner all work | |
+| Scan the same 20 cards every time: some doubles, foils, sleeved cards, and a promo or a card from The List | Count the right names, the right printings, and any wrong printing that was added without a check | |
+| Lock the phone while scanning, then unlock it | The camera comes back, or offers to restart. No scans are lost | |
+| Turn on larger text and VoiceOver. Find a printing, change the quantity, save a note | Everything can be reached, and the set and number are read out | |
+| On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |
+
+Once accounts are on, also try these with a throwaway account:
+
+| Check | What should happen | Result |
+| --- | --- | --- |
+| Change the same card's condition on two phones while both are offline, then reconnect | The second phone asks which one is right | |
+| Leave scans unfinished, sign out when the session has expired, and sign in as someone else | The other person sees no scans | |
+| Turn off a shared link, then open it in a private tab | The link no longer works | |

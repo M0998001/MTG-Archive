@@ -38,12 +38,58 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, f: (s: IDBObje
   });
 }
 
+async function both(f: (items: IDBObjectStore, meta: IDBObjectStore, fail: (e: unknown) => void) => void, mode: IDBTransactionMode, retry = true): Promise<void> {
+  const db = await open();
+  let tx: IDBTransaction;
+  try { tx = db.transaction(['items', 'meta'], mode); }
+  catch (e) {
+    if (!retry) throw e;
+    opening = undefined;
+    return both(f, mode, false);
+  }
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('That couldn’t be saved.'));
+    f(tx.objectStore('items'), tx.objectStore('meta'), (e) => { reject(e); try { tx.abort(); } catch { /* already over */ } });
+  });
+}
+
 export const idb = {
   get: <T>(s: StoreName, key: string) => run<T | undefined>(s, 'readonly', (o) => o.get(key) as IDBRequest<T | undefined>),
   all: <T>(s: StoreName) => run<T[]>(s, 'readonly', (o) => o.getAll() as IDBRequest<T[]>),
   keys: (s: StoreName) => run<IDBValidKey[]>(s, 'readonly', (o) => o.getAllKeys()),
+  /** Every item, and the mark that says which clearing of the store they belong to, read together. */
+  load: async <T>(): Promise<{ rows: T[]; mark: unknown }> => {
+    let rows!: IDBRequest<T[]>, mark!: IDBRequest;
+    await both((i, m) => { rows = i.getAll() as IDBRequest<T[]>; mark = m.get('store'); }, 'readonly');
+    return { rows: rows.result, mark: mark.result };
+  },
+  /**
+   * Read some items and write what `next` makes of them, as one step no other tab can get in between.
+   * @returns what was written, or null if another tab has cleared the store since `mark`.
+   */
+  update: async <T>(ids: string[], mark: unknown, next: (id: string, current: T | undefined) => T): Promise<T[] | null> => {
+    const out: T[] = [];
+    let cleared = false;
+    await both((i, m, fail) => {
+      const check = m.get('store');
+      check.onsuccess = () => {
+        if (check.result !== mark) { cleared = true; return; }
+        for (const id of ids) {
+          const r = i.get(id);
+          r.onsuccess = () => { try { const v = next(id, r.result as T | undefined); out.push(v); i.put(v); } catch (e) { fail(e); } };
+        }
+      };
+    }, 'readwrite');
+    return cleared ? null : out;
+  },
+  /** Remove every item, and these settings with them. @returns the store's new mark. */
+  clearItems: async (alsoMeta: string[] = []): Promise<string> => {
+    const mark = crypto.randomUUID();
+    await both((i, m) => { i.clear(); for (const k of alsoMeta) m.delete(k); m.put(mark, 'store'); }, 'readwrite');
+    return mark;
+  },
   set: (s: StoreName, key: string, value: unknown) => run<unknown>(s, 'readwrite', (o) => { o.put(value, key); }),
-  putAll: (s: StoreName, values: unknown[]) => run<unknown>(s, 'readwrite', (o) => { for (const v of values) o.put(v); }),
   del: (s: StoreName, keys: string[]) => run<unknown>(s, 'readwrite', (o) => { for (const k of keys) o.delete(k); }),
   clear: (s: StoreName) => run<unknown>(s, 'readwrite', (o) => { o.clear(); }),
 };

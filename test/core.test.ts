@@ -70,6 +70,16 @@ test('searches about printings and owned copies', () => {
   assert.equal(r[0].print.set.code, 'lea');
 });
 
+test('looking at printings, ownership means that printing', () => {
+  const mine: QueryEnv = { ...env, ownedPrints: new Map([[db.printBySetNumber('2xm', '129')!.id, 5]]) };
+  const sets = (q: string, o = {}) => searchCards(compileQuery(q, mine), mine, o).map((r) => r.print.set.code).sort();
+  assert.deepEqual(sets('!"Lightning Bolt" is:owned unique:prints'), ['2xm']);
+  assert.deepEqual(sets('!"Lightning Bolt" -is:owned', { printings: true }), ['lea', 'leb', 'm10']);
+  assert.deepEqual(sets('!"Lightning Bolt" own>=4 unique:prints'), ['2xm']);
+  assert.equal(sets('!"Lightning Bolt" is:ownedany unique:prints').length, 4);
+  assert.equal(sets('!"Lightning Bolt" is:owned').length, 1, 'looking at cards, any printing counts');
+});
+
 test('tokens stay out of results unless asked for', () => {
   assert.ok(!find('t:warrior').includes('Elf Warrior'));
   assert.deepEqual(find('is:token'), ['Elf Warrior']);
@@ -176,7 +186,7 @@ test('unusable quantities are listed, not quietly changed', () => {
   const r = importAny(db, 'Name,Quantity,Condition,Set code,Collector number,Foil\nLightning Bolt,2.5,NM,,,\nLightning Bolt,?,NM,,,\nLightning Bolt,4x,Sparkly,,,\nSerra Angel,1,NM,lea,39,foil');
   assert.deepEqual(r.badQty.map((b) => [b.line, b.qty]), [[2, '2.5'], [3, '?']]);
   assert.deepEqual(r.rows.map((x) => x.qty), [4, 1]);
-  assert.match(r.rows[0].changed!, /Sparkly/); assert.match(r.rows[1].changed!, /no foil version/);
+  assert.match(r.rows[0].changed!, /Sparkly/); assert.match(r.rows[1].changed!, /doesn’t come in foil/);
 });
 
 test('a foil column counts only foils, and every quantity is checked', () => {
@@ -186,6 +196,14 @@ test('a foil column counts only foils, and every quantity is checked', () => {
   assert.deepEqual(rows('Name,Quantity,Foil Quantity\nLightning Bolt,,2'), [[[2, 'foil']], []]);
   assert.deepEqual(rows('10000 Lightning Bolt'), [[[10000, 'nonfoil']], []]);
   assert.deepEqual(rows('1234567 Lightning Bolt'), [[], ['1234567']]);
+});
+
+test('finish and language are never changed without saying so', () => {
+  const rows = (t: string) => importAny(db, t).rows.map((r) => [r.qty, r.finish, r.lang, !!r.changed]);
+  assert.deepEqual(rows('Name,Set code,Collector number,Foil Quantity\nLightning Bolt,LEA,161,2'), [[2, 'nonfoil', 'en', true]]);
+  assert.deepEqual(rows('2 Lightning Bolt (LEA) 161 *F*'), [[2, 'nonfoil', 'en', true]]);
+  assert.deepEqual(rows('Name,Set code,Collector number,Foil,Language\nLightning Bolt,M10,146,non foil,JPN\nLightning Bolt,M10,146,Non-Foil,Klingon\nLightning Bolt,M10,146,Shiny,German'), [[1, 'nonfoil', 'ja', false], [1, 'nonfoil', 'en', true], [1, 'nonfoil', 'de', true]]);
+  assert.deepEqual(rows('Name,Set code,Collector number,Quantity,Foil Quantity\nLightning Bolt,LEA,161,1,2').map((r) => r[3]), [false, true], 'only the foil row is in doubt');
 });
 
 test('an import never hides that something did not match', () => {
@@ -275,6 +293,7 @@ test('deck analysis and suggestions', () => {
   assert.ok(suggest(db, deck, a, { owned: new Map(), ownedOnly: false, role: 'removal' }).every((s) => s.roles.includes('removal')));
   // More copies of a card already in a 60-card deck, as far as the user owns them.
   const burn = { format: 'modern', cards: [dc('Lightning Bolt', 1), dc('Fireball', 4)] };
+  assert.ok(!suggest(db, deck, a, { owned: new Map([[card('Putrefy').oid, 9]]), ownedOnly: false, unownedOnly: true }).some((s) => s.card === card('Putrefy')), 'a shopping list leaves out what you have');
   const more = suggest(db, burn, analyze(db, burn), { owned: new Map([[card('Lightning Bolt').oid, 4], [card('Fireball').oid, 9]]), ownedOnly: true });
   assert.deepEqual(more.map((s) => s.card.name), ['Lightning Bolt']);
   assert.match(more[0].reasons[0], /1 in the deck, room for 3 more/);

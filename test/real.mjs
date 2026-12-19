@@ -124,7 +124,7 @@ try {
     }
     const res = {}; const misses = []; let ms = 0, n = 0;
     for (const [era, share] of [['modern', 0.5], ['middle', 0.25], ['old', 0.25]]) {
-      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, exact: 0, wrongPrint: 0, warned: 0, twinOffered: 0, silent: 0 });
+      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, exact: 0, wrongPrint: 0, warned: 0, twinOffered: 0, silent: 0, confirmed: 0, confirmedWrong: 0 });
       for (let k = 0; k < COUNT * share; k++) {
         const x = pools[era][Math.floor(rnd() * pools[era].length)];
         const c = await photo(x);
@@ -136,6 +136,8 @@ try {
         // Every wrong printing counts as wrong. What matters is whether the user was told: by "Check the set", or by being offered the look-alike.
         if (right && got.print.id === x.id) r.exact++;
         else if (right) { r.wrongPrint++; if (!got.printSure) r.warned++; else if (T.lookalikes(db, got.print).some((l) => l.id === x.id)) r.twinOffered++; else r.silent++; }
+        // What "Add confirmed" would put in the collection without anyone looking.
+        if (typeof got !== 'string' && got.sure && got.printSure && !T.lookalikes(db, got.print).length) { r.confirmed++; if (got.print.id !== x.id) r.confirmedWrong++; }
         if (!right || got.print.id !== x.id) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
         await new Promise((z) => setTimeout(z, 30));
       }
@@ -156,6 +158,7 @@ try {
   console.log(out.fixed.map((f) => `FIXED ${f}`).join('\n'));
   const sum = (k) => Object.values(out.res).reduce((n, r) => n + r[k], 0);
   console.log(`TOTAL of ${sum('n')}: ${sum('name')} right name, ${sum('exact')} exact printing, ${sum('wrongPrint')} wrong printing (${sum('warned')} said to check, ${sum('twinOffered')} offered the look-alike, ${sum('silent')} silent)`);
+  console.log(`Added without a check: ${sum('confirmed')} of ${sum('n')}, ${sum('confirmedWrong')} of them wrong. The other ${sum('n') - sum('confirmed')} wait for the user.`);
   assert.ok(!out.fixed.some((f) => f.startsWith('SILENT')), 'a known look-alike was logged without a word');
   for (const [era, r] of Object.entries(out.res)) {
     assert.ok(r.sureWrong <= r.n * 0.04, `${era}: too many confident mistakes`);

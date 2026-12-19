@@ -1,4 +1,4 @@
-import type { CardDB } from './cards.ts';
+import type { CardDB, Printing } from './cards.ts';
 import { printOf } from './resolve.ts';
 import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry } from '../store/types.ts';
 
@@ -41,6 +41,11 @@ export function collectionText(db: CardDB, entries: Entry[]): string {
     return `${e.qty} ${p?.card.name ?? db.card(e.oid)?.name ?? e.name ?? `Unknown card ${e.print}`}${set ? ` (${set.toUpperCase()}) ${num ?? ''}`.trimEnd() : ''}${e.finish === 'foil' ? ' *F*' : e.finish === 'etched' ? ' *E*' : ''}`;
   }).join('\n') + '\n';
 }
+
+/** A plain list of printings, such as the ones missing from a set. */
+export const printingsText = (list: Printing[]): string => list.map((p) => `1 ${p.card.name} (${p.set.code.toUpperCase()}) ${p.number}`).join('\n') + '\n';
+export const printingsCsv = (list: Printing[], owned?: Map<string, number>): string =>
+  csv([['Name', 'Set code', 'Set name', 'Collector number', 'Rarity', 'Type', 'Copies owned', 'Scryfall ID'], ...list.map((p) => [p.card.name, p.set.code.toUpperCase(), p.set.name, p.number, p.rarity, p.card.type, owned?.get(p.id) ?? 0, p.id])]);
 
 export function deckText(db: CardDB, deck: Deck, opts: { printings?: boolean; maybe?: boolean } = {}): string {
   const list = deck.cards.map((d) => ({ ...d, card: db.card(d.oid) })).sort((a, b) => (a.card?.mv ?? 99) - (b.card?.mv ?? 99) || (a.card?.index ?? 0) - (b.card?.index ?? 0));

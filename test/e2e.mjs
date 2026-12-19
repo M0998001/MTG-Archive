@@ -158,7 +158,7 @@ await step('build a deck with suggestions', async () => {
   await shot(p, '10-suggest-owned', true);
   await btn(p, 'Add 36 I own').waitFor(); await btn(p, 'Add all anyway').click();
   await toast(p, 'basic lands');
-  await btn(p, 'All legal cards').click();
+  await btn(p, 'Cards I don’t', { exact: true }).click(); assert.equal(await p.getByText(/^You own/).count(), 0); await btn(p, 'All legal', { exact: true }).click();
   await btn(p, /^Removal/).click();
   await p.getByRole('heading', { name: 'Removal to add' }).waitFor();
   await btn(p, ADD).first().click();
@@ -184,16 +184,42 @@ await step('one owned copy is not counted for two printings', async () => {
   await tab(p, 'Search'); await p.getByRole('searchbox').fill('!"Lightning Bolt" unique:prints'); await p.locator('.count', { hasText: '4 printings' }).waitFor();
   assert.deepEqual(await p.locator('.tile').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label'))), ['Lightning Bolt, Double Masters 129, 4 copies', 'Lightning Bolt, Magic 2010 146', 'Lightning Bolt, Limited Edition Beta 162', 'Lightning Bolt, Limited Edition Alpha 161']);
 });
+await step('looking at printings, filters go by the printing, and missing ones can be exported', async () => {
+  await btn(p, 'Filters').click(); await p.getByLabel('Your copies').selectOption({ label: 'This printing, owned' }); await btn(p, 'Show 1 result').click();
+  await p.locator('.tile').first().waitFor(); assert.match(await p.locator('.tile').first().getAttribute('aria-label'), /Double Masters 129/);
+  await btn(p, 'Filters').click(); await p.getByLabel('Your copies').selectOption({ label: 'Any printing, owned' }); await btn(p, 'Show 4 results').click(); await btn(p, /Remove filter Owned/).click();
+  await tab(p, 'Stats'); await btn(p, 'Show what’s missing from Double Masters').click(); await p.locator('.count', { hasText: 'printing' }).waitFor();
+  assert.ok(!(await p.locator('.tile').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label')))).some((x) => /copies|copy$/.test(x)), 'nothing owned is listed as missing');
+  await btn(p, 'Export this list').click(); await shot(p, '24-missing'); await btn(p, /Copy as text/).click(); await toast(p, 'List copied'); await p.getByRole('searchbox').fill('');
+});
+await step('doubtful scans are checked before they are added', async () => {
+  const idOf = async (q, name) => { await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill(q); await btn(p, name).click(); return new URLSearchParams(p.url().split('?')[1]).get('p'); };
+  const bolt = await idOf('!"Lightning Bolt" unique:prints', /^Lightning Bolt, Magic 2010/), ring = await idOf('!"Sol Ring" s:cmr unique:prints', /^Sol Ring, Commander Legends/);
+  await p.evaluate(([bolt, ring]) => localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([{ key: 'a', print: bolt, qty: 2, finish: 'nonfoil', sure: false, name: 'Lightning Bolt' }, { key: 'b', print: ring, qty: 1, finish: 'nonfoil', sure: true, picked: true, name: 'Sol Ring' }])), [bolt, ring]);
+  await p.reload(); await tab(p, 'Scan'); await p.getByText('2 cards could be another printing').waitFor(); await shot(p, '25-scan-check', true);
+  await btn(p, 'Add 1 confirmed').click(); await toast(p, 'Added 1 card');
+  await btn(p, 'Check 2 cards').click(); await p.locator('.sheet').getByRole('button', { name: /LEA #161/ }).click(); await shot(p, '26-scan-review'); await btn(p, 'This one', { exact: true }).click();
+  await btn(p, 'Add 2 cards').click(); await toast(p, 'Added 2 cards'); await btn(p, 'Undo').click(); await btn(p, 'Add 2 cards').waitFor(); await btn(p, 'Clear').click();
+  await tab(p, 'Collection'); await p.getByText('78 cards').first().waitFor();
+  await btn(p, 'All cards').click(); await p.getByRole('searchbox').fill('!"Sol Ring"'); await p.locator('.count', { hasText: '4 cards' }).waitFor(); await btn(p, /^Sol Ring/).first().click(); await btn(p, /Edit copies/).click(); await btn(p, 'One fewer').click(); await btn(p, 'Save', { exact: true }).click(); await toast(p, 'Saved');
+  await p.getByRole('searchbox').fill(''); await btn(p, 'Binders').click(); await p.getByText('77 cards').first().waitFor();
+});
 await step('an import that does not quite match waits for a decision', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill('Name,Set code,Collector number,Quantity\nLightning Bolt,M10,999,1\nSol Ring,CMR,472,1');
   await p.getByText('there is no Lightning Bolt numbered 999', { exact: false }).or(p.getByText('There is no Lightning Bolt numbered 999')).waitFor();
   assert.ok(await btn(p, 'Import 2 cards').isDisabled());
   await btn(p, 'Leave them out').click(); assert.ok(await btn(p, 'Import 1 card').isEnabled()); await shot(p, '22-mismatch', true);
+  await p.getByLabel('Or paste a list').fill('Name,Set,Collector Number,Foil Quantity\nLightning Bolt,LEA,161,2'); await p.getByText('doesn’t come in foil', { exact: false }).waitFor(); await p.getByText('Lightning Bolt, LEA, #161, foil').waitFor();
+  assert.ok(await btn(p, 'Import 2 cards').isDisabled()); await shot(p, '27-finish', true);
 });
 await step('a saved backup can be checked', async () => {
   await p.goto(`http://localhost:${APP}/#/settings`);
   await p.getByLabel('Backup file to check').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: [], binders: [], decks: [] })) });
-  await p.getByText('it holds 0 cards, 0 binders and 0 decks').waitFor(); await shot(p, '23-settings', true);
+  await p.getByText('it holds 0 cards, 0 binders and 0 decks').waitFor();
+  const real = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); const l = q.result.filter((x) => !x.deleted).map((x) => x.data), of = (k) => l.filter((x) => x.kind === k); ok({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: of('entry'), binders: of('binder'), decks: of('deck') }); }; }; }));
+  const give = (b) => p.getByLabel('Backup file to check').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(b)) });
+  await give(real); await p.getByText('Exact match.').waitFor();
+  await give({ ...real, entries: real.entries.map((e) => (e.note ? { ...e, note: 'changed' } : e)) }); await p.getByText('the totals are the same').waitFor(); await p.getByText('1 Serra Angel: note').waitFor(); await shot(p, '23-settings', true);
 });
 await step('importing the same list twice gives a warning', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST);
@@ -228,7 +254,15 @@ await step('a second tab follows along', async () => {
   await t.goto(`http://localhost:${APP}/#/search`); await t.getByRole('searchbox').fill('sol ring'); await t.getByRole('button', { name: /^Sol Ring/ }).first().click();
   await btn(t, 'Add to collection').click(); await btn(t, 'Add 1 copy').click(); await toast(t, 'Added 1');
   await p.goto(`http://localhost:${APP}/#/`); await p.getByText('78 cards').first().waitFor();
-  await btn(t, 'Undo').click(); await p.getByText('77 cards').first().waitFor(); await t.close();
+  await btn(t, 'Undo').click(); await p.getByText('77 cards').first().waitFor();
+  // Both tabs add a copy to the same stack at the same moment.
+  const at = t.url().split('#')[1]; await p.goto(`http://localhost:${APP}/#${at}`);
+  for (const x of [p, t]) { await btn(x, 'Add to collection').click(); await btn(x, 'Add 1 copy').waitFor(); }
+  await Promise.all([p, t].map((x) => x.evaluate(() => { [...document.querySelectorAll('.sheet button')].find((b) => b.textContent === 'Add 1 copy').click(); })));
+  const all = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.filter((x) => !x.deleted && x.kind === 'entry').reduce((n, x) => n + x.data.qty, 0)); }; }; }));
+  await p.waitForTimeout(400); assert.equal(await all(), 79, 'both copies are stored');
+  await btn(t, 'Undo').click(); await btn(p, 'Undo').click(); await p.waitForTimeout(400); assert.equal(await all(), 77); await t.close();
+  await p.goto(`http://localhost:${APP}/#/`); await p.getByText('77 cards').first().waitFor();
 });
 await step('cards logged before this version open unchanged', async () => {
   const o = await phone();
@@ -289,6 +323,13 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.waitForTimeout(2500);
   await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
   await tab(p, 'Decks'); await p.getByText('Elf Parade').waitFor();
+  // The same card regraded differently on both phones: both answers are kept, and the user picks.
+  const regrade = async (x, grade) => { await tab(x, 'Collection'); await btn(x, 'All cards').click(); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); await x.getByLabel('Condition').selectOption(grade); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
+  await q.context().setOffline(true); await regrade(q, 'DMG'); await regrade(p, 'HP'); await p.waitForTimeout(2200);
+  await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await shot(q, '28-choose');
+  await btn(q, 'Heavily played').click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200);
+  assert.equal(await mock.psql("select string_agg(data->>'condition' || coalesce(data->>'clash',''), ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), 'HP');
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Offline edits wait, then go out.
   mock.ctl.down = true;
   await p.getByText('Elf Parade').click(); await btn(p, 'Deck options').click(); await btn(p, 'Duplicate').click(); await toast(p, 'duplicated'); await p.waitForTimeout(2000);
@@ -303,7 +344,7 @@ await step('an expired sign-in renews itself', async () => {
   assert.equal(mock.ctl.refreshes, n + 1, 'exactly one renewal');
 });
 await step('signing out clears the device but not the account', async () => {
-  assert.ok(await p.evaluate(() => { localStorage.setItem('mtg-archive-scan-tray', JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
+  assert.ok(await p.evaluate(() => { localStorage.setItem(`mtg-archive-scan-tray:${JSON.parse(localStorage.getItem('mtg-archive-session')).userId}`, JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
   await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card you haven’t added yet').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
   await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Start your archive' }).waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry'"), '15');

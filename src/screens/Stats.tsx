@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { COLOR_NAME } from '../core/cards.ts';
+import { NO_FILTERS } from '../core/query.ts';
 import { collectionStats } from '../core/stats.ts';
 import { checkDeck, formatName } from '../core/formats.ts';
 import { useData } from '../store/store.ts';
@@ -7,7 +8,7 @@ import { CONDITION_NAME, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { FINISH_NAME } from '../ui/cards-ui.tsx';
 import { Bars, Columns } from '../ui/charts.tsx';
-import { Button, Empty, Header, plural, SetIcon } from '../ui/parts.tsx';
+import { Button, Empty, Header, keepFor, plural, SetIcon } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import type { Finish } from '../core/cards.ts';
 
@@ -18,11 +19,12 @@ function byDecade(years: { key: string; n: number }[]) {
 }
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-export function CollectionStatsView({ entries }: { entries: Entry[] }) {
+export function CollectionStatsView({ entries, mine }: { entries: Entry[]; /** These are the user's own cards, so the missing ones can be listed. */ mine?: boolean }) {
   const db = useDB();
   const s = useMemo(() => collectionStats(db, entries), [db, entries]);
   const [allSets, setAllSets] = useState(false);
   const sets = allSets ? s.sets : s.sets.slice(0, 8);
+  const missing = (code: string) => { keepFor('search-text', `s:${code} -is:owned unique:prints include:extras order:set`); keepFor('search-filters', NO_FILTERS); go('search'); };
   const decade = s.byYear.length > 12;
   const years = decade ? byDecade(s.byYear) : s.byYear;
   return (
@@ -41,7 +43,7 @@ export function CollectionStatsView({ entries }: { entries: Entry[] }) {
       <section><h2>Set progress</h2><p className="hint">Different printings you own out of every paper printing in the set</p>
         <ul className="set-progress">{sets.map((x) => (
           <li key={x.code}><span className="set-name"><SetIcon set={db.set(x.code)!} /><span>{x.name}</span></span>
-            <span className="bar-track"><span className="bar" style={{ width: `${(x.owned / x.total) * 100}%` }} /></span><span className="bar-value">{x.owned} of {x.total}</span></li>
+            <span className="bar-track"><span className="bar" style={{ width: `${(x.owned / x.total) * 100}%` }} /></span><span className="bar-value">{x.owned} of {x.total}{mine && x.owned < x.total && <button type="button" className="link" aria-label={`Show what’s missing from ${x.name}`} onClick={() => missing(x.code)}>See missing</button>}</span></li>
         ))}</ul>
         {s.sets.length > 8 && <Button kind="quiet" onClick={() => setAllSets(!allSets)}>{allSets ? 'Show fewer' : `Show all ${s.sets.length} sets`}</Button>}
       </section>
@@ -59,7 +61,7 @@ export function Stats() {
     <>
       <Header title="Stats" />
       <main className="stats">
-        {data.entries.length ? <CollectionStatsView entries={data.entries} /> : <Empty title="No numbers yet" action={<Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button>}>Log some cards and this page shows what your collection is made of.</Empty>}
+        {data.entries.length ? <CollectionStatsView mine entries={data.entries} /> : <Empty title="No numbers yet" action={<Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button>}>Log some cards and this page shows what your collection is made of.</Empty>}
         {data.decks.length > 0 && (
           <section><h2>Decks</h2>
             <ul className="format-list">{data.decks.map((d) => { const c = checkDeck(db, d.cards, d.format); return <li key={d.id}><button type="button" className="link" onClick={() => go(`deck/${d.id}`)}>{d.name}</button><span className={c.legal ? 'ok' : 'muted'}>{c.legal ? `Legal in ${formatName(d.format)}` : `${formatName(d.format)}, not legal yet`}</span></li>; })}</ul>

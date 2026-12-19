@@ -7,7 +7,7 @@ import { plain } from '../core/cards.ts';
 import { allocate } from '../core/allocate.ts';
 import { analyze, ROLES, suggest, themeName, weakest, type Analysis, type Role } from '../core/suggest.ts';
 import { drawChance } from '../core/stats.ts';
-import { addDeckCard, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
+import { addDeckCard, changeDeckLine, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
 import { lineKey } from '../store/merge.ts';
 import { BOARD_NAME, BOARDS, type Board, type Deck, type DeckCard } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
@@ -183,10 +183,9 @@ function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: Deck
   const [pick, setPick] = useState(false);
   const card = db.card(oid)!;
   const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: setDeckCard(d.cards, { oid, board, print, qty }) }));
-  const without = (d: Deck, n: number) => setDeckCard(d.cards, { oid, board, print, qty: line.qty - n });
   const [split, setSplit] = useState(line.qty);
   const moveTo = (to: Board) => {
-    const undo = editDeck(deck.id, (d) => ({ ...d, cards: addDeckCard(without(d, line.qty), { ...line, board: to }) }));
+    const undo = editDeck(deck.id, (d) => ({ ...d, cards: changeDeckLine(d.cards, line, line.qty, { board: to }) }));
     say(`Moved to ${BOARD_NAME[to].toLowerCase()}`, 'Undo', undo); onClose();
   };
   return (
@@ -196,7 +195,7 @@ function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: Deck
           {line.qty > 1 && <div className="sheet-lead split"><span>How many to change</span><Stepper label="Copies to change" value={split} min={1} max={line.qty} onChange={setSplit} /></div>}
           <PrintPicker card={card} value={printOf(db, { print, card }).index} onPick={(p) => {
             const n = Math.min(split, line.qty);
-            editDeck(deck.id, (d) => ({ ...d, cards: addDeckCard(without(d, n), { oid, board, name: card.name, qty: n, print: p.id }) }));
+            editDeck(deck.id, (d) => ({ ...d, cards: changeDeckLine(d.cards, line, n, { print: p.id }) }));
             onMove(''); onClose();
           }} />
         </>
@@ -216,16 +215,16 @@ function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: Deck
 function SuggestTab({ deck }: { deck: Deck }) {
   const db = useDB();
   const data = useData();
-  const [from, setFrom] = usePref<'owned' | 'all'>('suggest-from', 'owned');
+  const [from, setFrom] = usePref<'owned' | 'missing' | 'all'>('suggest-from', 'owned');
   const [focus, setFocus] = useKept<string>(`suggest-focus-${deck.id}`, '');
   const a = useMemo(() => analyze(db, deck), [db, deck]);
   const list = useMemo(() => {
     const [kind, v] = focus.split(':');
-    return suggest(db, deck, a, { owned: data.owned, ownedOnly: from === 'owned', role: kind === 'role' ? (v as Role) : undefined, theme: kind === 'theme' ? v : undefined, limit: 50 });
+    return suggest(db, deck, a, { owned: data.owned, ownedOnly: from === 'owned', unownedOnly: from === 'missing', role: kind === 'role' ? (v as Role) : undefined, theme: kind === 'theme' ? v : undefined, limit: 50 });
   }, [db, deck, a, data.owned, from, focus]);
   const rule = ruleFor(deck.format);
   const over = a.size - rule.size;
-  const cuts = useMemo(() => (rule.exact && over > 0 ? weakest(db, deck, a, Math.min(12, over + 4)) : []), [db, deck, a, over, rule]);
+  const cuts = useMemo(() => (rule.exact && over >= 0 ? weakest(db, deck, a, over ? Math.min(12, over + 4) : 3) : []), [db, deck, a, over, rule]);
   if (!deck.cards.length) return <Empty title="Suggestions start with a card">{rule.command ? 'Add your commander first. Its colors and abilities decide what fits.' : 'Add a few cards first, so there is something to build on.'}</Empty>;
   const short = a.roles.filter((r) => r.want && r.have < r.want);
   const add = (oid: string, name: string, qty = 1) => {
@@ -234,7 +233,7 @@ function SuggestTab({ deck }: { deck: Deck }) {
   };
   return (
     <>
-      <Segmented label="Suggest from" value={from} onChange={setFrom} options={[['owned', 'Cards I own'], ['all', 'All legal cards']]} />
+      <Segmented label="Suggest from" value={from} onChange={setFrom} options={[['owned', 'Cards I own'], ['missing', 'Cards I don’t'], ['all', 'All legal']]} />
       <section>
         <h2>What the deck needs</h2>
         <ul className="needs">
@@ -273,7 +272,7 @@ function SuggestTab({ deck }: { deck: Deck }) {
         </section>
       )}
       {cuts.length > 0 && (
-        <section><h2>Cards to cut</h2><p className="hint">The deck is {plural(over, 'card')} over. These do the least for its plan.</p>
+        <section><h2>{over ? 'Cards to cut' : 'To make room'}</h2><p className="hint">{over ? `The deck is ${plural(over, 'card')} over.` : 'The deck is full, so adding a card means cutting one.'} These do the least for its plan.</p>
           {cuts.map(({ card, reason }) => <CardRow key={card.oid} card={card} print={db.defaultPrinting(card)} onClick={() => go(`card/${card.oid}`)} sub={<span>{reason}</span>} end={<Button icon="minus" label={`Cut ${card.name}`} onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: d.cards.filter((c) => c.oid !== card.oid || c.board !== 'main') })); say(`Removed ${card.name}`, 'Undo', undo); }}>Cut</Button>} />)}
         </section>
       )}

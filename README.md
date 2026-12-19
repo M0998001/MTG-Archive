@@ -4,11 +4,11 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 
 - **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and there are no prices.
 - **Collection and binders.** Log printing, finish, condition, language and notes. Move cards between binders, with undo everywhere. A warning stays up if a change can't be saved.
-- **Search.** Filters, or typed searches such as `t:elf id<=bg mv<=3 f:commander`. The same search works on your own cards, plus terms like `is:spare` and `cond:lp`.
-- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set. Photos never leave the phone.
-- **Decks.** Checks legality in 14 paper formats, suggests cards from your collection or from all legal cards, and shows what the deck is short on.
+- **Search.** Filters, or typed searches such as `t:elf id<=bg mv<=3 f:commander`. The same search works on your own cards, plus terms like `is:spare` and `cond:lp`. With every printing shown, `is:owned` means that printing, so `s:lea -is:owned unique:prints` lists what you're missing from a set. Any result list can be exported.
+- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set. Cards that could be another printing wait until you've checked them. Photos never leave the phone.
+- **Decks.** Checks legality in 14 paper formats, suggests cards you own, cards you don't, or every legal card, and shows what the deck is short on.
 - **Statistics** for the collection and each deck.
-- **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. Importing and restoring show what will change first.
+- **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
 - **Sharing.** A live link to a collection, binder or deck that anyone can open without an account.
 
 ## Put it online
@@ -44,9 +44,9 @@ Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs
 
 - Supabase pauses free projects that go about a week with little activity. The app keeps working on the phone, and syncing resumes after you press **Restore** in the Supabase dashboard.
 - GitHub turns off scheduled runs in public repositories after 60 days without a commit. If new cards stop arriving, open **Actions > Publish** and turn it back on.
-- When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies.
+- When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies, and two different notes are joined. If both changed the same detail, such as the condition, the app keeps both versions and asks which is right.
 - Updated `supabase/schema.sql`? Run the whole file in the SQL Editor again. It's safe to repeat.
-- The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are logged as the original printing with a note to tap if yours has a stamp.
+- The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are listed side by side for you to pick from.
 - Suggestions use Scryfall's community tags and how widely a card is played in Commander. They are a starting point, and are strongest for Commander decks.
 
 ## Work on the code
@@ -67,6 +67,8 @@ npm test          # search, deck rules, import and export, saving, syncing, scan
 | `scripts` | Card database and app builds |
 | `supabase` | The cloud database and its access rules |
 | `test` | `core`, `store` and `scan` are quick. `cloud.mjs` and `e2e.mjs` need a Postgres on your own computer and make a throwaway database in it. `real.mjs` uses the full database and real card pictures |
+
+[`docs/iphone-checklist.md`](docs/iphone-checklist.md) lists what to try on a real iPhone.
 
 Every push to a branch runs all of them, in Chrome and in WebKit, the engine Safari uses. Publishing runs them too, and puts online the same files that were tested.
 

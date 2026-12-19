@@ -31,7 +31,11 @@ export interface Entry {
   name?: string;
   set?: string;
   num?: string;
+  clash?: Clash[];
 }
+
+/** Something two devices changed differently. One version is in use, and this is the other, kept until the user chooses. */
+export interface Clash { field: string; other: Record<string, unknown> }
 
 export interface Binder {
   id: string;
@@ -40,6 +44,7 @@ export interface Binder {
   color: string;
   order: number;
   added: number;
+  clash?: Clash[];
 }
 
 export const BOARDS = ['command', 'main', 'side', 'maybe'] as const;
@@ -47,6 +52,8 @@ export type Board = (typeof BOARDS)[number];
 export const BOARD_NAME: Record<Board, string> = { command: 'Command zone', main: 'Main deck', side: 'Sideboard', maybe: 'Maybeboard' };
 
 export interface DeckCard {
+  /** Keeps a line recognizable after it moves or changes printing. A line that never has goes by its card, board and printing. */
+  id?: string;
   oid: string;
   /** Chosen printing, or undefined to use the default one. */
   print?: string;
@@ -65,6 +72,7 @@ export interface Deck {
   notes?: string;
   added: number;
   edited: number;
+  clash?: Clash[];
 }
 
 export type Item = Entry | Binder | Deck;

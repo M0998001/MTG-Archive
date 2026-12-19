@@ -295,6 +295,11 @@ export function useKept<T>(key: string, initial: T): [T, (v: T | ((old: T) => T)
   const set = useMemo(() => (n: T | ((old: T) => T)) => setV((old) => { const next = typeof n === 'function' ? (n as (o: T) => T)(old) : n; kept.set(key, next); return next; }), [key]);
   return [v, set];
 }
+/** Set what a screen will show when it opens next. */
+export function keepFor(key: string, value: unknown) {
+  if (getEpoch() !== keptFor) { kept.clear(); keptFor = getEpoch(); }
+  kept.set(key, value);
+}
 /** A small preference remembered on this device. */
 export function usePref<T extends string | boolean>(key: string, initial: T): [T, (v: T) => void] {
   const k = `mtg-archive-pref-${key}`;

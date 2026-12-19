@@ -1,5 +1,5 @@
 // Combines two sets of changes to the same item. Used when another phone changed it too, and by Undo.
-import type { Deck, DeckCard, Entry, Item } from './types.ts';
+import type { Clash, Deck, DeckCard, Entry, Item } from './types.ts';
 
 /** Same content, whatever order the fields are in. Missing and undefined count as the same. */
 export function same(a: unknown, b: unknown): boolean {
@@ -13,26 +13,48 @@ export function same(a: unknown, b: unknown): boolean {
 
 export const lineKey = (c: Pick<DeckCard, 'oid' | 'board' | 'print'>) => `${c.oid}/${c.board}/${c.print ?? ''}`;
 
+export const lineId = (c: DeckCard) => c.id ?? lineKey(c);
+
 function mergeCards(base: DeckCard[], ours: DeckCard[], theirs: DeckCard[]): DeckCard[] {
-  const at = (l: DeckCard[]) => new Map(l.map((c) => [lineKey(c), c]));
+  const at = (l: DeckCard[]) => new Map(l.map((c) => [lineId(c), c]));
   const b = at(base), o = at(ours), t = at(theirs);
-  const out: DeckCard[] = [];
+  const out = new Map<string, DeckCard>();
   for (const k of new Set([...o.keys(), ...t.keys()])) {
-    const x = o.get(k)?.qty ?? 0, y = t.get(k)?.qty ?? 0, z = b.get(k)?.qty ?? 0;
+    const x = o.get(k), y = t.get(k), z = b.get(k);
+    const n = [x?.qty ?? 0, y?.qty ?? 0, z?.qty ?? 0];
     // Two people setting a deck to the same number mean the same thing. Different numbers are two changes.
-    const qty = x === y ? x : x + y - z;
-    if (qty > 0) out.push({ ...(o.get(k) ?? t.get(k)!), qty });
+    const qty = n[0] === n[1] ? n[0] : n[0] + n[1] - n[2];
+    if (qty <= 0) continue;
+    // One side may have moved the line while the other chose its printing. Keep both changes.
+    const line: DeckCard = { ...(y ?? x)!, qty };
+    if (x && y) for (const p of ['board', 'print', 'name'] as const) if (!z || x[p] !== z[p]) Object.assign(line, { [p]: x[p] });
+    if (!line.print) delete line.print;
+    if (x?.id ?? y?.id) line.id = x?.id ?? y?.id;
+    // Lines that ended up as the same card in the same place become one.
+    const twin = out.get(lineKey(line));
+    out.set(lineKey(line), twin ? { ...twin, qty: twin.qty + qty } : line);
   }
-  return out;
+  return [...out.values()];
 }
+
+const PRINTING = ['print', 'oid', 'name', 'set', 'num'];
+/** Choices that can't be combined. If both sides made a different one, the user is asked. */
+const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'] };
+const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes' };
+const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+const bothNotes = (a: string, b: string, between: string) => (a.includes(b) ? a : b.includes(a) ? b : `${a}${between}${b}`);
+
+/** Questions still open. One whose other version is now in use has answered itself. */
+export const openClashes = (d: Item): Clash[] => (d.clash ?? []).filter((c) => Object.entries(c.other).some(([k, v]) => !same((d as unknown as Record<string, unknown>)[k] ?? null, v)));
 
 /**
  * @param base what both sides started from, or null if there was nothing
  * @param ours our version, or null if we deleted it
  * @param theirs the other version, or null if they deleted it
+ * @param ask when both sides changed the same thing differently: keep both and ask the user, or (for Undo) just keep theirs
  * @returns the combined version, or null if it should be gone
  */
-export function merge(base: Item | null, ours: Item | null, theirs: Item | null): Item | null {
+export function merge(base: Item | null, ours: Item | null, theirs: Item | null, ask = true): Item | null {
   if (same(ours, theirs) && (ours?.kind !== 'entry' || same(base, ours) || !base)) return ours;
   if (same(base, theirs)) return ours;
   if (same(base, ours)) return theirs;
@@ -47,7 +69,27 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null)
 
   const out: Record<string, unknown> = { ...theirs };
   const b = (base ?? {}) as Record<string, unknown>, o = ours as unknown as Record<string, unknown>;
-  for (const k of new Set([...Object.keys(o), ...Object.keys(b)])) if (!same(o[k], b[k])) out[k] = o[k];
+  const t = theirs as unknown as Record<string, unknown>;
+  const note = NOTE[ours.kind], clashes: Clash[] = [];
+  for (const k of new Set([...Object.keys(o), ...Object.keys(b)])) {
+    if (k === 'clash' || same(o[k], b[k]) || same(o[k], t[k])) continue;
+    // A printing's set and number go with it, never with the other side's printing.
+    if (PRINTING.includes(k) && k !== 'print' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
+    const keepOurs = () => { for (const f of k === 'print' ? PRINTING : [k]) out[f] = o[f]; };
+    const bothChanged = !same(t[k], b[k]);
+    if (!bothChanged) keepOurs();
+    else if (!ask) continue;
+    else if (k === note) out[k] = o[k] && t[k] ? bothNotes(String(o[k]), String(t[k]), k === 'notes' ? '\n\n' : ' / ') : o[k] || t[k];
+    else {
+      if (ASK[ours.kind].includes(k)) clashes.push({ field: k, other: k === 'print' ? pick(t, PRINTING) : { [k]: t[k] ?? null } });
+      keepOurs();
+    }
+  }
+  // Earlier questions stay until either side has answered them.
+  const asked = (x: Record<string, unknown>) => (x.clash as Clash[] | undefined) ?? [];
+  const has = (l: Clash[], c: Clash) => l.some((x) => same(x, c));
+  for (const c of [...asked(o), ...asked(t)]) if (!has(clashes, c) && (!has(asked(b), c) || (has(asked(o), c) && has(asked(t), c)))) clashes.push(c);
+  if (clashes.length) out.clash = clashes; else delete out.clash;
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   out.added = Math.max(ours.added, theirs.added);
 
@@ -57,7 +99,7 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null)
     out.qty = qty;
   }
   if (ours.kind === 'deck' && theirs.kind === 'deck') {
-    out.cards = base ? mergeCards((base as Deck).cards, ours.cards, theirs.cards) : mergeCards([], ours.cards, theirs.cards.filter((c) => !ours.cards.some((x) => lineKey(x) === lineKey(c))));
+    out.cards = base ? mergeCards((base as Deck).cards, ours.cards, theirs.cards) : mergeCards([], ours.cards, theirs.cards.filter((c) => !ours.cards.some((x) => lineKey(x) === lineKey(c) || lineId(x) === lineId(c))));
     out.edited = Math.max(ours.edited, theirs.edited);
   }
   return out as unknown as Item;

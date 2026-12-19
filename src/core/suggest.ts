@@ -230,6 +230,8 @@ export interface SuggestOptions {
   owned: Map<string, number>;
   /** Only cards in the user's collection. */
   ownedOnly: boolean;
+  /** Only cards there's no spare copy of, for a shopping or trading list. */
+  unownedOnly?: boolean;
   role?: Role;
   theme?: string;
   limit?: number;
@@ -260,7 +262,7 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     // Another copy of something already in the deck is worth suggesting, up to the limit and what the user has.
     const using = inDeck.get(card.oid) ?? 0;
     const limit = copyLimit(card, rule, !!RULES[format] && db.legality(card, format) === 'restricted');
-    if (using >= limit || (opts.ownedOnly && owned <= using)) continue;
+    if (using >= limit || (opts.ownedOnly && owned <= using) || (opts.unownedOnly && owned > using)) continue;
 
     // Not much use if the deck can't pay for it.
     if (requires(db, card).some((t) => (typesHere.get(t) ?? 0) < 4)) continue;

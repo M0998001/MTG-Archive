@@ -1,8 +1,8 @@
 // The user's data. Kept in memory for speed, saved to the device on every change, and synced when signed in.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
-import { lineKey, merge, same } from './merge.ts';
-import type { Binder, Deck, DeckCard, Entry, Item, Kind } from './types.ts';
+import { lineId, lineKey, merge, same } from './merge.ts';
+import type { Binder, Board, Deck, DeckCard, Entry, Item, Kind } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
 export interface Stored {
@@ -21,6 +21,8 @@ export interface Stored {
   sent?: { seq: number; data: Item | null }[];
   /** Number of the last version this device sent. Never goes back, so the cloud can say how far it got. */
   seq?: number;
+  /** How many times this has been written on this device, so a tab can tell whether another has written it since. */
+  n?: number;
 }
 export interface Remote { id: string; kind: Kind; data: Item | null; deleted: boolean; modified: number; rev: number;
   /** For each device, the number of its last version that this one includes. */
@@ -42,6 +44,10 @@ export interface Snapshot {
 }
 
 const items = new Map<string, Stored>();
+/** What this tab last saw on the device for each item. A change made here started from that. */
+const onDevice = new Map<string, Stored>();
+/** Which clearing of the store this tab's items belong to. */
+let mark: unknown;
 const listeners = new Set<() => void>();
 let ready = false, problem: Snapshot['problem'], full = false, epoch = 0;
 let snapshot: Snapshot = build();
@@ -80,8 +86,11 @@ export const useData = () => useSyncExternalStore(subscribe, getData);
 
 export async function loadStore() {
   try {
-    for (const s of await idb.all<Stored>('items')) items.set(s.id, s);
+    const got = await idb.load<Stored>();
+    mark = got.mark;
+    for (const s of got.rows) takeIn(s);
     ready = true;
+    if (missed) void catchUp();
     problem = undefined;
   } catch { problem = 'load'; }
   publish();
@@ -89,14 +98,49 @@ export async function loadStore() {
 
 // Other open tabs ------------------------------------------------------------------------------------------------
 
-type TabMessage = { put: Stored[] } | { clear: true };
+type TabMessage = { mark: unknown; put: Stored[] };
 const tabs = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('mtg-archive');
 (tabs as { unref?: () => void } | undefined)?.unref?.();
 tabs?.addEventListener('message', (e: MessageEvent<TabMessage>) => {
-  if ('clear' in e.data) { items.clear(); unsaved.clear(); epoch++; }
-  else for (const s of e.data.put) { const mine = items.get(s.id); if (!mine || s.modified >= mine.modified || (s.rev ?? 0) > (mine.rev ?? 0)) items.set(s.id, s); }
+  if (e.data.mark !== mark) { void catchUp(); return; }
+  for (const s of e.data.put ?? []) takeIn(s);
   publish();
 });
+
+let missed = false;
+/** Another tab wrote this. Combine it with anything not saved here yet. */
+function takeIn(s: Stored) {
+  const was = onDevice.get(s.id);
+  if (was && (s.n ?? 0) <= (was.n ?? 0)) return;
+  const mine = items.get(s.id);
+  onDevice.set(s.id, s);
+  items.set(s.id, mine && unsaved.has(s.id) ? combine(was, mine, s) : s);
+}
+
+/** One item changed in two tabs, starting from the same version. */
+function combine(was: Stored | undefined, mine: Stored, other: Stored): Stored {
+  const data = merge(live(was), live(mine), live(other));
+  // Whichever tab has heard from the cloud most recently knows where syncing stands.
+  const ahead = (a: Stored, b: Stored) => (a.rev ?? 0) - (b.rev ?? 0) || (a.seq ?? 0) - (b.seq ?? 0) || +a.dirty - +b.dirty;
+  const sync = ahead(mine, other) > 0 ? mine : other;
+  const both = { ...sync, data, deleted: data === null, modified: Math.max(stamp(), mine.modified + 1, other.modified + 1) };
+  if (same(data, live(sync))) return { ...both, modified: sync.modified };
+  return sync.dirty ? both : { ...both, dirty: true, base: live(sync) };
+}
+
+/** Read everything again. Messages between tabs can be missed while one is asleep, or after another tab signs out. */
+export async function catchUp(): Promise<void> {
+  if (!ready) { missed = true; return; }
+  const at = epoch, then = mark;
+  const got = await idb.load<Stored>().catch(() => null);
+  if (!got) return;
+  // This tab cleared the store itself in the meantime, so what was read is already out of date.
+  if (at !== epoch || then !== mark) return catchUp();
+  if (got.mark !== mark) { mark = got.mark; items.clear(); onDevice.clear(); unsaved.clear(); epoch++; }
+  for (const s of got.rows) takeIn(s);
+  publish();
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void catchUp(); });
 
 // Saving -----------------------------------------------------------------------------------------------------------
 
@@ -111,14 +155,29 @@ function write(ids: string[]): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       if (at !== epoch) return;
       // Include anything that failed earlier, and always the newest version.
-      const batch = [...unsaved].flatMap((id) => items.get(id) ?? []);
+      const batch = [...unsaved].filter((id) => items.has(id));
       if (!batch.length) return;
       try {
-        await idb.putAll('items', batch);
+        // Each item is read and written in one step. If another tab changed it since, both changes are kept.
+        const from = new Map<string, Stored>();
+        const wrote = await idb.update<Stored>(batch, mark, (id, now) => {
+          const mine = items.get(id)!, was = onDevice.get(id);
+          from.set(id, mine);
+          return { ...(now && now.n !== was?.n ? combine(was, mine, now) : mine), n: (now?.n ?? 0) + 1 };
+        });
         if (at !== epoch) return;
-        for (const s of batch) if (items.get(s.id) === s) unsaved.delete(s.id);
-        if (problem === 'save' && !unsaved.size) { problem = undefined; full = false; publish(); }
-        tabs?.postMessage({ put: batch });
+        // Another tab signed out or switched accounts, so these cards are no longer this device's to keep.
+        if (!wrote) { await catchUp(); return; }
+        let news = false;
+        for (const s of wrote) {
+          const used = from.get(s.id)!, mine = items.get(s.id)!, plain = s.modified === used.modified && same(s.data, used.data);
+          onDevice.set(s.id, s);
+          if (mine === used) { items.set(s.id, s); unsaved.delete(s.id); news ||= !plain; }
+          else if (!plain) { items.set(s.id, combine(used, mine, s)); news = true; }
+        }
+        if (problem === 'save' && !unsaved.size) { problem = undefined; full = false; news = true; }
+        if (news) publish();
+        tabs?.postMessage({ mark, put: wrote });
         return;
       } catch (e) {
         if (attempt === 0) { await new Promise((r) => setTimeout(r, 300)); continue; }
@@ -134,7 +193,8 @@ function write(ids: string[]): Promise<void> {
 
 /** Resolves once every change so far is on this device. Rejects if some couldn't be saved. */
 export async function saved(): Promise<void> {
-  await writing;
+  // More may be queued while waiting.
+  for (let w; w !== writing;) { w = writing; await w; }
   if (unsaved.size) throw new Error(full ? 'This device is out of storage, so that wasn’t saved. Free some space and try again.' : 'That couldn’t be saved on this device. Try again, or save a backup first.');
 }
 export const retrySave = () => write([]);
@@ -176,7 +236,7 @@ export function save(list: Item[], removeIds: string[] = []): () => void {
     used = true;
     const back = steps.flatMap((s) => {
       const now = live(items.get(s.id));
-      const next = merge(s.after, s.before, now);
+      const next = merge(s.after, s.before, now, false);
       return same(next, now) ? [] : [changed(s.id, s.kind, next)];
     });
     void commit(back);
@@ -186,7 +246,7 @@ export function save(list: Item[], removeIds: string[] = []): () => void {
 export const newId = (): string => crypto.randomUUID();
 
 const sameStack = (a: Omit<Entry, 'id' | 'kind' | 'added' | 'qty'>, b: Entry) =>
-  a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang && a.binder === b.binder && (a.note ?? '') === (b.note ?? '');
+  !a.clash && !b.clash && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang && a.binder === b.binder && (a.note ?? '') === (b.note ?? '');
 
 export type NewEntry = Omit<Entry, 'id' | 'kind' | 'added'>;
 
@@ -232,6 +292,17 @@ export function moveEntries(ids: string[], binder: string | null): () => void {
   return updateEntries(snapshot.entries.filter((e) => set.has(e.id)).map((e) => ({ ...e, binder })));
 }
 
+/** Answer one question left by two devices changing the same thing: keep the version in use, or take the other. */
+export function settle(id: string, field: string, takeOther: boolean): () => void {
+  const now = live(items.get(id));
+  const c = now?.clash?.find((x) => x.field === field);
+  if (!now || !c) return () => {};
+  const left = now.clash!.filter((x) => x !== c);
+  const next = { ...now, ...(takeOther ? c.other : {}), clash: left.length ? left : undefined } as Item;
+  if (!left.length) delete next.clash;
+  return next.kind === 'entry' ? updateEntries([next]) : save([next]);
+}
+
 /** Delete a binder. Its cards either stay in the collection, outside any binder, or go with it. */
 export function deleteBinder(id: string, withCards: boolean): () => void {
   const inside = snapshot.entries.filter((e) => e.binder === id);
@@ -254,7 +325,18 @@ export function setDeckCard(cards: DeckCard[], line: Line & { qty: number }): De
   const i = cards.findIndex((c) => lineKey(c) === k);
   if (line.qty <= 0) return cards.filter((_, n) => n !== i);
   if (i >= 0) return cards.map((c, n) => (n === i ? { ...c, qty: line.qty } : c));
-  return [...cards, { oid: line.oid, board: line.board, qty: line.qty, ...(line.print ? { print: line.print } : {}), ...(line.name ? { name: line.name } : {}) }];
+  // A line that moved away from here may still go by this place's name, so a new one needs its own.
+  return [...cards, { ...(cards.some((c) => lineId(c) === k) ? { id: newId() } : {}), oid: line.oid, board: line.board, qty: line.qty, ...(line.print ? { print: line.print } : {}), ...(line.name ? { name: line.name } : {}) }];
+}
+/** Move copies of a line to another board, or give them another printing. A line changed as a whole stays the same line. */
+export function changeDeckLine(cards: DeckCard[], line: DeckCard, qty: number, to: { board?: Board; print?: string }): DeckCard[] {
+  const i = cards.findIndex((c) => lineKey(c) === lineKey(line));
+  if (i < 0) return cards;
+  const was = cards[i], next = { ...was, ...to };
+  if (lineKey(next) === lineKey(was)) return cards;
+  const there = cards.some((c, n) => n !== i && lineKey(c) === lineKey(next));
+  if (qty >= was.qty && !there) return cards.map((c, n) => (n === i ? { ...next, id: lineId(was) } : c));
+  return addDeckCard(setDeckCard(cards, { ...was, qty: was.qty - qty }), { ...next, qty: Math.min(qty, was.qty) });
 }
 /** Add copies. Without a chosen printing they join whichever line of that card the board already has. */
 export function addDeckCard(cards: DeckCard[], line: Line & { qty: number }): DeckCard[] {
@@ -335,12 +417,16 @@ export function markAllDirty(): Promise<void> {
   return commit([...items.values()].filter((s) => !s.deleted).map(({ id, kind, data, modified }) => ({ id, kind, data, modified, deleted: false, dirty: true, rev: 0, base: null })), true);
 }
 
-export async function clearStore() {
+/** Empty the device, along with any settings that only made sense for those cards. */
+export async function clearStore(alsoMeta: string[] = []) {
   epoch++;
   items.clear();
+  onDevice.clear();
   unsaved.clear();
   if (problem === 'save') problem = undefined;
   publish();
-  tabs?.postMessage({ clear: true });
-  await idb.clear('items');
+  // Anything saved from now on waits for this, so it lands in the emptied store.
+  const clearing = writing.then(async () => { mark = await idb.clearItems(alsoMeta); tabs?.postMessage({ mark, put: [] }); });
+  writing = clearing.catch(() => {});
+  await clearing;
 }

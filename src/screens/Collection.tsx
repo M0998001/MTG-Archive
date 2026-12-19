@@ -7,6 +7,7 @@ import type { Entry } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
 import { Browse } from '../ui/browse.tsx';
 import { BinderSheet, EditEntrySheet } from '../ui/cards-ui.tsx';
+import { Decisions } from '../ui/decisions.tsx';
 import { Dividers } from '../ui/dividers.tsx';
 import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
@@ -51,6 +52,7 @@ export function Collection() {
         {(total > 0 || data.binders.length > 0) && <Segmented label="View" value={tab} onChange={setTab} options={[['binders', 'Binders'], ['all', 'All cards']]} />}
       </Header>
       <main>
+        <Decisions />
         <LostCards entries={data.entries} />
         <BackupReminder total={total} />
         {!total && !data.binders.length ? welcome : tab === 'binders' ? (

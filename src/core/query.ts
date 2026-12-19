@@ -30,7 +30,9 @@ export interface Compiled {
   /** Sorting and layout asked for inside the query, such as order:cmc or unique:prints. */
   view: View;
 }
-interface View { printings?: boolean; sort?: SortKey; desc?: boolean }
+interface View { printings?: boolean; sort?: SortKey; desc?: boolean;
+  /** Each printing is its own result right now, so owning a card means owning that printing. */
+  each?: boolean }
 
 const COLOR_SETS: Record<string, string> = {
   white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: '', colourless: '',
@@ -129,7 +131,11 @@ function matcher(value: string): (s: string) => boolean {
 
 const PERMANENT = /creature|artifact|enchantment|land|planeswalker|battle/;
 
-function isTest(v: string, env: QueryEnv): Node | null {
+/** Copies owned: of this printing when each one is its own result, otherwise of the card in any printing. */
+const copiesOf = (env: QueryEnv, view: View) => (c: Card, p?: Printing) => (view.each && p ? env.ownedPrints?.get(p.id) : env.owned?.get(c.oid)) ?? 0;
+
+function isTest(v: string, env: QueryEnv, view: View): Node | null {
+  const copies = copiesOf(env, view);
   const flag = (bit: number) => printNode((_, p) => !!(p.flags & bit));
   switch (v) {
     case 'foil': return printNode((_, p, e) => (e ? e.finish === 'foil' : !!(p.finishes & FINISH_BIT.foil)));
@@ -162,9 +168,10 @@ function isTest(v: string, env: QueryEnv): Node | null {
       return cardNode((c) => c.layout === v);
     case 'multicolor': case 'multicolour': return cardNode((c) => bitCount(c.colors) > 1);
     case 'colorless': return cardNode((c) => c.colors === 0);
-    case 'owned': return cardNode((c) => (env.owned?.get(c.oid) ?? 0) > 0);
+    case 'owned': return { print: false, test: (c, p) => copies(c, p) > 0 };
+    case 'ownedany': return cardNode((c) => (env.owned?.get(c.oid) ?? 0) > 0);
     case 'indeck': return cardNode((c) => (env.inDecks?.get(c.oid) ?? 0) > 0);
-    case 'spare': return cardNode((c) => (env.owned?.get(c.oid) ?? 0) > (env.inDecks?.get(c.oid) ?? 0));
+    case 'spare': return { print: false, test: (c, p) => copies(c, p) > 0 && (env.owned?.get(c.oid) ?? 0) > (env.inDecks?.get(c.oid) ?? 0) };
     case 'unsorted': return printNode((_c, _p, e) => !!e && e.binder === null);
     default: return null;
   }
@@ -222,7 +229,11 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
     case 'tou': case 'toughness': return num((c) => statValue(c.toughness));
     case 'loy': case 'loyalty': return num((c) => statValue(c.loyalty));
     case 'def': case 'defense': return num((c) => statValue(c.defense));
-    case 'own': case 'owned': return num((c) => env.owned?.get(c.oid) ?? 0);
+    case 'own': case 'owned': {
+      const n = parseInt(value, 10), copies = copiesOf(env, view);
+      if (Number.isNaN(n)) { problems.push(`“${key}” needs a number, not “${value}”.`); return null; }
+      return { print: false, test: (c, p) => cmp(copies(c, p), op, n) };
+    }
     case 'qty': case 'quantity': {
       const n = parseInt(value, 10);
       return Number.isNaN(n) ? null : printNode((_c, _p, e) => !!e && cmp(e.qty, op, n));
@@ -271,7 +282,7 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
       return cardNode((c) => { const l = db.legality(c, fmt); return l === 'legal' || l === 'restricted'; });
     }
     case 'is': case 'not': case 'has': {
-      const node = isTest(value.toLowerCase().replace(/[-_ ]/g, ''), env);
+      const node = isTest(value.toLowerCase().replace(/[-_ ]/g, ''), env, view);
       if (!node) { problems.push(`“${key}:${value}” isn't a filter this app knows.`); return null; }
       return key === 'not' ? { print: node.print, test: (c, p, e) => !node.test(c, p, e) } : node;
     }
@@ -290,7 +301,7 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
     // The user's own copies
     case 'lang': case 'language': { const v = value.toLowerCase(); return printNode((_, p, e) => (e ? e.lang : p.lang) === v); }
     case 'cond': case 'condition': { const v = value.toUpperCase(); return printNode((_c, _p, e) => !!e && e.condition === v); }
-    case 'finish': return isTest(value.toLowerCase(), env);
+    case 'finish': return isTest(value.toLowerCase(), env, view);
     case 'binder': { const v = plain(value); return printNode((_c, _p, e) => !!e && plain(env.binderName?.(e.binder) ?? '').includes(v)); }
     case 'note': { const v = plain(value); return printNode((_c, _p, e) => !!e && plain(e.note ?? '').includes(v)); }
     case 'sub': case 'subtype': { const v = plain(value); return cardNode((c) => subtypes(c.type).some((s) => plain(s) === v)); }
@@ -457,6 +468,7 @@ export function closestFirst(text: string, then: (a: Row, b: Row) => number): (a
 export function searchCards(q: Compiled, env: QueryEnv, opts: { printings?: boolean; extras?: boolean } = {}): Row[] {
   const out: Row[] = [];
   opts = { ...opts, printings: q.view.printings ?? opts.printings };
+  q.view.each = !!opts.printings;
   const extras = opts.extras || q.includeExtras;
   for (const card of env.db.cards) {
     if (!extras && card.flags & (CARD.extra | CARD.funny)) continue;
@@ -492,7 +504,8 @@ export interface Filters {
   keywords: string[];
   artist: string;
   finish: string;
-  owned: '' | 'yes' | 'no' | 'spare';
+  /** 'any' and 'none' ask about the card in every printing, whatever is being shown. */
+  owned: '' | 'yes' | 'no' | 'spare' | 'any' | 'none';
   traits: string[];
   conditions: string[];
   langs: string[];
@@ -541,7 +554,7 @@ export function filterParts(f: Filters, name: { set?: (code: string) => string; 
   for (const k of f.keywords) add('keywords', `kw:${q(k)}`, k, { keywords: f.keywords.filter((x) => x !== k) });
   if (f.artist.trim()) add('artist', `a:${q(f.artist.trim())}`, `Art by ${f.artist.trim()}`);
   if (f.finish) add('finish', `is:${f.finish}`, cap(f.finish));
-  if (f.owned) add('owned', f.owned === 'no' ? '-is:owned' : f.owned === 'spare' ? 'is:spare' : 'is:owned', { no: 'Not owned', spare: 'Not in a deck', yes: 'Owned' }[f.owned]);
+  if (f.owned) add('owned', { yes: 'is:owned', no: '-is:owned', spare: 'is:spare', any: 'is:ownedany', none: '-is:ownedany' }[f.owned], { no: 'Not owned', spare: 'Not in a deck', yes: 'Owned', any: 'Owned in any printing', none: 'Not owned in any printing' }[f.owned]);
   for (const t of f.traits) add('traits', `is:${t}`, TRAITS[t] ?? t, { traits: f.traits.filter((x) => x !== t) });
   if (f.conditions.length) add('conditions', any('cond', f.conditions), f.conditions.map((c) => name.condition?.(c) ?? c).join(' or '));
   if (f.langs.length) add('langs', any('lang', f.langs), f.langs.map((l) => name.lang?.(l) ?? l).join(' or '));

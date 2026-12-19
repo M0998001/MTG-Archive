@@ -2,12 +2,13 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, RARITIES } from '../core/cards.ts';
 import { closestFirst, comparator, compileQuery, filterParts, filtersToQuery, NO_FILTERS, searchCards, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
+import { printingsCsv, printingsText } from '../core/exporters.ts';
 import { nameIndex } from '../core/names.ts';
 import { printOf } from '../core/resolve.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from './app-context.ts';
-import { Button, Chip, Empty, Field, IconButton, plural, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
+import { Button, Chip, copyText, Empty, Field, giveFile, IconButton, MenuItem, plural, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
 import { CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
 import { Icon } from './icons.tsx';
 
@@ -53,7 +54,7 @@ function KeywordPicker({ value, onChange }: { value: string[]; onChange: (v: str
   );
 }
 
-function FilterSheet({ value, onChange, onClose, count, mine }: { value: Filters; onChange: (f: Filters) => void; onClose: () => void; count: number; mine: boolean }) {
+function FilterSheet({ value, onChange, onClose, count, mine, perPrint }: { perPrint: boolean; value: Filters; onChange: (f: Filters) => void; onClose: () => void; count: number; mine: boolean }) {
   const db = useDB();
   const f = value;
   const up = (p: Partial<Filters>) => onChange({ ...f, ...p });
@@ -92,7 +93,9 @@ function FilterSheet({ value, onChange, onClose, count, mine }: { value: Filters
       <div className="fields-2">
         <Select label="Legal in" value={f.format} onChange={(format) => up({ format })} options={[['', 'Any format'], ...db.formats.map((x) => [x, formatName(x)] as const)]} />
         <Select label="Finish" value={f.finish} onChange={(finish) => up({ finish })} options={[['', 'Any finish'], ...Object.entries(FINISH_NAME)]} />
-        {!mine && <Select label="Your copies" value={f.owned} onChange={(owned) => up({ owned })} options={[['', 'Owned or not'], ['yes', 'Cards I own'], ['no', 'Cards I don’t own'], ['spare', 'Copies not in a deck']]} />}
+        {!mine && <Select label="Your copies" value={f.owned} onChange={(owned) => up({ owned })} options={perPrint || f.owned === 'any' || f.owned === 'none'
+          ? [['', 'Owned or not'], ['yes', 'This printing, owned'], ['no', 'This printing, not owned'], ['any', 'Any printing, owned'], ['none', 'Any printing, not owned'], ['spare', 'Copies not in a deck']]
+          : [['', 'Owned or not'], ['yes', 'Cards I own'], ['no', 'Cards I don’t own'], ['spare', 'Copies not in a deck']]} />}
         <Field label="Artist">{(id) => <input id={id} value={f.artist} onChange={(e) => up({ artist: e.target.value })} />}</Field>
       </div>
       {mine && (
@@ -125,7 +128,7 @@ const HELP: [string, string][] = [
   ['t:elf', 'Type line includes “elf”'], ['o:"draw a card"', 'Rules text'], ['c:ug', 'Blue and green, maybe more'], ['c=ug', 'Exactly blue and green'], ['id<=bant', 'Fits a Bant commander deck'],
   ['mv<=3', 'Mana value 3 or less'], ['pow>=4', 'Power 4 or more'], ['kw:flying', 'Has flying'], ['r>=rare', 'Rare or mythic'], ['s:lea', 'In one set, by code or name'], ['f:modern', 'Legal in Modern'],
   ['banned:commander', 'Banned in Commander'], ['a:guay', 'Artist'], ['year<2000', 'Printed before 2000'], ['produces:g', 'Makes green mana'], ['is:owned', 'You own it'], ['is:spare', 'You own copies not used in a deck'],
-  ['own>=4', 'You own four or more'], ['-t:creature', 'Leave out creatures'], ['t:elf or t:goblin', 'Either one'], ['!"Lightning Bolt"', 'This exact name'],
+  ['own>=4', 'You own four or more'], ['s:lea -is:owned unique:prints', 'Printings you’re missing from a set'], ['is:ownedany unique:prints', 'Every printing of cards you own'], ['-t:creature', 'Leave out creatures'], ['t:elf or t:goblin', 'Either one'], ['!"Lightning Bolt"', 'This exact name'],
 ];
 
 export interface BrowseProps {
@@ -142,7 +145,7 @@ export interface BrowseProps {
   readOnly?: boolean;
 }
 
-export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top }: BrowseProps) {
+export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top, readOnly }: BrowseProps) {
   const db = env.db;
   const mine = !!entries;
   const [text, setText] = useKept(`${id}-text`, '');
@@ -151,7 +154,7 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
   const [desc, setDesc] = useKept(`${id}-desc`, defaultSort === 'added');
   const [printings, setPrintings] = useKept(`${id}-printings`, false);
   const [layout, setLayout] = usePref<Layout>(mine ? 'layout-mine' : 'layout', 'grid');
-  const [sheet, setSheet] = useState<'' | 'filter' | 'sort' | 'help'>('');
+  const [sheet, setSheet] = useState<'' | 'filter' | 'sort' | 'export'>('');
 
   const slowText = useDebounced(text, 120);
   const slowFilters = useDeferredValue(filters);
@@ -205,7 +208,7 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
         </div>
       ) : rows.length ? (
         <>
-          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}</p>
+          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}{!mine && !readOnly && <button type="button" className="link" onClick={() => setSheet('export')}>Export this list</button>}</p>
           {layout === 'grid'
             ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30} render={(r) => <CardTile row={r} showSet={perPrint} count={r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid))} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
             : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76} render={(r) => (
@@ -221,7 +224,14 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
       )}
       {near.length > 0 && <div className="chips center">{near.map((m) => <Chip key={m.card.oid} onClick={() => setText(m.card.name)}>{m.card.name}</Chip>)}</div>}
 
-      {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} count={rows.length} mine={mine} onClose={() => setSheet('')} />}
+      {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} count={rows.length} mine={mine} perPrint={perPrint} onClose={() => setSheet('')} />}
+      {sheet === 'export' && (
+        <Sheet title="Export this list" onClose={() => setSheet('')}>
+          <p className="hint">{plural(rows.length, perPrint ? 'printing' : 'card')} from this search.</p>
+          <MenuItem icon="list" detail="One line per card, with set and number" onClick={() => { void copyText(printingsText(rows.map((r) => r.print)), 'List copied'); setSheet(''); }}>Copy as text</MenuItem>
+          <MenuItem icon="download" detail="For Excel, Numbers or Google Sheets" onClick={() => { void giveFile(`card-list-${new Date().toISOString().slice(0, 10)}.csv`, printingsCsv(rows.map((r) => r.print), env.ownedPrints), 'text/csv'); setSheet(''); }}>Spreadsheet (CSV)</MenuItem>
+        </Sheet>
+      )}
       {sheet === 'sort' && <SortSheet sort={sort} desc={desc} onSort={(s, d) => { setSort(s); setDesc(d); }} layout={layout} onLayout={setLayout} printings={printings} onPrintings={mine ? undefined : setPrintings} mine={mine} onClose={() => setSheet('')} />}
     </>
   );

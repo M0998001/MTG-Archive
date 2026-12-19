@@ -1,6 +1,6 @@
 // Saving a full backup, and remembering when that last happened, separately for each account on this device.
 import { backup } from '../core/exporters.ts';
-import { readBackup } from '../core/restore.ts';
+import { compareBackup, readBackup } from '../core/restore.ts';
 import { getCloud } from '../store/cloud.ts';
 import { getData } from '../store/store.ts';
 import { giveFile, plural } from './parts.tsx';
@@ -18,16 +18,24 @@ export async function saveBackup() {
   if (await giveFile(`mtg-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backup(d.entries, d.binders, d.decks), 'application/json')) note({ made: Date.now() });
 }
 
-/** Read a saved backup and compare it with what's here, without changing anything. */
-export function checkBackup(text: string): { ok: boolean; text: string } {
+export interface Checked { ok: boolean; text: string; lists: { title: string; items: string[] }[] }
+/** Read a saved backup and compare every record in it with what's here, without changing anything. Only an exact match counts as checked. */
+export function checkBackup(text: string): Checked {
+  const no = (why: string): Checked => ({ ok: false, text: why, lists: [] });
   let b;
-  try { b = readBackup(text); } catch (e) { return { ok: false, text: (e as Error).message }; }
-  if (!b) return { ok: false, text: 'That isn’t a backup from this app.' };
-  if (b.skipped.length) return { ok: false, text: `${plural(b.skipped.length, 'item')} in that file can’t be read. Save a new backup.` };
+  try { b = readBackup(text); } catch (e) { return no((e as Error).message); }
+  if (!b) return no('That isn’t a backup from this app.');
+  if (b.skipped.length) return { ok: false, text: `${plural(b.skipped.length, 'item')} in that file can’t be read. Save a new backup.`, lists: [{ title: 'Can’t be read', items: b.skipped }] };
   const d = getData();
   const count = (x: { entries: { qty: number }[]; binders: unknown[]; decks: unknown[] }) => [x.entries.reduce((n, e) => n + e.qty, 0), x.binders.length, x.decks.length] as const;
   const [file, here] = [count(b), count(d)];
   const say = ([c, n, k]: readonly [number, number, number]) => `${plural(c, 'card')}, ${plural(n, 'binder')} and ${plural(k, 'deck')}`;
-  if (file.every((n, i) => n === here[i])) { note({ checked: Date.now() }); return { ok: true, text: `That backup is good. It holds ${say(file)}, the same as this device.` }; }
-  return { ok: false, text: `That file can be read, but it holds ${say(file)}. This device has ${say(here)}. Save a new backup if it’s out of date.` };
+  const r = compareBackup(d, b);
+  if (r.exact) { note({ checked: Date.now() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, details and notes.`, lists: [] }; }
+  const sameTotals = file.every((n, i) => n === here[i]);
+  return {
+    ok: false,
+    text: `${sameTotals ? `That file can be read and the totals are the same, ${say(file)}, but the contents aren’t.` : `That file can be read, but it holds ${say(file)}. This device has ${say(here)}.`} If you’ve made changes since you saved it, save a new backup and keep the old one too.`,
+    lists: [{ title: 'Only in the file', items: r.onlyInFile }, { title: 'Only on this device', items: r.onlyHere }, { title: 'Different', items: r.different }].filter((l) => l.items.length),
+  };
 }

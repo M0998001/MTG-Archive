@@ -20,6 +20,10 @@ export interface ImportRow {
   hint?: string;
   /** Anything read differently from what the file said. */
   changed?: string;
+  /** Set when it's the printing itself that's in doubt, not only the finish, language or condition. */
+  otherPrint?: boolean;
+  /** What the file said about the card, for comparing. */
+  said?: string;
 }
 export interface ImportResult { format: string; rows: ImportRow[]; deckName?: string;
   /** Lines with a card but no usable quantity. They are left out. */
@@ -74,18 +78,26 @@ function readCondition(v: string, europeanScale = false): Condition | null {
   if (/^(dmg|d|po|poor|damaged)$/.test(s)) return 'DMG';
   return null;
 }
-function readFinish(v: string): Finish {
-  const s = v.toLowerCase();
+/** @returns null if it isn't a finish this app knows. */
+function readFinish(v: string): Finish | null {
+  const s = v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (/^(|no|n|not|none|false|0|normal|regular|standard|(non|no|not|un)foils?(ed)?|traditionalnonfoil|nonholo)$/.test(s)) return 'nonfoil';
+  if (/^(non|no|not)/.test(s)) return null;
   if (s.includes('etched')) return 'etched';
-  if (!s || /^(no|false|0|normal|non-?foil|regular|nonfoil)$/.test(s)) return 'nonfoil';
-  return /foil|yes|true|1/.test(s) ? 'foil' : 'nonfoil';
+  return /^(yes|y|true|1|x|holo)$/.test(s) || s.includes('foil') ? 'foil' : null;
 }
 const LANG_BY_NAME = Object.fromEntries(Object.entries(LANGS).map(([k, v]) => [v.toLowerCase(), k]));
-function readLang(v: string, fallback: string): string {
-  const s = v.trim().toLowerCase();
-  if (!s) return fallback;
-  if (s in LANGS) return s;
-  return LANG_BY_NAME[s] ?? ({ jp: 'ja', kr: 'ko', cn: 'zhs', tw: 'zht', 'chinese simplified': 'zhs', 'chinese traditional': 'zht', chinese: 'zhs', 'portuguese (brazil)': 'pt', sp: 'es', 'zh-cn': 'zhs', 'zh-tw': 'zht' } as Record<string, string>)[s] ?? fallback;
+const LANG_ALIAS: Record<string, string> = {
+  eng: 'en', english: 'en', jp: 'ja', jpn: 'ja', jap: 'ja', 日本語: 'ja', kr: 'ko', kor: 'ko', 한국어: 'ko', ger: 'de', deu: 'de', deutsch: 'de', fre: 'fr', fra: 'fr', français: 'fr', francais: 'fr',
+  ita: 'it', italiano: 'it', sp: 'es', spa: 'es', esp: 'es', español: 'es', espanol: 'es', por: 'pt', ptbr: 'pt', portuguesebrazil: 'pt', português: 'pt', portugues: 'pt', rus: 'ru', русский: 'ru',
+  cn: 'zhs', cs: 'zhs', chs: 'zhs', zh: 'zhs', zhcn: 'zhs', zhhans: 'zhs', chinese: 'zhs', chinesesimplified: 'zhs', tw: 'zht', ct: 'zht', cht: 'zht', zhtw: 'zht', zhhant: 'zht', chinesetraditional: 'zht',
+  heb: 'he', lat: 'la', ara: 'ar', san: 'sa', phyrexian: 'ph',
+};
+/** @returns '' if none is given, or null if it isn't a language this app knows. */
+function readLang(v: string): string | null {
+  const t = v.trim().toLowerCase(), s = t.replace(/[^\p{L}]/gu, '');
+  if (!s) return t ? null : '';
+  return s in LANGS ? s : LANG_BY_NAME[t] ?? LANG_ALIAS[s] ?? null;
 }
 
 const setNames = new WeakMap<CardDB, Map<string, string>>();
@@ -146,6 +158,9 @@ export function realFinish(p: Printing | undefined, f: Finish): Finish {
   return p.finishes & FINISH_BIT.nonfoil ? 'nonfoil' : p.finishes & FINISH_BIT.foil ? 'foil' : 'etched';
 }
 
+const finishWord = (f: Finish) => (f === 'nonfoil' ? 'regular' : f);
+const noSuchFinish = (asked: Finish, real: Finish) => `this printing doesn’t come in ${finishWord(asked)}, so it’s logged as ${finishWord(real)}`;
+
 function importCsv(db: CardDB, table: string[][]): ImportResult {
   const head = table[0].map((h) => h.trim().toLowerCase().replace(/^\ufeff/, ''));
   const used = new Set<number>();
@@ -167,15 +182,23 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
     const get = (f: string) => (col[f] === undefined ? '' : (r[col[f]] ?? '').trim().replace(/^'(?=[=+@-])/, ''));
     const name = get('name');
     if (!name && !get('scryfall')) return;
-    const finish = readFinish(get('finish'));
-    const found = findPrinting(db, { id: get('scryfall'), set: get('set') || get('setName'), number: get('number'), name: name.replace(/\s+\((?:Borderless|Showcase|Extended Art|Foil Etched|Retro Frame|Full Art)\)$/i, ''), finish, foreign: !['en', ''].includes(readLang(get('lang'), '')) });
-    const condition = readCondition(get('condition'), european);
-    const real = realFinish(found.print, finish);
-    const notes = [found.conflict, condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && `this printing has no ${finish === 'nonfoil' ? 'nonfoil' : finish} version, so it’s logged as ${real}`].filter(Boolean);
-    const base = {
-      line: i + 2, raw: name || get('scryfall'), print: found.print, match: found.match, hint: found.hint,
-      condition: condition ?? 'NM', lang: readLang(get('lang'), found.print?.lang ?? 'en'),
-      binder: get('binder') || undefined, note: get('note') || undefined, ...(notes.length ? { changed: notes.join('; ') } : {}),
+    const read = readFinish(get('finish')), lang = readLang(get('lang')), condition = readCondition(get('condition'), european);
+    // A column called Printing or Variant may hold all sorts of things, so only a foil column is expected to make sense.
+    const oddFinish = read === null && !['printing', 'variant'].includes(head[col.finish]);
+    const raw = name || get('scryfall');
+    const said = [name, get('set') || get('setName'), get('number') && `#${get('number')}`, get('finish'), get('lang'), get('condition')].filter(Boolean).join(', ');
+    /** One line to log. Foils and regular copies on the same line are checked separately, because a printing may only come in one of them. */
+    const add = (qty: number, finish: Finish, foils: boolean) => {
+      const found = findPrinting(db, { id: get('scryfall'), set: get('set') || get('setName'), number: get('number'), name: name.replace(/\s+\((?:Borderless|Showcase|Extended Art|Foil Etched|Retro Frame|Full Art)\)$/i, ''), finish, foreign: !!lang && lang !== 'en' });
+      const real = realFinish(found.print, finish);
+      const notes = [found.conflict, !foils && oddFinish && `finish “${get('finish')}” read as regular`, lang === null && `language “${get('lang')}” read as ${LANGS[found.print?.lang ?? 'en']}`,
+        condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && noSuchFinish(finish, real)].filter(Boolean);
+      rows.push({
+        line: i + 2, raw, qty, print: found.print, match: found.match, hint: found.hint, finish: real,
+        condition: condition ?? 'NM', lang: lang || (found.print?.lang ?? 'en'),
+        binder: get('binder') || undefined, note: get('note') || undefined, said: `${said}${foils ? ', foil' : ''}`,
+        ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
+      });
     };
     // Each quantity column is checked on its own. A file that only counts foils has no regular copies.
     const count = (field: 'qty' | 'foilQty', alone: number): number => {
@@ -184,13 +207,13 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
       const n = readQty(text);
       if (n !== null) return n;
       const other = get(field === 'qty' ? 'foilQty' : 'qty');
-      if (text !== '' || !other) badQty.push({ line: i + 2, raw: `${base.raw}${field === 'foilQty' ? ' (foil)' : ''}`, qty: text });
+      if (text !== '' || !other) badQty.push({ line: i + 2, raw: `${raw}${field === 'foilQty' ? ' (foil)' : ''}`, qty: text });
       return 0;
     };
     const qty = count('qty', col.foilQty === undefined ? 1 : 0);
     const foilQty = col.foilQty === undefined ? 0 : count('foilQty', 0);
-    if (qty > 0) rows.push({ ...base, qty, finish: real });
-    if (foilQty > 0) rows.push({ ...base, qty: foilQty, finish: realFinish(found.print, 'foil') });
+    if (qty > 0) add(qty, read ?? 'nonfoil', false);
+    if (foilQty > 0) add(foilQty, read === 'etched' ? 'etched' : 'foil', true);
   });
   return { format, rows, badQty };
 }
@@ -239,9 +262,11 @@ export function importText(db: CardDB, text: string): ImportResult {
     let found = findPrinting(db, { name: m[2], set: m[3], number: m[4], finish });
     // "Name (SET)" might really be part of the name.
     if (!found.print && m[3]) { const again = findPrinting(db, { name: line.replace(/^\d+\s*x?\s+/, ''), finish }); if (again.print) found = again; }
+    const real = realFinish(found.print, finish);
+    const notes = [found.conflict, found.print && real !== finish && noSuchFinish(finish, real)].filter(Boolean);
     rows.push({
-      line: i + 1, raw: line, qty, print: found.print, match: found.match, hint: found.hint,
-      finish: realFinish(found.print, finish), condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard, ...(found.conflict ? { changed: found.conflict } : {}),
+      line: i + 1, raw: line, said: line, qty, print: found.print, match: found.match, hint: found.hint,
+      finish: real, condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard, ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
     });
   });
   return { format: 'card list', rows: rows.filter((r) => r.qty > 0), deckName, badQty };

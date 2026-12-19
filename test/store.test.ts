@@ -9,9 +9,16 @@ import type { Deck, Entry, Item } from '../src/store/types.ts';
 const disk = { items: new Map<string, any>(), meta: new Map<string, any>(), files: new Map<string, any>() };
 let failWrites = 0;
 Object.assign(idb, {
-  get: async (s: keyof typeof disk, k: string) => disk[s].get(k), all: async (s: keyof typeof disk) => [...disk[s].values()],
+  get: async (s: keyof typeof disk, k: string) => disk[s].get(k), load: async () => structuredClone({ rows: [...disk.items.values()], mark: disk.meta.get('store') }),
   set: async (s: keyof typeof disk, k: string, v: unknown) => { disk[s].set(k, v); },
-  putAll: async (s: keyof typeof disk, l: any[]) => { if (failWrites > 0) { failWrites--; throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } for (const v of l) disk[s].set(v.id, structuredClone(v)); },
+  // Like a real transaction: reads and writes together, and only if nobody has cleared the store.
+  update: async (ids: string[], token: unknown, f: (id: string, cur: any) => any) => {
+    await new Promise((r) => setTimeout(r, 1));
+    if (failWrites > 0) { failWrites--; throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); }
+    if (disk.meta.get('store') !== token) return null;
+    return ids.map((id) => { const next = f(id, structuredClone(disk.items.get(id))); disk.items.set(id, structuredClone(next)); return next; });
+  },
+  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of also) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
   del: async (s: keyof typeof disk, ks: string[]) => { for (const k of ks) disk[s].delete(k); }, clear: async (s: keyof typeof disk) => { disk[s].clear(); },
 });
 const kept = new Map<string, string>();
@@ -62,10 +69,10 @@ function pushRows(u: string, device: string, items: any[]) {
 const S = await import('../src/store/store.ts');
 const C = await import('../src/store/cloud.ts');
 const { merge } = await import('../src/store/merge.ts');
-const { planMissing, planReplace, readBackup } = await import('../src/core/restore.ts');
+const { compareBackup, planMissing, planReplace, readBackup } = await import('../src/core/restore.ts');
 const { keepSafety, listSafety } = await import('../src/store/safety.ts') as any;
 const { backup } = await import('../src/core/exporters.ts');
-const { addScan, returnScans, takeScans } = await import('../src/scan/tray.ts');
+const { addScan, loadTray, returnScans, saveTray, takeScans } = await import('../src/scan/tray.ts');
 await S.loadStore();
 await C.startCloud();
 
@@ -87,6 +94,37 @@ test('a change is only reported saved once it is on the device', async () => {
   await S.retrySave(); await S.saved();
   assert.equal(S.getData().problem, undefined);
   assert.equal([...disk.items.values()][0].data.qty, 4, 'nothing was lost in between');
+});
+
+test('two tabs that each add a copy keep both', async () => {
+  const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S;
+  S.addEntries([E(1)]); await S.saved(); await T.loadStore();
+  const there = () => T.getData().entries.reduce((n, e) => n + e.qty, 0), onDisk = () => [...disk.items.values()].filter((x) => !x.deleted).reduce((n, x) => n + x.data.qty, 0);
+  S.addEntries([E(1)]); const undo = T.addEntries([E(1)]);
+  await Promise.all([S.saved(), T.saved()]); await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual([total(), there(), onDisk()], [3, 3, 3]);
+  undo(); S.updateEntries([{ ...S.getData().entries[0], condition: 'LP' }]);
+  await Promise.all([S.saved(), T.saved()]); await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual([total(), there(), onDisk(), T.getData().entries[0].condition], [2, 2, 2, 'LP']);
+  // One tab signs out while the other is still saving.
+  T.addEntries([E(5)]); const cleared = S.clearStore(); await Promise.all([cleared, T.saved()]); await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual([onDisk(), there()], [0, 0]);
+});
+
+test('two tabs adding, undoing and syncing at random always agree', async () => {
+  const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S;
+  let r = 5; const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
+  for (let round = 0; round < 40; round++) {
+    await C.forget(); await new Promise((z) => setTimeout(z, 5)); await T.loadStore(); await T.catchUp();
+    await C.signIn(round % 2 ? 'al' : 'bo', 'x'); let want = cloudTotal(round % 2 ? 'al' : 'bo'); await C.sync(); const undos: [() => void, number][] = [];
+    for (let k = 0; k < 25; k++) { const X = rnd(2) ? S : T, n = 1 + rnd(3), a = rnd(10);
+      if (a < 6) { undos.push([X.addEntries([E(n, rnd(2) ? {} : { finish: 'foil' })]), n]); want += n; }
+      else if (a < 8 && undos.length) { const [u, m] = undos.pop()!; u(); want -= m; }
+      else if (a === 8) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4))); }
+    await Promise.all([S.saved(), T.saved()]); await new Promise((z) => setTimeout(z, 15)); await C.sync(); await C.sync(); await new Promise((z) => setTimeout(z, 10));
+    const disk_ = [...disk.items.values()].filter((x) => !x.deleted).reduce((n, x) => n + x.data.qty, 0);
+    assert.deepEqual([total(), T.getData().entries.reduce((n, e) => n + e.qty, 0), disk_, cloudTotal(round % 2 ? 'al' : 'bo'), S.pendingItems().length], [want, want, want, want, 0], `round ${round}`);
+  }
 });
 
 test('undo takes back only its own change', () => {
@@ -138,6 +176,40 @@ test('moves, edits and removals from two phones combine', () => {
   const out = merge(d, { ...d, name: 'Elf Ball', cards: [{ oid: 'x', board: 'main', qty: 3 }, d.cards[1]], edited: 5 }, { ...d, cards: [...d.cards, { oid: 'z', board: 'side', qty: 1 }], edited: 3 }) as Deck;
   assert.equal(out.name, 'Elf Ball');
   assert.deepEqual(out.cards.map((c) => [c.oid, c.qty]).sort(), [['x', 3], ['y', 2], ['z', 1]]);
+});
+
+test('when two people change the same thing differently, neither version is lost', async () => {
+  S.addEntries([E(1, { note: 'old' })]); await C.signIn('al', 'x'); await C.sync();
+  const id = S.getData().entries[0].id;
+  S.updateEntries([{ ...S.getData().entries[0], note: 'from A', condition: 'LP' }]);
+  fromOtherPhone('al', id, (d) => ({ ...d, note: 'from B', condition: 'HP', finish: 'foil' })); await C.sync();
+  const [e] = S.getData().entries;
+  assert.match(e.note!, /from A/); assert.match(e.note!, /from B/);
+  assert.deepEqual([e.condition, e.finish, e.clash], ['LP', 'foil', [{ field: 'condition', other: { condition: 'HP' } }]]);
+  S.settle(id, 'condition', true); await C.sync();
+  assert.deepEqual([S.getData().entries[0].condition, S.getData().entries[0].clash, table('al').get(id)!.data.condition], ['HP', undefined, 'HP']);
+});
+test('undo prefers a newer edit to the same field, without asking', () => {
+  S.addEntries([E(1)]); const [e] = S.getData().entries; const undo = S.updateEntries([{ ...e, condition: 'LP' }]);
+  S.updateEntries([{ ...S.getData().entries[0], condition: 'HP' }]); undo();
+  assert.deepEqual([S.getData().entries[0].condition, S.getData().entries[0].clash], ['HP', undefined]);
+});
+test('moving a deck line on one phone and choosing its printing on another is still one card', () => {
+  const d = (cards: any[]) => ({ id: 'd', kind: 'deck', name: 'D', format: 'modern', added: 1, edited: 1, cards }) as Deck;
+  const line = { oid: 'x', board: 'main' as const, qty: 1 };
+  const out = merge(d([line]), d(S.changeDeckLine([line], line, 1, { board: 'side' })), d(S.changeDeckLine([line], line, 1, { print: 'p' }))) as Deck;
+  assert.deepEqual(out.cards.map(({ board, print, qty }) => ({ board, print, qty })), [{ board: 'side', print: 'p', qty: 1 }]);
+  // Adding the card back where it used to be makes a second, separate line.
+  const again = S.addDeckCard(S.changeDeckLine([line], line, 1, { board: 'side' }), line);
+  assert.deepEqual(again.map((c) => [c.board, c.qty]), [['side', 1], ['main', 1]]);
+  assert.equal((merge(d([line]), d(again), d([line])) as Deck).cards.length, 2);
+});
+test('unfinished scans stay with whoever scanned them', async () => {
+  await C.signIn('al', 'x'); await C.sync();
+  saveTray([{ key: '1', print: bolt.id, qty: 2, finish: 'foil', sure: true }], 'al');
+  localStorage.removeItem('mtg-archive-session'); await C.signIn('bo', 'x'); await C.sync();
+  assert.deepEqual([loadTray('bo').length, loadTray(null).length, loadTray('al').length], [0, 0, 1]);
+  await C.signIn('al', 'x'); await C.signOut(); assert.equal(loadTray('al').length, 0);
 });
 
 test('a slow download cannot bring cards back after signing out', async () => {
@@ -261,6 +333,35 @@ test('a card whose details changed since the backup is not added again', () => {
   S.updateEntries([{ ...S.getData().entries.find((e) => e.condition === 'LP')!, condition: 'NM' }]);
   assert.deepEqual(planMissing(snap(), old, S.newId).cards, [3, 3]);
   S.updateEntries([{ ...S.getData().entries[0], qty: 1 }]); assert.deepEqual(planMissing(snap(), old, S.newId).cards, [1, 3]);
+});
+test('restoring counts each surviving copy once', () => {
+  const twin = (n: string): Entry => ({ ...E(1), id: uuid(n), kind: 'entry', added: 1 });
+  S.save([twin('1'), twin('2')]); const old = readBackup(backup(snap().entries, [], []))!;
+  S.save([], [uuid('2')]);
+  const p = planMissing(snap(), old, S.newId); assert.deepEqual(p.cards, [1, 2]);
+  apply(p); assert.deepEqual(planMissing(snap(), old, S.newId).cards, [2, 2]);
+});
+test('a missing foil hidden by other copies is pointed out, and added only if asked', () => {
+  S.addEntries([E(1), E(1, { finish: 'foil' })]); const old = readBackup(backup(snap().entries, [], []))!;
+  S.save([], [S.getData().entries.find((e) => e.finish === 'foil')!.id]); S.addEntries([E(1)]);
+  const p = planMissing(snap(), old, S.newId); assert.deepEqual([p.cards, p.unsure.map((e) => [e.finish, e.qty])], [[2, 2], [['foil', 1]]]);
+  assert.deepEqual(planMissing(snap(), old, S.newId, true).cards, [2, 3]);
+});
+test('deck notes come back when they are missing', () => {
+  const d: Deck = { id: uuid('d'), kind: 'deck', name: 'Elves', format: 'modern', cards: [], notes: 'keep two Forests', added: 1, edited: 1 };
+  S.save([d]); const old = readBackup(backup([], [], [d]))!;
+  S.editDeck(d.id, (x) => ({ ...x, notes: undefined }));
+  const p = planMissing(snap(), old, S.newId); assert.deepEqual(p.notes, ['Elves']); apply(p);
+  assert.equal(S.getData().decks[0].notes, 'keep two Forests'); assert.equal(planMissing(snap(), old, S.newId).put.length, 0);
+  S.editDeck(d.id, (x) => ({ ...x, notes: 'new plan' })); assert.equal(planMissing(snap(), old, S.newId).put.length, 0, 'never replaces newer notes');
+});
+test('checking a backup compares the cards, not just how many there are', () => {
+  S.save([{ ...E(1, { note: 'n', name: 'Lightning Bolt' }), id: uuid('1'), kind: 'entry', added: 1 }]); const now = snap();
+  const same = readBackup(backup(now.entries, [], []))!;
+  assert.equal(compareBackup(now, same).exact, true);
+  const other = { ...same, entries: [{ ...same.entries[0], print: uuid('isl'), oid: uuid('isl'), name: 'Island' }] };
+  const r = compareBackup(now, other); assert.deepEqual([r.exact, r.onlyInFile, r.onlyHere], [false, ['1 Island'], ['1 Lightning Bolt']]);
+  assert.equal(compareBackup(now, { ...same, entries: [{ ...same.entries[0], note: 'changed' }] }).exact, false);
 });
 test('restoring keeps a newer deck and adds the old one beside it', () => {
   const d: Deck = { id: uuid('d'), kind: 'deck', name: 'Elves', format: 'modern', cards: [{ oid: bolt.card.oid, qty: 4, board: 'main' }], added: 1, edited: 1 };

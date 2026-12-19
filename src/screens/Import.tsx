@@ -5,9 +5,9 @@ import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/r
 import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
 import { addDeckCard, addEntries, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
-import type { Binder, DeckCard } from '../store/types.ts';
+import { LANGS, type Binder, type DeckCard } from '../store/types.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
-import { BinderSelect } from '../ui/cards-ui.tsx';
+import { BinderSelect, FINISH_NAME } from '../ui/cards-ui.tsx';
 import { Button, Field, Header, plural, say, Segmented } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
@@ -28,7 +28,10 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
   const [mode, setMode] = useState<'missing' | 'replace'>('missing');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
-  const plan = useMemo(() => (mode === 'replace' ? planReplace(data, b) : planMissing(data, b, newId)), [mode, data, b]);
+  const [both, setBoth] = useState<boolean>();
+  const plan = useMemo(() => (mode === 'replace' ? planReplace(data, b) : planMissing(data, b, newId, both)), [mode, data, b, both]);
+  const db = useDB();
+  const unsure = plan.unsure.length + plan.unsureDecks.length > 0, undecided = unsure && both === undefined;
   const nothing = !plan.put.length && !plan.remove.length;
   const restore = async () => {
     setBusy(true); setBad('');
@@ -44,17 +47,26 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
     <section className="panel">
       <h2>Backup{b.made && ` from ${new Date(b.made).toLocaleDateString()}`}</h2>
       {has && <Segmented label="How to restore" value={mode} onChange={setMode} options={[['missing', 'Add what’s missing'], ['replace', 'Replace everything']]} />}
-      {has && <p className="hint">{mode === 'missing' ? 'Brings back cards and decks you no longer have. It never lowers a count or changes a card or deck you still have.' : 'Makes everything match the backup. Anything you’ve added or changed since is removed.'}</p>}
+      {has && <p className="hint">{mode === 'missing' ? 'Brings back cards and decks you no longer have. It never lowers a count or changes a card you still have.' : 'Makes everything match the backup. Anything you’ve added or changed since is removed.'}</p>}
       <table className="change-table"><thead><tr><th /><th>Now</th><th>After</th></tr></thead><tbody>
         {([['Cards', plan.cards], ['Binders', plan.binders], ['Decks', plan.decks]] as const).map(([n, [x, y]]) => <tr key={n}><th>{n}</th><td>{inBinders(x)}</td><td>{x === y ? inBinders(y) : <b>{inBinders(y)}</b>}</td></tr>)}
       </tbody></table>
       {plan.kept > 0 && <p className="hint">{plural(plan.kept, 'stack')} {plan.kept === 1 ? 'has' : 'have'} different details now than in the backup, such as condition or binder. {plan.kept === 1 ? 'It stays' : 'They stay'} as {plan.kept === 1 ? 'it is' : 'they are'} now.</p>}
       {plan.lostDecks.length > 0 && <p className="problem">These decks will be removed: {plan.lostDecks.join(', ')}.</p>}
       {plan.newDecks.length > 0 && <p className="hint">Decks to bring back: {plan.newDecks.join(', ')}.</p>}
+      {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
+      {unsure && (
+        <div className="filter-group">
+          {plan.unsure.length > 0 && <details open><summary>{plural(plan.unsure.reduce((n, e) => n + e.qty, 0), 'card')} in the backup {plan.unsure.length === 1 && plan.unsure[0].qty === 1 ? 'is' : 'are'} a printing or finish you don’t have now</summary><p className="hint">You have as many copies of the card as you did then, so you may have corrected it since.</p>
+            <ul>{plan.unsure.slice(0, 100).map((e) => { const p = db.printById(e.print); return <li key={e.id}>{e.qty} {p?.card.name ?? e.name ?? 'Unknown card'}{p && `, ${p.set.name} #${p.number}`}{e.finish !== 'nonfoil' && `, ${e.finish}`}</li>; })}</ul></details>}
+          {plan.unsureDecks.length > 0 && <p>These decks have different notes now: {plan.unsureDecks.join(', ')}. The old notes can come back on a separate copy of the deck.</p>}
+          <div className="action-row" role="group" aria-label="Cards and notes that may have been changed on purpose"><button type="button" className="chip" aria-pressed={both === false} onClick={() => setBoth(false)}>Leave as they are</button><button type="button" className="chip" aria-pressed={both === true} onClick={() => setBoth(true)}>Bring them back too</button></div>
+        </div>
+      )}
       {b.skipped.length > 0 && <details open><summary>{plural(b.skipped.length, 'item')} in the file can’t be read and will be left out</summary><ul>{b.skipped.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
       {has && <p className="hint">A copy of what you have now is kept on this device first. You’ll find it in Settings.</p>}
       {bad && <p className="problem" role="alert">{bad}</p>}
-      <Button kind="main" wide disabled={busy || nothing} onClick={() => void restore()}>{nothing ? 'Nothing to restore' : busy ? 'Restoring' : mode === 'replace' && has ? 'Replace everything' : 'Restore'}</Button>
+      <Button kind="main" wide disabled={busy || nothing || undecided} onClick={() => void restore()}>{undecided ? 'Choose above first' : nothing ? 'Nothing to restore' : busy ? 'Restoring' : mode === 'replace' && has ? 'Replace everything' : 'Restore'}</Button>
     </section>
   );
 }
@@ -76,8 +88,10 @@ export function Import({ mode: first }: { mode?: string }) {
   const result: ImportResult | null = useMemo(() => (text.trim() && !restored && !damaged ? importAny(db, text) : null), [text, restored, damaged, db]);
   const [skipChanged, setSkipChanged] = useState<boolean>();
   const found = result?.rows.filter((r) => r.print) ?? [];
-  const changed = found.filter((r) => r.changed);
-  const good = skipChanged ? found.filter((r) => !r.changed) : found;
+  // A deck doesn't record finish, language or condition, so only the printing matters there.
+  const odd = (r: ImportResult['rows'][number]) => !!r.changed && (mode === 'collection' || !!r.otherPrint);
+  const changed = found.filter(odd);
+  const good = skipChanged ? found.filter((r) => !odd(r)) : found;
   /** Rows that don't quite match what the file says need a decision before anything is added. */
   const undecided = changed.length > 0 && skipChanged === undefined;
   const lost = result?.rows.filter((r) => !r.print) ?? [];
@@ -126,7 +140,7 @@ export function Import({ mode: first }: { mode?: string }) {
     <>
       <Header title="Import" backTo="" />
       <main>
-        <Segmented label="Import into" value={mode} onChange={setMode} options={[['collection', 'Into collection'], ['deck', 'As a deck']]} />
+        <Segmented label="Import into" value={mode} onChange={(m) => { setMode(m); setSkipChanged(undefined); }} options={[['collection', 'Into collection'], ['deck', 'As a deck']]} />
         <p>Choose a file exported from ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield or TCGplayer, a backup from this app, or paste a list.</p>
         <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { change(await f.text()); setFileName(f.name); setDeckName(f.name.replace(/\.\w+$/, '')); } }} />
         <Button icon="upload" wide onClick={() => file.current!.click()}>Choose a file</Button>
@@ -144,7 +158,7 @@ export function Import({ mode: first }: { mode?: string }) {
             {result.badQty.length > 0 && <details open><summary>{plural(result.badQty.length, 'line')} {result.badQty.length === 1 ? 'has' : 'have'} no usable quantity and will be skipped</summary><ul>{result.badQty.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}, quantity “{r.qty}”</li>)}</ul></details>}
             {lost.length > 0 && <details open><summary>{plural(lost.length, 'line')} didn’t match a card and will be skipped</summary><ul>{lost.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}{r.hint && <small> Did you mean {r.hint}?</small>}</li>)}</ul></details>}
             {changed.length > 0 && (
-              <div className="filter-group"><details open><summary>{plural(changed.length, 'line')} {changed.length === 1 ? 'doesn’t' : 'don’t'} quite match. Choose what to do.</summary><ul>{changed.slice(0, 200).map((r) => <li key={`${r.line}-${r.finish}`}>Line {r.line}: {r.raw}. {r.changed![0].toUpperCase() + r.changed!.slice(1)}.</li>)}</ul></details>
+              <div className="filter-group"><details open><summary>{plural(changed.length, 'line')} {changed.length === 1 ? 'doesn’t' : 'don’t'} quite match. Choose what to do.</summary><ul>{changed.slice(0, 200).map((r) => <li key={`${r.line}-${r.said}`}>Line {r.line}: {r.said}<br />Read as: {r.qty} {r.print!.card.name}, {r.print!.set.name} #{r.print!.number}, {FINISH_NAME[r.finish].toLowerCase()}, {LANGS[r.lang] ?? r.lang}<br /><small>{r.changed![0].toUpperCase() + r.changed!.slice(1)}.</small></li>)}</ul></details>
                 <div className="action-row" role="group" aria-label="Lines that don’t quite match"><button type="button" className="chip" aria-pressed={skipChanged === false} onClick={() => setSkipChanged(false)}>Add them as shown</button><button type="button" className="chip" aria-pressed={skipChanged === true} onClick={() => setSkipChanged(true)}>Leave them out</button></div>
               </div>
             )}
