@@ -5,6 +5,7 @@ import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
 import { printOf, refOf } from '../core/resolve.ts';
 import { addDeckCard, addEntries, editEntry, fateOf, saveEdited, getData, newId, save, useData, editDeck } from '../store/store.ts';
+import { same } from '../store/merge.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Binder, type Board, type Condition, type Entry } from '../store/types.ts';
 import { canBeCommander, ruleFor, formatName } from '../core/formats.ts';
 import { binderLabel } from '../core/binders.ts';
@@ -146,23 +147,25 @@ export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () =
   const db = useDB();
   const [print, setPrint] = useState(() => printOf(db, entry));
   const known = print?.card ?? db.card(entry.oid);
-  const [qty, setQty] = useState(entry.qty);
+  /** The number set here, and the stack as it was then. Until one is set, the sheet shows however many there are. */
+  const [count, setCount] = useState<{ n: number; seen: Entry }>();
   const [note, setNote] = useState(entry.note ?? '');
   const [d, setD] = useState<CopyDetails>({ finish: entry.finish, condition: entry.condition, lang: entry.lang, binder: entry.binder });
   const change = (n: number): Partial<Entry> => ({ ...d, qty: n, note: note.trim(), ...(print ? refOf(print) : {}) });
   const { entries } = useData();
-  const now = entries.find((e) => e.id === entry.id);
+  const now = entries.find((e) => e.id === entry.id), qty = count?.n ?? now?.qty ?? entry.qty;
+  const elsewhere = !now ? [] : [now.qty !== (count?.seen ?? entry).qty && 'number of copies', now.print !== entry.print && 'printing', now.finish !== entry.finish && 'finish', now.condition !== entry.condition && 'condition', now.lang !== entry.lang && 'language', (now.binder !== entry.binder || !same(now.place, entry.place)) && 'place', (now.note ?? '') !== (entry.note ?? '') && 'note'].filter((x): x is string => !!x);
   const commit = (n: number) => {
-    const undo = editEntry(entry, change(n));
-    if (!undo) return;
-    say(n ? 'Saved' : 'Removed from your collection', 'Undo', undo);
+    const r = editEntry(entry, change(n), count?.seen ?? now);
+    if (!r) return;
+    say(!n ? 'Removed from your collection' : r.asks.length ? 'Saved. Choose which version is right' : 'Saved', 'Undo', r.undo);
     onClose();
   };
   if (!now) return <GoneSheet entry={entry} change={change(qty)} onClose={onClose} />;
   return (
     <Sheet title="Edit copies" onClose={onClose} footer={<><Button kind="danger" icon="trash" onClick={() => commit(0)}>Remove</Button><Button kind="main" wide onClick={() => commit(qty)}>Save</Button></>}>
-      <div className="sheet-lead split"><span><b>{known?.name ?? entry.name ?? 'Unknown card'}</b>{print ? <PrintLine print={print} /> : <span className="check-me">{known ? 'Choose which printing this is' : 'This card isn’t in the database any more'}</span>}</span><Stepper label="Copies" value={qty} min={1} onChange={setQty} /></div>
-      {now.qty !== entry.qty && qty === entry.qty && <p className="hint" role="status">There {now.qty === 1 ? 'is 1 copy' : `are ${now.qty} copies`} now, because of a change in another tab or on another phone. Saving keeps that number unless you set one here.</p>}
+      <div className="sheet-lead split"><span><b>{known?.name ?? entry.name ?? 'Unknown card'}</b>{print ? <PrintLine print={print} /> : <span className="check-me">{known ? 'Choose which printing this is' : 'This card isn’t in the database any more'}</span>}</span><Stepper label="Copies" value={qty} min={1} onChange={(n) => setCount({ n, seen: count?.seen ?? now })} /></div>
+      {elsewhere.length > 0 && <p className="hint" role="status">Another tab or phone has changed the {elsewhere.join(', ').replace(/, ([^,]*)$/, ' and $1')} since you opened this{now.note && now.note !== entry.note ? `. The note there says “${now.note}”` : ''}. Saving keeps both changes, and asks you to choose if they disagree.</p>}
       {known && (!print || known.prints.length > 1) && <PrintPicker card={known} value={print?.index} onPick={(p) => { setPrint(p); setD({ ...d, finish: realFinish(p, d.finish) }); }} />}
       <CopyFields value={d} onChange={setD} print={print} />
       <Field label="Note">{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>

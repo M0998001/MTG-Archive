@@ -37,6 +37,14 @@ export interface Entry {
    * Below zero, more copies were moved than it had, and the user is asked about them.
    */
   out?: number;
+  /** How many copies have ever been taken out one at a time. Two of those are two copies gone, unlike two people setting the same number. */
+  cut?: number;
+  /**
+   * Answers to questions about copies moved twice, each under the question's own name ("stack id>number"), so the same answer given on two
+   * devices counts once. `gave`: this stack turned out to be short of the copy. `got`: kept with the question, and which stack was named.
+   */
+  gave?: string[];
+  got?: string[];
   /** What the card was when it was logged, so it can still be listed and repaired if the database loses track of it. */
   name?: string;
   set?: string;

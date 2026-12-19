@@ -15,13 +15,15 @@ import { Button, plural, say, Sheet } from './parts.tsx';
 const FIELD: Record<string, string> = { print: 'Printing', finish: 'Finish', condition: 'Condition', lang: 'Language', binder: 'Binder', qty: 'Copies', name: 'Name', format: 'Format', rule: 'What it looks for' };
 const copies = (n: number) => (n ? plural(n, 'copy', 'copies') : 'None, remove it');
 
-export function Decisions() {
+/** @param only show just the questions about one card, on its own page */
+export function Decisions({ only }: { only?: string } = {}) {
   const db = useDB();
   const env = useEnv();
   const { entries, binders, decks, goals, searches, emptied } = useData();
   const [open, setOpen] = useState(false);
-  const owed = emptied.filter((e) => e.qty < 0);
-  const list = [...entries, ...emptied, ...binders, ...decks, ...goals, ...searches].filter((d) => d.clash?.length).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
+  const about = (d: Item) => !only || (d.kind === 'entry' && d.oid === only);
+  const owed = emptied.filter((e) => e.qty < 0 && about(e));
+  const list = [...entries, ...emptied, ...binders, ...decks, ...goals, ...searches].filter((d) => d.clash?.length && about(d)).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
   const all = list.length + owed.length;
   if (!all) return null;
   const title = (d: Item, c: Clash) => {
@@ -49,10 +51,11 @@ export function Decisions() {
       {open && (
         <Sheet title="Which is right?" onClose={() => setOpen(false)}>
           {owed.map((e) => { const there = candidates(e), k = -e.qty; return (
-            <div key={e.id} className="filter-group" role="group" aria-label={`${db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}, copies moved twice`}>
+            <div key={e.id} className="filter-group owed" role="group" aria-label={`${db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}, copies moved twice`}>
               <h3>{db.card(e.oid)?.name ?? e.name ?? 'Unknown card'}: {plural(k, 'copy', 'copies')} too many</h3>
-              <p className="hint">More copies were moved than there were to move. Look in your binders, then say which place {k === 1 ? 'doesn’t have one' : 'has one too many'}.</p>
-              {there.map((x) => <Button key={x.id} onClick={() => { if (all === 1 && k === 1) setOpen(false); say('Took 1 copy off', 'Undo', settleOwed(e.id, x.id)); }}>Not in {x.binder ? word('binder', x.binder) : 'the loose cards'}{x.place ? `, ${placeText(x.place).replace(' · ', ', ').toLowerCase()}` : ''} (shows {x.qty})</Button>)}
+              <p>{word('print', e.print)}</p>
+              <p className="hint">More copies were moved than there were to move. Look in your binders, then choose the place that has fewer than the app shows.</p>
+              {there.map((x) => <Button key={x.id} wide onClick={() => { if (all === 1 && k === 1) setOpen(false); say('Took 1 copy off', 'Undo', settleOwed(e.id, x.id)); }}>{x.binder ? word('binder', x.binder) : 'Loose cards'}{x.place ? `, ${placeText(x.place).replace(' · ', ', ').toLowerCase()}` : ''}: {x.qty > 1 ? `${x.qty - 1}, not ${x.qty}` : 'none there'} <small>{[FINISH_NAME[x.finish], CONDITION_NAME[x.condition], LANGS[x.lang] ?? x.lang].join(', ')}</small></Button>)}
               <Button kind="quiet" onClick={() => { if (all === 1) setOpen(false); say('Kept every copy', 'Undo', settleOwed(e.id, null)); }}>They’re all there</Button>
             </div>); })}
           {list.map(({ d, c }, i) => (

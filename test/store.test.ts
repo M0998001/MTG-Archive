@@ -519,7 +519,7 @@ test('two tabs that both correct four copies to two leave two, on the device too
   const again = await tab();
   assert.deepEqual([total(), T.getData().entries[0].qty, again.getData().entries[0].qty, onDisk()], [2, 2, 2, [2]]);
   assert.equal(S.getData().entries[0].clash, undefined);
-  const undo = correct(S, 1); await settled(S, T); T.addEntries([E(1)]); await settled(S, T); undo!(); await settled(S, T);
+  const { undo } = correct(S, 1)!; await settled(S, T); T.addEntries([E(1)]); await settled(S, T); undo(); await settled(S, T);
   assert.deepEqual([total(), onDisk()], [3, [3]], 'undoing a correction keeps the copy added since');
 });
 test('two tabs that correct a count differently keep both numbers and ask', async () => {
@@ -782,6 +782,7 @@ test('copies filed and added at random in two tabs and on a phone always add up'
       const s = rnd(2) ? S : T, a = rnd(10), l = s.getData().entries, e = l[rnd(l.length)];
       if (a < 5 && e) { const m = s.placeEntry(e, rnd(3) ? 'one' : 'all', X, rnd(5) ? at(1, 1 + rnd(3)) : undefined) as any; if (!rnd(4)) m.undo?.(); }
       else if (a === 5) { s.addEntries([E(1, { binder: X })]); want++; }
+      else if (a === 8 && s.getData().emptied.some((x) => x.qty < 0)) { const q = s.getData().emptied.find((x) => x.qty < 0)!, c = s.candidates(q); if (c.length) { const undo = s.settleOwed(q.id, c[rnd(c.length)].id); if (!rnd(4)) undo(); } }
       else if (a === 6 && e && table('al').get(e.id)?.data) { const on = table('al').get(e.id)!; if (on.data.qty > 0) { const id = crypto.randomUUID(); fromOtherPhone('al', e.id, (d) => ({ ...d, qty: d.qty - 1, out: (d.out ?? 0) + 1 })); pushRows('al', 'other', [{ id, kind: 'entry', data: { ...on.data, id, qty: 1, out: undefined, place: at(2, 1) }, deleted: false, modified: Date.now(), rev: 0, seq: 1 }]); } }
       else if (a === 7) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
     }
@@ -826,4 +827,80 @@ test('binders with one name, and one really named like a label, keep their cards
   assert.deepEqual(csv('full').map((r) => [r.binderId, r.qty]), l.map((b, i) => [b.id, i + 1]));
   // A file that only says "Trades" can't say which, so its cards wait in one of their own.
   const [r] = routes([{ binder: 'Trades' }], l).values(); assert.deepEqual([r.to, r.unclear], [undefined, true]);
+});
+
+// Forms, removals and answers at the same time -----------------------------------------------------------------------
+
+test('a form opened before someone else saved keeps both of their changes', async () => {
+  for (const order of [0, 1]) {
+    const T = await filed(2), opened = loose(), [a, b] = order ? [T, S] : [S, T];
+    b.editEntry(opened, { note: 'traded', condition: 'HP', lang: 'de' }); await settled(S, T);
+    const r = a.editEntry(opened, { note: 'signed', condition: 'LP' })!; assert.deepEqual(r.asks, ['condition']); await settled(S, T);
+    const [e] = (await tab()).getData().entries; assert.deepEqual([e.note, e.condition, e.lang, e.qty, e.clash], ['signed / traded', 'LP', 'de', 2, [{ field: 'condition', other: { condition: 'HP' } }]]);
+    r.undo(); await settled(S, T); assert.deepEqual([S.getData().entries[0].note, S.getData().entries[0].condition, S.getData().entries[0].clash], ['traded', 'HP', undefined], 'undo takes back only this form');
+  }
+  // Counts set in both places are a question, and the same one isn't.
+  for (const [other, mine, asks] of [[4, 3, ['qty']], [3, 3, []]] as const) {
+    const T = await filed(2), opened = loose(); T.editEntry(opened, { qty: other }); await settled(S, T);
+    assert.deepEqual(S.editEntry(opened, { qty: mine })!.asks, asks); await settled(S, T); const [e] = S.getData().entries; assert.equal(e.qty, 3); if (asks.length) assert.equal(otherCount(e, e.clash![0]), 4);
+    // Setting it after seeing the new number is an answer, not a disagreement.
+    const now = S.getData().entries[0]; assert.deepEqual([S.editEntry(opened, { qty: 5 }, now)!.asks, S.getData().entries[0].qty], [[], 5]);
+  }
+  // Moved elsewhere and moved here: one place is in use and the other is kept.
+  const T = await filed(2), opened = loose(); S.save([bind('Y')]); await settled(S, T); put(T, 'all', 4); await settled(S, T);
+  assert.deepEqual(S.editEntry(opened, { binder: uuid('Y') })!.asks, ['binder']); assert.deepEqual(S.getData().entries[0].clash![0].other, { binder: X, place: at(1, 4) });
+  // Left alone, it stays where it was put.
+  const U = await filed(2), was = loose(); put(U, 'all', 4); await settled(S, U); S.editEntry(was, { note: 'x' }); assert.deepEqual([S.getData().entries[0].place, S.getData().entries[0].note], [at(1, 4), 'x']);
+  // The same goes for a deck's name and notes.
+  S.save([{ id: uuid('d'), kind: 'deck', name: 'D', format: 'modern', cards: [], added: 1, edited: 1 }]); await settled(S, U); const d = S.getData().decks[0];
+  U.saveEdited(d, { ...d, name: 'Theirs', notes: 'fast' }); U.editDeck(d.id, (y) => ({ ...y, cards: [{ oid: bolt.card.oid, qty: 1, board: 'main' }] })); await settled(S, U); S.saveEdited(d, { ...d, name: 'Mine', notes: 'slow' });
+  const x = S.getData().decks[0]; assert.deepEqual([x.name, x.clash![0].other, x.notes!.split('\n\n').sort(), x.cards.length], ['Mine', { name: 'Theirs' }, ['fast', 'slow'], 1]);
+});
+test('copies taken out one at a time in two tabs are all gone', async () => {
+  const run = async (n: number, a: number, b: number) => { const T = await filed(n); for (const [s, k] of [[S, a], [T, b]] as const) for (let i = 0; i < k; i++) s.stepEntry(s.getData().entries[0].id, -1); await settled(S, T); const l = (await tab()).getData().entries; return l.map((e) => [e.qty, e.clash ? otherCount(e, e.clash[0]) : undefined]); };
+  assert.deepEqual(await run(2, 1, 1), []); assert.deepEqual(await run(3, 1, 1), [[1, undefined]]); assert.deepEqual(await run(4, 2, 2), []); assert.deepEqual(await run(3, 3, 1), []);
+  assert.deepEqual(await run(3, 2, 2), [[1, 0]], 'four taken from three is a question');
+  // Setting the number to one in both is still one, and adding on one side still counts.
+  let T = await filed(2); for (const s of [S, T]) correct(s, 1); await settled(S, T); assert.deepEqual(shown(), [[1, 0]]);
+  T = await filed(2); S.stepEntry(loose().id, -1); T.stepEntry(loose(T).id, 1); await settled(S, T); assert.deepEqual(shown(), [[2, 0]]);
+  T = await filed(2); const { undo } = S.stepEntry(loose().id, -1)!; T.stepEntry(loose(T).id, -1); await settled(S, T); undo(); await settled(S, T); assert.deepEqual(shown(), [[1, 0]], 'undo brings back its own copy only');
+  // The same through the cloud, with the other phone offline.
+  await C.forget(); cloud.rows.clear(); S.addEntries([E(2)]); await C.signIn('al', 'x'); await C.sync(); const id = S.getData().entries[0].id;
+  cloud.offline = true; S.stepEntry(id, -1); await C.sync(); fromOtherPhone('al', id, (d) => ({ ...d, qty: 1, cut: 1 })); cloud.offline = false; await C.sync(); await C.sync(); assert.deepEqual([total(), cloudTotal('al')], [0, 0]);
+});
+const twice = async () => { const T = await filed(3); for (const s of [S, T]) { put(s, 'one', s === S ? 1 : 2); put(s, 'one', s === S ? 1 : 2); } await settled(S, T); return { T, q: S.getData().emptied[0].id, at: (n: number) => S.getData().entries.find((e) => e.place?.pocket === n)! }; };
+test('the same answer given in two tabs counts once, and two different ones leave the question open', async () => {
+  for (const order of [0, 1]) {
+    let { T, q, at: pocket } = await twice(); const p1 = pocket(1).id, p2 = pocket(2).id, both = () => (order ? [T, S] : [S, T]);
+    const [undo] = both().map((s) => s.settleOwed(q, p1)); await settled(S, T);
+    assert.deepEqual([shown(), owedOnDisk()], [[[1, 1], [2, 2]], 0]); assert.deepEqual((await tab()).getData().entries.map((e) => [e.qty, e.place?.pocket]).sort(), [[1, 1], [2, 2]]);
+    undo(); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1], 'undo opens it again');
+    both().forEach((s, i) => s.settleOwed(q, i ? p2 : p1)); await settled(S, T); await settled(S, T);
+    assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1], 'two different answers');
+    S.settleOwed(q, p2); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [[[1, 2], [2, 1]], 0]);
+    ({ T, q, at: pocket } = await twice()); both().forEach((s) => s.settleOwed(q, null)); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], 0], 'all really there');
+    ({ T, q, at: pocket } = await twice()); both().forEach((s, i) => s.settleOwed(q, i ? null : pocket(1).id)); await settled(S, T); await settled(S, T); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1]);
+  }
+  // On two phones, with the answers arriving separately.
+  await C.forget(); cloud.rows.clear(); const { T, q, at: pocket } = await twice(), p1 = pocket(1).id, p2 = pocket(2).id; void T; await C.signIn('al', 'x'); await C.sync();
+  cloud.offline = true; S.settleOwed(q, p1); await C.sync(); await S.saved(); fromOtherPhone('al', q, (d) => ({ ...d, qty: 0, got: [`1>${p1}`] })); fromOtherPhone('al', p1, (d) => ({ ...d, qty: 1, gave: [`${q}>1`] })); cloud.offline = false; await C.sync(); await C.sync();
+  assert.deepEqual([shown(), owedOnDisk(), cloudTotal('al')], [[[1, 1], [2, 2]], 0, 3]); void p2;
+});
+test('a partial restore brings the question back with the copies, once', async () => {
+  const { at: pocket, T } = await twice(); await settled(S, T); const d = { ...S.getData() }, one = pocket(1), file = readBackup(backup(d.entries, d.binders, [], [], [], d.emptied))!;
+  const restore = () => { const p = planMissing(S.getData(), file, S.newId); S.save(p.put, p.remove); return p; };
+  await S.clearStore(); S.save([bind('X'), one]); const p = restore(); assert.equal(p.disputed, 1); await S.saved(); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1]); assert.equal(compareBackup(S.getData(), file).exact, true);
+  assert.deepEqual([restore().put.length, shown(), owedOnDisk()], [0, [[2, 1], [2, 2]], -1], 'a second time changes nothing');
+  // Answered since, then a copy went missing: bringing it back asks again only for what's in doubt.
+  const q = S.getData().emptied[0].id; S.settleOwed(q, one.id); await S.saved(); assert.deepEqual(shown(), [[1, 1], [2, 2]]); restore(); await S.saved(); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], -1]);
+  S.settleOwed(q, null); S.removeEntries([pocket(2).id]); restore(); await S.saved(); assert.deepEqual([shown(), owedOnDisk()], [[[2, 1], [2, 2]], 0], 'and not at all if they were all found');
+  // Nothing of it is here, or everything is.
+  await S.clearStore(); restore(); await S.saved(); assert.equal(owedOnDisk(), -1);
+  // Any detail of the question that differs is a difference.
+  for (const x of [{ finish: 'foil' }, { condition: 'LP' }, { qty: -2 }, { print: uuid('other') }, { lang: 'de' }, { place: at(9, 9) }]) assert.equal(compareBackup(S.getData(), { ...file, owed: file.owed!.map((e) => ({ ...e, ...x })) as any }).exact, false, JSON.stringify(x));
+});
+test('a question about a grade comes back with its own stack, not lost in a twin', () => {
+  const e = { ...E(2), id: uuid('e'), kind: 'entry', added: 1, name: 'Lightning Bolt', clash: [{ field: 'condition', other: { condition: 'HP' } }] } as any;
+  const p = planMissing({ entries: [{ ...E(1), id: uuid('f'), kind: 'entry', added: 1 } as any], binders: [], decks: [] }, { entries: [e], binders: [], decks: [] }, S.newId);
+  assert.ok(p.put.some((x) => x.kind === 'entry' && x.clash?.length));
 });

@@ -9,6 +9,7 @@ import { AddSheet, AddToDeckSheet, CardRow, EditEntrySheet, entryLine, PrintLine
 import { Button, CardImage, Empty, Header, Mana, plural, RulesText } from '../ui/parts.tsx';
 import { whereText } from '../core/places.ts';
 import { LocateSheet } from '../ui/locate.tsx';
+import { Decisions } from '../ui/decisions.tsx';
 import { go } from '../ui/router.ts';
 import { NewDeckSheet } from './Decks.tsx';
 
@@ -70,6 +71,7 @@ export function CardPage({ oid, printId, side }: { oid: string; printId?: string
 
         <section>
           <h2>Your copies</h2>
+          <Decisions only={oid} />
           {mine.length ? mine.map((e) => {
             const p = printOf(db, e) ?? print;
             return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span className={e.place && 'row-where'}>{whereText(env.binderName!(e.binder), e.place) || env.binderName!(e.binder)}</span>{entryLine(e) && <span>{entryLine(e)}</span>}</>} end={<span className="row-ends"><span className="qty">{e.qty}×</span><Button label={e.place ? `Show where these are: ${whereText(env.binderName!(e.binder), e.place)}` : 'Choose where these are kept'} icon="pin" onClick={() => setLocating(e)}>{e.place ? 'Find' : 'Place'}</Button></span>} />;

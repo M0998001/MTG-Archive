@@ -505,3 +505,5 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .bracket-list { display: grid; gap: 10px; margin-top: 8px; } .bracket-list li { display: grid; font-size: .9375rem; } .bracket-list span { color: var(--ink-2); }
 .look-up .search-bar { margin-right: 0; }
 .binder-values li { display: flex; flex-wrap: wrap; justify-content: space-between; } .binder-values b { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.owed .btn small { display: block; font-weight: 400; color: var(--ink-2); }

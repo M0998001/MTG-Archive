@@ -7,7 +7,7 @@ import { plain } from '../core/cards.ts';
 import { allocate } from '../core/allocate.ts';
 import { analyze, ROLES, suggest, themeName, weakest, type Analysis, type Role } from '../core/suggest.ts';
 import { drawChance } from '../core/stats.ts';
-import { addDeckCard, changeDeckLine, countDeckCard, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
+import { addDeckCard, changeDeckLine, countDeckCard, editDeck, newId, save, saveEdited, setDeckCard, useData } from '../store/store.ts';
 import { lineKey } from '../store/merge.ts';
 import { BOARD_NAME, BOARDS, type Board, type Deck, type DeckCard } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
@@ -88,11 +88,12 @@ export function DeckPage({ id }: { id: string }) {
 }
 
 function DeckSheet({ deck, onClose }: { deck: Deck; onClose: () => void }) {
+  const [opened] = useState(deck);
   const [name, setName] = useState(deck.name);
   const [format, setFormat] = useState(deck.format);
   const [notes, setNotes] = useState(deck.notes ?? '');
   return (
-    <Sheet title="Edit deck" onClose={onClose} footer={<Button kind="main" wide disabled={!name.trim()} onClick={() => { editDeck(deck.id, (d) => ({ ...d, name: name.trim(), format, notes: notes.trim() || undefined })); onClose(); }}>Save deck</Button>}>
+    <Sheet title="Edit deck" onClose={onClose} footer={<Button kind="main" wide disabled={!name.trim()} onClick={() => { if (!saveEdited(opened, { ...opened, name: name.trim(), format, notes: notes.trim() || undefined, edited: Date.now() })) say('That deck was deleted in another tab or on another phone, so nothing was saved'); onClose(); }}>Save deck</Button>}>
       <Field label="Name">{(id) => <input id={id} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}</Field>
       <Select label="Format" value={format} onChange={setFormat} options={FORMAT_OPTIONS} />
       <Field label="Notes" hint="Only you can see these.">{(id) => <textarea id={id} rows={5} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>

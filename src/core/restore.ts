@@ -93,6 +93,8 @@ export function readBackup(raw: string): ReadBackup | null {
 function fail(why: string): never { throw new Error(why); }
 
 export interface Plan { put: Item[]; remove: string[]; cards: [before: number, after: number]; binders: [number, number]; decks: [number, number]; newDecks: string[]; lostDecks: string[];
+  /** Copies the backup was still asking about, because they'd been moved in two places at once. */
+  disputed: number;
   /** Cards whose details differ from the backup. They stay as they are now. */
   kept: number;
   /** Printings in the backup that aren't here, though there are as many copies of the card. They may have been corrected since, so the user decides. */
@@ -134,7 +136,7 @@ export function planReplace(now: Data, b: Data): Plan {
   const remove = [...now.entries, ...owing(now), ...now.binders, ...now.decks, ...goals, ...searches].filter((x) => !keep.has(x.id)).map((x) => x.id);
   return {
     put: putBack(now, b), remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
-    newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), kept: 0, unsure: [], unsureDecks: [], notes: [],
+    newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), disputed: owing(b).reduce((n, e) => n - e.qty, 0), kept: 0, unsure: [], unsureDecks: [], notes: [],
     newGoals: (b.goals ?? []).filter((g) => !now.goals?.some((x) => x.id === g.id)).map((g) => g.name), lostGoals: goals.filter((g) => !keep.has(g.id)).map((g) => g.name),
     newSearches: (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id)).map((s) => s.name), lostSearches: searches.filter((s) => !keep.has(s.id)).map((s) => s.name),
   };
@@ -167,6 +169,9 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
   const raised = new Map<string, Entry>(), kept = new Set<string>();
   const unsure: Entry[] = [];
   let added = 0;
+  /** For each printing and finish: copies in the backup, how many of those will be here afterwards, and how many are being brought back. */
+  const kind = (e: Entry) => `${e.oid}|${e.print}|${e.finish}`, tally = new Map<string, { file: number; here: number; brought: number }>();
+  const of = (e: Entry) => tally.get(kind(e)) ?? tally.set(kind(e), { file: 0, here: 0, brought: 0 }).get(kind(e))!;
   for (const { want, here } of byCard.values()) {
     const answer = (same: (x: Entry, y: Entry) => boolean) => {
       for (const w of want) for (const h of here) {
@@ -185,8 +190,8 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
     // Other printings of the card that the backup doesn't account for might be these copies, corrected. The rest are certainly gone.
     let sure = missing - Math.min(spare, missing);
     const bring = (e: Entry, n: number) => {
-      added += n;
-      const twin = now.entries.find((x) => x.oid === e.oid && details(x) === details(e));
+      added += n; of(e).here += n; of(e).brought += n;
+      const twin = e.clash?.length ? undefined : now.entries.find((x) => x.oid === e.oid && details(x) === details(e));
       if (twin) { const t = raised.get(twin.id) ?? twin; raised.set(twin.id, { ...t, qty: t.qty + n }); return; }
       const id = used.has(e.id) ? newId() : e.id;
       used.add(id);
@@ -194,6 +199,7 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
       const clash = n === e.qty ? e.clash : e.clash?.filter((c) => c.field !== 'qty'), { clash: _, ...rest } = e;
       put.push({ ...rest, qty: n, id, ...(clash?.length ? { clash } : {}) });
     };
+    for (const w of want) { const t = of(w.e); t.file += w.e.qty; t.here += w.e.qty - w.left; }
     for (const w of want) {
       if (!w.left) continue;
       const certain = Math.min(sure, w.left), doubtful = w.left - certain;
@@ -203,8 +209,20 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
     }
   }
   put.push(...raised.values());
-  // A question about a card that's entirely missing here comes back with it.
-  put.push(...owing(b).filter((e) => !byCard.get(e.oid)?.here.length && !used.has(e.id)).map((e) => ({ ...e, binder: e.binder && (binder.get(e.binder) ?? null) })));
+  // Copies that were moved twice are too many by some number, which only the user can settle. Bringing any of them back brings the question too.
+  let disputed = 0;
+  for (const [k, t] of tally) {
+    const asked = owing(b).filter((e) => kind(e) === k), debt = asked.reduce((n, e) => n - e.qty, 0);
+    if (!debt || !t.brought) continue;
+    let left = Math.max(0, t.here - (t.file - debt)) - owing(now).filter((e) => kind(e) === k).reduce((n, e) => n - e.qty, 0);
+    for (const e of asked) {
+      const mine = now.emptied?.find((x) => x.id === e.id), n = Math.min(left, -e.qty);
+      if (n <= 0 || mine?.got?.some((x) => x.endsWith('>'))) continue;
+      left -= n; disputed += n;
+      const { got: _, ...rest } = e;
+      put.push(mine ? { ...mine, qty: mine.qty - n } : { ...rest, qty: -n, id: used.has(e.id) ? newId() : e.id, binder: e.binder && (binder.get(e.binder) ?? null) });
+    }
+  }
 
   const newDecks: string[] = [], unsureDecks: string[] = [], notes: string[] = [];
   for (const d of b.decks) {
@@ -226,7 +244,7 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
     .map((s) => ({ ...s, rule: pointTo(s.rule, binder) }));
   put.push(...goals, ...searches);
   const newBinders = put.filter((x) => x.kind === 'binder').length;
-  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [] };
+  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], disputed, kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [] };
 }
 /** The same rule with binder ids swapped for the ones in use here. */
 function pointTo(rule: Saved['rule'], ids: Map<string, string>): Saved['rule'] {
@@ -280,8 +298,11 @@ export function compareBackup(now: Data, file: Data): Compared {
   const rest = (by: typeof inFile) => [...by.values()].flat().filter((s) => s.qty).map((s) => `${s.qty} ${label(s)}`);
   out.onlyInFile.push(...rest(inFile)); out.onlyHere.push(...rest(here));
 
-  const debts = (d: Data) => owing(d).map((e) => `${-e.qty} ${e.name ?? 'card'}`).sort();
-  if (!same(debts(file), debts(now))) out.different.push('Copies moved in two places at once, waiting for an answer');
+  // Every detail counts, because it decides which stacks the copy could be taken from.
+  const debts = (d: Data) => new Map(owing(d).map((e) => [[e.oid, e.print, e.finish, e.condition, e.lang, known(d, e.binder), e.note ?? '', placeText(e.place), e.qty].join('|'), e]));
+  const [inBackup, open] = [debts(file), debts(now)], gone = new Set<string>();
+  for (const [k, e] of [...inBackup, ...open]) if (inBackup.has(k) !== open.has(k)) gone.add(e.name ?? 'card');
+  for (const n of gone) out.different.push(`${n}: copies moved in two places at once, waiting for an answer`);
 
   const pair = <T extends Binder | Deck | Goal | Saved>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
     const { pairs, unclear } = pairUp<T>(f, h), taken = new Set([...pairs.values()].map((y) => y.id));
