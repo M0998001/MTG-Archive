@@ -99,7 +99,7 @@ try {
       suggestions[c] = { ms: Math.round(performance.now() - t), tribe: a.tribe, themes: a.themes.map((x) => x.id), top: s.map((x) => x.card.name) };
     }
     const deck60 = { format: 'modern', cards: ['Lightning Bolt', 'Monastery Swiftspear', 'Lava Spike'].map((n) => ({ oid: mk(n).oid, qty: 4, board: 'main' })) };
-    { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; }
+    { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; suggestions['Modern burn'].cheapDamage = suggestions['Modern burn'].top.filter((n) => { const c = mk(n); return c.mv <= 2 && /deals? .*damage/i.test(c.text); }).length; }
 
     // Photos: real card pictures, tilted, shifted, dimmed, softened and made grainy.
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -147,7 +147,7 @@ try {
   // Suggestions are partly taste, but a plain burn deck and an Elf deck should be offered obvious company.
   const among = (deck, names) => names.filter((n) => out.suggestions[deck].top.includes(n)).length;
   assert.ok(among('Lathril, Blade of the Elves', ['Priest of Titania', 'Imperious Perfect', 'Leaf-Crowned Visionary', 'Elvish Warmaster', 'Marwyn, the Nurturer', 'Elvish Champion', 'Canopy Tactician', 'Timberwatch Elf']) >= 2, 'Elf suggestions');
-  assert.ok(among('Modern burn', ['Rift Bolt', 'Skewer the Critics', 'Searing Blaze', 'Goblin Guide', 'Eidolon of the Great Revel', 'Skullcrack', 'Light Up the Stage', 'Burst Lightning', 'Play with Fire', 'Roiling Vortex', 'Shard Volley', 'Searing Blood', 'Fireblast', 'Bonecrusher Giant // Stomp', 'Kumano Faces Kakkazan // Etching of Kumano', 'Soul-Scar Mage', 'Lightning Strike', 'Searing Spear', 'Incinerate', 'Wizard\'s Lightning']) >= 3, 'burn suggestions');
+  assert.ok(out.suggestions['Modern burn'].cheapDamage >= 8, 'a burn deck should mostly be offered cheap damage');
   assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);
   assert.deepEqual(errors, []);
   await finish(0);

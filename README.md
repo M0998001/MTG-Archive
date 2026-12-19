@@ -3,12 +3,12 @@
 A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a collection, binders and decks, reads cards with the camera, and works offline once installed.
 
 - **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and there are no prices.
-- **Collection and binders.** Log printing, finish, condition, language and notes. Move cards between binders, with undo everywhere.
+- **Collection and binders.** Log printing, finish, condition, language and notes. Move cards between binders, with undo everywhere. A warning stays up if a change can't be saved.
 - **Search.** Filters, or typed searches such as `t:elf id<=bg mv<=3 f:commander`. The same search works on your own cards, plus terms like `is:spare` and `cond:lp`.
-- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. Photos never leave the phone.
+- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set. Photos never leave the phone.
 - **Decks.** Checks legality in 14 paper formats, suggests cards from your collection or from all legal cards, and shows what the deck is short on.
 - **Statistics** for the collection and each deck.
-- **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups.
+- **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. Importing and restoring show what will change first.
 - **Sharing.** A live link to a collection, binder or deck that anyone can open without an account.
 
 ## Put it online
@@ -21,7 +21,7 @@ You do this once. It takes about 15 minutes.
 2. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 3. Open the **Actions** tab, choose **Publish**, then **Run workflow**.
 
-After about three minutes the app is at `https://<your GitHub name>.github.io/MTG-Archive/`. Accounts and sharing stay off until step 2 below. Everything else works.
+After about six minutes the app is at `https://<your GitHub name>.github.io/MTG-Archive/`. Accounts and sharing stay off until step 2 below. Everything else works.
 
 ### 2. Turn on accounts and sharing
 
@@ -44,6 +44,8 @@ Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs
 
 - Supabase pauses free projects that go about a week with little activity. The app keeps working on the phone, and syncing resumes after you press **Restore** in the Supabase dashboard.
 - GitHub turns off scheduled runs in public repositories after 60 days without a commit. If new cards stop arriving, open **Actions > Publish** and turn it back on.
+- When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies.
+- Updated `supabase/schema.sql`? Run the whole file in the SQL Editor again. It's safe to repeat.
 - The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are logged as the original printing unless you change them.
 - Suggestions use Scryfall's community tags and how widely a card is played in Commander. They are a starting point, and are strongest for Commander decks.
 
@@ -53,7 +55,7 @@ Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs
 npm ci
 npm run cards     # download and build the card database
 npm run dev       # build the app and serve it at http://localhost:8080
-npm test          # search, deck rules, import and export, scanning logic
+npm test          # search, deck rules, import and export, saving, syncing, scanning logic
 ```
 
 | Folder | What's in it |
@@ -64,9 +66,9 @@ npm test          # search, deck rules, import and export, scanning logic
 | `src/screens`, `src/ui` | What you see |
 | `scripts` | Card database and app builds |
 | `supabase` | The cloud database and its access rules |
-| `test` | `core` and `scan` are quick. `cloud.mjs` and `e2e.mjs` need Postgres. `real.mjs` uses the full database and real card pictures |
+| `test` | `core`, `store` and `scan` are quick. `cloud.mjs` and `e2e.mjs` need a Postgres on your own computer and make a throwaway database in it. `real.mjs` uses the full database and real card pictures |
 
-Every push to a branch runs all of them.
+Every push to a branch runs all of them, in Chrome and in WebKit, the engine Safari uses. Publishing runs them too, and puts online the same files that were tested.
 
 ---
 
