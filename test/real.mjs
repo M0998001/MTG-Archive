@@ -88,16 +88,18 @@ try {
       const id = d.lead.reduce((m, n) => m | (db.byName(n)?.identity ?? 0), 0), basics = [['Plains', 1], ['Island', 2], ['Swamp', 4], ['Mountain', 8], ['Forest', 16]].filter(([, b]) => id & b), left = 100 - cards.length;
       basics.forEach(([n], i) => { const qty = Math.floor(left / basics.length) + (i < left % basics.length ? 1 : 0); if (qty > 0) cards.push({ oid: db.byName(n).oid, qty, board: 'main' }); });
       const t = performance.now(), x = T.powerOf(db, { format: 'commander', cards }, book);
-      out[name] = { score: x.score, like: x.like, floor: x.floor.bracket, turn: x.plays.turn, combos: x.combos.length, why: x.floor.rules.map((r) => r.text), ms: Math.round(performance.now() - t) };
+      out[name] = { score: x.score, like: x.like, floor: x.floor.bracket, most: x.floor.most, turn: x.plays.turn, finished: x.plays.finished, checked: x.checked, combos: x.combos.length, why: x.floor.rules.map((r) => r.text), ms: Math.round(performance.now() - t) };
     }
     const flagged = db.cards.filter((c) => c.flags & 2).map((c) => c.name.split(' // ')[0]);
     const P = prices.data && new T.Prices(prices.data), of = (s, n, f) => P?.of(db.printBySetNumber(s, n), f).market;
-    return { out, combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
+    const combats = db.cards.filter((c) => /additional combat phase/i.test(c.text)).length;
+    return { out, combats, blind: T.blindSpots(db), combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
   }, JSON.parse((await import('node:fs')).readFileSync('test/decks/strong.json', 'utf8')));
   for (const [n, x] of Object.entries(rated.out)) console.log(`POWER ${n}: ${JSON.stringify(x)}`);
   console.log(`POWER ${rated.combos} combos. Game Changers without a group: ${rated.unlisted.join(', ') || 'none'}. No longer listed: ${rated.gone.join(', ') || 'none'}`);
   console.log(`PRICES ${JSON.stringify(rated.prices ?? 'none')}`);
   { const [a, b, c, d] = Object.values(rated.out); assert.ok(a.score >= 8.5 && b.score >= 9 && a.floor === 5 && b.floor === 5, 'tournament decks'); assert.ok(c.score >= 5.5 && c.score <= 8, 'a tuned deck'); assert.ok(d.score <= 4 && d.floor === 1, 'a weak deck'); assert.ok(rated.combos > 5000); }
+  console.log(`POWER signals missing: ${rated.blind.join(', ') || 'none'}. Cards with extra combats: ${rated.combats}`); assert.deepEqual(rated.blind, []); assert.ok(rated.combats > 30);
   if (rated.prices) assert.ok(rated.prices.count[0] > 60000 && rated.prices.bolt > 20 && rated.prices.foil > rated.prices.bolt, 'prices look like prices');
 
   // Search with every real card and a collection of 10,000 stacks.
@@ -122,7 +124,8 @@ try {
       recursion: ['Eternal Witness', 'Reanimate', 'Regrowth'], 'recursion-hand': ['Regrowth', '-Reanimate'], 'recursion-play': ['Reanimate', '-Regrowth'], graveyard: ["Stitcher's Supplier", 'Bojuka Bog', 'Rest in Peace'], 'graveyard-hate': ['Bojuka Bog', 'Rest in Peace', "-Stitcher's Supplier"], interaction: ['Counterspell', 'Duress', 'Giant Growth', 'Murder', '-Llanowar Elves'], counter: ['Counterspell', '-Murder'], trick: ['Giant Growth'], disrupt: ['Duress', 'Thoughtseize'] };
     const wrong = Object.entries(CHECK).flatMap(([id, l]) => l.flatMap((x) => { const no = x[0] === '-', c = db.byName(no ? x.slice(1) : x); return !c ? [`${id}: no card ${x}`] : (T.purpose(id).why(db, c) !== undefined) === no ? [`${id}: ${x}`] : []; }));
     const read = {};
-    for (const text of ['black removal I own', 'red creatures under 3 mana', 'up to 3 mana red creatures', 'foils I have duplicates of', 'lands producing red and green', 'Counterspell', 'counterspells', 'dragon', 'dragons', 'elves', 'ramp', 'removal', 'draw', 'tokens', 'tutor', 'tutors', 'board wipes', 'protection', 'blue dragon', 'red elemental', 'white angels with flying', 'commander legal elves', 'instants or sorceries from alpha', 'mana rocks', 'treasure', 'light', 'sol ring', 'bolt lightning', 'M10 146', 'insectile aberration', 'fire // ice', 'lightnig bolt', 'fblthp', 'graveyard hate', 'cheap goblins', 'legendary creatures in modern', 'wrath', 'bounce', 'spare foils', 't:elf c:g -is:owned']) {
+    { const asked = { ...T.NEW_RULE, text: 'black removal I own' }, own = T.openRule(asked, env).reading.parts.find((x) => x.query === 'is:owned'), o = T.openRule(T.dropPart(asked, own), env); read['(own taken out)'] = [o.reading.kind, T.searchIn({ in: 'all' }, o.compiled, env).length]; }
+    for (const text of ['black removal I own', 'black removal', 'common black removal', 'red creatures under 3 mana', 'up to 3 mana red creatures', 'foils I have duplicates of', 'lands producing red and green', 'Counterspell', 'counterspells', 'dragon', 'dragons', 'elves', 'ramp', 'removal', 'draw', 'tokens', 'tutor', 'tutors', 'board wipes', 'protection', 'blue dragon', 'red elemental', 'white angels with flying', 'commander legal elves', 'instants or sorceries from alpha', 'mana rocks', 'treasure', 'light', 'sol ring', 'bolt lightning', 'M10 146', 'insectile aberration', 'fire // ice', 'lightnig bolt', 'fblthp', 'graveyard hate', 'cheap goblins', 'legendary creatures in modern', 'wrath', 'bounce', 'spare foils', 't:elf c:g -is:owned']) {
       const rule = { ...T.NEW_RULE, text }, [o, a] = ms(() => T.openRule(rule, env)), [rows, b] = ms(() => (o.stopped ? [] : T.searchIn(rule.scope, o.compiled, env))), [sug, d] = ms(() => T.suggestCards(db, text));
       read[text] = [o.reading.kind, o.reading.parts.map((x) => x.label).join(' + ') || o.query, rows.length, `${a}+${b} ms`, o.reading.unknown.map((x) => `?${x.word}~${x.near ?? ''}`).join(' '), o.reading.offers.map((x) => x.label).join(' / '), `${d} ms`, sug.map((x) => `${x.card.name}${x.back ? ' (back)' : ''}${x.guess ? '?' : ''}`).join('; ')];
     }
@@ -137,6 +140,7 @@ try {
   for (const [id, x] of Object.entries(found.purposes)) assert.ok(x.n >= 12, `${id} finds too little`);
   for (const t of ['light', 'bolt lightning']) assert.match(found.read[t][7], /Lightning Bolt/, t);
   for (const [t, want] of Object.entries({ elves: 'phrase', dragons: 'phrase', removal: 'phrase', ramp: 'phrase', draw: 'phrase', tutor: 'phrase', Counterspell: 'name', 'blue dragon': 'name', 'sol ring': 'name', 'bolt lightning': 'name' })) assert.equal(found.read[t][0], want, t);
+  assert.deepEqual([found.read['black removal'][0], found.read['common black removal'][0], found.read['(own taken out)'][0]], ['phrase', 'name', 'phrase']); assert.ok(found.read['(own taken out)'][1] > 100);
   assert.ok(found.read['commander legal elves'][2] > 300); assert.match(found.read['fire // ice'][7], /^Fire \/\/ Ice/);
   if (process.argv.includes('--search')) await finish(0);
 
@@ -152,6 +156,7 @@ try {
     // Goals for real sets: every card, every ordinary printing, every printing.
     const goals = {};
     for (const set of ['lea', 'fdn', 'dmu', '2xm']) { const t = performance.now(), n = (count, variants) => T.goalRows(db, { set, count, variants, finish: 'any' }, []).length; goals[set] = [n('cards', false), n('prints', false), n('prints', true), `${Math.round(performance.now() - t)} ms`]; }
+    { const list = db.cards.filter((c) => !(c.flags & 12)).slice(0, 2000).map((c) => ({ oid: c.oid })), mine = list.map((x, i) => ({ id: `g${i}`, kind: 'entry', oid: x.oid, print: db.defaultPrinting(db.card(x.oid)).id, qty: 1, finish: 'nonfoil' })), run = (l) => { const t = performance.now(); T.goalRows(db, { list: l, count: 'cards', variants: false, finish: 'both' }, mine); return Math.round((performance.now() - t) * 10) / 10; }; goals['a list of 2,000, then again'] = [run(list), run(list)]; }
     const ti = performance.now(); T.nameIndex(db); const indexMs = performance.now() - ti;
 
     const mk = (name) => db.byName(name);

@@ -688,3 +688,26 @@ test('a confirmed printing doesn’t vouch for a doubtful scan that comes later'
   assert.deepEqual(addScan(t, s, 'b', true).length, 2, 'or one that looks like another printing');
   assert.deepEqual(addScan(t, s, 'b').map((x) => x.qty), [2], 'a certain one needs no look, so it joins');
 });
+test('corrections, added copies and answers at random always agree, and never lose the card', async () => {
+  const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S, oid = bolt.card.oid;
+  let r = 11; const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
+  for (let round = 0; round < 40; round++) {
+    await C.forget(); cloud.rows.clear(); await new Promise((z) => setTimeout(z, 5)); await T.loadStore(); await T.catchUp();
+    S.addEntries([E(4)]); S.save([{ id: uuid('d'), kind: 'deck', name: 'D', format: 'modern', cards: [{ oid, qty: 4, board: 'side' }], added: 1, edited: 1 }]);
+    await C.signIn('al', 'x'); await C.sync(); await new Promise((z) => setTimeout(z, 15)); const id = S.getData().entries[0].id;
+    for (let k = 0; k < 20; k++) {
+      const X = rnd(2) ? S : T, n = 1 + rnd(4), a = rnd(12), [e] = X.getData().entries, [d] = X.getData().decks;
+      if (a < 4) X.editEntry(e, { qty: n });
+      else if (a < 6) X.editDeck(d.id, (x) => ({ ...x, cards: X.countDeckCard(x.cards, { oid, board: 'side', qty: n }) }));
+      else if (a < 7) X.updateEntries([{ ...e, qty: e.qty + 1 }]);
+      else if (a < 8) fromOtherPhone('al', id, (x) => ({ ...x, qty: n, counted: { id: `o${round}-${k}`, qty: n } }));
+      else if (a < 9) { const q = e.clash?.[0]; if (q) X.settle(id, q, !!rnd(2) && otherCount(e, q) > 0); }
+      else if (a < 10) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
+    }
+    for (let i = 0; i < 3; i++) { await settled(S, T); await C.sync(); } await new Promise((z) => setTimeout(z, 10));
+    const all = [S.getData(), T.getData(), { entries: [disk.items.get(id).data], decks: [disk.items.get(uuid('d')).data] }, { entries: [table('al').get(id)!.data], decks: [table('al').get(uuid('d'))!.data] }];
+    for (const x of all) assert.deepEqual([x.entries, x.decks], [all[0].entries, all[0].decks], `round ${round}`);
+    assert.ok(all[0].entries.length === 1 && all[0].entries[0].qty > 0 && all[0].decks[0].cards.length === 1 && all[0].decks[0].cards[0].qty > 0, `round ${round}`);
+    assert.equal(S.pendingItems().length, 0);
+  }
+});

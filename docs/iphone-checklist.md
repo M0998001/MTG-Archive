@@ -21,6 +21,7 @@ Use a spare device, or save a full backup first.
 | With VoiceOver on, search, open a result, then open and close the filters | You hear the number of results once, and you land back where you were | |
 | Scan five cards into one binder, switch binders, scan five more, and divide one stack between both | Every card lands in the binder it was scanned into or sent to, and Undo takes all of them back | |
 | Open **Value**, note the date, then open it again the next evening | The date has moved on by a day, and cards whose price changed say so | |
+| Only once syncing is set up: on two phones in airplane mode, correct the same stack to different numbers, then reconnect both | The app asks which number is right, and no cards vanish | |
 | Set the iPhone to dark mode, then to its largest text size | Covers, pockets and buttons stay readable and nothing runs off the side | |
 | Turn on larger text and VoiceOver. Find a printing, change the quantity, save a note | Everything can be reached, and the set and number are read out | |
 | On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |

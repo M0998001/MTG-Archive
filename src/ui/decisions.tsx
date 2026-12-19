@@ -40,7 +40,7 @@ export function Decisions() {
   /** A binder and the pocket in it are one answer. */
   const value = (c: Clash, x: Record<string, unknown>) => [word(c.field, x[c.field]), c.field === 'binder' && x.place ? placeText(x.place as Place) : ''].filter(Boolean).join(' · ');
   const answer = (d: Item, c: Clash, other: boolean) => (c.field === 'qty' ? copies(other ? otherCount(d, c) : askedAbout(d, c)!.qty) : value(c, other ? c.other : d as unknown as Record<string, unknown>));
-  const choose = (d: Item, c: Clash, other: boolean) => { const undo = settle(d.id, c, other); say(`${FIELD[c.field]}: ${answer(d, c, other)}`, 'Undo', undo); };
+  const choose = (d: Item, c: Clash, other: boolean) => { if (list.length === 1) setOpen(false); const undo = settle(d.id, c, other); say(`${FIELD[c.field]}: ${answer(d, c, other)}`, 'Undo', undo); };
   return (
     <>
       <div className="notice"><p>{plural(list.length, 'detail')} {list.length === 1 ? 'was' : 'were'} changed differently on two devices. Both versions are kept until you choose.</p><Button onClick={() => setOpen(true)}>Choose</Button></div>

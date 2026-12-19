@@ -199,7 +199,7 @@ await step('suggestions come up while typing, and open the right printing or sid
   await box.pressSequentially('light'); await row('Lightning Bolt').first().waitFor(); assert.ok(await p.locator('.suggest-row').count() <= 5); assert.equal(await box.inputValue(), 'light', 'typing is never replaced'); await row('Own 4').waitFor(); await shot(p, '40-suggest');
   await box.fill('M10 146'); await row('Magic 2010 #146').click(); await p.locator('.print-facts', { hasText: 'Magic 2010 #146' }).waitFor(); await btn(p, 'Back').click();
   await box.fill('insectile'); await row('Other side of Delver of Secrets').click(); await btn(p, 'Show front').waitFor(); await btn(p, 'Back').click(); assert.equal(await box.inputValue(), 'insectile');
-  await box.fill('black rem'); await row('black removal').click(); assert.equal(await box.inputValue(), 'black removal'); await p.locator('.suggest').waitFor({ state: 'detached' });
+  await box.fill('black rem'); await row(/^black removal/).click(); assert.equal(await box.inputValue(), 'black removal'); await p.locator('.suggest').waitFor({ state: 'detached' });
 });
 await step('a purpose, then where to look, then narrower', async () => {
   const box = p.getByRole('searchbox'); await btn(p, 'Clear search').click(); await btn(p, 'Removal', { exact: true }).click();
@@ -265,15 +265,19 @@ await step('scanned cards can go to several binders', async () => {
 await step('the power check gives a score, the bracket rules and the combos behind it', async () => {
   await tab(p, 'Decks'); await p.getByText('Elf Party').click(); await btn(p, 'Power', { exact: true }).click(); await p.getByRole('heading', { name: 'A few more cards first' }).waitFor();
   await p.goto(`http://localhost:${APP}/#/import?to=deck`); await p.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n20 Forest\n15 Swamp\n1 Demonic Tutor\n1 Sol Ring\n1 Arcane Signet\n1 Kitchen Finks\n1 Elvish Archdruid\n1 Llanowar Elves\n1 Elvish Mystic\n1 Imperious Perfect\n1 Cultivate\n1 Beast Within\n1 Putrefy\n1 Damnation\n1 Harmonize\n1 Beast Whisperer\n1 Craterhoof Behemoth\n50 Relentless Rats'); await p.getByLabel('Deck name').fill('Test of strength'); await btn(p, /^Create deck with/).click();
-  await btn(p, 'Power', { exact: true }).click(); await p.locator('.combo', { hasText: 'Kitchen Finks + Elvish Archdruid' }).waitFor(); await p.getByText('1 two-card combo').waitFor(); await p.getByText('1 Game Changer', { exact: true }).waitFor(); await p.getByRole('heading', { name: 'By the rules: Bracket 4 or higher' }).waitFor();
-  await p.locator('.power-score').waitFor(); await p.getByRole('heading', { name: /^Plays like Bracket \d$/ }).waitFor(); await p.getByRole('heading', { name: /^By the rules:/ }).waitFor(); await p.getByRole('heading', { name: 'Combos in the deck' }).waitFor(); await p.getByText('What the brackets mean').click(); await p.getByText(/rules of December 14, 2026/).waitFor(); await shot(p, '54-power', true);
+  await btn(p, 'Power', { exact: true }).click(); await p.locator('.combo', { hasText: 'Kitchen Finks + Elvish Archdruid' }).waitFor(); await p.getByText('1 two-card combo').waitFor(); await p.getByText('1 Game Changer', { exact: true }).waitFor(); await p.getByRole('heading', { name: 'Its cards put it in Bracket 3 or higher' }).waitFor();
+  // A combo might be an accident, so the player says whether it's the plan, and the answer stays.
+  await p.getByText('It could be Bracket 4').waitFor(); await shot(p, '54-power-ask'); await btn(p, 'Yes, Bracket 4 or higher').click(); await p.getByRole('heading', { name: 'Its cards put it in Bracket 4 or higher' }).waitFor();
+  await btn(p, 'No, it’s incidental').click(); await p.getByRole('heading', { name: 'Its cards put it in Bracket 3 or higher' }).waitFor(); assert.equal(await p.getByText('It could be Bracket 4').count(), 0);
+  await p.waitForTimeout(300); await p.reload(); await btn(p, 'Power', { exact: true }).click(); await p.locator('.chip[aria-pressed=true]', { hasText: 'No, it’s incidental' }).waitFor();
+  await p.locator('.power-score').waitFor(); await p.getByRole('heading', { name: /^Plays like Bracket \d$/ }).waitFor(); await p.getByRole('heading', { name: 'Combos in the deck' }).waitFor(); await p.getByText('What the brackets mean').click(); await p.getByText(/rules of December 14, 2026/).waitFor(); await shot(p, '54-power', true);
   await btn(p, 'Deck options').click(); await btn(p, 'Delete deck').click(); await btn(p, 'Delete deck').last().click(); await toast(p, 'Deleted Test of strength');
 });
 await step('prices live in their own part, each with its date', async () => {
   await tab(p, 'Collection'); assert.equal(await p.getByText('$').count(), 0, 'no prices outside Value'); await btn(p, /^Value/).click();
   await p.getByText(/^TCGplayer market prices, copied/).getByText(/3 hours ago/).waitFor(); await p.getByText('7 cards at market price').or(p.getByText(/cards at market price/)).first().waitFor(); await shot(p, '55-value', true);
   const top = p.locator('.tall-rows .row').first(); assert.match(await top.innerText(), /Black Lotus[\s\S]*\$25,000\.00/); await p.locator('.row', { hasText: 'Serra Angel' }).getByText('No recent sales. Cheapest listing $799.00, not counted').waitFor();
-  await btn(p, 'My decks').click(); await p.locator('.deck-price', { hasText: 'Elf Party' }).waitFor(); await btn(p, 'Look up').click(); await p.getByRole('searchbox').fill('sol ring'); await p.locator('.suggest-row').first().click();
+  await btn(p, 'My decks').click(); await p.locator('.deck-price', { hasText: 'Elf Party' }).waitFor(); await shot(p, '55-value-decks', true); await btn(p, 'Look up').click(); await p.getByRole('searchbox').fill('sol ring'); await p.locator('.suggest-row').first().click();
   await p.locator('.price-list li', { hasText: 'Commander Legends #472' }).getByText('$1.50').waitFor(); await shot(p, '56-lookup'); await btn(p, 'Check for newer').click(); await toast(p, 'These are the newest there are');
   // Kept for later, with the same date, when there's no connection.
   await p.route(/\/data\//, (r) => r.abort()); await p.reload(); await p.getByText(/3 hours ago/).waitFor(); await p.unroute(/\/data\//);
@@ -326,6 +330,15 @@ await step('a goal fills in from owned cards and lists what is missing', async (
   await p.locator('.card-page .row .row-main').click(); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed');
   await tab(p, 'Collection'); await p.locator('.goal-card', { hasText: 'Double Masters' }).getByText(`2 / ${need}`).waitFor(); await shot(p, '39-home', true);
 });
+await step('a goal says when a printing has left the database, and only the user replaces it', async () => {
+  await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const t = r.result.transaction('items', 'readwrite'), s = t.objectStore('items'), q = s.getAll(); t.oncomplete = () => { r.result.close(); ok(); }; q.onsuccess = () => {
+    const { oid } = q.result.find((x) => x.data?.name === 'Lightning Bolt').data, id = 'aaaaaaaa-0000-4000-8000-00000000000a', lost = (o, print, name, num) => ({ oid: o, print, name, set: 'xyz', num });
+    s.put({ id, kind: 'goal', deleted: false, dirty: true, rev: 0, modified: 1, n: 1, data: { id, kind: 'goal', name: 'Old list', added: 1, count: 'prints', variants: false, finish: 'any', list: [lost(oid, 'bbbbbbbb-0000-4000-8000-00000000000b', 'Lightning Bolt', '9'), lost('cccccccc-0000-4000-8000-00000000000c', 'dddddddd-0000-4000-8000-00000000000d', 'Lost Card', '10')] } });
+  }; }; }));
+  await p.reload(); await p.goto(`http://localhost:${APP}/#/goal/aaaaaaaa-0000-4000-8000-00000000000a`); await p.getByText('0 of 2 collected').waitFor(); await p.getByText('XYZ 10, This card isn’t in the database').waitFor(); await shot(p, '38-goal-lost');
+  await btn(p, /^Lightning Bolt XYZ 9/).click(); await shot(p, '38-goal-repair'); await p.locator('.sheet .print-opt').first().click(); await p.getByText(/^Now looking for/).waitFor(); await p.getByText(/of 2 collected/).waitFor();
+  await btn(p, 'Goal options').click(); await btn(p, 'Delete goal').click(); await btn(p, 'Delete goal').last().click(); await toast(p, 'Deleted Old list');
+});
 await step('bars in the statistics open the cards behind them', async () => {
   await tab(p, 'Stats'); const bar = p.getByRole('list', { name: 'Cards by type' }).getByRole('button', { name: /^Creature/ }), n = Number((await bar.locator('.bar-value').innerText()).split(/\s/)[0]);
   await bar.click(); await p.locator('.count', { hasText: `${n} cards` }).waitFor(); await p.getByRole('searchbox').fill(''); await btn(p, 'Binders').click();
@@ -349,6 +362,10 @@ await step('an import that does not quite match waits for a decision', async () 
   await btn(p, 'Leave them out').click(); assert.ok(await btn(p, 'Import 1 card').isEnabled()); await shot(p, '22-mismatch', true);
   await p.getByLabel('Or paste a list').fill('Name,Set,Collector Number,Foil Quantity\nLightning Bolt,LEA,161,2'); await p.getByText('doesn’t come in foil', { exact: false }).waitFor(); await p.getByText('Lightning Bolt, LEA, #161, foil').waitFor();
   assert.ok(await btn(p, 'Import 2 cards').isDisabled()); await shot(p, '27-finish', true);
+  // A location in the file is used, unless the pocket is taken, which the user hears about first.
+  const name = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); const l = q.result.filter((x) => !x.deleted).map((x) => x.data), e = l.find((x) => x.place?.pocket); ok({ ...e.place, binder: l.find((x) => x.id === e.binder).name }); }; }; }));
+  await p.getByLabel('Or paste a list').fill(`Name,Set code,Collector number,Quantity,Binder,Page,Side,Pocket\nFireball,LEA,150,1,${name.binder},${name.page},${name.side ?? ''},${name.pocket}`);
+  await p.getByText(/1 pocket in the file already holds another card/).waitFor(); assert.ok(await btn(p, 'Import 1 card').isDisabled()); await shot(p, '27-pocket', true); await btn(p, 'Leave the location off').click(); assert.ok(await btn(p, 'Import 1 card').isEnabled());
 });
 await step('a saved backup can be checked', async () => {
   await p.goto(`http://localhost:${APP}/#/settings`);
@@ -468,6 +485,14 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await shot(q, '28-choose');
   await btn(q, 'Heavily played').click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200);
   assert.equal(await mock.psql("select string_agg(data->>'condition' || coalesce(data->>'clash',''), ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), 'HP');
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
+  // Counted differently on both phones: neither number is dropped, and the two are never added together.
+  const recount = async (x, by) => { await tab(x, 'Collection'); await btn(x, 'All cards').click(); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); for (let i = 0; i < by; i++) await x.locator('.sheet').getByRole('button', { name: 'One more' }).click(); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
+  const held = () => mock.psql("select string_agg(data->>'qty', ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), had = Number(await held());
+  await q.context().setOffline(true); await recount(q, 1); await recount(p, 2); await p.waitForTimeout(2200); assert.equal(Number(await held()), had + 2);
+  await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await q.getByRole('heading', { name: 'Counterspell: copies' }).waitFor(); await shot(q, '28-choose-count');
+  await btn(q, new RegExp(`^${had + 1} cop`)).click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200); assert.equal(Number(await held()), had + 1);
+  await btn(q, /^Counterspell/).first().click(); await btn(q, 'Remove one copy').click(); await toast(q, 'Now').catch(() => {}); await q.waitForTimeout(2200); assert.equal(Number(await held()), had);
   await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Offline edits wait, then go out.
   mock.ctl.down = true;
