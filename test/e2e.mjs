@@ -335,7 +335,7 @@ await step('a goal says when a printing has left the database, and only the user
     const { oid } = q.result.find((x) => x.data?.name === 'Lightning Bolt').data, id = 'aaaaaaaa-0000-4000-8000-00000000000a', lost = (o, print, name, num) => ({ oid: o, print, name, set: 'xyz', num });
     s.put({ id, kind: 'goal', deleted: false, dirty: true, rev: 0, modified: 1, n: 1, data: { id, kind: 'goal', name: 'Old list', added: 1, count: 'prints', variants: false, finish: 'any', list: [lost(oid, 'bbbbbbbb-0000-4000-8000-00000000000b', 'Lightning Bolt', '9'), lost('cccccccc-0000-4000-8000-00000000000c', 'dddddddd-0000-4000-8000-00000000000d', 'Lost Card', '10')] } });
   }; }; }));
-  await p.reload(); await p.goto(`http://localhost:${APP}/#/goal/aaaaaaaa-0000-4000-8000-00000000000a`); await p.getByText('0 of 2 collected').waitFor(); await p.getByText('XYZ 10, This card isn’t in the database').waitFor(); await shot(p, '38-goal-lost');
+  await p.reload(); await p.goto(`http://localhost:${APP}/#/goal/aaaaaaaa-0000-4000-8000-00000000000a`); await p.getByText('0 of 2 collected').waitFor(); await p.getByText('XYZ 10. This card isn’t in the database').waitFor(); await shot(p, '38-goal-lost');
   await btn(p, /^Lightning Bolt XYZ 9/).click(); await shot(p, '38-goal-repair'); await p.locator('.sheet .print-opt').first().click(); await p.getByText(/^Now looking for/).waitFor(); await p.getByText(/of 2 collected/).waitFor();
   await btn(p, 'Goal options').click(); await btn(p, 'Delete goal').click(); await btn(p, 'Delete goal').last().click(); await toast(p, 'Deleted Old list');
 });

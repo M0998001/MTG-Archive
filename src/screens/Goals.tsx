@@ -87,7 +87,7 @@ function OneGoal({ goal }: { goal: Goal }) {
         {left.length > 0 && show !== 'have' && <Button icon="download" onClick={() => setSheet('export')}>Export the missing list</Button>}
         {list.length ? (
           <Virtual items={list} keyOf={(r) => r.key} rowHeight={76 * remScale()} render={(r) => (r.lost || !r.card || !r.print
-            ? <button type="button" className="row lost-row" onClick={() => setFix(r)}><span><b>{r.name}</b><br /><span className="check-me">{[r.lost?.set && `${r.lost.set.toUpperCase()} ${r.lost.num ?? ''}`.trim(), r.card ? 'This printing isn’t in the database' : 'This card isn’t in the database', r.have ? `You own ${r.have}` : 'Still needed'].filter(Boolean).join(', ')}</span></span></button>
+            ? <button type="button" className="row lost-row" onClick={() => setFix(r)}><span><b>{r.name}</b><br /><span className="check-me">{[r.lost?.set && `${r.lost.set.toUpperCase()} ${r.lost.num ?? ''}`.trim(), r.card ? 'This printing isn’t in the database' : 'This card isn’t in the database', r.have ? `You own ${r.have}` : 'Still needed'].filter(Boolean).join('. ')}</span></span></button>
             : <CardRow card={r.card} print={r.print} onClick={() => go(`card/${r.card!.oid}?p=${r.print!.id}`)}
               sub={<><PrintLine print={r.print} /><span className={cx(r.have > 0 && 'goal-row-ok')}>{[r.finish && (r.finish === 'foil' ? 'Foil' : 'Regular'), r.have ? `You own ${r.have}` : 'Still needed'].filter(Boolean).join(', ')}</span></>}
               end={r.have ? <span className="tick-yes"><Icon name="check" size={16} /></span> : <span className="tick-none" />} />
