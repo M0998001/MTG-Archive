@@ -5,6 +5,7 @@ import { closestFirst, comparator, compileQuery, filtersToQuery, NO_FILTERS, sea
 import { canBeCommander, canPair, checkDeck } from '../src/core/formats.ts';
 import { importAny, parseCsv } from '../src/core/importers.ts';
 import { collectionCsv, collectionText, deckText } from '../src/core/exporters.ts';
+import { allocate } from '../src/core/allocate.ts';
 import { printOf } from '../src/core/resolve.ts';
 import { nameIndex } from '../src/core/names.ts';
 import { analyze, suggest, weakest } from '../src/core/suggest.ts';
@@ -52,13 +53,13 @@ test('card searches', () => {
   assert.deepEqual(find('is:commander c:m id:esper'), ['Tymna the Weaver']);
   assert.deepEqual(find('m:{G/W}'), ['Kitchen Finks']);
   assert.deepEqual(find('m>=uu'), ['Counterspell', 'Jace, the Mind Sculptor']);
-  assert.deepEqual(find('is:dfc'), ['Delver of Secrets // Insectile Aberration']);
+  assert.deepEqual(find('is:dfc'), ['Delver of Secrets // Insectile Aberration', 'Sample Beast // Sample Roar', 'Sample Scholar // Sample, the Awakened']);
   assert.deepEqual(find('tou>pow t:wizard'), ['Thrasios, Triton Hero']);
   assert.deepEqual(find('c:c t:artifact mv=0'), ['Black Lotus']);
 });
 
 test('searches about printings and owned copies', () => {
-  assert.deepEqual(find('s:isd'), ['Delver of Secrets // Insectile Aberration', 'Woodland Cemetery']);
+  assert.deepEqual(find('s:isd'), ['Delver of Secrets // Insectile Aberration', 'Sample Scholar // Sample, the Awakened', 'Woodland Cemetery']);
   assert.deepEqual(find('year<1994 c:r'), ['Fireball', 'Lightning Bolt']);
   assert.equal(find('!"lightning bolt"', { printings: true }).length, 4);
   assert.deepEqual(find('is:owned'), ['Lightning Bolt', 'Sol Ring']);
@@ -178,6 +179,26 @@ test('unusable quantities are listed, not quietly changed', () => {
   assert.match(r.rows[0].changed!, /Sparkly/); assert.match(r.rows[1].changed!, /no foil version/);
 });
 
+test('a foil column counts only foils, and every quantity is checked', () => {
+  const rows = (t: string) => { const r = importAny(db, t); return [r.rows.map((x) => [x.qty, x.finish]), r.badQty.map((b) => b.qty)]; };
+  assert.deepEqual(rows('Name,Foil Quantity\nLightning Bolt,2'), [[[2, 'foil']], []]);
+  assert.deepEqual(rows('Name,Quantity,Foil Quantity\nLightning Bolt,3,2.5'), [[[3, 'nonfoil']], ['2.5']]);
+  assert.deepEqual(rows('Name,Quantity,Foil Quantity\nLightning Bolt,,2'), [[[2, 'foil']], []]);
+  assert.deepEqual(rows('10000 Lightning Bolt'), [[[10000, 'nonfoil']], []]);
+  assert.deepEqual(rows('1234567 Lightning Bolt'), [[], ['1234567']]);
+});
+
+test('an import never hides that something did not match', () => {
+  const one = (t: string) => importAny(db, t).rows[0];
+  const wrongNumber = one('Name,Set code,Collector number,Quantity\nLightning Bolt,M10,999,1');
+  assert.equal(wrongNumber.match, 'guess'); assert.match(wrongNumber.changed!, /999/);
+  const wrongName = one('Name,Set code,Collector number,Quantity\nSomething Else Entirely,M10,146,1');
+  assert.equal(wrongName.print, undefined); assert.equal(wrongName.hint, 'Lightning Bolt');
+  assert.equal(one('Name,Set code,Collector number,Quantity\nLightnin Bolt,M10,146,1').match, 'exact', 'a typo is fine when set and number agree');
+  assert.match(one('Name,Set code,Quantity\nLightning Bolt,ISD,1').changed!, /ISD/);
+  assert.match(one(`Name,Scryfall ID,Quantity\nSerra Angel,${db.printBySetNumber('m10', '146')!.id},1`).changed!, /Serra Angel/);
+});
+
 test('cards the database lost track of stay in exports and are never called legal', () => {
   const gone = { ...entry('a', '2xm', '129', 3), print: uuid('gone'), name: 'Lightning Bolt', set: 'zzz', num: '9' };
   const alien = { ...gone, id: uuid('z'), oid: uuid('alien'), name: 'Mystery Card', qty: 2 };
@@ -200,11 +221,26 @@ test('special command zones', () => {
   assert.ok(canBeCommander(card('Imperious Perfect'), 'paupercommander'), 'uncommon, and need not be legendary');
 });
 
+test('the front face decides what a two-sided card is', () => {
+  const t = (cards: DeckCard[]) => checkDeck(db, cards, 'oathbreaker').issues.map((i) => i.text).join('\n');
+  assert.match(t([dc('Sample Scholar', 1, 'command'), dc('Counterspell', 1, 'command'), dc('Island', 58)]), /one planeswalker and one instant or sorcery/);
+  assert.match(t([dc('Jace, the Mind Sculptor', 1, 'command'), dc('Sample Beast', 1, 'command'), dc('Island', 58)]), /one planeswalker and one instant or sorcery/);
+});
+
+test('one owned copy fills one slot in a deck', () => {
+  const lea = db.printBySetNumber('lea', '161')!, leb = db.printBySetNumber('leb', '162')!;
+  const line = (p: typeof lea, qty: number, board: Board): DeckCard => ({ oid: p.card.oid, print: p.id, qty, board });
+  const a = allocate([line(lea, 1, 'main'), line(leb, 1, 'main'), line(lea, 1, 'side'), line(lea, 4, 'maybe')], [{ ...entry('a', 'leb', '162', 1) }, { ...entry('b', 'm10', '146', 1) }]);
+  assert.deepEqual([a.total, a.have], [3, 2]);
+  assert.deepEqual([...a.lines.values()].slice(0, 3).map((l) => [l.exact, l.other]), [[0, 1], [1, 0], [0, 0]]);
+  assert.deepEqual([...a.missing], [[lea.card.oid, 1]]);
+});
+
 test('strict mana comparisons and options typed into a search', () => {
   assert.deepEqual(find('!"Lightning Bolt" mana>{R}'), []);
   assert.deepEqual(find('!"Lightning Bolt" mana<{R}'), []);
   assert.deepEqual(find('!"Lightning Bolt" mana>={R}'), ['Lightning Bolt']);
-  assert.deepEqual(find('t:wizard mana>{U}'), ['Thrasios, Triton Hero']);
+  assert.deepEqual(find('t:wizard mana>{U}'), ['Sample Scholar // Sample, the Awakened', 'Thrasios, Triton Hero']);
   assert.equal(find('!"Lightning Bolt" unique:prints').length, 4);
   assert.deepEqual(compileQuery('t:elf order:cmc direction:desc', env).view, { sort: 'mv', desc: true });
   assert.match(compileQuery('elf prefer:oldest', env).problems[0], /isn't a search term/);
@@ -242,6 +278,10 @@ test('deck analysis and suggestions', () => {
   const more = suggest(db, burn, analyze(db, burn), { owned: new Map([[card('Lightning Bolt').oid, 4], [card('Fireball').oid, 9]]), ownedOnly: true });
   assert.deepEqual(more.map((s) => s.card.name), ['Lightning Bolt']);
   assert.match(more[0].reasons[0], /1 in the deck, room for 3 more/);
+  // A card that costs a Goblin is only offered to a deck with Goblins.
+  const all60 = (cards: DeckCard[]) => { const d = { format: 'modern', cards }; return suggest(db, d, analyze(db, d), { owned: new Map(), ownedOnly: false, limit: 99 }).map((s) => s.card.name); };
+  assert.ok(!all60([dc('Lightning Bolt', 4), dc('Fireball', 4)]).includes('Goblin Grenade'));
+  assert.ok(all60([dc('Lightning Bolt', 4), dc('Sample Goblin', 8)]).includes('Goblin Grenade'));
   assert.equal(weakest(db, deck, a, 3).length, 3);
 });
 

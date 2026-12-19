@@ -1,5 +1,5 @@
 // Turns the text read from a card into a card and, where possible, its exact printing.
-import { isExtra, type Card, type CardDB, type Printing } from '../core/cards.ts';
+import { isExtra, PRINT, type Card, type CardDB, type Printing } from '../core/cards.ts';
 import { nameIndex, type NameMatch } from '../core/names.ts';
 
 export interface NameRead { card: Card; score: number; sure: boolean }
@@ -30,14 +30,16 @@ export function readName(db: CardDB, text: string): NameRead | null {
 
 const loosen = (s: string) => s.toUpperCase().replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
 
-export interface PrintRead { prints: Printing[]; certain: boolean; /** The set is known, from its code or because the user said so. */ code: boolean; hints: Map<number, number> }
+export interface PrintRead { prints: Printing[]; certain: boolean; /** The set is known, from its code or because the user said so. */ code: boolean; hints: Map<number, number>;
+  /** The card isn't in the set the user chose. */
+  outside?: boolean }
 /** Narrow a card's printings using the small print at the bottom. Returns the best group, or all of them if it said nothing useful. */
 export function readPrinting(db: CardDB, card: Card, text: string, lock?: string): PrintRead {
   const every = card.prints.map((i) => db.printing(i));
   const inSet = lock ? every.filter((p) => p.set.code === lock) : [];
-  const all = inSet.length ? inSet : every;
-  // The user said which set they're scanning. A card that was never in it needs a look.
-  if (lock && !inSet.length) return { prints: every, certain: false, code: false, hints: new Map() };
+  const all = lock ? inSet : every;
+  // The user said which set they're scanning, and this card was never in it.
+  if (!all.length) return { prints: [], certain: false, code: false, hints: new Map(), outside: true };
   if (all.length === 1) return { prints: all, certain: true, code: true, hints: new Map() };
   const words = text.toUpperCase().split(/[^A-Z0-9/★†]+/).filter(Boolean);
   const codes = new Set(words.filter((w) => w.length >= 3 && w.length <= 5).map(loosen));
@@ -64,3 +66,22 @@ export function readPrinting(db: CardDB, card: Card, text: string, lock?: string
 export const likelyFirst = (db: CardDB, card: Card, prints: Printing[]): Printing =>
   prints.find((p) => p.index === card.defaultPrint) ?? prints[0] ?? db.defaultPrinting(card);
 export { isExtra };
+
+/** The same set and number with a promo stamp, or reprinted in The List: "MH3-45" for MH3 45, or "45p" in PMH3. */
+function stampedCopy(a: Printing, b: Printing): boolean {
+  const root = (p: Printing): string => {
+    const list = /^([A-Z0-9]{3,5})-(\d+[a-z]?)$/.exec(p.number);
+    if (list) return `${list[1].toLowerCase()}/${list[2]}`;
+    const promo = /^(\d+)[ps]$/.exec(p.number);
+    return promo && p.set.code[0] === 'p' ? `${p.set.code.slice(1)}/${promo[1]}` : `${p.set.code}/${p.number}`;
+  };
+  return root(a) === root(b);
+}
+const LOOK = PRINT.oldFrame | PRINT.borderless | PRINT.showcase | PRINT.fullArt | PRINT.extended | PRINT.whiteBorder;
+export const lookOf = (p: Printing) => `${p.art}/${p.flags & LOOK}`;
+/**
+ * Other printings a camera can't tell from this one: same artwork, same frame, and the same small print apart from a stamp.
+ * The user has the card in hand and can see the stamp, so these are offered rather than guessed at.
+ */
+export const lookalikes = (db: CardDB, p: Printing): Printing[] =>
+  p.card.prints.map((i) => db.printing(i)).filter((x) => x.index !== p.index && (stampedCopy(x, p) || (lookOf(x) === lookOf(p) && x.set.code === p.set.code)));

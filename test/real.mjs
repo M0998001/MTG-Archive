@@ -11,7 +11,7 @@ import { chromium, devices } from 'playwright';
 
 const arg = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
 const COUNT = Number(arg('--cards', 120)), video = arg('--video', '');
-await build({ entryPoints: ['test/real-entry.ts'], bundle: true, format: 'esm', outfile: 'dist/real-test.js', target: 'chrome120' });
+await build({ entryPoints: ['test/real-entry.ts'], bundle: true, format: 'esm', outfile: 'dist/real-test.js', target: 'chrome120', define: { __READER__: JSON.stringify((await import('node:fs')).readdirSync('dist/vendor')[0]) } });
 const server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...process.env, PORT: '8092' } });
 await new Promise((r) => server.stdout.once('data', r));
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: video ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] : [] });
@@ -103,17 +103,8 @@ try {
 
     // Photos: real card pictures, tilted, shifted, dimmed, softened and made grainy.
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const pools = { modern: [], middle: [], old: [] };
-    for (let i = 0; i < db.printCount; i++) {
-      const x = db.printing(i);
-      if (x.lang !== 'en' || x.card.flags & 12 || x.flags & (32 | 1024 | 256) || x.card.layout === 'split' || x.set.type === 'memorabilia' || x.set.type === 'funny') continue;
-      const y = +x.released.slice(0, 4); pools[y >= 2015 ? 'modern' : y >= 2003 ? 'middle' : 'old'].push(x);
-    }
-    const res = {}; const misses = []; let ms = 0, n = 0;
-    for (const [era, share] of [['modern', 0.5], ['middle', 0.25], ['old', 0.25]]) {
-      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, exact: 0, sameArt: 0, printSureWrong: 0, flagged: 0 });
-      for (let k = 0; k < COUNT * share; k++) {
-        const x = pools[era][Math.floor(rnd() * pools[era].length)];
+    const BOX = { x: 60, y: 750 - (960 * 88) / 63 / 2, w: 960, h: (960 * 88) / 63 };
+    const photo = async (x) => {
         const blob = await (await fetch(T.imageUrl(x, 'large'))).blob();
         const bmp = await createImageBitmap(blob);
         const c = document.createElement('canvas'); c.width = 1080; c.height = 1500; const g = c.getContext('2d');
@@ -123,25 +114,52 @@ try {
         g.translate(540 + (rnd() - 0.5) * 26, 750 + (rnd() - 0.5) * 26); g.rotate((rnd() - 0.5) * 0.06);
         g.drawImage(bmp, -w / 2, -h / 2, w, h); g.resetTransform(); g.filter = 'none';
         const im = g.getImageData(0, 0, 1080, 1500); for (let i = 0; i < im.data.length; i += 4) { const e = (rnd() - 0.5) * 22; im.data[i] += e; im.data[i + 1] += e; im.data[i + 2] += e; } g.putImageData(im, 0, 0);
-        const bw = 960, bh = bw * 88 / 63;
-        const t = performance.now(); const got = await T.read(db, c, { x: 540 - bw / 2, y: 750 - bh / 2, w: bw, h: bh }); ms += performance.now() - t; n++;
+        return c;
+    };
+    const pools = { modern: [], middle: [], old: [] };
+    for (let i = 0; i < db.printCount; i++) {
+      const x = db.printing(i);
+      if (x.lang !== 'en' || x.card.flags & 12 || x.flags & (32 | 1024 | 256) || x.card.layout === 'split' || x.set.type === 'memorabilia' || x.set.type === 'funny') continue;
+      const y = +x.released.slice(0, 4); pools[y >= 2015 ? 'modern' : y >= 2003 ? 'middle' : 'old'].push(x);
+    }
+    const res = {}; const misses = []; let ms = 0, n = 0;
+    for (const [era, share] of [['modern', 0.5], ['middle', 0.25], ['old', 0.25]]) {
+      const r = (res[era] = { n: 0, name: 0, sureRight: 0, sureWrong: 0, exact: 0, wrongPrint: 0, warned: 0, twinOffered: 0, silent: 0 });
+      for (let k = 0; k < COUNT * share; k++) {
+        const x = pools[era][Math.floor(rnd() * pools[era].length)];
+        const c = await photo(x);
+        const t = performance.now(); const got = await T.read(db, c, BOX); ms += performance.now() - t; n++;
         r.n++;
         const right = typeof got !== 'string' && got.print.card === x.card;
         if (right) r.name++;
         if (typeof got !== 'string' && got.sure) { if (right) r.sureRight++; else r.sureWrong++; }
-        // Exact: this very printing. Same art: a reprint that looks identical apart from a stamp or a tiny symbol.
-        if (right) { if (got.print.id === x.id) r.exact++; else if (got.print.art === x.art) r.sameArt++; else if (got.printSure) r.printSureWrong++; if (!got.printSure) r.flagged++; }
+        // Every wrong printing counts as wrong. What matters is whether the user was told: by "Check the set", or by being offered the look-alike.
+        if (right && got.print.id === x.id) r.exact++;
+        else if (right) { r.wrongPrint++; if (!got.printSure) r.warned++; else if (T.lookalikes(db, got.print).some((l) => l.id === x.id)) r.twinOffered++; else r.silent++; }
         if (!right || got.print.id !== x.id) misses.push(`${era} ${x.card.name} (${x.set.code} ${x.number}, ${x.card.prints.length} prints) got ${typeof got === 'string' ? got : `${got.print.card.name} (${got.print.set.code} ${got.print.number}) score ${got.score.toFixed(2)} sure ${got.sure}/${got.printSure} | ${got.text.replace(/\s+/g, ' ').slice(0, 130)}`}`);
         await new Promise((z) => setTimeout(z, 30));
       }
     }
-    return { loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, res, misses, avgMs: Math.round(ms / n) };
+    // Cards that were once logged as a look-alike without a word. Always the same ones, so a fix can't quietly come undone.
+    const fixed = [];
+    for (const [set, number] of [['psos', '105p'], ['plst', 'MH3-45'], ['plst', 'XLN-17'], ['pmh3', '189s'], ['psnc', '30p'], ['plst', 'ELD-34'], ['pvow', '262p'], ['piko', '259s'], ['plst', 'M3C-316'], ['plst', 'IMA-206'], ['plst', 'RIX-141'], ['pmh2', '138s'], ['pdmu', '206s'], ['7ed', '72★']]) {
+      const x = db.printBySetNumber(set, number);
+      if (!x) { fixed.push(`${set} ${number}: no longer in the database`); continue; }
+      const c = await photo(x), got = await T.read(db, c, BOX);
+      const told = typeof got !== 'string' && (got.print.id === x.id || !got.printSure || !got.sure || T.lookalikes(db, got.print).some((l) => l.id === x.id));
+      fixed.push(`${told || typeof got === 'string' ? 'ok' : 'SILENT'} ${set} ${number}: ${typeof got === 'string' ? got : `${got.print.set.code} ${got.print.number}${got.printSure ? '' : ', check'}`}`);
+    }
+    return { fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, res, misses, avgMs: Math.round(ms / n) };
   }, COUNT);
-  console.log(JSON.stringify({ ...out, misses: undefined }, null, 1));
+  console.log(JSON.stringify({ ...out, misses: undefined, fixed: undefined }, null, 1));
   console.log(out.misses.join('\n'));
+  console.log(out.fixed.map((f) => `FIXED ${f}`).join('\n'));
+  const sum = (k) => Object.values(out.res).reduce((n, r) => n + r[k], 0);
+  console.log(`TOTAL of ${sum('n')}: ${sum('name')} right name, ${sum('exact')} exact printing, ${sum('wrongPrint')} wrong printing (${sum('warned')} said to check, ${sum('twinOffered')} offered the look-alike, ${sum('silent')} silent)`);
+  assert.ok(!out.fixed.some((f) => f.startsWith('SILENT')), 'a known look-alike was logged without a word');
   for (const [era, r] of Object.entries(out.res)) {
     assert.ok(r.sureWrong <= r.n * 0.04, `${era}: too many confident mistakes`);
-    assert.ok(r.printSureWrong <= r.n * 0.05, `${era}: too many wrong printings without a warning`);
+    assert.ok(r.silent <= r.n * 0.04, `${era}: too many wrong printings without a word`);
     assert.ok(r.name / r.n >= { modern: 0.85, middle: 0.8, old: 0.7 }[era], `${era}: too many unread names`);
   }
   // Suggestions are partly taste, but a plain burn deck and an Elf deck should be offered obvious company.

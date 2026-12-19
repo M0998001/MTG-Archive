@@ -14,7 +14,8 @@ create table if not exists public.records (
   primary key (user_id, id),
   constraint records_size check (data is null or octet_length(data::text) < 400000)
 );
-alter table public.records add column if not exists changes  uuid[] not null default '{}';  -- the latest edits this version includes
+alter table public.records drop column if exists changes;
+alter table public.records add column if not exists seen     jsonb not null default '{}';   -- for each device, the number of its last change that this version includes
 alter table public.records add column if not exists received timestamptz not null default now();
 create index if not exists records_rev  on public.records (user_id, rev);
 create index if not exists records_kind on public.records (user_id, kind, id) where not deleted;
@@ -29,13 +30,17 @@ create policy "Own records" on public.records for select to authenticated using 
 -- The only way to write. A change is accepted only if it was made to the version the server has now.
 -- Otherwise the server's version is sent back, and the device combines the two and tries again.
 -- That way two phones that each add a copy end up with both copies.
-create or replace function public.push_records(items jsonb) returns jsonb
+-- Each device numbers its changes. The server keeps the last number per device for good, so if an answer gets lost,
+-- the device can tell whether its change arrived, no matter how much has happened since.
+drop function if exists public.push_records(jsonb);
+create or replace function public.push_records(device uuid, items jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   uid uuid := auth.uid();
   it jsonb;
   cur public.records;
-  change uuid;
+  seq bigint;
+  new_data jsonb;
   new_rev bigint;
   answer jsonb := '[]'::jsonb;
 begin
@@ -44,23 +49,23 @@ begin
   -- One writer per user at a time, so version numbers become visible in order.
   perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
   for it in select value from jsonb_array_elements(items) loop
-    change := (it ->> 'change')::uuid;
+    seq := (it ->> 'seq')::bigint;
+    new_data := nullif(it -> 'data', 'null'::jsonb);
     select * into cur from public.records where user_id = uid and id = (it ->> 'id')::uuid;
-    if found and cur.changes[cardinality(cur.changes)] = change then
+    if found and coalesce((cur.seen ->> device::text)::bigint, 0) >= seq and cur.data is not distinct from new_data then
       -- Sent twice because the first answer got lost. Already done.
       answer := answer || jsonb_build_object('id', cur.id, 'ok', true, 'rev', cur.rev);
-    elsif found and cur.rev <> (it ->> 'rev')::bigint then
+    elsif found and (cur.rev <> (it ->> 'rev')::bigint or coalesce((cur.seen ->> device::text)::bigint, 0) >= seq) then
       answer := answer || jsonb_build_object('id', cur.id, 'ok', false, 'kind', cur.kind, 'data', cur.data,
-        'deleted', cur.deleted, 'modified', cur.modified, 'rev', cur.rev, 'changes', to_jsonb(cur.changes));
+        'deleted', cur.deleted, 'modified', cur.modified, 'rev', cur.rev, 'seen', cur.seen);
     else
       new_rev := nextval('public.records_rev_seq');
-      insert into public.records (user_id, id, kind, data, deleted, modified, rev, changes, received)
-      values (uid, (it ->> 'id')::uuid, it ->> 'kind', nullif(it -> 'data', 'null'::jsonb), (it ->> 'deleted')::boolean,
-              (it ->> 'modified')::bigint, new_rev, array[change], clock_timestamp())
+      insert into public.records (user_id, id, kind, data, deleted, modified, rev, seen, received)
+      values (uid, (it ->> 'id')::uuid, it ->> 'kind', new_data, (it ->> 'deleted')::boolean,
+              (it ->> 'modified')::bigint, new_rev, jsonb_build_object(device::text, seq), clock_timestamp())
       on conflict (user_id, id) do update set
         kind = excluded.kind, data = excluded.data, deleted = excluded.deleted, modified = excluded.modified, rev = excluded.rev,
-        received = excluded.received,
-        changes = (records.changes || change)[greatest(1, cardinality(records.changes) - 18):];
+        received = excluded.received, seen = records.seen || excluded.seen;
       answer := answer || jsonb_build_object('id', it ->> 'id', 'ok', true, 'rev', new_rev);
     end if;
   end loop;
@@ -144,9 +149,9 @@ grant select on public.records to authenticated;
 grant select, insert, update, delete on public.shares to authenticated;
 revoke all on sequence public.records_rev_seq from anon, authenticated;
 
-revoke execute on function public.push_records(jsonb)      from public, anon;
+revoke execute on function public.push_records(uuid, jsonb) from public, anon;
 revoke execute on function public.get_share(text, uuid)    from public;
 revoke execute on function public.delete_account()         from public, anon;
-grant  execute on function public.push_records(jsonb)      to authenticated;
+grant  execute on function public.push_records(uuid, jsonb) to authenticated;
 grant  execute on function public.get_share(text, uuid)    to anon, authenticated;
 grant  execute on function public.delete_account()         to authenticated;

@@ -38,7 +38,7 @@ The publishable key is meant to be public. The rules in `schema.sql` are what ke
 
 ### 3. Install it on your iPhone
 
-Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs iOS 16.4 or later. The first launch downloads the card database, about 6 MB.
+Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs iOS 16.4 or later. The first launch downloads the card database, about 6 MB. **Settings > Without a connection** shows what's ready to use offline, and can store the scanner too.
 
 ## Good to know
 
@@ -46,7 +46,7 @@ Open the address in Safari, tap **Share**, then **Add to Home Screen**. It needs
 - GitHub turns off scheduled runs in public repositories after 60 days without a commit. If new cards stop arriving, open **Actions > Publish** and turn it back on.
 - When two phones change the same card or deck, both changes are combined. Adding a copy on each gives you two more copies.
 - Updated `supabase/schema.sql`? Run the whole file in the SQL Editor again. It's safe to repeat.
-- The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are logged as the original printing unless you change them.
+- The scanner reads English names best. Cards whose printing it isn't sure of say **Check the set**. Reprints that look the same, such as promo-stamped cards and The List, are logged as the original printing with a note to tap if yours has a stamp.
 - Suggestions use Scryfall's community tags and how widely a card is played in Commander. They are a starting point, and are strongest for Commander decks.
 
 ## Work on the code

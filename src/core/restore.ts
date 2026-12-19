@@ -44,7 +44,9 @@ export function readBackup(raw: string): ReadBackup | null {
 }
 function fail(why: string): never { throw new Error(why); }
 
-export interface Plan { put: Item[]; remove: string[]; cards: [before: number, after: number]; binders: [number, number]; decks: [number, number]; newDecks: string[]; lostDecks: string[] }
+export interface Plan { put: Item[]; remove: string[]; cards: [before: number, after: number]; binders: [number, number]; decks: [number, number]; newDecks: string[]; lostDecks: string[];
+  /** Cards whose details differ from the backup. They stay as they are now. */
+  kept: number }
 const total = (l: Entry[]) => l.reduce((n, e) => n + e.qty, 0);
 
 /** Make everything match the backup. */
@@ -53,11 +55,15 @@ export function planReplace(now: Data, b: Data): Plan {
   const remove = [...now.entries, ...now.binders, ...now.decks].filter((x) => !keep.has(x.id)).map((x) => x.id);
   return {
     put: [...b.binders, ...b.entries, ...b.decks], remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
-    newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name),
+    newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), kept: 0,
   };
 }
 
-/** Bring back only what's missing. Never lowers a count or changes a deck, and doing it twice adds nothing more. */
+/**
+ * Bring back only what's missing. Never lowers a count or changes a card or deck, and doing it twice adds nothing more.
+ * A card's details may have been corrected since the backup, or stacks moved, split or joined. So a card only comes back
+ * if fewer copies of it are here, counting every stack, than there were then.
+ */
 export function planMissing(now: Data, b: Data, newId: () => string): Plan {
   const put: Item[] = [];
   const used = new Set([...now.entries, ...now.binders, ...now.decks].map((x) => x.id));
@@ -67,23 +73,30 @@ export function planMissing(now: Data, b: Data, newId: () => string): Plan {
     binder.set(x.id, mine?.id ?? x.id);
     if (!mine) put.push(x);
   }
-  const stack = (e: Entry) => [e.print, e.finish, e.condition, e.lang, e.binder ?? '', e.note ?? ''].join('|');
-  const have = new Map<string, { n: number; first: Entry }>();
-  for (const e of now.entries) { const s = have.get(stack(e)); if (s) s.n += e.qty; else have.set(stack(e), { n: e.qty, first: e }); }
-  const want = new Map<string, { n: number; first: Entry }>();
-  for (const raw of b.entries) {
-    const e = { ...raw, binder: raw.binder && (binder.get(raw.binder) ?? null) };
-    const s = want.get(stack(e));
-    if (s) s.n += e.qty; else want.set(stack(e), { n: e.qty, first: e });
+  const details = (e: Entry) => [e.print, e.finish, e.condition, e.lang, e.binder ?? '', e.note ?? ''].join('|');
+  const sum = (l: Entry[]) => { const m = new Map<string, number>(); for (const e of l) m.set(e.oid, (m.get(e.oid) ?? 0) + e.qty); return m; };
+  const here = sum(now.entries), then = sum(b.entries);
+  const byId = new Map(now.entries.map((e) => [e.id, e])), byDetails = new Map(now.entries.map((e) => [details(e), e]));
+  const raised = new Map<string, Entry>();
+  let added = 0, kept = 0;
+  const wanted = b.entries.map((e) => ({ ...e, binder: e.binder && (binder.get(e.binder) ?? null) }));
+  const short = new Map([...then].map(([oid, n]) => [oid, n - (here.get(oid) ?? 0)]));
+  // Stacks that are gone come back first, then stacks that shrank.
+  wanted.sort((x, y) => +byId.has(x.id) - +byId.has(y.id));
+  for (const e of wanted) {
+    const mine = byId.get(e.id) ?? byDetails.get(details(e));
+    if (mine && details(mine) !== details(e)) kept++;
+    const left = short.get(e.oid) ?? 0;
+    if (left <= 0) continue;
+    const twin = byDetails.get(details(e));
+    const n = Math.min(left, twin ? e.qty - twin.qty : mine ? e.qty - mine.qty : e.qty);
+    if (n <= 0) continue;
+    short.set(e.oid, left - n);
+    added += n;
+    if (twin) { const t = raised.get(twin.id) ?? twin; raised.set(twin.id, { ...t, qty: t.qty + n }); }
+    else put.push({ ...e, qty: n, id: used.has(e.id) ? newId() : e.id });
   }
-  let added = 0;
-  for (const [k, w] of want) {
-    const h = have.get(k);
-    const short = w.n - (h?.n ?? 0);
-    if (short <= 0) continue;
-    added += short;
-    put.push(h ? { ...h.first, qty: h.first.qty + short } : { ...w.first, qty: short, id: used.has(w.first.id) ? newId() : w.first.id });
-  }
+  put.push(...raised.values());
   const sameCards = (x: DeckCard[], y: DeckCard[]) => same(Object.fromEntries(x.map((c) => [lineKey(c), c.qty])), Object.fromEntries(y.map((c) => [lineKey(c), c.qty])));
   const newDecks: string[] = [];
   for (const d of b.decks) {
@@ -94,5 +107,5 @@ export function planMissing(now: Data, b: Data, newId: () => string): Plan {
     newDecks.push(back.name);
   }
   const newBinders = put.filter((x) => x.kind === 'binder').length;
-  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [] };
+  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], kept };
 }

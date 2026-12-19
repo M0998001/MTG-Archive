@@ -201,6 +201,23 @@ export function analyze(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>): Analy
   };
 }
 
+const creatureTypes = new WeakMap<CardDB, Set<string>>();
+function typesOfCreature(db: CardDB): Set<string> {
+  let s = creatureTypes.get(db);
+  if (!s) {
+    s = new Set();
+    for (const c of db.cards) for (const line of c.type.split(' // ')) if (/Creature/.test(line)) for (const t of subtypes(line)) s.add(t);
+    creatureTypes.set(db, s);
+  }
+  return s;
+}
+/** Creature types a card can't do without: ones it must sacrifice, tap or reveal to be cast, and doesn't make itself. */
+export function requires(db: CardDB, c: Card): string[] {
+  const cost = /As an additional cost to cast (?:this spell|[^,]+), ([^.]+)\./i.exec(c.text)?.[1];
+  if (!cost) return [];
+  return [...new Set(cost.match(/\b[A-Z][a-z]+/g) ?? [])].filter((w) => typesOfCreature(db).has(w) && !new RegExp(`create[^.]*\\b${w}\\b`, 'i').test(c.text.replace(cost, '')));
+}
+
 export interface Suggestion {
   card: Card;
   score: number;
@@ -223,6 +240,8 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
   const rule = ruleFor(format);
   const inDeck = new Map<string, number>();
   for (const d of deck.cards) if (d.board !== 'maybe') inDeck.set(d.oid, (inDeck.get(d.oid) ?? 0) + d.qty);
+  const typesHere = new Map<string, number>();
+  for (const d of resolve(db, deck)) if (d.board === 'main' || d.board === 'command') for (const t of subtypes(frontType(d.card))) typesHere.set(t, (typesHere.get(t) ?? 0) + d.qty);
   const needs = new Map(a.roles.map((r) => [r.role, r.want ? Math.max(0, r.want - r.have) / r.want : 0]));
   const themeW = new Map(a.themes.map((t) => [t.id, Math.min(3, t.weight / 2)]));
   const bigRank = 30000;
@@ -242,6 +261,9 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     const using = inDeck.get(card.oid) ?? 0;
     const limit = copyLimit(card, rule, !!RULES[format] && db.legality(card, format) === 'restricted');
     if (using >= limit || (opts.ownedOnly && owned <= using)) continue;
+
+    // Not much use if the deck can't pay for it.
+    if (requires(db, card).some((t) => (typesHere.get(t) ?? 0) < 4)) continue;
 
     const roles = rolesOf(db, card);
     if (opts.role && !roles.includes(opts.role)) continue;

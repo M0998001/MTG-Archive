@@ -3,7 +3,7 @@
 export const CARD = { reserved: 1, gameChanger: 2, extra: 4, funny: 8, uncommon: 16 } as const;
 export const PRINT = {
   promo: 1, fullArt: 2, borderless: 4, showcase: 8, extended: 16, oversized: 32,
-  hasBack: 64, oldFrame: 128, textless: 256, notTournament: 512, noImage: 1024,
+  hasBack: 64, oldFrame: 128, textless: 256, notTournament: 512, noImage: 1024, whiteBorder: 2048,
 } as const;
 export const FINISH_BIT = { nonfoil: 1, foil: 2, etched: 4 } as const;
 export type Finish = keyof typeof FINISH_BIT;

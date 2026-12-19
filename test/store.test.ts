@@ -22,17 +22,17 @@ Object.assign(globalThis, {
 });
 
 // A cloud with two users and the same rules as push_records.
-type Row = { id: string; kind: string; data: any; deleted: boolean; modified: number; rev: number; changes: string[] };
-const cloud = { rows: new Map<string, Map<string, Row>>(), rev: 0, hold: null as Promise<void> | null, loseAnswer: false, offline: false, calls: [] as string[] };
+type Row = { id: string; kind: string; data: any; deleted: boolean; modified: number; rev: number; seen: Record<string, number> };
+const cloud = { rows: new Map<string, Map<string, Row>>(), rev: 0, hold: null as Promise<void> | null, loseAnswer: false, holdRenewal: null as Promise<void> | null, failRenewal: false, onPush: null as (() => void) | null, offline: false, calls: [] as string[] };
 const who = (init: any) => String(init.headers.Authorization ?? '').replace('Bearer ', '').split('/')[0];
 const table = (u: string) => cloud.rows.get(u) ?? cloud.rows.set(u, new Map()).get(u)!;
-function pushRows(u: string, items: any[]) {
+function pushRows(u: string, device: string, items: any[]) {
   return items.map((it) => {
-    const cur = table(u).get(it.id);
-    if (cur && cur.changes.at(-1) === it.change) return { id: it.id, ok: true, rev: cur.rev };
-    if (cur && cur.rev !== it.rev) return { ok: false, ...cur };
-    const { change, ...r } = it;
-    table(u).set(it.id, { ...r, rev: ++cloud.rev, changes: [...(cur?.changes ?? []), change] });
+    const cur = table(u).get(it.id), got = cur?.seen[device] ?? 0;
+    if (cur && got >= it.seq && JSON.stringify(cur.data) === JSON.stringify(it.data)) return { id: it.id, ok: true, rev: cur.rev };
+    if (cur && (cur.rev !== it.rev || got >= it.seq)) return { ok: false, ...cur };
+    const { seq, ...r } = it;
+    table(u).set(it.id, { ...r, rev: ++cloud.rev, seen: { ...cur?.seen, [device]: seq } });
     return { id: it.id, ok: true, rev: cloud.rev };
   });
 }
@@ -43,6 +43,7 @@ function pushRows(u: string, items: any[]) {
   if (cloud.offline) throw new TypeError('offline');
   const body = init.body ? JSON.parse(init.body) : undefined;
   const reply = (d: unknown) => Response.json(structuredClone(d));
+  if (path.includes('grant_type=refresh_token')) { await cloud.holdRenewal; return cloud.failRenewal ? Response.json({ error_code: 'refresh_token_not_found' }, { status: 400 }) : reply({ access_token: 'al/t', refresh_token: 'r', expires_in: 9999, user: { id: 'al', email: 'al' } }); }
   if (path.startsWith('/auth/v1/token')) return reply({ access_token: `${body.email}/t`, refresh_token: 'r', expires_in: 9999, user: { id: body.email, email: body.email } });
   if (path.startsWith('/auth/v1/user')) return reply({ id: who(init), email: who(init) });
   if (path.startsWith('/auth')) return reply({});
@@ -54,7 +55,7 @@ function pushRows(u: string, items: any[]) {
     if (init.signal?.aborted) throw new DOMException('', 'AbortError');
     return reply(out);
   }
-  if (path.endsWith('push_records')) { const r = pushRows(who(init), body.items); if (cloud.loseAnswer) { cloud.loseAnswer = false; throw new TypeError('lost'); } return reply(r); }
+  if (path.endsWith('push_records')) { cloud.onPush?.(); const r = pushRows(who(init), body.device, body.items); if (cloud.loseAnswer) { cloud.loseAnswer = false; throw new TypeError('lost'); } return reply(r); }
   return reply([]);
 };
 
@@ -62,8 +63,9 @@ const S = await import('../src/store/store.ts');
 const C = await import('../src/store/cloud.ts');
 const { merge } = await import('../src/store/merge.ts');
 const { planMissing, planReplace, readBackup } = await import('../src/core/restore.ts');
+const { keepSafety, listSafety } = await import('../src/store/safety.ts') as any;
 const { backup } = await import('../src/core/exporters.ts');
-const { addScan, returnScans } = await import('../src/scan/tray.ts');
+const { addScan, returnScans, takeScans } = await import('../src/scan/tray.ts');
 await S.loadStore();
 await C.startCloud();
 
@@ -72,9 +74,9 @@ const bolt = db.printBySetNumber('2xm', '129')!;
 const E = (qty: number, more: Partial<Entry> = {}): any => ({ print: bolt.id, oid: bolt.card.oid, qty, finish: 'nonfoil', condition: 'NM', lang: 'en', binder: null, ...more });
 const total = () => S.getData().entries.reduce((n, e) => n + e.qty, 0);
 const cloudTotal = (u: string) => [...table(u).values()].filter((r) => !r.deleted && r.kind === 'entry').reduce((n, r) => n + r.data.qty, 0);
-const fromOtherPhone = (u: string, id: string, change: (d: any) => any) => { const r = table(u).get(id)!; return pushRows(u, [{ id, kind: r.kind, data: change(r.data), deleted: false, modified: Date.now(), rev: r.rev, change: crypto.randomUUID() }]); };
+const fromOtherPhone = (u: string, id: string, change: (d: any) => any) => { const r = table(u).get(id)!; return pushRows(u, 'other', [{ id, kind: r.kind, data: change(r.data), deleted: false, modified: Date.now(), rev: r.rev, seq: (r.seen.other ?? 0) + 1 }]); };
 
-beforeEach(async () => { failWrites = 0; cloud.hold = null; cloud.loseAnswer = false; cloud.offline = false; await C.forget(); await S.saved(); cloud.rows.clear(); });
+beforeEach(async () => { failWrites = 0; cloud.hold = null; cloud.loseAnswer = false; cloud.offline = false; cloud.onPush = null; disk.files.clear(); await C.forget(); await S.saved(); cloud.rows.clear(); });
 
 test('a change is only reported saved once it is on the device', async () => {
   failWrites = 2; // the first try and its retry
@@ -159,9 +161,8 @@ test('switching accounts never throws away unsent changes or mixes them up', asy
 test('cards logged without an account join one only when asked', async () => {
   S.addEntries([E(2)]); await C.signIn('al', 'x', 'aside'); await C.sync();
   assert.deepEqual([total(), cloudTotal('al')], [0, 0]);
-  const [copy] = disk.files.get('safety-copies');
+  const [copy] = await listSafety('al');
   assert.equal(readBackup(copy.text)!.entries[0].qty, 2, 'they are set aside, not deleted');
-  await C.forget(); assert.equal(disk.files.get('safety-copies'), undefined, 'and leave with the account');
 });
 test('an email link never signs this device in', async () => {
   S.addEntries([E(2)]);
@@ -174,6 +175,70 @@ test('a share link is not made from out-of-date cards', async () => {
   await assert.rejects(C.createShare('collection', null, ''), /offline/);
 });
 
+test('setting cards aside never risks the only copy', async () => {
+  S.addEntries([E(5)]); await S.saved();
+  const set = idb.set; idb.set = async (s: any, k: string, v: unknown) => { if (s === 'files') throw new Error('full'); return set(s, k, v); };
+  try { await assert.rejects(C.signIn('al', 'x', 'aside')); } finally { idb.set = set; }
+  assert.deepEqual([total(), C.getCloud().session], [5, null], 'the switch is called off');
+  await C.signIn('al', 'x', 'aside'); await C.sync(); assert.equal(total(), 0);
+  await C.signOut();
+  const copies = await listSafety(null);
+  assert.equal(readBackup(copies[0].text)!.entries[0].qty, 5, 'still here after signing out');
+});
+test("one account never sees another's saved copies", async () => {
+  await C.signIn('al', 'x'); await C.sync(); S.addEntries([E(1, { note: 'secret' })]); await C.sync();
+  await keepSafety('Before restoring a backup', S.getData(), 'al');
+  await C.signIn('bo', 'x'); await C.sync();
+  assert.deepEqual([await listSafety('bo'), await listSafety(null)], [[], []]);
+  assert.equal((await listSafety('al')).length, 1);
+});
+test('a slow renewal cannot sign someone back in', async () => {
+  for (const fail of [false, true]) {
+    await C.signIn('al', 'x'); await C.sync();
+    const s = JSON.parse(localStorage.getItem('mtg-archive-session')!); localStorage.setItem('mtg-archive-session', JSON.stringify({ ...s, expires: 0 })); C.getCloud().session!.expires = 0;
+    let release = () => {}; cloud.holdRenewal = new Promise((r) => { release = r; }); cloud.failRenewal = fail;
+    const late = C.sync(); await new Promise((r) => setTimeout(r, 5));
+    await C.signOut(); cloud.holdRenewal = null;
+    await C.signIn('bo', 'x');
+    release(); await late.catch(() => {}); await C.sync(); cloud.failRenewal = false;
+    assert.equal(C.getCloud().session?.userId, 'bo'); assert.equal(JSON.parse(localStorage.getItem('mtg-archive-session')!).userId, 'bo');
+    await C.signOut();
+  }
+});
+test('an edit made while a large collection uploads is not lost', async () => {
+  for (const n of [399, 400, 401, 801]) {
+    await C.forget(); cloud.rows.clear();
+    S.addEntries(Array.from({ length: n }, (_, i) => E(1, { note: `n${i}` })));
+    let edited = false;
+    cloud.onPush = () => { if (!edited) { edited = true; const e = S.getData().entries.find((x) => x.note === `n${n - 1}`)!; S.updateEntries([{ ...e, qty: 2 }]); } };
+    await C.signIn('al', 'x'); await C.sync(); await C.sync(); cloud.onPush = null;
+    assert.deepEqual([total(), cloudTotal('al'), S.pendingItems().length], [n + 1, n + 1, 0], String(n));
+  }
+});
+test('cards that could not be stored are downloaded again', async () => {
+  await C.signIn('al', 'x'); await C.sync();
+  pushRows('al', 'other', [{ id: uuid('far'), kind: 'entry', data: { ...E(3), id: uuid('far'), kind: 'entry', added: 1 }, deleted: false, modified: 1, rev: 0, seq: 1 }]);
+  failWrites = 99; await C.sync(); const said = C.getCloud().sync; failWrites = 0;
+  assert.equal(said, 'error', 'and it does not claim to be synced');
+  assert.ok((disk.meta.get('cursor') ?? 0) < cloud.rev);
+  await C.sync(); assert.equal([...disk.items.values()].find((x) => x.id === uuid('far'))?.data.qty, 3);
+});
+test('a lost answer is remembered however much happens afterwards', async () => {
+  S.addEntries([E(1)]); await C.signIn('al', 'x'); await C.sync();
+  const id = S.getData().entries[0].id;
+  S.addEntries([E(1)]); cloud.loseAnswer = true; await C.sync();
+  for (let i = 0; i < 40; i++) fromOtherPhone('al', id, (d) => ({ ...d, qty: d.qty + 1 }));
+  await C.sync(); assert.deepEqual([total(), cloudTotal('al')], [42, 42]);
+});
+test('changes that keep colliding are reported, not called synced', async () => {
+  S.addEntries([E(1)]); await C.signIn('al', 'x'); await C.sync();
+  const id = S.getData().entries[0].id; S.addEntries([E(1)]);
+  cloud.onPush = () => { fromOtherPhone('al', id, (d) => ({ ...d, qty: d.qty + 1 })); };
+  await C.sync();
+  assert.notEqual(C.getCloud().sync, 'idle'); await assert.rejects(C.createShare('collection', null, ''));
+  cloud.onPush = null; await C.sync(); assert.equal(C.getCloud().sync, 'idle'); assert.equal(total(), cloudTotal('al'));
+});
+
 const snap = () => { const { entries, binders, decks } = S.getData(); return { entries, binders, decks }; };
 const apply = (p: { put: Item[]; remove: string[] }) => S.save(p.put, p.remove);
 test('restoring what is missing never lowers a count, and twice is the same as once', () => {
@@ -183,6 +248,19 @@ test('restoring what is missing never lowers a count, and twice is the same as o
   apply(planMissing(snap(), old, S.newId)); assert.equal(total(), 2);
   S.updateEntries([{ ...S.getData().entries[0], qty: 0 }]);
   apply(planMissing(snap(), old, S.newId)); apply(planMissing(snap(), old, S.newId)); assert.equal(total(), 1);
+});
+test('a card whose details changed since the backup is not added again', () => {
+  for (const change of [{ condition: 'LP' }, { note: 'signed' }, { finish: 'foil' }, { binder: uuid('b') }] as Partial<Entry>[]) {
+    S.save([], S.getData().entries.map((e) => e.id)); S.save([{ id: uuid('b'), kind: 'binder', name: 'B', color: '#ffffff', order: 0, added: 1 }]);
+    S.addEntries([E(1)]); const old = readBackup(backup(snap().entries, snap().binders, []))!;
+    S.updateEntries([{ ...S.getData().entries[0], ...change }]);
+    const p = planMissing(snap(), old, S.newId); assert.deepEqual(p.cards, [1, 1], JSON.stringify(change));
+  }
+  // Two stacks merged into one since the backup.
+  S.save([], S.getData().entries.map((e) => e.id)); S.addEntries([E(1), E(2, { condition: 'LP' })]); const old = readBackup(backup(snap().entries, [], []))!;
+  S.updateEntries([{ ...S.getData().entries.find((e) => e.condition === 'LP')!, condition: 'NM' }]);
+  assert.deepEqual(planMissing(snap(), old, S.newId).cards, [3, 3]);
+  S.updateEntries([{ ...S.getData().entries[0], qty: 1 }]); assert.deepEqual(planMissing(snap(), old, S.newId).cards, [1, 3]);
 });
 test('restoring keeps a newer deck and adds the old one beside it', () => {
   const d: Deck = { id: uuid('d'), kind: 'deck', name: 'Elves', format: 'modern', cards: [{ oid: bolt.card.oid, qty: 4, board: 'main' }], added: 1, edited: 1 };
@@ -210,6 +288,9 @@ test('the scan tray keeps doubts, and undo does not replace newer scans', () => 
   let t = addScan([], { print: 'a', finish: 'nonfoil', sure: true }, '1');
   t = addScan(t, { print: 'a', finish: 'nonfoil', sure: false }, '2');
   assert.deepEqual([t.length, t[0].qty, t[0].sure], [1, 2, false]);
+  // One more copy and another card were read while the batch was being saved.
+  const during = addScan(addScan(t, { print: 'a', finish: 'nonfoil', sure: true }, '3'), { print: 'c', finish: 'nonfoil', sure: true }, '4');
+  assert.deepEqual(takeScans(during, t).map((s) => [s.print, s.qty]), [['c', 1], ['a', 1]]);
   assert.deepEqual(returnScans([{ ...t[0], key: '9', print: 'b' }], t).map((s) => s.print), ['b', 'a']);
 });
 test('each printing has its own line in a deck', () => {

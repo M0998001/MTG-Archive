@@ -26,7 +26,7 @@ export interface ImportResult { format: string; rows: ImportRow[]; deckName?: st
   badQty: { line: number; raw: string; qty: string }[] }
 
 /** Whole copies only. "4x" is fine, "2.5" and "?" are not. */
-const readQty = (v: string): number | null => { const m = /^(\d{1,6})(?:\.0+)?\s*x?$/i.exec(v.trim()); return m ? +m[1] : null; };
+const readQty = (v: string): number | null => { const m = /^(\d{1,5})(?:\.0+)?\s*x?$/i.exec(v.trim()); return m ? +m[1] : null; };
 
 export function parseCsv(text: string): string[][] {
   const first = text.slice(0, text.search(/\r?\n|$/));
@@ -100,27 +100,43 @@ function setCode(db: CardDB, v: string): string | undefined {
   return m.get(key) ?? m.get(key.replace(/^extras/, '')) ?? m.get(key.replace(/^commander(\d{4})$/, 'commander$1'));
 }
 
-export function findPrinting(db: CardDB, o: { id?: string; set?: string; number?: string; name?: string; finish?: Finish }): { print?: Printing; match: ImportRow['match']; hint?: string } {
-  const byId = o.id && db.printById(o.id);
-  if (byId) return { print: byId, match: 'exact' };
-  const code = o.set && setCode(db, o.set);
+export interface Found { print?: Printing; match: ImportRow['match']; hint?: string;
+  /** What in the row didn't agree with the printing we picked. */
+  conflict?: string }
+const norm = (n: string) => n.trim().toLowerCase().replace(/^0+(?=\d)/, '');
+
+/** Find the printing a row describes, checking everything it says about the card. Anything that doesn't agree is reported. */
+export function findPrinting(db: CardDB, o: { id?: string; set?: string; number?: string; name?: string; finish?: Finish; foreign?: boolean }): Found {
   const card = o.name ? db.byName(o.name) : undefined;
+  const is = (p: Printing) => `${p.card.name.split(' // ')[0]} (${p.set.code.toUpperCase()} ${p.number})`;
+  const byId = o.id && db.printById(o.id);
+  if (byId) return { print: byId, match: 'exact', ...(card && card !== byId.card ? { conflict: `the name says ${o.name}, but its Scryfall ID is ${is(byId)}` } : {}) };
+  const code = o.set ? setCode(db, o.set) : undefined;
   if (code && o.number) {
     const p = db.printBySetNumber(code, o.number);
-    if (p && (!card || p.card === card || !o.name)) return { print: p, match: 'exact' };
+    if (p && (!o.name || card === p.card)) return { print: p, match: 'exact' };
+    if (p && !card) {
+      // A misspelled name is fine if it's close. A translated one can't be checked, so the set and number decide.
+      if (o.foreign || (nameIndex(db).match(o.name!, 5).find((m) => m.card === p.card)?.score ?? 0) > 0.75) return { print: p, match: 'exact' };
+      return { match: 'none', hint: p.card.name };
+    }
   }
   if (!card) {
     const near = o.name ? nameIndex(db).match(o.name, 1)[0] : undefined;
     return { match: 'none', hint: near && near.score > 0.72 ? near.card.name : undefined };
   }
   const fits = (p: Printing) => !o.finish || !!(p.finishes & FINISH_BIT[o.finish]);
-  if (code) {
-    const inSet = card.prints.map((i) => db.printing(i)).filter((p) => p.set.code === code);
-    if (inSet.length) return { print: inSet.find(fits) ?? inSet[0], match: inSet.length === 1 || !o.number ? (inSet.length === 1 ? 'exact' : 'guess') : 'guess' };
+  const all = card.prints.map((i) => db.printing(i));
+  const inSet = code ? all.filter((p) => p.set.code === code) : [];
+  if (inSet.length) {
+    const print = inSet.find(fits) ?? inSet[0];
+    if (o.number && norm(print.number) !== norm(o.number)) return { print, match: 'guess', conflict: `there is no ${card.name.split(' // ')[0]} numbered ${o.number} in ${print.set.name}, so it’s read as ${print.number}` };
+    return { print, match: inSet.length === 1 ? 'exact' : 'guess' };
   }
   const d = db.defaultPrinting(card);
-  const p = fits(d) ? d : card.prints.map((i) => db.printing(i)).find(fits) ?? d;
-  return { print: p, match: card.prints.length === 1 ? 'exact' : 'guess' };
+  const print = fits(d) ? d : all.find(fits) ?? d;
+  if (o.set) return { print, match: 'guess', conflict: `${code ? `${card.name.split(' // ')[0]} isn’t in ${db.set(code)!.name} (${code.toUpperCase()})` : `“${o.set}” isn’t a set this app knows`}, so it’s read as ${print.set.name} ${print.number}` };
+  return { print, match: all.length === 1 ? 'exact' : 'guess' };
 }
 
 /** A finish the printing doesn't come in is corrected to one that it does. */
@@ -152,19 +168,27 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
     const name = get('name');
     if (!name && !get('scryfall')) return;
     const finish = readFinish(get('finish'));
-    const found = findPrinting(db, { id: get('scryfall'), set: get('set') || get('setName'), number: get('number'), name: name.replace(/\s+\((?:Borderless|Showcase|Extended Art|Foil Etched|Retro Frame|Full Art)\)$/i, ''), finish });
+    const found = findPrinting(db, { id: get('scryfall'), set: get('set') || get('setName'), number: get('number'), name: name.replace(/\s+\((?:Borderless|Showcase|Extended Art|Foil Etched|Retro Frame|Full Art)\)$/i, ''), finish, foreign: !['en', ''].includes(readLang(get('lang'), '')) });
     const condition = readCondition(get('condition'), european);
     const real = realFinish(found.print, finish);
-    const notes = [condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && `this printing has no ${finish === 'nonfoil' ? 'nonfoil' : finish} version, so it’s logged as ${real}`].filter(Boolean);
+    const notes = [found.conflict, condition === null && `condition “${get('condition')}” read as near mint`, found.print && real !== finish && `this printing has no ${finish === 'nonfoil' ? 'nonfoil' : finish} version, so it’s logged as ${real}`].filter(Boolean);
     const base = {
       line: i + 2, raw: name || get('scryfall'), print: found.print, match: found.match, hint: found.hint,
       condition: condition ?? 'NM', lang: readLang(get('lang'), found.print?.lang ?? 'en'),
       binder: get('binder') || undefined, note: get('note') || undefined, ...(notes.length ? { changed: notes.join('; ') } : {}),
     };
-    const foilQty = readQty(get('foilQty')) ?? 0;
-    const read = col.qty === undefined ? 1 : readQty(get('qty'));
-    if (read === null && !(get('qty') === '' && foilQty)) { badQty.push({ line: i + 2, raw: base.raw, qty: get('qty') }); if (!foilQty) return; }
-    const qty = read ?? 0;
+    // Each quantity column is checked on its own. A file that only counts foils has no regular copies.
+    const count = (field: 'qty' | 'foilQty', alone: number): number => {
+      const text = get(field);
+      if (col[field] === undefined) return alone;
+      const n = readQty(text);
+      if (n !== null) return n;
+      const other = get(field === 'qty' ? 'foilQty' : 'qty');
+      if (text !== '' || !other) badQty.push({ line: i + 2, raw: `${base.raw}${field === 'foilQty' ? ' (foil)' : ''}`, qty: text });
+      return 0;
+    };
+    const qty = count('qty', col.foilQty === undefined ? 1 : 0);
+    const foilQty = col.foilQty === undefined ? 0 : count('foilQty', 0);
     if (qty > 0) rows.push({ ...base, qty, finish: real });
     if (foilQty > 0) rows.push({ ...base, qty: foilQty, finish: realFinish(found.print, 'foil') });
   });
@@ -180,6 +204,7 @@ const SECTION: [RegExp, Board][] = [
 
 export function importText(db: CardDB, text: string): ImportResult {
   const rows: ImportRow[] = [];
+  const badQty: ImportResult['badQty'] = [];
   let board: Board = 'main';
   let deckName: string | undefined;
   let explicit = false;
@@ -209,15 +234,17 @@ export function importText(db: CardDB, text: string): ImportResult {
     if (/\[[^\]]*commander/i.test(tail)) rowBoard = 'command';
     else if (/\[[^\]]*sideboard/i.test(tail)) rowBoard = 'side';
     else if (/\[[^\]]*maybeboard/i.test(tail)) rowBoard = 'maybe';
+    const qty = m[1] === undefined ? 1 : readQty(m[1]);
+    if (qty === null) { badQty.push({ line: i + 1, raw: line, qty: m[1] }); return; }
     let found = findPrinting(db, { name: m[2], set: m[3], number: m[4], finish });
     // "Name (SET)" might really be part of the name.
     if (!found.print && m[3]) { const again = findPrinting(db, { name: line.replace(/^\d+\s*x?\s+/, ''), finish }); if (again.print) found = again; }
     rows.push({
-      line: i + 1, raw: line, qty: Math.min(parseInt(m[1] ?? '1', 10), 9999), print: found.print, match: found.match, hint: found.hint,
-      finish: realFinish(found.print, finish), condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard,
+      line: i + 1, raw: line, qty, print: found.print, match: found.match, hint: found.hint,
+      finish: realFinish(found.print, finish), condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard, ...(found.conflict ? { changed: found.conflict } : {}),
     });
   });
-  return { format: 'card list', rows: rows.filter((r) => r.qty > 0), deckName, badQty: [] };
+  return { format: 'card list', rows: rows.filter((r) => r.qty > 0), deckName, badQty };
 }
 
 export function importAny(db: CardDB, text: string): ImportResult {

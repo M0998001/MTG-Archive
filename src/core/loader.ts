@@ -44,6 +44,12 @@ async function keep(meta: Meta, files: Record<'cards' | 'prints', ArrayBuffer>) 
   await idb.set('files', 'carddb', { meta, ...files });
 }
 
+/** Try again to keep the card database on this device. Throws if it still can't be stored. */
+export async function storeCards(): Promise<void> {
+  const meta = await fetchMeta();
+  await keep(meta, await download(meta, () => {}));
+}
+
 export async function loadCards(progress: (done: number, total: number) => void): Promise<LoadedDB> {
   const saved = await idb.get<{ meta: Meta; cards: ArrayBuffer; prints: ArrayBuffer }>('files', 'carddb').catch(() => undefined);
   if (saved && saved.meta.schema === SCHEMA) {

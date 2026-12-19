@@ -18,7 +18,7 @@ export const CARD = { reserved: 1, gameChanger: 2, extra: 4, funny: 8, uncommon:
 // Flags on a printing
 export const PRINT = {
   promo: 1, fullArt: 2, borderless: 4, showcase: 8, extended: 16, oversized: 32,
-  hasBack: 64, oldFrame: 128, textless: 256, notTournament: 512, noImage: 1024,
+  hasBack: 64, oldFrame: 128, textless: 256, notTournament: 512, noImage: 1024, whiteBorder: 2048,
 };
 export const FINISH = { nonfoil: 1, foil: 2, etched: 4 };
 
@@ -158,6 +158,7 @@ export class Compactor {
     if (c.oversized) flags |= PRINT.oversized;
     if (!c.image_uris && faces[1]?.image_uris) flags |= PRINT.hasBack;
     if (c.frame === '1993' || c.frame === '1997') flags |= PRINT.oldFrame;
+    if (c.border_color === 'white') flags |= PRINT.whiteBorder;
     if (c.textless) flags |= PRINT.textless;
     if (c.border_color === 'gold' || c.border_color === 'silver') flags |= PRINT.notTournament;
     if (c.image_status === 'missing' || c.image_status === 'placeholder') flags |= PRINT.noImage;

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import { COLOR_NAME, colorsOf, hasBack, imageUrl, PRINT, type Card, type Printing, type SetInfo } from '../core/cards.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { back } from './router.ts';
-import { saved } from '../store/store.ts';
+import { getEpoch, saved } from '../store/store.ts';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -287,7 +287,10 @@ export function useDebounced<T>(value: T, ms: number): T {
 
 /** State that survives leaving a screen and coming back, but not closing the app. */
 const kept = new Map<string, unknown>();
+let keptFor = 0;
 export function useKept<T>(key: string, initial: T): [T, (v: T | ((old: T) => T)) => void] {
+  // What was typed belongs to whoever was using the app then.
+  if (getEpoch() !== keptFor) { kept.clear(); keptFor = getEpoch(); }
   const [v, setV] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : initial));
   const set = useMemo(() => (n: T | ((old: T) => T)) => setV((old) => { const next = typeof n === 'function' ? (n as (o: T) => T)(old) : n; kept.set(key, next); return next; }), [key]);
   return [v, set];

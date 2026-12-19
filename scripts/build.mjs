@@ -8,11 +8,15 @@ const out = 'dist';
 await rm(out, { recursive: true, force: true });
 await cp('public', out, { recursive: true });
 
+// Named after its version, so phones keep their saved copy until it really changes.
+const t = 'node_modules/tesseract.js/dist';
+const reader = existsSync(t) ? `tesseract-${JSON.parse(await readFile('node_modules/tesseract.js/package.json', 'utf8')).version}` : 'none';
+
 const result = await build({
   entryPoints: { app: 'src/main.tsx', style: 'src/styles.css' },
   bundle: true, minify: true, sourcemap: true, format: 'esm', target: ['safari16.4', 'chrome111', 'firefox121'],
   jsx: 'automatic', outdir: `${out}/assets`, entryNames: '[name]-[hash]', metafile: true,
-  define: { 'process.env.NODE_ENV': '"production"', __VERSION__: JSON.stringify(`${(process.env.GITHUB_SHA ?? 'local').slice(0, 7)}, ${new Date().toISOString().slice(0, 10)}`) },
+  define: { 'process.env.NODE_ENV': '"production"', __READER__: JSON.stringify(reader), __VERSION__: JSON.stringify(`${(process.env.GITHUB_SHA ?? 'local').slice(0, 7)}, ${new Date().toISOString().slice(0, 10)}`) },
 });
 const files = Object.keys(result.metafile.outputs).map((f) => f.slice(out.length + 1));
 const js = files.find((f) => /app-.*\.js$/.test(f)), css = files.find((f) => /style-.*\.css$/.test(f));
@@ -31,9 +35,8 @@ const html = (await readFile('public/index.html', 'utf8')).replace(' %CLOUD%', c
 await writeFile(`${out}/index.html`, html);
 
 // The scanner's text reader is served from our own site, so it works offline and sends nothing elsewhere.
-const t = 'node_modules/tesseract.js/dist';
-if (existsSync(t)) {
-  const v = `${out}/vendor/tesseract`;
+if (reader !== 'none') {
+  const v = `${out}/vendor/${reader}`;
   await mkdir(`${v}/core`, { recursive: true });
   await mkdir(`${v}/lang`, { recursive: true });
   for (const f of ['tesseract.min.js', 'worker.min.js']) await cp(`${t}/${f}`, `${v}/${f}`);
@@ -44,6 +47,6 @@ if (existsSync(t)) {
 
 const shell = ['./', js, css, 'config.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png'];
 const version = createHash('sha256').update(html).update(await readFile('src/sw.js')).update(JSON.stringify(config)).digest('hex').slice(0, 10);
-await writeFile(`${out}/sw.js`, (await readFile('src/sw.js', 'utf8')).replace('%VERSION%', version).replace('%FILES%', JSON.stringify(shell)));
+await writeFile(`${out}/sw.js`, (await readFile('src/sw.js', 'utf8')).replace('%VERSION%', version).replace('%READER%', reader).replace('%FILES%', JSON.stringify(shell)));
 if (!existsSync(`${out}/data/meta.json`)) console.warn('No card database found. Run "npm run cards" first.');
 console.log(`Built ${js} and ${css}`);

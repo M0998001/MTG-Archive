@@ -5,12 +5,13 @@ import { refOf } from '../core/resolve.ts';
 import { addEntries, getData, getEpoch, saved, useData } from '../store/store.ts';
 import { CONDITION_NAME, type Condition } from '../store/types.ts';
 import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
-import { addScan, loadTray, returnScans, saveTray, type Scanned } from '../scan/tray.ts';
+import { lookalikes } from '../scan/identify.ts';
+import { addScan, loadTray, returnScans, saveTray, takeScans, type Scanned } from '../scan/tray.ts';
 import { useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
 import { CardRow, CopyFields, FINISH_NAME, PrintLine, PrintPicker, type CopyDetails } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, cx, Empty, Header, IconButton, plural, say, Sheet, Stepper } from '../ui/parts.tsx';
+import { Button, CardImage, cx, Empty, Header, IconButton, plural, say, Sheet, Stepper } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
 type Camera = 'starting' | 'on' | 'denied' | 'none';
@@ -33,6 +34,9 @@ export function Scan({ binder }: { binder?: string }) {
   const [busy, setBusy] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [last, setLast] = useState<Printing>();
+  /** A card that was read fine but isn't in the chosen set, so it wasn't added. */
+  const [outside, setOutside] = useState<Printing>();
+  const [reading, setReading] = useState(0);
   const [lock, setLock] = useState('');
   const lockRef = useRef(lock);
   lockRef.current = lock;
@@ -52,8 +56,9 @@ export function Scan({ binder }: { binder?: string }) {
   const found = useCallback((print: Printing, sure: boolean) => {
     const finish = realFinish(print, copyRef.current.finish);
     const key = crypto.randomUUID();
-    setTray((t) => addScan(t, { print: print.id, finish, sure }, key));
+    setTray((t) => addScan(t, { print: print.id, finish, sure, name: print.card.name }, key));
     setLast(print);
+    setOutside(undefined);
     setFlash((n) => n + 1);
     setStatus(`${print.card.name.split(' // ')[0]}, ${print.set.name}`);
   }, []);
@@ -127,7 +132,7 @@ export function Scan({ binder }: { binder?: string }) {
           // or one card would count twice. After that the same card can be scanned again.
           if (heldLook) {
             away = similarity(heldLook, impression(frame, box)) < 0.5 ? away + 1 : 0;
-            if (away >= 2) { held = ''; heldLook = null; away = 0; setStatus(''); setLast(undefined); }
+            if (away >= 2) { held = ''; heldLook = null; away = 0; setStatus(''); setLast(undefined); setOutside(undefined); }
           }
           const g = await glance(db, frame, box);
           if (stop) return;
@@ -143,6 +148,7 @@ export function Scan({ binder }: { binder?: string }) {
           const r = await read(db, frame, box, g, lockRef.current || undefined);
           if (stop || typeof r === 'string') continue;
           held = oid; heldLook = impression(frame, box); away = 0; last = '';
+          if ('outside' in r) { setLast(undefined); setOutside(r.outside); setStatus(`${r.outside.card.name.split(' // ')[0]} isn’t in ${db.set(lockRef.current)?.name ?? 'that set'}`); continue; }
           found(r.print, r.printSure);
         } catch (e) { setStatus((e as Error).message); await new Promise((r) => setTimeout(r, 1500)); }
       }
@@ -150,19 +156,22 @@ export function Scan({ binder }: { binder?: string }) {
     return () => { stop = true; };
   }, [camera, ready, db, found, guideBox]);
 
-  const fromPhoto = async (files: FileList) => {
+  const fromPhoto = async (files: File[]) => {
+    setReading((n) => n + files.length);
     for (const f of files) {
-      setStatus('Reading photo');
       try {
         const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
-        let done = false;
+        let done = false, other: Printing | undefined;
         for (const fill of [1, 0.92, 0.84, 0.75]) {
           const r = await read(db, bmp, centeredBox(bmp.width, bmp.height, fill), undefined, lockRef.current || undefined);
+          if (typeof r !== 'string' && 'outside' in r) { other = r.outside; continue; }
           if (typeof r !== 'string' && r.sure) { found(r.print, r.printSure); done = true; break; }
         }
         bmp.close();
-        if (!done) { setStatus(''); say('No card found in that photo. Crop it so the card fills the picture.'); }
-      } catch (e) { setStatus(''); say((e as Error).message || 'That photo could not be opened.'); }
+        if (!done && other) say(`${other.card.name.split(' // ')[0]} isn’t in ${db.set(lockRef.current)?.name ?? 'that set'}, so it wasn’t added`, 'Add anyway', () => found(other!, false));
+        else if (!done) say('No card found in that photo. Crop it so the card fills the picture.');
+      } catch (e) { say((e as Error).message || 'That photo could not be opened.'); }
+      setReading((n) => n - 1);
     }
   };
   const setLight = async () => {
@@ -172,15 +181,17 @@ export function Scan({ binder }: { binder?: string }) {
 
   const count = tray.reduce((n, s) => n + s.qty, 0);
   const commit = async () => {
-    const before = tray;
+    // Rows whose printing has left the database stay in the tray to be sorted out.
+    const before = tray.filter((s) => db.printById(s.print)), n = before.reduce((k, s) => k + s.qty, 0);
+    if (!n) return;
     setBusy(true);
     const undo = addEntries(before.flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: copy.binder }] : []; }));
     // Only let go of the scans once the cards are really on the device.
     try { await saved(); } catch (e) { undo(); setBusy(false); say((e as Error).message); return; }
-    setTray([]);
+    setTray((t) => takeScans(t, before));
     setLast(undefined);
     setBusy(false);
-    say(`Added ${plural(count, 'card')}${copy.binder ? ` to ${binders.find((b) => b.id === copy.binder)?.name}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
+    say(`Added ${plural(n, 'card')}${copy.binder ? ` to ${binders.find((b) => b.id === copy.binder)?.name}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));
@@ -189,7 +200,7 @@ export function Scan({ binder }: { binder?: string }) {
   return (
     <div className="scan">
       <Header title="Scan" actions={<>{torch !== null && <IconButton icon="light" label="Light" active={torch} onClick={() => void setLight()} />}<IconButton icon="photo" label="Read from a photo" onClick={() => photo.current!.click()} /></>} />
-      <input ref={photo} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files?.length) void fromPhoto(e.target.files); e.target.value = ''; }} />
+      <input ref={photo} type="file" accept="image/*" multiple hidden onChange={(e) => { const l = [...(e.target.files ?? [])]; if (l.length) void fromPhoto(l); e.target.value = ''; }} />
       <div className={cx('stage', camera !== 'on' && camera !== 'starting' && 'stage-off')} ref={stage}>
         <video ref={video} playsInline muted autoPlay />
         {camera === 'denied' || camera === 'none' ? (
@@ -200,7 +211,7 @@ export function Scan({ binder }: { binder?: string }) {
           <>
             <div className="guide" style={{ aspectRatio: String(CARD_RATIO) }}><span className="guide-name" />{flash > 0 && <span key={flash} className="guide-hit" />}</div>
             {stalled ? <div className="scan-restart"><p>The camera stopped.</p><Button kind="main" onClick={() => reopen.current()}>Restart camera</Button></div> : (
-              <div className="scan-status"><p role="status">{status || (ready ? 'Line the card up with the frame' : 'Getting the card reader ready')}</p>{last && <button type="button" onClick={() => found(last, true)} aria-label={`Add another ${last.card.name}`}>+1 same card</button>}</div>
+              <div className="scan-status"><p role="status">{reading ? `Reading ${plural(reading, 'photo')}` : status || (ready ? 'Line the card up with the frame' : 'Getting the card reader ready')}</p>{last && <button type="button" onClick={() => found(last, true)} aria-label={`Add another ${last.card.name}`}>+1 same card</button>}{outside && <button type="button" onClick={() => found(outside, false)} aria-label={`Add ${outside.card.name} anyway`}>Add anyway</button>}</div>
             )}
           </>
         )}
@@ -211,9 +222,10 @@ export function Scan({ binder }: { binder?: string }) {
           <>
             {tray.map((s) => {
               const p = db.printById(s.print);
-              if (!p) return null;
+              if (!p) return <div key={s.key} className="row lost-row"><span><b>{s.qty} {s.name ?? 'Unknown card'}</b><br /><span className="check-me">Its printing isn’t in the database any more. Remove it and scan or search again.</span></span><Button label={`Remove ${s.name ?? 'unknown card'}`} onClick={() => setTray((t) => t.filter((x) => x.key !== s.key))}>Remove</Button></div>;
+              const twins = s.picked ? [] : [...new Set(lookalikes(db, p).map((x) => x.set.name))];
               return <CardRow key={s.key} card={p.card} print={p} onClick={() => setEditing(s.key)}
-                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check the set', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span></>}
+                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check the set', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}. Tap if yours has a stamp.</span>}</>}
                 end={<Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
             })}
             <div className="tray-foot"><Button onClick={() => { const before = tray; setTray([]); setLast(undefined); say('Cleared', 'Undo', () => setTray((t) => returnScans(t, before))); }}>Clear</Button><Button kind="main" wide disabled={busy} onClick={() => void commit()}>{busy ? 'Saving' : `Add ${plural(count, 'card')}`}</Button></div>
@@ -222,9 +234,15 @@ export function Scan({ binder }: { binder?: string }) {
       </main>
       {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}><p className="hint">These apply to every card you scan. The finish applies from the next card on.</p><CopyFields value={copy} onChange={setCopy} /><SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
       {edit && (() => { const p = db.printById(edit.print)!; return (
-        <Sheet title={p.card.name} onClose={() => setEditing(undefined)} footer={<><Button kind="danger" icon="trash" onClick={() => { setTray((t) => t.filter((s) => s.key !== edit.key)); setEditing(undefined); }}>Remove</Button><Button kind="main" wide onClick={() => { change({ sure: true }); setEditing(undefined); }}>Done</Button></>}>
+        <Sheet title={p.card.name} onClose={() => setEditing(undefined)} footer={<><Button kind="danger" icon="trash" onClick={() => { setTray((t) => t.filter((s) => s.key !== edit.key)); setEditing(undefined); }}>Remove</Button><Button kind="main" wide onClick={() => { change({ sure: true, picked: true }); setEditing(undefined); }}>Done</Button></>}>
           <p className="sheet-lead"><PrintLine print={p} /></p>
-          <PrintPicker card={p.card} value={p.index} onPick={(x) => change({ print: x.id, sure: true, finish: realFinish(x, edit.finish) })} />
+          {lookalikes(db, p).length > 0 && (
+            <div className="filter-group"><h3>These look the same</h3>
+              <p className="hint">The camera can’t tell them apart. Promo copies have a stamp or a date on them, and cards from The List have a small symbol in the bottom left corner.</p>
+              <div className="print-scroll">{[p, ...lookalikes(db, p)].map((x) => <button type="button" key={x.index} className={cx('print-opt', x.index === p.index && 'on')} aria-pressed={x.index === p.index} onClick={() => change({ print: x.id, sure: true, picked: true, finish: realFinish(x, edit.finish) })}><CardImage print={x} size="small" /><span>{x.set.code.toUpperCase()} #{x.number}</span><small>{x.set.name}</small></button>)}</div>
+            </div>
+          )}
+          <PrintPicker card={p.card} value={p.index} onPick={(x) => change({ print: x.id, sure: true, picked: true, finish: realFinish(x, edit.finish) })} />
           <div className="chips">{(Object.keys(FINISH_BIT) as Finish[]).filter((f) => p.finishes & FINISH_BIT[f]).map((f) => <button type="button" key={f} className="chip" aria-pressed={edit.finish === f} onClick={() => change({ finish: f })}>{FINISH_NAME[f]}</button>)}</div>
         </Sheet>
       ); })()}

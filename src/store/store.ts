@@ -18,9 +18,13 @@ export interface Stored {
   /** That version's content, kept while there are unsent changes so they can be combined with someone else's. */
   base?: Item | null;
   /** Versions sent without hearing back. The cloud may or may not have them. */
-  sent?: { change: string; data: Item | null }[];
+  sent?: { seq: number; data: Item | null }[];
+  /** Number of the last version this device sent. Never goes back, so the cloud can say how far it got. */
+  seq?: number;
 }
-export interface Remote { id: string; kind: Kind; data: Item | null; deleted: boolean; modified: number; rev: number; changes: string[] }
+export interface Remote { id: string; kind: Kind; data: Item | null; deleted: boolean; modified: number; rev: number;
+  /** For each device, the number of its last version that this one includes. */
+  seen: Record<string, number> }
 
 export interface Snapshot {
   ready: boolean;
@@ -152,7 +156,7 @@ function changed(id: string, kind: Kind, data: Item | null): Stored {
   const old = items.get(id);
   return {
     id, kind, data, deleted: data === null, dirty: true, modified: Math.max(stamp(), (old?.modified ?? 0) + 1),
-    rev: old?.rev ?? 0, base: old?.dirty ? old.base ?? null : live(old), ...(old?.sent ? { sent: old.sent } : {}),
+    rev: old?.rev ?? 0, base: old?.dirty ? old.base ?? null : live(old), ...(old?.sent ? { sent: old.sent } : {}), ...(old?.seq ? { seq: old.seq } : {}),
   };
 }
 
@@ -263,20 +267,30 @@ export function addDeckCard(cards: DeckCard[], line: Line & { qty: number }): De
 export class Stale extends Error {}
 
 export const pendingItems = () => [...items.values()].filter((s) => s.dirty);
+let device = '';
+/** This device's name for itself within an account. A new one is made each time an account is added. */
+export const setDevice = (id: string) => { device = id; };
 
-/** Note what is about to be sent, before sending it, in case the answer never arrives. */
-export async function beforeSend(list: Stored[], at: number): Promise<{ stored: Stored; change: string }[]> {
+/**
+ * Note what is about to be sent, before sending it, in case the answer never arrives.
+ * Takes ids and reads each item now, because it may have been edited while earlier ones were being sent.
+ */
+export async function beforeSend(ids: string[], at: number): Promise<{ stored: Stored; seq: number }[]> {
   if (at !== epoch) throw new Stale();
-  const out = list.map((s) => {
+  const out = ids.flatMap((id) => {
+    const s = items.get(id);
+    if (!s?.dirty) return [];
     const data = live(s);
     const last = s.sent?.[s.sent.length - 1];
-    if (last && same(last.data, data)) return { stored: s, change: last.change };
-    const change = newId();
-    const stored = { ...s, sent: [...(s.sent ?? []), { change, data }].slice(-20) };
-    items.set(s.id, stored);
-    return { stored, change };
+    if (last && same(last.data, data)) return [{ stored: s, seq: last.seq }];
+    const seq = (s.seq ?? 0) + 1;
+    const stored = { ...s, seq, sent: [...(s.sent ?? []), { seq, data }] };
+    items.set(id, stored);
+    return [{ stored, seq }];
   });
-  await write(out.map((o) => o.stored.id));
+  void write(out.map((o) => o.stored.id));
+  await saved();
+  if (at !== epoch) throw new Stale();
   return out;
 }
 
@@ -298,12 +312,18 @@ export function applyRemote(list: Remote[], at: number): Promise<void> {
   const out: Stored[] = [];
   for (const r of list) {
     const mine = items.get(r.id);
-    if (mine && (mine.rev ?? 0) >= r.rev) continue;
+    if (mine && (mine.rev ?? 0) >= r.rev) {
+      // If this device's count ever fell behind the cloud's record of it, catch up so the change can go through.
+      const got = r.seen[device] ?? 0;
+      if (mine.dirty && got > (mine.seq ?? 0)) { const { sent: _s, ...rest } = mine; out.push({ ...rest, seq: got }); }
+      continue;
+    }
     const theirs = r.deleted ? null : r.data;
-    const clean: Stored = { id: r.id, kind: r.kind, data: theirs, deleted: theirs === null, modified: r.modified, dirty: false, rev: r.rev };
+    const clean: Stored = { id: r.id, kind: r.kind, data: theirs, deleted: theirs === null, modified: r.modified, dirty: false, rev: r.rev, ...(mine?.seq ? { seq: mine.seq } : {}) };
     if (!mine?.dirty) { out.push(clean); continue; }
     // If the cloud's version already includes something we sent, only what we changed after that is new.
-    const included = mine.sent?.findLast((x) => r.changes.includes(x.change));
+    const got = r.seen[device] ?? 0;
+    const included = mine.sent?.findLast((x) => x.seq <= got);
     const next = merge(included ? included.data : mine.base ?? null, live(mine), theirs);
     out.push(same(next, theirs) ? clean : { ...clean, data: next, deleted: next === null, dirty: true, modified: Math.max(stamp(), mine.modified + 1), base: theirs });
   }

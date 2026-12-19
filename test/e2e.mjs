@@ -39,8 +39,9 @@ const shot = async (p, name, full) => { if (shots) { await p.waitForTimeout(350)
 const tab = (p, n) => p.getByRole('navigation').getByRole('button', { name: n }).click();
 const btn = (p, n, o = {}) => p.getByRole('button', { name: n, ...o });
 const toast = (p, t) => p.locator('.toast', { hasText: t }).waitFor();
-const steps = [];
-const step = async (name, f) => { try { await f(); steps.push(name); console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}\n${e.message}`); if (shots) await p.screenshot({ path: `${shots}/fail.png` }); await finish(1); } };
+const steps = [], skipped = [];
+class Skip extends Error {}
+const step = async (name, f) => { try { await f(); steps.push(name); console.log(`ok   ${name}`); } catch (e) { if (e instanceof Skip) { skipped.push(name); console.log(`skip ${name}: ${e.message}`); return; } console.log(`FAIL ${name}\n${e.message}`); if (shots) await p.screenshot({ path: `${shots}/fail.png` }); await finish(1); } };
 async function finish(code) { await browser.close(); server.kill(); await mock.close(); process.exit(code); }
 
 const p = await phone();
@@ -155,7 +156,7 @@ await step('build a deck with suggestions', async () => {
   await btn(p, 'Suggest').click();
   await p.getByText('Elf creatures').waitFor();
   await shot(p, '10-suggest-owned', true);
-  await btn(p, 'Add them').click();
+  await btn(p, 'Add 36 I own').waitFor(); await btn(p, 'Add all anyway').click();
   await toast(p, 'basic lands');
   await btn(p, 'All legal cards').click();
   await btn(p, /^Removal/).click();
@@ -178,6 +179,21 @@ await step('two printings of one card keep their own lines in a deck', async () 
   for (let i = 0; i < 25; i++) await p.locator('.sheet').getByRole('button', { name: 'One fewer' }).click();
   await p.locator('.sheet .print-opt', { hasText: 'LEA' }).click();
   assert.equal(await p.locator('.deck-group .row', { hasText: 'Forest' }).count(), 2);
+});
+await step('one owned copy is not counted for two printings', async () => {
+  await tab(p, 'Search'); await p.getByRole('searchbox').fill('!"Lightning Bolt" unique:prints'); await p.locator('.count', { hasText: '4 printings' }).waitFor();
+  assert.deepEqual(await p.locator('.tile').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label'))), ['Lightning Bolt, Double Masters 129, 4 copies', 'Lightning Bolt, Magic 2010 146', 'Lightning Bolt, Limited Edition Beta 162', 'Lightning Bolt, Limited Edition Alpha 161']);
+});
+await step('an import that does not quite match waits for a decision', async () => {
+  await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill('Name,Set code,Collector number,Quantity\nLightning Bolt,M10,999,1\nSol Ring,CMR,472,1');
+  await p.getByText('there is no Lightning Bolt numbered 999', { exact: false }).or(p.getByText('There is no Lightning Bolt numbered 999')).waitFor();
+  assert.ok(await btn(p, 'Import 2 cards').isDisabled());
+  await btn(p, 'Leave them out').click(); assert.ok(await btn(p, 'Import 1 card').isEnabled()); await shot(p, '22-mismatch', true);
+});
+await step('a saved backup can be checked', async () => {
+  await p.goto(`http://localhost:${APP}/#/settings`);
+  await p.getByLabel('Backup file to check').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: [], binders: [], decks: [] })) });
+  await p.getByText('it holds 0 cards, 0 binders and 0 decks').waitFor(); await shot(p, '23-settings', true);
 });
 await step('importing the same list twice gives a warning', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST);
@@ -299,12 +315,13 @@ await step('a reset link changes only the password', async () => {
   assert.equal(await p.evaluate(() => localStorage.getItem('mtg-archive-session')), null);
 });
 await step('opens and searches with no connection', async () => {
-  if (safari) { console.log('     skipped: this test browser has no offline support to test with'); return; }
   // The offline helper is switched off on "localhost" so it can't get in the way of development.
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const o = await ctx.newPage(); o.setDefaultTimeout(9000);
   await o.goto(`http://127.0.0.1:${APP}/`); await o.getByRole('navigation').waitFor();
+  if (!(await o.evaluate(() => 'serviceWorker' in navigator))) throw new Skip('this test browser has no service workers');
   await o.evaluate(async () => { await navigator.serviceWorker.ready; while (!navigator.serviceWorker.controller) await new Promise((r) => setTimeout(r, 50)); });
+  await o.goto(`http://127.0.0.1:${APP}/#/settings`); await o.locator('.format-list li', { hasText: 'Search, collection and decks' }).getByText('Ready').waitFor();
   await ctx.setOffline(true); await o.reload();
   await o.getByRole('navigation').waitFor(); await tab(o, 'Search');
   await o.getByRole('searchbox').fill('sol ring'); await o.locator('.count', { hasText: '1 card' }).waitFor();
@@ -314,5 +331,5 @@ await step('no page is wider than the phone', async () => {
   for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), r); }
 });
 assert.deepEqual(errors, []);
-console.log(`${steps.length} steps passed in ${safari ? 'WebKit' : 'Chrome'}`);
+console.log(`${safari ? 'WebKit' : 'Chrome'}: ${steps.length} steps passed, 0 failed, ${skipped.length} skipped${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
 await finish(0);

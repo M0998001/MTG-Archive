@@ -10,7 +10,7 @@ import { BinderSheet, EditEntrySheet } from '../ui/cards-ui.tsx';
 import { Dividers } from '../ui/dividers.tsx';
 import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
-import { lastBackup, saveBackup } from '../ui/backup.ts';
+import { backupRecord, saveBackup } from '../ui/backup.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -96,10 +96,10 @@ const FORTNIGHT = 14 * 864e5;
 function BackupReminder({ total }: { total: number }) {
   const { session } = useCloud();
   const [hidden, setHidden] = useKept('backup-hidden', false);
-  const last = lastBackup();
+  const last = backupRecord().made;
   if (session || hidden || total < 25 || (last && Date.now() - last < FORTNIGHT)) return null;
   return (
-    <div className="notice"><p>{last ? `Your last backup was ${new Date(last).toLocaleDateString()}.` : 'These cards are only on this device.'} Save a backup somewhere safe, such as iCloud Drive.</p>
+    <div className="notice"><p>{last ? `You last made a backup on ${new Date(last).toLocaleDateString()}.` : 'These cards are only on this device.'} Save a backup somewhere safe, such as iCloud Drive.</p>
       <div className="action-row"><Button kind="main" onClick={() => void saveBackup().then(() => setHidden(true))}>Save backup</Button><Button onClick={() => setHidden(true)}>Not now</Button></div></div>
   );
 }

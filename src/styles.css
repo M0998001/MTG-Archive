@@ -262,6 +262,7 @@ code { font: 14px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
 .meter { position: relative; height: 8px; background: var(--sunk); border-radius: 0 4px 4px 0; }
 .meter-fill { position: absolute; inset: 0 auto 0 0; background: var(--bar); border-radius: 0 4px 4px 0; }
 .meter-tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.basics-do { display: grid; gap: 8px; flex: none; }
 .basics small { display: block; color: var(--ink-2); font-size: 14px; }
 .basics { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .issues { display: grid; gap: 4px; }
@@ -318,6 +319,7 @@ code { font: 14px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
 .tray-where { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; border: 0; background: none; padding: 0; text-align: left; border-bottom: 1px solid var(--line); }
 .tray-where b { flex: 1; font-weight: 600; }
 .check-me { color: var(--bad); }
+.lost-row { justify-content: space-between; padding: 8px 0; }
 .tray-foot { position: sticky; bottom: calc(var(--tabs) + 8px); display: flex; gap: 10px; padding: 10px; margin-top: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 
 .share-url { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }

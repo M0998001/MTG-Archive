@@ -7,7 +7,9 @@ const m = await startMock(54399);
 try {
   const a = id(), b = id();
   await m.psql(`insert into auth.users values ('${a}','a@x'),('${b}','b@x')`);
-  const push = async (who, ...items) => JSON.parse(await m.as(who, `select public.push_records('${JSON.stringify(items.map((i) => ({ deleted: i.data === null, modified: 100, rev: 0, change: id(), ...i })))}'::jsonb)`));
+  const phone = id(), other2 = id(); let n = 0;
+  const pushFrom = async (who, device, ...items) => JSON.parse(await m.as(who, `select public.push_records('${device}', '${JSON.stringify(items.map((i) => ({ deleted: i.data === null, modified: 100, rev: 0, seq: ++n, ...i })))}'::jsonb)`));
+  const push = (who, ...items) => pushFrom(who, phone, ...items);
   const rows = async (who) => JSON.parse(await m.as(who, `select coalesce(json_agg(r order by rev),'[]') from public.records r`));
   const denied = async (p, why) => assert.rejects(p, /denied|violates row-level|Not signed in/, why);
   const binder = id(), other = id(), e1 = id(), e2 = id(), deck = id();
@@ -24,18 +26,23 @@ try {
     [a, `insert into public.records (id,kind,data) values ('${id()}','entry','{}')`, 'writing around push_records'],
     [a, 'update public.records set rev = 0', 'editing records directly'],
     [null, 'select * from public.records', 'signed-out reading'], [null, 'select * from public.shares', 'signed-out listing of links'],
-    [null, `select public.push_records('[]')`, 'signed-out writing'], [null, 'select public.delete_account()', 'signed-out account deletion'],
+    [null, `select public.push_records('${id()}', '[]')`, 'signed-out writing'], [null, 'select public.delete_account()', 'signed-out account deletion'],
   ]) await denied(m.as(who, sql), why);
 
   // Conflicts: a change made to an old version comes back with the current one.
-  const rev = first[2].rev, change = id();
-  const [ok] = await push(a, { ...entry(e1, { binder, qty: 2 }), rev, change });
+  const rev = first[2].rev, seq = ++n;
+  const [ok] = await push(a, { ...entry(e1, { binder, qty: 2 }), rev, seq });
   assert.ok(ok.ok && ok.rev > rev);
   const [late] = await push(a, { ...entry(e1, { binder, qty: 5 }), rev });
-  assert.deepEqual([late.ok, late.data.qty, late.rev, late.changes.includes(change)], [false, 2, ok.rev, true]);
-  const [again] = await push(a, { ...entry(e1, { binder, qty: 2 }), rev, change });
+  assert.deepEqual([late.ok, late.data.qty, late.rev, late.seen[phone]], [false, 2, ok.rev, seq]);
+  const [again] = await push(a, { ...entry(e1, { binder, qty: 2 }), rev, seq });
   assert.deepEqual([again.ok, again.rev], [true, ok.rev], 'sending the same change twice does nothing the second time');
-  await push(a, { ...entry(e1, { binder, qty: 6, note: 'private note' }), rev: ok.rev });
+  // Another phone makes a great many changes. The record of what the first phone sent must outlast them.
+  let at = ok.rev;
+  for (let k = 0; k < 60; k++) { const [r] = await pushFrom(a, other2, { ...entry(e1, { binder, qty: 3 + k }), rev: at }); assert.ok(r.ok); at = r.rev; }
+  const [old] = await push(a, { ...entry(e1, { binder, qty: 2 }), rev, seq });
+  assert.deepEqual([old.ok, old.data.qty, old.seen[phone]], [false, 62, seq]);
+  await push(a, { ...entry(e1, { binder, qty: 6, note: 'private note' }), rev: at });
 
   const share = async (who, kind, target) => { const t = id().replaceAll('-', ''); await m.as(who, `insert into public.shares (token,kind,target,owner_name) values ('${t}','${kind}',${target ? `'${target}'` : 'null'},'Al')`); return t; };
   const open = async (t, after) => JSON.parse((await m.as(null, `select public.get_share('${t}'${after ? `,'${after}'` : ''})`)) || 'null');

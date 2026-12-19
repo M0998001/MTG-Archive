@@ -37,13 +37,13 @@ export function entryLine(e: Entry): string {
   return [e.finish !== 'nonfoil' && FINISH_NAME[e.finish], e.condition !== 'NM' && CONDITION_NAME[e.condition], e.lang !== 'en' && (LANGS[e.lang] ?? e.lang)].filter(Boolean).join(', ');
 }
 
-export function CardTile({ row, onClick, count, selected }: { row: Row; onClick: () => void; count?: number; selected?: boolean }) {
+export function CardTile({ row, onClick, count, selected, showSet }: { row: Row; onClick: () => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean }) {
   return (
-    <button type="button" className={cx('tile', selected && 'tile-on')} onClick={onClick} aria-pressed={selected} aria-label={`${row.card.name}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}`}>
+    <button type="button" className={cx('tile', selected && 'tile-on')} onClick={onClick} aria-pressed={selected} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}`}>
       <CardImage print={row.print} size="normal" />
       <span className="tile-cap">
         {count ? <b>{count}×</b> : null}
-        <span>{row.entry && row.entry.finish !== 'nonfoil' ? FINISH_NAME[row.entry.finish] : row.card.name}</span>
+        <span>{row.entry && row.entry.finish !== 'nonfoil' ? FINISH_NAME[row.entry.finish] : showSet ? `${row.print.set.code.toUpperCase()} #${row.print.number}` : row.card.name}</span>
       </span>
     </button>
   );

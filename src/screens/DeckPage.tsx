@@ -4,6 +4,7 @@ import { deckText } from '../core/exporters.ts';
 import { canBeCommander, cardLegalityByFormat, checkDeck, copyLimit, formatName, resolve, ruleFor, type Resolved } from '../core/formats.ts';
 import { nameOf } from '../core/query.ts';
 import { plain } from '../core/cards.ts';
+import { allocate } from '../core/allocate.ts';
 import { analyze, ROLES, suggest, themeName, weakest, type Analysis, type Role } from '../core/suggest.ts';
 import { drawChance } from '../core/stats.ts';
 import { addDeckCard, editDeck, newId, save, setDeckCard, useData } from '../store/store.ts';
@@ -44,9 +45,7 @@ export function DeckPage({ id }: { id: string }) {
   if (!deck || !check) return <><Header title="Deck" backTo="decks" /><main><Empty title="This deck was deleted" action={<Button onClick={() => go('decks')}>Go to your decks</Button>} /></main></>;
   const rule = ruleFor(deck.format);
   const missing = () => {
-    const need = new Map<string, number>();
-    for (const c of deck.cards) if (c.board !== 'maybe') need.set(c.oid, (need.get(c.oid) ?? 0) + c.qty);
-    return [...need].flatMap(([oid, n]) => { const k = n - (data.owned.get(oid) ?? 0); const c = db.card(oid); return k > 0 ? [`${k} ${c ? c.name.split(' // ')[0] : deck.cards.find((x) => x.oid === oid)?.name ?? 'Unknown card'}`] : []; });
+    return [...allocate(deck.cards, data.entries).missing].map(([oid, k]) => { const c = db.card(oid); return `${k} ${c ? c.name.split(' // ')[0] : deck.cards.find((x) => x.oid === oid)?.name ?? 'Unknown card'}`; });
   };
   const file = (deck.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'deck') + '.txt';
   return (
@@ -137,7 +136,8 @@ function QuickAdd({ deck }: { deck: Deck }) {
 
 function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLegal: () => void }) {
   const db = useDB();
-  const { owned } = useData();
+  const { entries } = useData();
+  const has = useMemo(() => allocate(deck.cards, entries), [deck, entries]);
   const [layout, setLayout] = usePref<'list' | 'grid'>('deck-layout', 'list');
   const [open, setOpen] = useState<string>();
   const groups = useMemo(() => groupDeck(resolve(db, deck)), [db, deck]);
@@ -162,11 +162,11 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
           <h2>{g.title} <span>{g.n}</span></h2>
           <div className={layout === 'grid' ? 'tile-grid' : ''}>
             {g.cards.map((d) => {
-              const have = owned.get(d.oid) ?? 0;
+              const { exact, other } = has.lines.get(lineKey(d)) ?? { exact: 0, other: 0 }, have = exact + other;
               return layout === 'grid'
                 ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} onClick={() => setOpen(lineKey(d))} />
                 : <CardRow key={lineKey(d)} card={d.card} print={printOf(db, d)} onClick={() => setOpen(lineKey(d))}
-                    sub={<span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />Owned</> : have ? `Own ${have} of ${d.qty}` : 'Not owned'}</span>}
+                    sub={d.board === 'maybe' ? <span>{frontType(d.card)}</span> : <span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />{other ? `Owned${exact ? `, ${other}` : ''} in another printing` : 'Owned'}</> : have ? `Own ${have} of ${d.qty}${other ? `, ${other} in another printing` : ''}` : 'Not owned'}</span>}
                     end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
             })}
           </div>
@@ -245,10 +245,24 @@ function SuggestTab({ deck }: { deck: Deck }) {
           ))}
         </ul>
         <p className="hint">{short.length ? 'Targets are common starting points, not rules. Tap one to see only cards that help with it.' : 'The basics are covered. Tap one to see more of that kind.'}</p>
-        {a.basics.length > 0 && a.size + a.landsShort <= rule.size + 5 && (
-          <div className="basics"><span>Lands for your costs: {a.basics.map((b) => `${b.qty} ${b.name}`).join(', ')}{from === 'owned' && <small> You’ve logged {a.basics.map((b) => `${data.owned.get(db.byName(b.name)?.oid ?? '') ?? 0} ${b.name}`).join(', ')}.</small>}</span>
-            <Button onClick={() => { const undo = editDeck(deck.id, (d) => ({ ...d, cards: a.basics.reduce((cards, b) => { const c = db.byName(b.name); return c ? addDeckCard(cards, { oid: c.oid, name: c.name, board: 'main', qty: b.qty }) : cards; }, d.cards) })); say(`Added ${plural(a.landsShort, 'basic land')}`, 'Undo', undo); }}>Add them</Button></div>
-        )}
+        {a.basics.length > 0 && a.size + a.landsShort <= rule.size + 5 && (() => {
+          const list = a.basics.map((b) => {
+            const card = db.byName(b.name);
+            const used = card ? deck.cards.filter((c) => c.oid === card.oid && c.board !== 'maybe').reduce((n, c) => n + c.qty, 0) : 0;
+            return { ...b, card, spare: card ? Math.min(b.qty, Math.max(0, (data.owned.get(card.oid) ?? 0) - used)) : 0 };
+          });
+          const spare = list.reduce((n, b) => n + b.spare, 0);
+          const addLands = (key: 'qty' | 'spare') => {
+            const n = list.reduce((k, b) => k + b[key], 0);
+            const undo = editDeck(deck.id, (d) => ({ ...d, cards: list.reduce((cards, b) => (b.card && b[key] ? addDeckCard(cards, { oid: b.card.oid, name: b.card.name, board: 'main', qty: b[key] }) : cards), d.cards) }));
+            say(`Added ${plural(n, 'basic land')}`, 'Undo', undo);
+          };
+          const short = from === 'owned' && spare < a.landsShort;
+          return (
+            <div className="basics"><span>Lands for your costs: {list.map((b) => `${b.qty} ${b.name}`).join(', ')}{short && <small>You have {list.map((b) => `${b.spare} ${b.name}`).join(', ')} to spare.</small>}</span>
+              <span className="basics-do">{short && spare > 0 && <Button onClick={() => addLands('spare')}>Add {spare} I own</Button>}<Button onClick={() => addLands('qty')}>{short ? 'Add all anyway' : 'Add them'}</Button></span></div>
+          );
+        })()}
       </section>
       {(a.themes.length > 0 || a.tribe) && (
         <section><h2>What it’s about</h2>

@@ -207,7 +207,7 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
         <>
           <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}</p>
           {layout === 'grid'
-            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30} render={(r) => <CardTile row={r} count={r.entry?.qty ?? env.owned?.get(r.card.oid)} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
+            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30} render={(r) => <CardTile row={r} showSet={perPrint} count={r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid))} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
             : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76} render={(r) => (
                 <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)}
                   sub={<>{r.entry && !printOf(db, r.entry) ? <span className="check-me">Printing unknown</span> : <PrintLine print={r.print} />}{r.entry && entryLine(r.entry) && <span>{entryLine(r.entry)}</span>}</>}

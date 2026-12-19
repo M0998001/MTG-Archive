@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
 import { readBackup, type ReadBackup } from '../core/restore.ts';
 import { listSafety, type SafetyCopy } from '../store/safety.ts';
-import { updateCards } from '../core/loader.ts';
+import { storeCards, updateCards } from '../core/loader.ts';
 import { useData } from '../store/store.ts';
 import { useApp } from '../ui/app-context.ts';
 import { Button, Confirm, Field, Header, MenuItem, plural, say, Segmented, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
-import { lastBackup, saveBackup } from '../ui/backup.ts';
+import { backupRecord, checkBackup, saveBackup } from '../ui/backup.ts';
+import { checkOffline, type Offline } from '../ui/offline.ts';
+import { keepReader, releaseReader, startReader } from '../scan/reader.ts';
 import { clearTray, loadTray } from '../scan/tray.ts';
 import { RestorePanel } from './Import.tsx';
 
@@ -90,9 +92,11 @@ export function Settings() {
   const [safety, setSafety] = useState<SafetyCopy[]>([]);
   const [restoring, setRestoring] = useState<ReadBackup>();
   const [kept, setKept] = useState<boolean>();
-  useEffect(() => { void listSafety().then(setSafety); void navigator.storage?.persisted?.().then(setKept).catch(() => {}); }, [data.epoch, restoring]);
-  const last = lastBackup();
-  const status = { off: '', idle: `Synced ${ago(cloud.lastSync)}`, syncing: 'Syncing', offline: 'Offline. Changes are saved here and will sync later.', error: cloud.error ?? 'Couldn’t sync' }[cloud.sync];
+  useEffect(() => { setRestoring(undefined); void listSafety(cloud.ownerId ?? null).then(setSafety); void navigator.storage?.persisted?.().then(setKept).catch(() => {}); }, [data.epoch, cloud.ownerId]);
+  const { made: last, checked: verified } = backupRecord();
+  const check = useRef<HTMLInputElement>(null);
+  const [checkedFile, setCheckedFile] = useState<{ ok: boolean; text: string }>();
+  const status = { off: '', idle: `Synced ${ago(cloud.lastSync)}`, syncing: 'Syncing', waiting: `${plural(pending, 'change')} still to send`, offline: 'Offline. Changes are saved here and will sync later.', error: cloud.error ?? 'Couldn’t sync' }[cloud.sync];
   return (
     <>
       <Header title="Settings" backTo="" />
@@ -114,11 +118,15 @@ export function Settings() {
         )}
         <section>
           <h2>Your data</h2>
-          <p className="hint">{cloud.session ? 'Saved on this device and in your account.' : 'Saved only on this device.'} {last ? `Last backup ${ago(last)}.` : 'No backup yet.'}{kept === false && !cloud.session && ' iOS may clear it if space runs low or the app goes unused, so keep a backup.'}</p>
+          <p className="hint">{cloud.session ? 'Saved on this device and in your account.' : 'Saved only on this device.'} {last ? `Last backup file made ${ago(last)}.` : 'No backup yet.'}{verified ? ` Last checked ${ago(verified)}.` : ''}{kept === false && !cloud.session && ' iOS may clear it if space runs low or the app goes unused, so keep a backup.'}</p>
           <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
+          <MenuItem icon="check" detail="Opens the file and compares it with this device. Nothing is changed." onClick={() => check.current!.click()}>Check a saved backup</MenuItem>
+          <input ref={check} type="file" accept=".json,application/json" aria-label="Backup file to check" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCheckedFile(checkBackup(await f.text())); }} />
+          {checkedFile && <p className={checkedFile.ok ? 'ok' : 'problem'} role="status">{checkedFile.text}</p>}
           <MenuItem icon="upload" detail="Restore a backup, or bring in a list from another app" onClick={() => go('import')}>Import</MenuItem>
           {safety.map((c) => <MenuItem key={c.made} icon="collection" detail={`${plural(c.cards, 'card')}, ${new Date(c.made).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`} onClick={() => setRestoring(readBackup(c.text) ?? undefined)}>{c.why}</MenuItem>)}
         </section>
+        <OfflineReady />
         <section>
           <h2>Card database</h2>
           <p>{meta.counts.cards.toLocaleString()} cards and {meta.counts.prints.toLocaleString()} paper printings, from {new Date(meta.updated).toLocaleDateString(undefined, { dateStyle: 'long' })}. Digital-only cards are left out.</p>
@@ -137,6 +145,29 @@ export function Settings() {
       {restoring && <Sheet title="Restore a saved copy" onClose={() => setRestoring(undefined)}><RestorePanel backup={restoring} onDone={() => setRestoring(undefined)} /></Sheet>}
       {sheet === 'delete' && <DeleteAccount onClose={() => setSheet('')} />}
     </>
+  );
+}
+
+/** Says what will work without a connection, and lets the user fix what won't. */
+function OfflineReady() {
+  const [now, setNow] = useState<Offline>();
+  const [busy, setBusy] = useState<'' | 'cards' | 'scanner'>('');
+  const [bad, setBad] = useState('');
+  const look = () => checkOffline().then(setNow);
+  useEffect(() => { void look(); const t = setTimeout(() => void look(), 4000); return () => clearTimeout(t); }, []);
+  const run = async (what: 'cards' | 'scanner', f: () => Promise<unknown>) => { setBusy(what); setBad(''); try { await f(); } catch (e) { setBad((e as Error).message || 'That couldn’t be stored on this device.'); } await look(); setBusy(''); };
+  if (!now) return null;
+  const search = now.app && now.cards;
+  return (
+    <section>
+      <h2>Without a connection</h2>
+      <ul className="format-list">
+        <li><span>Search, collection and decks</span>{search ? <span className="ok">Ready</span> : now.cards ? <span className="muted">Close and reopen the app once</span> : <Button disabled={!!busy} onClick={() => void run('cards', storeCards)}>{busy === 'cards' ? 'Storing' : 'Store the cards'}</Button>}</li>
+        <li><span>Scanner</span>{now.scanner ? <span className="ok">Ready</span> : <Button disabled={!!busy || !now.app} onClick={() => void run('scanner', async () => { keepReader(); await startReader(); releaseReader(); })}>{busy === 'scanner' ? 'Storing' : 'Store it, about 7 MB'}</Button>}</li>
+      </ul>
+      {bad && <p className="problem" role="alert">{bad}</p>}
+      <p className="hint">Card pictures you’ve seen recently also stay available.</p>
+    </section>
   );
 }
 

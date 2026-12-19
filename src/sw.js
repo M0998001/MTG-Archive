@@ -2,6 +2,8 @@
 const VERSION = '%VERSION%';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images-1';
+// The scanner's files are big and rarely change, so they outlive app updates.
+const READER = 'reader-%READER%';
 const FILES = %FILES%;
 const MAX_IMAGES = 1500;
 
@@ -10,7 +12,7 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('shell-') && k !== SHELL) await caches.delete(k);
+    for (const k of await caches.keys()) if ((k.startsWith('shell-') && k !== SHELL) || (k.startsWith('reader-') && k !== READER)) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -50,12 +52,13 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   e.respondWith((async () => {
-    const cache = await caches.open(SHELL);
+    const reader = url.pathname.includes('/vendor/');
+    const cache = await caches.open(reader ? READER : SHELL);
     const hit = await cache.match(request);
     if (hit) return hit;
     const res = await fetch(request);
-    // The card reader's files are big, so they are saved the first time the scanner is used.
-    if (res.ok && url.pathname.includes('/vendor/')) cache.put(request, res.clone());
+    // Saved the first time the scanner is used, or when the user asks for it in Settings.
+    if (res.ok && reader) cache.put(request, res.clone()).catch(() => {});
     return res;
   })());
 });

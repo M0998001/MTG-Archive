@@ -1,16 +1,17 @@
 // Reads a card from a picture: name, then small print, then artwork if the printing is still unclear.
-import { imageUrl, PRINT, type CardDB, type Printing } from '../core/cards.ts';
-import { likelyFirst, readName, readPrinting } from './identify.ts';
+import { imageUrl, type CardDB, type Printing } from '../core/cards.ts';
+import { likelyFirst, lookOf, readName, readPrinting } from './identify.ts';
 import { cleanText, fingerprint, liftText, PRINT_H, PRINT_W, sharpness, similarity, toGray } from './image.ts';
 
 interface Worker { recognize(img: unknown, opts?: unknown): Promise<{ data: { text: string; confidence: number } }>; setParameters(p: Record<string, string>): Promise<unknown>; terminate(): Promise<unknown> }
 
+declare const __READER__: string;
 let workers: Promise<{ name: Worker; small: Worker }> | undefined;
 
 /** The text reader is about 5 MB, so it is only loaded when the scanner first opens. It runs entirely on the phone. */
 export function startReader(): Promise<{ name: Worker; small: Worker }> {
   return (workers ??= (async () => {
-    const base = new URL('vendor/tesseract/', document.baseURI).href;
+    const base = new URL(`vendor/${__READER__}/`, document.baseURI).href;
     if (!('Tesseract' in window)) {
       await new Promise<void>((resolve, reject) => {
         const s = document.createElement('script');
@@ -107,15 +108,14 @@ async function byArtwork(src: Source, card: Box, list: Printing[], hints: Map<nu
     }));
     return out.sort((a, b) => b.s - a.s);
   };
-  const LOOK = PRINT.oldFrame | PRINT.borderless | PRINT.showcase | PRINT.fullArt | PRINT.extended;
   const groups = new Map<string, Printing[]>();
-  for (const p of list) { const k = `${p.art}/${p.flags & LOOK}`; const g = groups.get(k); if (g) g.push(p); else groups.set(k, [p]); }
+  for (const p of list) { const k = lookOf(p); const g = groups.get(k); if (g) g.push(p); else groups.set(k, [p]); }
   const best = (g: Printing[]) => Math.max(...g.map(hint));
   const all = [...groups.values()].sort((a, b) => best(b) - best(a));
   const first = await rank(all.slice(0, 60).map((g) => g.find((p) => hint(p) === best(g))!), 0.01);
   if (!first.length || first[0].s < 0.35) return null;
   const clear = all.length <= 60 && (first.length === 1 || first[0].s - first[1].s > 0.05);
-  const group = groups.get(`${first[0].p.art}/${first[0].p.flags & LOOK}`)!;
+  const group = groups.get(lookOf(first[0].p))!;
   if (group.length === 1) return { print: group[0], sure: clear && !missing };
   const second = await rank([...group].sort((a, b) => hint(b) - hint(a)).slice(0, 30), 0.04);
   return { print: second[0].p, sure: clear && !missing && second.length > 1 && second[0].s - second[1].s > 0.05 };
@@ -123,6 +123,8 @@ async function byArtwork(src: Source, card: Box, list: Printing[], hints: Map<nu
 
 export interface ReadResult { print: Printing; score: number; sure: boolean; printSure: boolean; text: string }
 export type ReadProblem = 'blurry' | 'unreadable';
+/** Read fine, but it isn't in the set the user chose. */
+export interface Outside { outside: Printing }
 
 /**
  * Ways of reading a name, best first. Modern cards print it in black on a plain bar, which the first handles.
@@ -154,7 +156,7 @@ export async function glance(db: CardDB, src: Source, card: Box): Promise<{ name
 }
 
 /** @param lock a set code, when the user has said every card is from one set. */
-export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<ReturnType<typeof glance>>, lock?: string): Promise<ReadResult | ReadProblem> {
+export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<ReturnType<typeof glance>>, lock?: string): Promise<ReadResult | ReadProblem | Outside> {
   const first = known ?? (await glance(db, src, card));
   if (typeof first === 'string') return first;
   const { small } = await startReader();
@@ -162,10 +164,12 @@ export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<R
   const bottom = strip(src, card, 0.02, 0.915, 0.6, 0.075, 1100);
   const { data } = await small.recognize(bottom.canvas);
   const narrowed = readPrinting(db, c, data.text, lock);
+  if (narrowed.outside) return { outside: db.defaultPrinting(c) };
   let print = likelyFirst(db, c, narrowed.prints);
   let printSure = narrowed.certain;
   if (!printSure) {
-    const pool = lock && narrowed.code ? narrowed.prints : c.prints.map((i) => db.printing(i));
+    // A chosen set holds at every step.
+    const pool = c.prints.map((i) => db.printing(i)).filter((p) => !lock || p.set.code === lock);
     const art = await byArtwork(src, card, pool, narrowed.hints);
     // The small print named a set, and the artwork is the one that set used: two independent signs.
     const agreed = art && narrowed.code ? narrowed.prints.filter((p) => p.art === art.print.art) : [];

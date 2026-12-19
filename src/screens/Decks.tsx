@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { canBeCommander, checkDeck, formatName, resolve, RULES, ruleFor } from '../core/formats.ts';
 import type { Printing } from '../core/cards.ts';
+import { allocate } from '../core/allocate.ts';
 import { deckColors } from '../core/suggest.ts';
 import { newId, save, useData } from '../store/store.ts';
 import type { Deck } from '../store/types.ts';
@@ -38,18 +39,16 @@ export function NewDeckSheet({ first, onClose }: { first?: Printing; onClose: ()
 
 function DeckCardTile({ deck }: { deck: Deck }) {
   const db = useDB();
-  const { owned } = useData();
+  const { entries } = useData();
   const info = useMemo(() => {
     const list = resolve(db, deck);
     const lead = list.find((d) => d.board === 'command') ?? [...list].filter((d) => !/Land/.test(d.card.type)).sort((a, b) => (a.card.rank ?? 1e9) - (b.card.rank ?? 1e9))[0] ?? list[0];
-    const playing = list.filter((d) => d.board !== 'maybe');
     return {
       print: lead && ((lead.print && db.printById(lead.print)) || db.defaultPrinting(lead.card)),
       check: checkDeck(db, deck.cards, deck.format), colors: deckColors(list, deck.format),
-      total: playing.reduce((n, d) => n + d.qty, 0),
-      have: playing.reduce((n, d) => n + Math.min(d.qty, owned.get(d.oid) ?? 0), 0),
+      ...allocate(deck.cards, entries),
     };
-  }, [db, deck, owned]);
+  }, [db, deck, entries]);
   return (
     <button type="button" className="deck-tile" onClick={() => go(`deck/${deck.id}`)}>
       <span className="deck-stack">{info.print ? <CardImage print={info.print} size="small" /> : <span className="card-img card-blank" />}</span>

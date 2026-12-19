@@ -81,12 +81,12 @@ export async function startMock(port) {
       if (at === 'PUT /auth/v1/user') { [...users.values()].find((u) => u.id === sub).password = body.password; return send(200, {}); }
       if (at === 'GET /rest/v1/records') {
         const rev = Number(url.searchParams.get('rev').replace('gt.', ''));
-        const rows = await as(sub, `select coalesce(json_agg(t), '[]') from (select id, kind, data, modified, deleted, rev, changes from public.records where rev > ${rev} order by rev limit ${Math.min(700, Number(url.searchParams.get('limit')))}) t`);
+        const rows = await as(sub, `select coalesce(json_agg(t), '[]') from (select id, kind, data, modified, deleted, rev, seen from public.records where rev > ${rev} order by rev limit ${Math.min(700, Number(url.searchParams.get('limit')))}) t`);
         if (ctl.beforeAnswer) await ctl.beforeAnswer();
         return send(200, rows);
       }
       if (at === 'POST /rest/v1/rpc/push_records') {
-        const answer = await as(sub, `select public.push_records(${lit(JSON.stringify(body.items))}::jsonb)`);
+        const answer = await as(sub, `select public.push_records(${lit(body.device)}::uuid, ${lit(JSON.stringify(body.items))}::jsonb)`);
         if (ctl.loseAnswers > 0) { ctl.loseAnswers--; return req.socket.destroy(); }
         return send(200, answer);
       }

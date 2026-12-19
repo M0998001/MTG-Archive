@@ -22,7 +22,8 @@ test('the small print picks the printing', () => {
   assert.equal(readPrinting(db, bolt, '2XM').certain, false, 'a set code alone needs the artwork to agree');
   const locked = readPrinting(db, bolt, '', 'm10');
   assert.deepEqual([locked.prints.map((p) => p.set.code), locked.certain], [['m10'], true], 'the user said which set this is');
-  assert.equal(readPrinting(db, bolt, '', 'isd').certain, false, 'it was never in that set');
+  const outside = readPrinting(db, bolt, '', 'isd');
+  assert.deepEqual([outside.prints.length, outside.outside], [0, true], 'it was never in that set');
   const smudged = readPrinting(db, bolt, 'C 0I29\nZXM * EN');
   assert.equal(smudged.prints[0].set.code, '2xm');
   const numberOnly = readPrinting(db, bolt, '129/332 C');

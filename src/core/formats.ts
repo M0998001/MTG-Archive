@@ -89,7 +89,7 @@ export function resolve(db: CardDB, deck: Pick<Deck, 'cards'>): Resolved[] {
 }
 /** The colors a deck may use. In Oathbreaker only the planeswalker sets them: its signature spell has to fit, like everything else. */
 export function deckIdentity(list: Resolved[], format = ''): number {
-  const lead = list.filter((d) => d.board === 'command' && (ruleFor(format).command !== 'oathbreaker' || /Planeswalker/.test(d.card.type)));
+  const lead = list.filter((d) => d.board === 'command' && (ruleFor(format).command !== 'oathbreaker' || /Planeswalker/.test(frontType(d.card))));
   return lead.reduce((m, d) => m | d.card.identity, 0);
 }
 /** Whether a card may go in the main deck of a format. Some formats allow a card only as the commander. */
@@ -121,8 +121,9 @@ export function checkDeck(db: CardDB, cards: DeckCard[], format: string): DeckCh
       else if (command.length === 2 && !canPair(command[0].card, command[1].card)) err(`${command[0].card.name} and ${command[1].card.name} can't be commanders together.`);
       else if (n === 1 && /Background/.test(command[0].card.type) && !/Creature/.test(command[0].card.type)) err(`${command[0].card.name} needs a commander that can choose a Background.`);
     } else if (command.length) {
-      const pw = command.filter((d) => /Planeswalker/.test(d.card.type)).length;
-      const sp = command.filter((d) => /Instant|Sorcery/.test(d.card.type)).length;
+      // Outside the game a two-sided card is only its front face.
+      const pw = command.filter((d) => /Planeswalker/.test(frontType(d.card))).length;
+      const sp = command.filter((d) => /Instant|Sorcery/.test(frontType(d.card))).length;
       if (pw !== 1 || sp !== 1 || n !== 2) err('The command zone needs one planeswalker and one instant or sorcery.');
     }
     if (command.length) {

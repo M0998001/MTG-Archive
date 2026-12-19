@@ -97,7 +97,7 @@ function App() {
   const [db, setDb] = useState<LoadedDB>();
   const [progress, setProgress] = useState(0);
   const [bad, setBad] = useState('');
-  const { ready, problem } = useData();
+  const { ready, problem, epoch } = useData();
   const { resetting } = useCloud();
   const route = useRoute();
 
@@ -133,7 +133,8 @@ function App() {
   }
   return (
     <AppContext.Provider value={db}>
-      <Guard at={route.key}><Screen /></Guard>
+      {/* A new epoch means another account or none, so nothing open on screen may carry over. */}
+      <Guard key={epoch} at={route.key}><Screen /></Guard>
       <TabBar />
       <Unsaved />
       <Toasts />
