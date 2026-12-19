@@ -10,6 +10,7 @@ import { FINISH_NAME } from '../ui/cards-ui.tsx';
 import { Bars, Columns } from '../ui/charts.tsx';
 import { Button, Empty, Header, keepFor, plural, SetIcon } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { NEW_RULE } from '../core/rule.ts';
 import { GoalSheet } from './Goals.tsx';
 import type { Finish } from '../core/cards.ts';
 
@@ -27,7 +28,7 @@ export function CollectionStatsView({ entries, mine }: { entries: Entry[]; /** T
   const [goal, setGoal] = useState('');
   const [allSets, setAllSets] = useState(false);
   const sets = allSets ? s.sets : s.sets.slice(0, 8);
-  const missing = (code: string) => { keepFor('search-text', `s:${code} -is:owned unique:prints include:extras order:set`); keepFor('search-filters', NO_FILTERS); go('search'); };
+  const missing = (code: string) => { keepFor('search-rule', { ...NEW_RULE, text: `s:${code} -is:owned unique:prints include:extras order:set` }); go('search'); };
   const open = mine ? (q: string) => { keepFor('collection-text', q); keepFor('collection-filters', NO_FILTERS); keepFor('collection-tab', 'all'); go(''); } : undefined;
   const on = (q: (key: string) => string) => open && ((key: string) => open(q(key)));
   const decade = s.byYear.length > 12;

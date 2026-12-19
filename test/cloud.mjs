@@ -45,12 +45,14 @@ try {
   await push(a, { ...entry(e1, { binder, qty: 6, note: 'private note' }), rev: at });
 
   const share = async (who, kind, target) => { const t = id().replaceAll('-', ''); await m.as(who, `insert into public.shares (token,kind,target,owner_name) values ('${t}','${kind}',${target ? `'${target}'` : 'null'},'Al')`); return t; };
+  // A saved search syncs like anything else, and never reaches a shared link.
+  const look = id(); assert.ok((await push(a, { id: look, kind: 'search', data: { id: look, kind: 'search', name: 'Secret search', rule: { v: 1, text: 'private wording' } } }))[0].ok);
   const open = async (t, after) => JSON.parse((await m.as(null, `select public.get_share('${t}'${after ? `,'${after}'` : ''})`)) || 'null');
   const sb = await share(a, 'binder', binder), sc = await share(a, 'collection'), sd = await share(a, 'deck', deck);
   let got = await open(sb);
   assert.deepEqual([got.entries.length, got.entries[0].qty, got.binders.length, got.owner, !!got.updated], [1, 6, 1, 'Al', true], 'a binder link shows only that binder');
   assert.ok(!/private|Secret/.test(JSON.stringify(got)) && !JSON.stringify(got).includes(a), 'no notes, unknown fields, other binders or account ids');
-  assert.equal((await open(sc)).entries.length, 2);
+  assert.equal((await open(sc)).entries.length, 2); assert.ok(!/Secret search|private wording/.test(JSON.stringify(await open(sc))), 'saved searches stay private');
   got = await open(sd); assert.equal(got.deck.name, 'Elves'); assert.ok(!('notes' in got.deck));
   assert.equal((await open(await share(b, 'deck', deck))).deck, null, "a link can't point at someone else's deck");
 

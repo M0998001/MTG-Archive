@@ -6,17 +6,19 @@ import { openClashes } from '../store/merge.ts';
 import { settle, useData } from '../store/store.ts';
 import { CONDITION_NAME, LANGS, type Clash, type Condition, type Item, type Place } from '../store/types.ts';
 import type { Finish } from '../core/cards.ts';
-import { NO_BINDER, useDB } from './app-context.ts';
+import { ruleName, type Rule } from '../core/rule.ts';
+import { NO_BINDER, useDB, useEnv } from './app-context.ts';
 import { FINISH_NAME } from './cards-ui.tsx';
 import { Button, plural, say, Sheet } from './parts.tsx';
 
-const FIELD: Record<string, string> = { print: 'Printing', finish: 'Finish', condition: 'Condition', lang: 'Language', binder: 'Binder', name: 'Name', format: 'Format' };
+const FIELD: Record<string, string> = { print: 'Printing', finish: 'Finish', condition: 'Condition', lang: 'Language', binder: 'Binder', name: 'Name', format: 'Format', rule: 'What it looks for' };
 
 export function Decisions() {
   const db = useDB();
-  const { entries, binders, decks, goals } = useData();
+  const env = useEnv();
+  const { entries, binders, decks, goals, searches } = useData();
   const [open, setOpen] = useState(false);
-  const list = [...entries, ...binders, ...decks, ...goals].filter((d) => d.clash?.length).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
+  const list = [...entries, ...binders, ...decks, ...goals, ...searches].filter((d) => d.clash?.length).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
   if (!list.length) return null;
   const title = (d: Item) => (d.kind === 'entry' ? db.card(d.oid)?.name ?? d.name ?? 'Unknown card' : d.name);
   const word = (field: string, v: unknown): string => {
@@ -26,6 +28,7 @@ export function Decisions() {
     if (field === 'lang') return LANGS[String(v)] ?? String(v);
     if (field === 'binder') return v ? binders.find((b) => b.id === v)?.name ?? 'A binder that’s gone' : NO_BINDER;
     if (field === 'format') return formatName(String(v));
+    if (field === 'rule') return ruleName(v as Rule, env) || 'Every card';
     return String(v);
   };
   /** A binder and the pocket in it are one answer. */

@@ -27,12 +27,12 @@ export function Legality({ card }: { card: Card }) {
   );
 }
 
-export function CardPage({ oid, printId }: { oid: string; printId?: string }) {
+export function CardPage({ oid, printId, side }: { oid: string; printId?: string; side?: string }) {
   const db = useDB();
   const env = useEnv();
   const data = useData();
   const card = db.card(oid);
-  const [back, setBack] = useState(false);
+  const [back, setBack] = useState(side === 'back');
   const [sheet, setSheet] = useState<'' | 'add' | 'deck' | 'newdeck'>('');
   const [editing, setEditing] = useState<Entry>();
   const [locating, setLocating] = useState<Entry>();

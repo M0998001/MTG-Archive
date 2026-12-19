@@ -72,7 +72,7 @@ await step('search, filter and open a card', async () => {
   await shot(p, '02-search-help');
   await p.getByRole('searchbox').fill('lightning bolt');
   await p.locator('.count', { hasText: '2 cards' }).waitFor();
-  await p.locator('.tile').first().click();
+  await p.locator('.results .row-main').first().click();
   await p.getByRole('heading', { name: 'Where it’s legal' }).waitFor();
   assert.equal(await p.locator('.legality li').count(), 14);
   await shot(p, '03-card', true);
@@ -92,12 +92,12 @@ await step('filters narrow results and can be removed', async () => {
   await btn(p, 'Back').click();
   assert.equal(await p.getByRole('searchbox').inputValue(), 'lightning bolt', 'search is remembered when coming back');
   await p.getByRole('searchbox').fill('');
-  await btn(p, 'Filters').click();
+  await btn(p, /^Filters/).click();
   await btn(p, 'Green', { exact: true }).click();
   await btn(p, 'Creature', { exact: true }).click();
   await p.getByLabel('Mana value, at most').fill('3');
   await shot(p, '05-filters');
-  await btn(p, /^Show \d+ results?$/).click();
+  await btn(p, /^Show \d+ cards?$/).click();
   await p.locator('.count').waitFor();
   await shot(p, '06-results');
   await btn(p, /Remove filter Creature/).click();
@@ -182,15 +182,69 @@ await step('two printings of one card keep their own lines in a deck', async () 
 });
 await step('one owned copy is not counted for two printings', async () => {
   await tab(p, 'Search'); await p.getByRole('searchbox').fill('!"Lightning Bolt" unique:prints'); await p.locator('.count', { hasText: '4 printings' }).waitFor();
-  assert.deepEqual(await p.locator('.tile').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label'))), ['Lightning Bolt, Double Masters 129, 4 copies', 'Lightning Bolt, Magic 2010 146', 'Lightning Bolt, Limited Edition Beta 162', 'Lightning Bolt, Limited Edition Alpha 161']);
+  assert.deepEqual(await p.locator('.results .print-line').allInnerTexts(), ['Double Masters #129', 'Magic 2010 #146', 'Limited Edition Beta #162', 'Limited Edition Alpha #161']);
 });
 await step('looking at printings, filters go by the printing, and missing ones can be exported', async () => {
-  await btn(p, 'Filters').click(); await p.getByLabel('Your copies').selectOption({ label: 'This printing, owned' }); await btn(p, 'Show 1 result').click();
-  await p.locator('.tile').first().waitFor(); assert.match(await p.locator('.tile').first().getAttribute('aria-label'), /Double Masters 129/);
-  await btn(p, 'Filters').click(); await p.getByLabel('Your copies').selectOption({ label: 'Any printing, owned' }); await btn(p, 'Show 4 results').click(); await btn(p, /Remove filter Owned/).click();
+  await btn(p, /^Filters/).click(); await p.getByLabel('Your copies').selectOption({ label: 'This printing, owned' }); await btn(p, 'Show 1 printing').click();
+  await p.locator('.count', { hasText: '1 printing' }).waitFor(); assert.match(await p.locator('.results .row').first().innerText(), /Double Masters #129/);
+  await btn(p, /^Filters/).click(); await p.getByLabel('Your copies').selectOption({ label: 'Any printing, owned' }); await btn(p, 'Show 4 printings').click(); await btn(p, /Remove filter Owned/).click();
   await tab(p, 'Stats'); await btn(p, 'Show what’s missing from Double Masters').click(); await p.locator('.count', { hasText: 'printing' }).waitFor();
-  assert.ok(!(await p.locator('.tile').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label')))).some((x) => /copies|copy$/.test(x)), 'nothing owned is listed as missing');
+  assert.equal(await p.locator('.results .qty').count(), 0, 'nothing owned is listed as missing');
   await btn(p, 'Export or make a goal').click(); await shot(p, '24-missing'); await btn(p, /Copy as text/).click(); await toast(p, 'List copied'); await p.getByRole('searchbox').fill('');
+});
+await step('suggestions come up while typing, and open the right printing or side', async () => {
+  const box = p.getByRole('searchbox'), row = (t) => p.locator('.suggest-row', { hasText: t });
+  await tab(p, 'Search'); await p.getByRole('heading', { name: 'Explore by purpose' }).waitFor(); assert.equal(await p.locator('.purposes button').count(), 10);
+  await box.pressSequentially('light'); await row('Lightning Bolt').first().waitFor(); assert.ok(await p.locator('.suggest-row').count() <= 5); assert.equal(await box.inputValue(), 'light', 'typing is never replaced'); await row('Own 4').waitFor(); await shot(p, '40-suggest');
+  await box.fill('M10 146'); await row('Magic 2010 #146').click(); await p.locator('.print-facts', { hasText: 'Magic 2010 #146' }).waitFor(); await btn(p, 'Back').click();
+  await box.fill('insectile'); await row('Other side of Delver of Secrets').click(); await btn(p, 'Show front').waitFor(); await btn(p, 'Back').click(); assert.equal(await box.inputValue(), 'insectile');
+  await box.fill('black rem'); await row('black removal').click(); assert.equal(await box.inputValue(), 'black removal'); await p.locator('.suggest').waitFor({ state: 'detached' });
+});
+await step('a purpose, then where to look, then narrower', async () => {
+  const box = p.getByRole('searchbox'); await btn(p, 'Clear search').click(); await btn(p, 'Removal', { exact: true }).click();
+  await p.locator('.row-why', { hasText: 'Destroy' }).first().waitFor(); const all = await p.locator('.results .row').count(); await shot(p, '41-removal');
+  await btn(p, 'My collection').click(); await p.locator('.count', { hasText: '2 cards' }).waitFor(); await p.getByText('6 copies').waitFor(); assert.ok(all > 2);
+  await btn(p, 'Damage', { exact: true }).click(); await p.locator('.count', { hasText: '1 card' }).waitFor(); await p.locator('.results .row', { hasText: 'Lightning Bolt' }).waitFor();
+  await btn(p, 'Remove filter Removal: damage').click(); await p.getByRole('heading', { name: 'Explore by purpose' }).waitFor(); await btn(p, 'Show everything in my collection').click(); await p.locator('.count', { hasText: '15 cards' }).waitFor();
+  await btn(p, 'My decks').click(); await btn(p, 'Show every card in my decks').click(); await p.getByLabel('Deck', { exact: true }).waitFor(); await p.locator('.row-where', { hasText: 'Main deck' }).first().waitFor(); await p.getByText('Not owned').first().waitFor(); await shot(p, '42-decks');
+  await btn(p, 'All cards').click(); assert.equal(await box.inputValue(), '');
+});
+await step('everyday wording becomes conditions that can be taken out', async () => {
+  const box = p.getByRole('searchbox'); await box.fill('Black removal I own'); await p.locator('.count', { hasText: '1 card' }).waitFor(); await p.locator('.results .row', { hasText: 'Putrefy' }).waitFor();
+  assert.equal(await btn(p, 'My collection').getAttribute('aria-pressed'), 'true', '“I own” says where to look'); await p.keyboard.press('Enter'); await shot(p, '43-phrase');
+  await btn(p, 'All cards').click(); assert.equal(await box.inputValue(), 'Black removal'); await btn(p, 'Remove filter Black').click(); assert.equal(await box.inputValue(), 'removal');
+  await box.fill('black removel I own'); await p.getByText('doesn’t know the word “removel”').waitFor(); assert.equal(await p.locator('.results').count(), 0); await p.keyboard.press('Enter'); await shot(p, '44-unknown');
+  await btn(p, 'Use “removal”').click(); await p.locator('.results .row', { hasText: 'Putrefy' }).waitFor();
+  await box.fill('Counterspell'); await p.keyboard.press('Enter'); await btn(p, 'Browse counterspells').click(); await p.locator('.row-why', { hasText: 'Counter' }).first().waitFor();
+});
+await step('when nothing matches, it says what is in the way and keeps the rest', async () => {
+  const box = p.getByRole('searchbox'); await btn(p, 'My collection').click(); await box.fill('red board wipes'); await p.keyboard.press('Enter'); await p.getByRole('heading', { name: 'No owned copies match' }).waitFor();
+  await btn(p, /^Without “Board wipes”: 1 card$/).waitFor(); await shot(p, '45-none'); await btn(p, 'Search all cards').click(); await p.getByRole('heading', { name: 'No cards match' }).waitFor(); assert.equal(await box.inputValue(), 'red board wipes');
+  await btn(p, /^Without “Red”/).click(); await p.locator('.results .row', { hasText: 'Damnation' }).waitFor(); await btn(p, 'Clear search').click();
+});
+await step('filters can match all, match any and leave out', async () => {
+  await btn(p, /^Filters/).click(); await p.getByLabel('Legal in').selectOption('commander'); await p.getByLabel('Mana value, at most').fill('3');
+  await btn(p, 'Match any').click(); for (const n of ['Tokens', 'Mana ramp', 'Card draw']) await p.locator('.sheet').getByRole('button', { name: n, exact: true }).click(); await btn(p, /^Match any \(3\)/).waitFor();
+  await btn(p, 'Leave out').click(); await p.locator('.sheet').getByRole('button', { name: 'Land', exact: true }).click(); await p.getByLabel('Any other search term').fill('c:g'); await btn(p, 'Add condition').click(); await shot(p, '46-groups'); await btn(p, /^Show \d+ cards?$/).click();
+  const got = await p.locator('.results .row-name b').allInnerTexts(); assert.deepEqual(got, ['Arcane Signet', 'Night’s Whisper'.replace('’', "'"), 'Sol Ring']); await shot(p, '47-groups-results');
+});
+await step('a search can be saved, found again, shown as a Smart Binder and deleted, and no card changes', async () => {
+  const cards = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(JSON.stringify(q.result.filter((x) => x.kind !== 'search').map((x) => [x.id, x.data]))); }; }; }));
+  const before = await cards();
+  await btn(p, 'Save search').click(); await p.getByLabel('Name', { exact: true }).fill('Cheap helpers'); await p.getByLabel(/Smart Binder/).check(); await btn(p, /Ember/).click(); await shot(p, '48-save'); await btn(p, 'Save', { exact: true }).click(); await toast(p, 'Smart Binder saved');
+  await p.getByRole('heading', { name: 'Cheap helpers' }).waitFor(); await p.locator('.count', { hasText: '3 cards' }).waitFor(); await p.waitForTimeout(300);
+  await p.reload(); await p.locator('.count', { hasText: '3 cards' }).waitFor();
+  await tab(p, 'Collection'); await btn(p, 'Binders').click(); const cover = p.locator('.cover-smart', { hasText: 'Cheap helpers' }); await cover.getByText('3 cards right now').waitFor(); await shot(p, '49-smart', true); await cover.click();
+  await p.getByText('What it looks for').click(); await btn(p, 'Remove left-out filter Land').click(); await btn(p, 'Save changes').click(); await toast(p, 'Search updated'); await btn(p, 'Undo').click(); await p.waitForTimeout(300);
+  await btn(p, 'Back').click(); await cover.getByText('3 cards right now').waitFor();
+  await tab(p, 'Search'); await btn(p, 'Clear search').or(p.getByRole('searchbox')).first().waitFor(); await p.locator('.plain-row', { hasText: 'Cheap helpers' }).or(p.locator('.conditions')).first().waitFor();
+  await p.goto(`http://localhost:${APP}/#/searches`); await p.locator('.plain-row', { hasText: 'Cheap helpers' }).click(); await btn(p, 'Search options').click(); await btn(p, /Delete Smart Binder/).click(); await btn(p, 'Delete Smart Binder').last().click(); await toast(p, 'Deleted Cheap helpers');
+  assert.equal(await p.locator('.cover-smart').count(), 0); await p.waitForTimeout(300); assert.equal(await cards(), before);
+});
+await step('recent searches can be cleared or turned off', async () => {
+  await p.goto(`http://localhost:${APP}/#/search`); await p.reload(); await p.getByRole('heading', { name: 'Recent searches' }).waitFor(); await p.locator('.plain-row', { hasText: 'Black removal I own' }).waitFor(); await shot(p, '50-recent', true);
+  await btn(p, 'Clear recent searches').click(); await p.getByRole('heading', { name: 'Try a search' }).waitFor(); await btn(p, 'Stop keeping them').click();
+  await btn(p, 'Black removal I own').click(); await p.locator('.results .row').first().click(); await btn(p, 'Back').click(); await btn(p, 'Clear search').click(); await p.getByText('Recent searches aren’t being kept.').waitFor(); assert.equal(await p.getByRole('heading', { name: 'Recent searches' }).count(), 0); await btn(p, 'Keep them').click();
 });
 await step('the shelf shows covers, and binders can be pinned, arranged and given another cover', async () => {
   await tab(p, 'Collection'); await btn(p, 'Binders').click(); const names = () => p.locator('.cover > b').allInnerTexts();
@@ -215,8 +269,7 @@ await step('a card can be put in a pocket and found again', async () => {
   await pocket(3).click(); await btn(p, 'Just one copy').click(); await btn(p, 'Move here', { exact: true }).last().click(); await toast(p, 'Lightning Bolt: Trades, page 7, pocket 3'); assert.equal(await p.locator('.card-page .row').count(), 2);
   await btn(p, 'Undo').click(); await p.waitForTimeout(300); assert.equal(await p.locator('.card-page .row').count(), 1);
   // Search results in a list say where the card is.
-  await btn(p, 'Back').click(); await btn(p, 'Sort and layout').click(); await btn(p, 'List', { exact: true }).click(); await btn(p, 'Close').click(); await p.locator('.row-where', { hasText: 'Trades · Page 7 · Pocket 5' }).waitFor(); await shot(p, '34-search-list');
-  await btn(p, 'Sort and layout').click(); await btn(p, 'Pictures').click(); await btn(p, 'Close').click();
+  await btn(p, 'Back').click(); await p.locator('.row-where', { hasText: 'Trades · Page 7 · Pocket 5' }).waitFor(); await shot(p, '34-search-list'); await btn(p, 'Clear search').click();
 });
 await step('a half-sorted binder can be filled page by page', async () => {
   await tab(p, 'Collection'); await p.locator('.cover', { hasText: 'Trades' }).click(); await btn(p, 'Pages', { exact: true }).click();
@@ -247,7 +300,7 @@ await step('bars in the statistics open the cards behind them', async () => {
 });
 await step('doubtful scans are checked before they are added', async () => {
   const idOf = async (q, name) => { await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill(q); await btn(p, name).click(); return new URLSearchParams(p.url().split('?')[1]).get('p'); };
-  const bolt = await idOf('!"Lightning Bolt" unique:prints', /^Lightning Bolt, Magic 2010/), ring = await idOf('!"Sol Ring" s:cmr unique:prints', /^Sol Ring, Commander Legends/);
+  const bolt = await idOf('!"Lightning Bolt" unique:prints', /^Lightning Bolt.*Magic 2010/), ring = await idOf('!"Sol Ring" s:cmr unique:prints', /^Sol Ring.*Commander Legends/);
   await p.evaluate(([bolt, ring]) => localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([{ key: 'a', print: bolt, qty: 2, finish: 'nonfoil', sure: false, name: 'Lightning Bolt' }, { key: 'b', print: ring, qty: 1, finish: 'nonfoil', sure: true, picked: true, name: 'Sol Ring' }])), [bolt, ring]);
   await p.reload(); await tab(p, 'Scan'); await p.getByText('2 cards could be another printing').waitFor(); await shot(p, '25-scan-check', true);
   await btn(p, 'Add 1 confirmed').click(); await toast(p, 'Added 1 card');
@@ -431,9 +484,11 @@ await step('no page is wider than the phone', async () => {
   await p.setViewportSize({ width: 320, height: 568 }); // Letters are spread a little as well, because fonts differ in width between devices.
   const big = () => p.evaluate(() => { document.documentElement.style.fontSize = '28px'; if (document.getElementById('wide')) return; const s = document.createElement('style'); s.id = 'wide'; s.textContent = '* { letter-spacing: .07em !important; }'; document.head.append(s); });
   for (const r of ['', 'goals', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.getByRole('navigation').waitFor(); await big(); await p.waitForTimeout(150); { const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321).slice(0, 3).map((x) => x.className || x.tagName)]); assert.ok(w[0] <= 320, `${r || 'home'} with large text: ${w}`); } await shot(p, `large-${r || 'home'}`); }
-  const fits = async (what) => { await big(); await p.waitForTimeout(150); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth, ...[...document.querySelectorAll('.sheet-body')].map((x) => x.scrollWidth))) <= 320, `${what} with large text`); await shot(p, `large-${what}`, true); };
+  const fits = async (what) => { await big(); await p.waitForTimeout(150); const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth, ...[...document.querySelectorAll('.sheet-body')].map((x) => x.scrollWidth)), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321 && !x.closest('.narrow, .print-scroll')).slice(0, 4).map((x) => x.className || x.tagName)]); assert.ok(w[0] <= 320, `${what} with large text: ${w}`); await shot(p, `large-${what}`, true); };
   await p.goto(`http://localhost:${APP}/#/`); await p.locator('.cover').first().waitFor(); await fits('shelf'); await p.locator('.cover').first().click(); await btn(p, 'Pages', { exact: true }).click(); await fits('pages');
   await btn(p, 'Pocket 1, empty').click(); await p.locator('.sheet .row-main').first().click(); await fits('locate'); await btn(p, /Save this place|Cancel/).first().click();
+  await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('removal I own'); await p.keyboard.press('Enter'); await p.locator('.results .row').first().waitFor(); await fits('results'); await p.getByRole('searchbox').fill('light'); await p.locator('.suggest-row').first().waitFor(); await fits('suggestions'); await p.keyboard.press('Enter');
+  await btn(p, /^Filters/).click(); await fits('filters'); await btn(p, 'Match any').click(); await fits('match-any'); await btn(p, /^Show/).click(); await btn(p, 'Save search').click(); await fits('save-search'); await btn(p, 'Save', { exact: true }).click(); await btn(p, 'Search options').waitFor(); await fits('saved-search'); await btn(p, 'Search options').click(); await btn(p, 'Syntax help').click(); await fits('syntax-help'); await btn(p, 'Close').click();
   await p.evaluate(() => { document.documentElement.style.fontSize = ''; document.getElementById('wide')?.remove(); }); await p.setViewportSize({ width: 390, height: 844 });
   for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)) <= 390, r); }
 });

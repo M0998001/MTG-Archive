@@ -2,6 +2,7 @@
 import { CARD, COLOR_BIT, COLORS, colorsOf, frontType, isExtra, subtypes, type Card, type CardDB } from './cards.ts';
 import { allowedInDeck, copyLimit, deckIdentity, resolve, RULES, ruleFor, type Resolved } from './formats.ts';
 import { bitCount, manaSymbols, textOf } from './query.ts';
+import { purpose } from './purposes.ts';
 import type { Deck } from '../store/types.ts';
 
 export const ROLES = {
@@ -34,17 +35,12 @@ function targets(format: string): Partial<Record<Role, number>> {
   return { land: 24, removal: 8 };
 }
 
+const SPELL_ROLES: Role[] = ['ramp', 'draw', 'removal', 'wipe', 'counter', 'tutor', 'protection', 'recursion'];
 export function rolesOf(db: CardDB, c: Card): Role[] {
   const out: Role[] = [];
   if (/\bLand\b/.test(frontType(c))) out.push('land');
-  for (const t of c.tags) {
-    const n = db.tags[t];
-    if (n.startsWith('role:')) {
-      // A land that taps for mana, or a land with a spell-like ability, still fills a land slot first.
-      if (out[0] === 'land' && n === 'role:ramp') continue;
-      out.push(n.slice(5) as Role);
-    }
-  }
+  // A land that taps for mana, or a land with a spell-like ability, still fills a land slot first.
+  if (c.tags.length) for (const r of SPELL_ROLES) if (!(out[0] === 'land' && r === 'ramp') && purpose(r)!.why(db, c) !== undefined) out.push(r);
   return out;
 }
 function themesOf(db: CardDB, c: Card): Map<string, number> {

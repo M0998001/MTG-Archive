@@ -3,17 +3,19 @@ import { collectionCsv, collectionText } from '../core/exporters.ts';
 import { printOf } from '../core/resolve.ts';
 import { useCloud } from '../store/cloud.ts';
 import { deleteBinder, moveEntries, save, updateEntries, useData } from '../store/store.ts';
-import type { Entry } from '../store/types.ts';
+import type { Entry, Saved } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
 import { Browse } from '../ui/browse.tsx';
 import { BinderSheet, EditEntrySheet } from '../ui/cards-ui.tsx';
 import { Decisions } from '../ui/decisions.tsx';
 import { Dividers } from '../ui/dividers.tsx';
-import { ArrangeSheet, artUrl, Shelf, type ShelfView } from '../ui/shelf.tsx';
+import { ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
 import { BinderPages, LocateSheet } from '../ui/locate.tsx';
 import { placeText } from '../core/places.ts';
 import { GoalCard, GoalSheet } from './Goals.tsx';
-import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
+import { useSmartCount } from './Search.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { Button, Confirm, copyText, cx, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
@@ -46,7 +48,8 @@ export function Collection() {
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
   const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
-  const used = total > 0 || data.binders.length > 0 || data.goals.length > 0;
+  const smart = data.searches.filter((s) => s.shelf);
+  const used = total > 0 || smart.length > 0 || data.binders.length > 0 || data.goals.length > 0;
   const welcome = (
     <Empty title="Every card has a place." action={<><Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button><Button icon="search" onClick={() => go('search')}>Search for a card</Button><Button icon="upload" onClick={() => go('import')}>Import a list</Button></>}>
       Scan your first card, search by name or import a collection.
@@ -70,6 +73,7 @@ export function Collection() {
             <section>
               <div className="section-head"><h2>Binders</h2>{data.binders.length > 0 && <Button kind="quiet" icon="arrange" onClick={() => setSheet('arrange')}>Arrange</Button>}</div>
               {view === 'compact' ? <Dividers binders={data.binders} entries={data.entries} onOpen={(id) => go(`binder/${id}`)} /> : <Shelf binders={data.binders} entries={data.entries} onOpen={(id) => go(`binder/${id}`)} />}
+              {smart.length > 0 && <div className="shelf">{smart.map((s) => (view === 'compact' ? <SmartRow key={s.id} saved={s} /> : <SmartCover key={s.id} saved={s} />))}</div>}
               <div className="after-list"><Button icon="plus" onClick={() => setSheet('binder')}>New binder</Button></div>
             </section>
             <section>
@@ -97,6 +101,22 @@ export function Collection() {
     </>
   );
 }
+
+/** A saved search among the binders. It shows what matches now, and holds nothing itself. */
+function SmartCover({ saved }: { saved: Saved }) {
+  const c = useCover()(saved.cover ?? 'vesper', '#23858a'), n = useSmartCount(saved);
+  return (
+    <button type="button" className={cx('cover', 'cover-smart', saved.name.length > 26 && 'cover-wide')} style={c.style} onClick={() => go(`search/${saved.id}`)}>
+      <span className="cover-tag"><Icon name="search" size={14} />Smart Binder</span><b>{saved.name}</b><span className="cover-count">{smartCount(n)}</span>
+      {c.print && <span className="cover-credit">Art: {c.print.artist || 'unknown'}</span>}
+    </button>
+  );
+}
+function SmartRow({ saved }: { saved: Saved }) {
+  const n = useSmartCount(saved);
+  return <button type="button" className="loose" onClick={() => go(`search/${saved.id}`)}><span>{saved.name}<span className="sr">, Smart Binder</span></span><span>{smartCount(n)}<Icon name="chevron" size={18} /></span></button>;
+}
+const smartCount = (n: number | undefined) => (n === undefined ? 'Paused. Open it to see why' : n ? `${plural(n, 'card')} right now` : 'Nothing matches right now');
 
 /** Cards whose printing the database can't find. They're still counted and exported, and can be fixed here. */
 function LostCards({ entries }: { entries: Entry[] }) {

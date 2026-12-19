@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
 import { lineId, lineKey, merge, same } from './merge.ts';
-import type { Binder, Board, Deck, DeckCard, Entry, Goal, Item, Kind, Place } from './types.ts';
+import type { Binder, Board, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
 export interface Stored {
@@ -39,6 +39,7 @@ export interface Snapshot {
   binders: Binder[];
   decks: Deck[];
   goals: Goal[];
+  searches: Saved[];
   owned: Map<string, number>;
   ownedPrints: Map<string, number>;
   inDecks: Map<string, number>;
@@ -66,7 +67,7 @@ function inBinder(e: Entry, binder: string | null): Entry {
 }
 
 function build(): Snapshot {
-  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [];
+  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [];
   const owned = new Map<string, number>(), ownedPrints = new Map<string, number>(), inDecks = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of items.values()) {
@@ -75,6 +76,7 @@ function build(): Snapshot {
     if (d.kind === 'entry') { entries.push(d); bump(owned, d.oid, d.qty); bump(ownedPrints, d.print, d.qty); }
     else if (d.kind === 'binder') binders.push(d);
     else if (d.kind === 'goal') goals.push(d);
+    else if (d.kind === 'search') searches.push(d);
     else if (d.kind === 'deck') { decks.push(d); for (const c of d.cards) if (c.board !== 'maybe') bump(inDecks, c.oid, c.qty); }
   }
   // An entry whose binder was deleted on another device falls back to "not in a binder".
@@ -84,7 +86,8 @@ function build(): Snapshot {
   binders.sort((a, b) => pinned(a) - pinned(b) || a.order - b.order || a.added - b.added);
   decks.sort((a, b) => b.edited - a.edited);
   goals.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
-  return { ready, problem, full, epoch, entries, binders, decks, goals, owned, ownedPrints, inDecks };
+  searches.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
+  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, owned, ownedPrints, inDecks };
 }
 function publish() {
   snapshot = build();

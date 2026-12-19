@@ -7,3 +7,7 @@ export { nameIndex } from '../src/core/names.ts';
 export { analyze, suggest } from '../src/core/suggest.ts';
 export { imageUrl } from '../src/core/cards.ts';
 export { goalRows } from '../src/core/goals.ts';
+export { searchIn } from '../src/core/query.ts';
+export { NEW_RULE, openRule } from '../src/core/rule.ts';
+export { suggestCards } from '../src/core/complete.ts';
+export { purpose, PURPOSES } from '../src/core/purposes.ts';

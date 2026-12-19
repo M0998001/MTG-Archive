@@ -79,6 +79,44 @@ try {
     await finish(0);
   }
 
+  // Search with every real card and a collection of 10,000 stacks.
+  const found = await p.evaluate(async () => {
+    const T = await import('/real-test.js'), { db } = await T.loadCards(() => {});
+    let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const entries = [], count = (k) => { const m = new Map(); for (const e of entries) m.set(e[k], (m.get(e[k]) ?? 0) + e.qty); return m; };
+    while (entries.length < 10000) { const x = db.printing(Math.floor(rnd() * db.printCount)); if (x.card.flags & 12) continue; const foil = !(x.finishes & 1) || (x.finishes & 2 && rnd() < 0.2); entries.push({ id: `e${entries.length}`, kind: 'entry', print: x.id, oid: x.card.oid, qty: rnd() < 0.2 ? 3 : 1, finish: foil ? (x.finishes & 2 ? 'foil' : 'etched') : 'nonfoil', condition: 'NM', lang: 'en', binder: null, added: entries.length }); }
+    const env = { db, entries, owned: count('oid'), ownedPrints: count('print'), inDecks: new Map(), decks: [], binders: [], binderName: () => 'none' };
+    const ms = (f) => { const t = performance.now(), r = f(); return [r, Math.round(performance.now() - t)]; };
+    const [, firstMs] = ms(() => { T.suggestCards(db, 'zz'); T.openRule({ ...T.NEW_RULE, text: 'black removal' }, env); });
+    const purposes = {};
+    for (const k of T.PURPOSES.flatMap((x) => [x, ...x.kinds])) {
+      const l = db.cards.filter((c) => !(c.flags & 12) && k.why(db, c) !== undefined), why = {};
+      for (const c of l) { const w = k.why(db, c); why[w] = (why[w] ?? 0) + 1; }
+      purposes[k.id] = { n: l.length, why, some: [...l].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).filter((_, i) => i % 9 === 0).slice(0, 14).map((c) => `${c.name} (${k.why(db, c)})`) };
+    }
+    const CHECK = { draw: ['Rhystic Study', "Night's Whisper", 'Harmonize', '-Serra Angel'], 'draw-exile': ['Light Up the Stage'], 'draw-filter': ['Faithless Looting', '-Harmonize'], ramp: ['Sol Ring', 'Cultivate', 'Llanowar Elves', 'Arcane Signet', '-Command Tower', '-City of Brass'],
+      removal: ['Doom Blade', 'Murder', 'Go for the Throat', 'Swords to Plowshares', 'Lightning Bolt', '-Damnation', '-Serra Angel'], 'removal-destroy': ['Doom Blade', 'Murder', '-Swords to Plowshares'], 'removal-exile': ['Swords to Plowshares', 'Path to Exile', '-Banishing Light'], 'removal-temporary': ['Unsummon', 'Banishing Light', '-Murder'],
+      protection: ['Heroic Intervention', 'Lightning Greaves', 'Swiftfoot Boots'], 'protection-self': ['Carnage Tyrant', '-Heroic Intervention'], wipe: ['Wrath of God', 'Damnation', 'Blasphemous Act', 'Toxic Deluge', '-Murder'], 'wipe-onesided': ['Plague Wind', '-Wrath of God'],
+      tokens: ['Raise the Alarm', 'Bitterblossom', 'Dockside Extortionist', '-Beast Within', '-Pongify'], tutor: ['Demonic Tutor', 'Worldly Tutor', 'Enlightened Tutor', '-Cultivate', '-Rampant Growth'], 'tutor-any': ['Demonic Tutor', '-Worldly Tutor'], 'tutor-creature': ['Worldly Tutor'], 'tutor-land': ['Rampant Growth', 'Evolving Wilds', 'Crop Rotation', '-Demonic Tutor'],
+      recursion: ['Eternal Witness', 'Reanimate', 'Regrowth'], 'recursion-hand': ['Regrowth', '-Reanimate'], 'recursion-play': ['Reanimate', '-Regrowth'], graveyard: ["Stitcher's Supplier", 'Bojuka Bog', 'Rest in Peace'], 'graveyard-hate': ['Bojuka Bog', 'Rest in Peace', "-Stitcher's Supplier"], interaction: ['Counterspell', 'Duress', 'Giant Growth', 'Murder', '-Llanowar Elves'], counter: ['Counterspell', '-Murder'], trick: ['Giant Growth'], disrupt: ['Duress', 'Thoughtseize'] };
+    const wrong = Object.entries(CHECK).flatMap(([id, l]) => l.flatMap((x) => { const no = x[0] === '-', c = db.byName(no ? x.slice(1) : x); return !c ? [`${id}: no card ${x}`] : (T.purpose(id).why(db, c) !== undefined) === no ? [`${id}: ${x}`] : []; }));
+    const read = {};
+    for (const text of ['black removal I own', 'red creatures under 3 mana', 'up to 3 mana red creatures', 'foils I have duplicates of', 'lands producing red and green', 'Counterspell', 'counterspells', 'dragon', 'dragons', 'elves', 'ramp', 'removal', 'draw', 'tokens', 'tutor', 'tutors', 'board wipes', 'protection', 'blue dragon', 'red elemental', 'white angels with flying', 'commander legal elves', 'instants or sorceries from alpha', 'mana rocks', 'treasure', 'light', 'sol ring', 'bolt lightning', 'M10 146', 'insectile aberration', 'fire // ice', 'lightnig bolt', 'fblthp', 'graveyard hate', 'cheap goblins', 'legendary creatures in modern', 'wrath', 'bounce', 'spare foils', 't:elf c:g -is:owned']) {
+      const rule = { ...T.NEW_RULE, text }, [o, a] = ms(() => T.openRule(rule, env)), [rows, b] = ms(() => (o.stopped ? [] : T.searchIn(rule.scope, o.compiled, env))), [sug, d] = ms(() => T.suggestCards(db, text));
+      read[text] = [o.reading.kind, o.reading.parts.map((x) => x.label).join(' + ') || o.query, rows.length, `${a}+${b} ms`, o.reading.unknown.map((x) => `?${x.word}~${x.near ?? ''}`).join(' '), o.reading.offers.map((x) => x.label).join(' / '), `${d} ms`, sug.map((x) => `${x.card.name}${x.back ? ' (back)' : ''}${x.guess ? '?' : ''}`).join('; ')];
+    }
+    const big = { mine: ms(() => T.searchIn({ in: 'mine' }, T.openRule(T.NEW_RULE, env).compiled, env).length), mineRemoval: ms(() => T.searchIn({ in: 'mine' }, T.openRule({ ...T.NEW_RULE, text: 'removal' }, env).compiled, env).length), printings: ms(() => T.searchIn({ in: 'all' }, T.openRule({ ...T.NEW_RULE, text: 's:lea -is:owned unique:prints' }, env).compiled, env).length) };
+    return { firstMs, purposes, wrong, read, big };
+  });
+  console.log(`SEARCH first use ${found.firstMs} ms, 10,000 stacks ${JSON.stringify(found.big)}`);
+  for (const [id, x] of Object.entries(found.purposes)) console.log(`PURPOSE ${id}: ${x.n} ${JSON.stringify(x.why)} ${x.some.join('; ')}`);
+  for (const [t, x] of Object.entries(found.read)) console.log(`READ ${t} => ${x.join(' | ')}`);
+  console.log(`PURPOSE MISSES ${found.wrong.join(', ') || 'none'}`);
+  assert.deepEqual(found.wrong, [], 'well-known cards are filed under the right purpose');
+  for (const [id, x] of Object.entries(found.purposes)) assert.ok(x.n >= 25, `${id} finds too little`);
+  for (const t of ['light', 'bolt lightning']) assert.match(found.read[t][7], /Lightning Bolt/, t);
+  if (process.argv.includes('--search')) await finish(0);
+
   const out = await p.evaluate(async (COUNT) => {
     const T = await import('/real-test.js');
     const t0 = performance.now();

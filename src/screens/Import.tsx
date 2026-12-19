@@ -24,7 +24,7 @@ const inBinders = (n: number) => n.toLocaleString();
 
 export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone: () => void }) {
   const data = useData();
-  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length > 0;
+  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length + data.searches.length > 0;
   const [mode, setMode] = useState<'missing' | 'replace'>('missing');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -56,6 +56,8 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
       {plan.newDecks.length > 0 && <p className="hint">Decks to bring back: {plan.newDecks.join(', ')}.</p>}
       {plan.lostGoals.length > 0 && <p className="problem">These goals will be removed: {plan.lostGoals.join(', ')}.</p>}
       {plan.newGoals.length > 0 && <p className="hint">Goals to bring back: {plan.newGoals.join(', ')}.</p>}
+      {plan.lostSearches.length > 0 && <p className="problem">These saved searches will be removed: {plan.lostSearches.join(', ')}.</p>}
+      {plan.newSearches.length > 0 && <p className="hint">Saved searches to bring back: {plan.newSearches.join(', ')}.</p>}
       {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
       {unsure && (
         <div className="filter-group">

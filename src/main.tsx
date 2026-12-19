@@ -12,7 +12,7 @@ import { Icon, type IconName } from './ui/icons.tsx';
 import { Button, cx, Empty, Header, say, Toasts } from './ui/parts.tsx';
 import { go, useRoute } from './ui/router.ts';
 import { BinderPage, Collection } from './screens/Collection.tsx';
-import { Search } from './screens/Search.tsx';
+import { Search, Searches } from './screens/Search.tsx';
 import { CardPage } from './screens/CardPage.tsx';
 import { Decks } from './screens/Decks.tsx';
 import { DeckPage } from './screens/DeckPage.tsx';
@@ -25,7 +25,7 @@ import { SharedPage } from './screens/SharedPage.tsx';
 
 const TABS: [string, string, IconName, string[]][] = [
   ['', 'Collection', 'collection', ['', 'binder', 'import', 'settings', 'goals', 'goal']],
-  ['search', 'Search', 'search', ['search', 'card']],
+  ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['decks', 'Decks', 'decks', ['decks', 'deck']],
   ['stats', 'Stats', 'stats', ['stats']],
@@ -39,8 +39,9 @@ function Screen() {
     case 'binder': return <BinderPage key={b} id={b} />;
     case 'goals': return <Goals />;
     case 'goal': return <GoalPage key={b} id={b} />;
-    case 'search': return <Search />;
-    case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} />;
+    case 'search': return <Search id={b || undefined} />;
+    case 'searches': return <Searches />;
+    case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} side={r.params.get('side') ?? undefined} />;
     case 'decks': return <Decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan binder={r.params.get('b') ?? undefined} />;

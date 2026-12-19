@@ -1,7 +1,7 @@
 import type { CardDB, Printing } from './cards.ts';
 import { placeText } from './places.ts';
 import { printOf } from './resolve.ts';
-import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry, type Goal } from '../store/types.ts';
+import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry, type Goal, type Saved } from '../store/types.ts';
 
 const cell = (v: string | number | undefined) => {
   let s = String(v ?? '');
@@ -66,6 +66,6 @@ export function deckText(db: CardDB, deck: Deck, opts: { printings?: boolean; ma
   return [...part('Commander', 'command'), ...part('Deck', 'main'), ...part('Sideboard', 'side'), ...(opts.maybe ? part('Maybeboard', 'maybe') : [])].join('\n\n') + '\n';
 }
 
-export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[] }
-export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = []): string =>
-  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks, goals } satisfies Backup, null, 1);
+export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[]; /** Missing in files from before searches could be saved. */ searches?: Saved[] }
+export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = [], searches: Saved[] = []): string =>
+  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks, goals, searches } satisfies Backup, null, 1);

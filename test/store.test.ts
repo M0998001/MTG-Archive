@@ -466,3 +466,41 @@ test('cards added to a goal on two phones are all kept', () => {
   const L = (...l: string[]) => goal({ set: undefined, list: l.map((oid) => ({ oid })) });
   assert.deepEqual((merge(L('a', 'b'), L('a', 'b', 'c'), L('b', 'd')) as any).list.map((x: any) => x.oid).sort(), ['b', 'c', 'd']);
 });
+
+// Saved searches -----------------------------------------------------------------------------------------------
+
+const { NEW_RULE, readRule } = await import('../src/core/rule.ts');
+const look = (n: string, more = {}): any => ({ id: uuid(`s-${n}`), kind: 'search', name: n, rule: { ...NEW_RULE, text: n }, added: 1, ...more });
+test('saved searches survive a backup, and older backups leave them alone', () => {
+  S.save([bind('A'), look('elves', { shelf: true, cover: 'ember', pinned: true }), look('in a', { rule: { ...NEW_RULE, not: [`binder:${uuid('A')}`] } })]); S.addEntries([E(2)]);
+  const all = { ...snap(), goals: [], searches: structuredClone(S.getData().searches) }, text = backup(all.entries, all.binders, all.decks, [], all.searches), file = readBackup(text)!;
+  assert.deepEqual([compareBackup(all, file).exact, file.skipped, file.searches!.length], [true, [], 2]);
+  assert.deepEqual(compareBackup(all, { ...file, searches: file.searches!.map((s) => (s.name === 'elves' ? { ...s, rule: { ...s.rule, text: 'goblins' } } : s)) }).different, ['Saved search “elves”: what it looks for']);
+  // Into a collection whose binder has the same name but another id, the search follows the binder.
+  const p = planMissing({ entries: [], binders: [bind('other', { name: 'A' })], decks: [], searches: [] }, file, S.newId);
+  assert.deepEqual([p.newSearches.sort(), (p.put.find((x: any) => x.name === 'in a') as any).rule.not], [['elves', 'in a'], [`binder:${uuid('other')}`]]);
+  const old = readBackup(JSON.stringify({ ...JSON.parse(text), searches: undefined }))!;
+  assert.deepEqual(planReplace({ ...snap(), searches: S.getData().searches }, old).remove, []);
+  assert.deepEqual(planReplace({ ...snap(), searches: S.getData().searches }, { ...file, searches: [] }).lostSearches.sort(), ['elves', 'in a']);
+  const odd = readBackup(JSON.stringify({ ...JSON.parse(text), searches: [{ ...look('new'), rule: { v: 9, text: 'x' } }, { id: 'x' }] }))!;
+  assert.deepEqual([odd.searches, odd.skipped], [[], ['Saved search “new”', 'A damaged saved search']]);
+});
+test('a search changed on two phones asks which to keep, and deleting one changes no card', async () => {
+  S.save([look('elves')]); S.addEntries([E(3)]); await C.signIn('al', 'x'); await C.sync();
+  const id = S.getData().searches[0].id, cards = JSON.stringify(S.getData().entries);
+  S.save([{ ...S.getData().searches[0], rule: { ...NEW_RULE, text: 'goblins' } }]); fromOtherPhone('al', id, (d) => ({ ...d, pinned: true, rule: { ...NEW_RULE, text: 'angels' } })); await C.sync();
+  const [s] = S.getData().searches; assert.deepEqual([s.rule.text, s.pinned, s.clash!.map((c) => c.field)], ['goblins', true, ['rule']]);
+  S.settle(id, 'rule', true); assert.equal(S.getData().searches[0].rule.text, 'angels'); assert.ok(readRule(S.getData().searches[0].rule));
+  S.save([], [id]); await C.sync(); assert.equal(S.getData().searches.length, 0); assert.equal(JSON.stringify(S.getData().entries), cards);
+});
+test('recent searches belong to one person, and go when they sign out', async () => {
+  const R = await import('../src/store/recent.ts'), lists = () => [...kept.keys()].filter((k) => k.includes('recent-searches'));
+  await C.forget();
+  R.remember({ ...NEW_RULE, text: 'elves' }); R.remember({ ...NEW_RULE, text: ' Elves' }); R.remember(NEW_RULE);
+  const read = (who: string) => JSON.parse(localStorage.getItem(`mtg-archive-recent-searches:${who}`) ?? '{"list":[]}').list.map((r: any) => r.text);
+  assert.deepEqual(read('device'), [' Elves'], 'the same search is kept once, and an empty one not at all');
+  await C.signIn('al', 'x'); R.remember({ ...NEW_RULE, text: 'goblins' }); assert.equal(lists().length, 2);
+  await C.signOut(); assert.deepEqual([lists().length, read('device')], [1, [' Elves']]);
+  await S.saved(); await new Promise((r) => setTimeout(r, 5)); assert.equal(C.getCloud().ownerId, undefined, 'nothing more is kept under the account that left');
+  R.keepRecent(false); R.remember({ ...NEW_RULE, text: 'angels' }); assert.deepEqual(read('device'), []); R.keepRecent(true);
+});

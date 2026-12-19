@@ -4,6 +4,7 @@ import { idb } from './idb.ts';
 import { applyRemote, beforeSend, clearStore, getData, getEpoch, markAllDirty, markSynced, newId, pendingItems, setChangeHook, retrySave, saved, setDevice, Stale, subscribe, type Remote } from './store.ts';
 import { keepSafety, dropSafety } from './safety.ts';
 import { clearTray, moveTray } from '../scan/tray.ts';
+import { forgetRecent } from './recent.ts';
 import type { Binder, Deck, Entry } from './types.ts';
 
 interface Config { supabaseUrl: string; supabaseKey: string }
@@ -153,7 +154,7 @@ async function authed(path: string, init: Parameters<typeof call>[1] = {}) {
 
 interface Owner { id: string; email: string }
 const getOwner = async (): Promise<Owner | undefined> => { const o = await idb.get<Owner | string>('meta', 'owner'); return typeof o === 'string' ? { id: o, email: '' } : o; };
-const hasCards = () => { const d = getData(); return d.entries.length + d.binders.length + d.decks.length + d.goals.length > 0; };
+const hasCards = () => { const d = getData(); return d.entries.length + d.binders.length + d.decks.length + d.goals.length + d.searches.length > 0; };
 
 /**
  * Start using an account on this device.
@@ -222,6 +223,7 @@ export async function forget() {
   keep(null);
   set({ sync: 'off', error: undefined, lastSync: undefined, owner: undefined, ownerId: undefined });
   clearTray(owner?.id ?? null);
+  forgetRecent(owner?.id ?? null);
   // The cards and the note of whose they were go together, so another tab never sees one without the other.
   await clearStore(['owner', 'cursor', 'lastSync', 'device']);
   await dropSafety(owner?.id ?? null);
@@ -379,7 +381,8 @@ export async function startCloud() {
   subscribe(() => {
     if (getEpoch() === cleared) return;
     cleared = getEpoch();
-    void getOwner().then((o) => { if (o?.id !== state.ownerId && getEpoch() === cleared) { callOff(); set({ owner: o?.email, ownerId: o?.id }); } }).catch(() => {});
+    // When it was this tab, the old owner is still on the device until the clearing is done.
+    void saved().catch(() => {}).then(getOwner).then((o) => { if (o?.id !== state.ownerId && getEpoch() === cleared) { callOff(); set({ owner: o?.email, ownerId: o?.id }); } }).catch(() => {});
   });
   addEventListener('online', () => void sync());
   document.addEventListener('visibilitychange', () => {

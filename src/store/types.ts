@@ -1,4 +1,5 @@
 import type { Finish } from '../core/cards.ts';
+import type { Filters, Scope, SortKey } from '../core/query.ts';
 
 export const CONDITIONS = ['NM', 'LP', 'MP', 'HP', 'DMG'] as const;
 export type Condition = (typeof CONDITIONS)[number];
@@ -106,5 +107,34 @@ export interface Goal {
   clash?: Clash[];
 }
 
-export type Item = Entry | Binder | Deck | Goal;
+/** A search kept for later. It holds the question, never the answer, so opening or deleting one can't change a card. */
+export interface Rule {
+  v: 1;
+  /** What was typed, kept as it was. */
+  text: string;
+  /** Read the text as a card name, or as a description, whatever it looks like. */
+  as?: 'name' | 'phrase';
+  filters: Filters;
+  /** Conditions in the app's search terms: at least one of these, and none of those. */
+  any: string[];
+  not: string[];
+  scope: Scope;
+  sort: SortKey;
+  desc: boolean;
+  printings: boolean;
+}
+export interface Saved {
+  id: string;
+  kind: 'search';
+  name: string;
+  rule: Rule;
+  pinned?: boolean;
+  /** Shown on the shelf like a binder. The cards stay where they are. */
+  shelf?: boolean;
+  cover?: string;
+  added: number;
+  clash?: Clash[];
+}
+
+export type Item = Entry | Binder | Deck | Goal | Saved;
 export type Kind = Item['kind'];

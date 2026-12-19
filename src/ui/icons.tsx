@@ -32,6 +32,22 @@ const PATHS = {
   upload: 'M12 15.500v-11M8 8.500l4-4 4 4M5 20h14',
   account: 'M12 4.500a3.800 3.800 0 1 0 0 7.600 3.800 3.800 0 0 0 0-7.600ZM4.500 20c.800-4 3.700-5.500 7.500-5.500s6.700 1.500 7.500 5.500',
 } as const;
+/** One for each purpose in Search, drawn for this app. */
+const PURPOSE: Record<string, string> = {
+  'card-draw': 'M4 7h12v15H4z M8 4h11v14 M12 1h10v13 M7 12h6m-3-3v6',
+  'mana-ramp': 'M4 21h16M12 21V11M12 18Q3 19 3 10Q11 10 12 18M12 13Q11 3 21 3Q21 12 12 13',
+  removal: 'M4 3l6 2 11 14-2 2L5 9zM20 3l-6 2-1 2m-4 5-6 7 2 2 6-7M3 13l7 7M21 13l-7 7',
+  protection: 'M12 2Q7 6 3 6Q3 18 12 22Q21 18 21 6Q17 6 12 2ZM8 12l3 3 5-6',
+  'board-wipes': 'M2 17q3-3 6 0t6 0t7 0M2 21q3-3 6 0t6 0t7 0M12 2v11M4 5l5 8M20 5l-5 8',
+  tokens: 'M2 6l6-3 6 3v7l-6 3-6-3zM2 6l6 3 6-3M8 9v7M17 9l5 3v7l-6 3-5-3M16 15l6-3M16 15v7',
+  tutors: 'M17 10a7 7 0 11-14 0 7 7 0 0114 0Zm-2 5 6 6M10 6v8M6 10h8',
+  recursion: 'M4 11a8 8 0 0 1 15-3l1 2M20 5v5h-5M20 13a8 8 0 0 1-15 3l-1-2M4 19v-5h5',
+  graveyard: 'M3 21h18M6 18V8a6 6 0 1 1 12 0v10M9 10h6m-3-3v8',
+  interaction: 'M2 7h17l-4-4M22 17H5l4 4M8 3l-5 4 5 4M16 13l5 4-5 4',
+};
+export function PurposeIcon({ name }: { name: string }) {
+  return <svg className="icon" width={24} height={24} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PURPOSE[name]} /></svg>;
+}
 export type IconName = keyof typeof PATHS;
 export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   return (

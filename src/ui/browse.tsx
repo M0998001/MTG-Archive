@@ -1,17 +1,19 @@
 // The search bar, filter sheet and result list, shared by Search, the collection, binders and shared collections.
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, RARITIES } from '../core/cards.ts';
-import { closestFirst, comparator, compileQuery, filterParts, filtersToQuery, NO_FILTERS, searchCards, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
-import { printingsCsv, printingsText } from '../core/exporters.ts';
+import { closestFirst, comparator, filterParts, filtersToQuery, NO_FILTERS, searchStacks, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
+import { parentOf, PURPOSES } from '../core/purposes.ts';
+import { describe, NEW_RULE, openRule, splitQuery, type Rule } from '../core/rule.ts';
+import { commandersOf, compileQuery } from '../core/query.ts';
 import { whereText } from '../core/places.ts';
 import { nameIndex } from '../core/names.ts';
 import { printOf } from '../core/resolve.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from './app-context.ts';
-import { Button, Chip, copyText, Empty, Field, giveFile, IconButton, MenuItem, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
+import { Conditions, conditionsOf, SearchField, UnknownWords } from './find.tsx';
+import { Button, Chip, Empty, Field, IconButton, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
 import { CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
-import { Icon } from './icons.tsx';
 
 const TYPE_CHOICES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle'];
 const toggle = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
@@ -55,13 +57,52 @@ function KeywordPicker({ value, onChange }: { value: string[]; onChange: (v: str
   );
 }
 
-function FilterSheet({ value, onChange, onClose, count, mine, perPrint }: { perPrint: boolean; value: Filters; onChange: (f: Filters) => void; onClose: () => void; count: number; mine: boolean }) {
+/** Conditions for "match any" and "leave out", each kept as a search term. */
+function ConditionPicker({ value, onChange, env, not }: { value: string[]; onChange: (v: string[]) => void; env: QueryEnv; not?: boolean }) {
+  const [text, setText] = useState('');
+  const group = (title: string, list: string[]) => <div className="filter-group"><h3>{title}</h3><div className="chips">{list.map((q) => <Chip key={q} on={value.includes(q)} onClick={() => onChange(toggle(value, q))}>{describe(q, env)}</Chip>)}</div></div>;
+  const known = [...PURPOSES.map((p) => `role:${p.id}`), ...COLOR_TERMS, ...TYPE_TERMS, ...COPY_TERMS, ...(env.decks ?? []).map((d) => `deck:${d.id}`), ...(env.binders ?? []).map((b) => `binder:${b.id}`)];
+  const other = value.filter((q) => !known.includes(q));
+  const add = () => { const pieces = splitQuery(text.trim()); const t = pieces.length > 1 ? `(${text.trim()})` : text.trim(); if (t && !value.includes(t)) onChange([...value, t]); setText(''); };
+  const typed = text.trim() ? compileQuery(text, env).problems : [];
+  return (
+    <>
+      <p className="hint">{not ? 'Cards with any of these are left out.' : 'A card needs at least one of these, as well as everything under “Match all”.'}</p>
+      {other.length > 0 && group('Your own', other)}
+      {group('What it does', PURPOSES.map((p) => `role:${p.id}`))}
+      {group('Color', COLOR_TERMS)}
+      {group('Type', TYPE_TERMS)}
+      {group('Your copies', COPY_TERMS)}
+      {!!env.decks?.length && group('Your decks', env.decks.map((d) => `deck:${d.id}`))}
+      {!!env.binders?.length && group('Your binders', env.binders.map((b) => `binder:${b.id}`))}
+      <form className="filter-group" onSubmit={(e) => { e.preventDefault(); if (!typed.length) add(); }}>
+        <Field label="Any other search term" hint="Such as mv>=6, kw:flying or s:lea">{(id) => <input id={id} value={text} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />}</Field>
+        {typed.map((p) => <p key={p} className="problem">{p}</p>)}
+        <Button type="submit" disabled={!text.trim() || typed.length > 0}>Add condition</Button>
+      </form>
+    </>
+  );
+}
+const COLOR_TERMS = ['c>=w', 'c>=u', 'c>=b', 'c>=r', 'c>=g', 'c=c', 'is:multicolor'];
+const TYPE_TERMS = TYPE_CHOICES.map((t) => `t:${t.toLowerCase()}`);
+const COPY_TERMS = ['is:owned', 'is:spare', 'deck:any', 'is:foil'];
+
+export interface Groups { any: string[]; not: string[]; onAny: (v: string[]) => void; onNot: (v: string[]) => void }
+export function FilterSheet({ value, onChange, onClose, count, mine, perPrint, env, groups, onClear }: { perPrint?: boolean; value: Filters; onChange: (f: Filters) => void; onClose: () => void; /** Left out while nothing has been asked for. */ count?: number; mine?: boolean; env: QueryEnv; /** Lets the search also match any of some conditions, or leave some out. */ groups?: Groups; onClear?: () => void }) {
   const db = useDB();
+  const [tab, setTab] = useState<'all' | 'any' | 'not'>('all');
+  const leads = useMemo(() => (env.decks ?? []).filter((d) => commandersOf(d).length), [env.decks]);
   const f = value;
   const up = (p: Partial<Filters>) => onChange({ ...f, ...p });
-  const text = filtersToQuery(f);
+  const text = filtersToQuery(f), parts = filterParts(f).length;
+  const many = (name: string, n: number) => (n ? `${name} (${n})` : name);
   return (
-    <Sheet title="Filters" onClose={onClose} footer={<><Button onClick={() => onChange(NO_FILTERS)} disabled={!text}>Clear all</Button><Button kind="main" wide onClick={onClose}>Show {plural(count, mine ? 'stack' : 'result')}</Button></>}>
+    <Sheet title="Filters" onClose={onClose} footer={<><Button onClick={() => (onClear ? onClear() : onChange(NO_FILTERS))} disabled={!text && !groups?.any.length && !groups?.not.length}>Clear all</Button><Button kind="main" wide onClick={onClose}>{count === undefined ? 'Done' : `Show ${plural(count, groups ? (perPrint ? 'printing' : 'card') : 'stack')}`}</Button></>}>
+      {groups && <Segmented label="Conditions" value={tab} onChange={setTab} options={[['all', many('Match all', parts)], ['any', many('Match any', groups.any.length)], ['not', many('Leave out', groups.not.length)]]} />}
+      {groups && tab === 'any' ? <ConditionPicker key="any" value={groups.any} onChange={groups.onAny} env={env} /> : groups && tab === 'not' ? <ConditionPicker key="not" value={groups.not} onChange={groups.onNot} env={env} not /> : <>
+      <div className="filter-group"><h3>What it does</h3>
+        <div className="chips">{PURPOSES.map((p) => { const at = f.purposes.findIndex((x) => parentOf(x)?.id === p.id); return <Chip key={p.id} on={at >= 0} onClick={() => up({ purposes: at >= 0 ? f.purposes.filter((_, i) => i !== at) : [...f.purposes, p.id] })}>{p.name}</Chip>; })}</div>
+      </div>
       <div className="filter-group">
         <h3>Color</h3>
         <div className="color-picks">
@@ -97,6 +138,8 @@ function FilterSheet({ value, onChange, onClose, count, mine, perPrint }: { perP
         {!mine && <Select label="Your copies" value={f.owned} onChange={(owned) => up({ owned })} options={perPrint || f.owned === 'any' || f.owned === 'none'
           ? [['', 'Owned or not'], ['yes', 'This printing, owned'], ['no', 'This printing, not owned'], ['any', 'Any printing, owned'], ['none', 'Any printing, not owned'], ['spare', 'Copies not in a deck']]
           : [['', 'Owned or not'], ['yes', 'Cards I own'], ['no', 'Cards I don’t own'], ['spare', 'Copies not in a deck']]} />}
+        {leads.length > 0 && <Select label="Fits the commander of" value={leads.some((d) => d.id === f.fits) ? f.fits : ''} onChange={(fits) => up({ fits })} options={[['', 'Any deck'], ...leads.map((d) => [d.id, d.name] as const)]} />}
+        {!!env.decks?.length && <Select label="Used in" value={f.deck} onChange={(deck) => up({ deck })} options={[['', 'Any deck or none'], ['any', 'One of my decks'], ...env.decks.map((d) => [d.id, d.name] as const)]} />}
         <Field label="Artist">{(id) => <input id={id} value={f.artist} onChange={(e) => up({ artist: e.target.value })} />}</Field>
       </div>
       {mine && (
@@ -109,133 +152,94 @@ function FilterSheet({ value, onChange, onClose, count, mine, perPrint }: { perP
         <div className="chips">{Object.entries(TRAITS).map(([k, n]) => <Chip key={k} on={f.traits.includes(k)} onClick={() => up({ traits: toggle(f.traits, k) })}>{n}</Chip>)}</div>
       </div>
       {text && <p className="hint">You can also type this as a search: <code>{text}</code></p>}
+      </>}
     </Sheet>
   );
 }
 
-function SortSheet({ sort, desc, onSort, layout, onLayout, printings, onPrintings, mine, onClose }: { sort: SortKey; desc: boolean; onSort: (s: SortKey, d: boolean) => void; layout: Layout; onLayout: (l: Layout) => void; printings?: boolean; onPrintings?: (b: boolean) => void; mine: boolean; onClose: () => void }) {
+export function SortSheet({ sort, desc, onSort, layout, onLayout, mine, onClose }: { sort: SortKey; desc: boolean; onSort: (s: SortKey, d: boolean) => void; layout: Layout; onLayout: (l: Layout) => void; mine: boolean; onClose: () => void }) {
   const keys = (Object.keys(SORTS) as SortKey[]).filter((k) => mine || (k !== 'added' && k !== 'qty'));
   return (
     <Sheet title="Sort and layout" onClose={onClose}>
       <Segmented label="Layout" value={layout} onChange={onLayout} options={[['grid', 'Pictures'], ['list', 'List']]} />
-      {onPrintings && <Segmented label="Show" value={printings ? 'p' : 'c'} onChange={(v) => onPrintings(v === 'p')} options={[['c', 'One per card'], ['p', 'Every printing']]} />}
       <div className="filter-group"><h3>Sort by</h3><div className="chips">{keys.map((k) => <Chip key={k} on={k === sort} onClick={() => onSort(k, desc)}>{SORTS[k]}</Chip>)}</div></div>
       <Segmented label="Direction" value={desc ? 'd' : 'a'} onChange={(v) => onSort(sort, v === 'd')} options={[['a', sort === 'popular' ? 'Most played first' : 'Low to high, A to Z'], ['d', sort === 'popular' ? 'Least played first' : 'High to low, Z to A']]} />
     </Sheet>
   );
 }
 
-const HELP: [string, string][] = [
-  ['t:elf', 'Type line includes “elf”'], ['o:"draw a card"', 'Rules text'], ['c:ug', 'Blue and green, maybe more'], ['c=ug', 'Exactly blue and green'], ['id<=bant', 'Fits a Bant commander deck'],
-  ['mv<=3', 'Mana value 3 or less'], ['pow>=4', 'Power 4 or more'], ['kw:flying', 'Has flying'], ['r>=rare', 'Rare or mythic'], ['s:lea', 'In one set, by code or name'], ['f:modern', 'Legal in Modern'],
-  ['banned:commander', 'Banned in Commander'], ['a:guay', 'Artist'], ['year<2000', 'Printed before 2000'], ['produces:g', 'Makes green mana'], ['is:owned', 'You own it'], ['is:spare', 'You own copies not used in a deck'],
-  ['own>=4', 'You own four or more'], ['s:lea -is:owned unique:prints', 'Printings you’re missing from a set'], ['is:ownedany unique:prints', 'Every printing of cards you own'], ['-t:creature', 'Leave out creatures'], ['t:elf or t:goblin', 'Either one'], ['!"Lightning Bolt"', 'This exact name'],
-];
-
 export interface BrowseProps {
   id: string;
   env: QueryEnv;
-  /** When given, search these entries instead of every card. */
-  entries?: Entry[];
+  entries: Entry[];
   placeholder: string;
   onOpen: (r: Row) => void;
   empty?: ReactNode;
   selecting?: { ids: Set<string>; toggle: (id: string) => void };
   defaultSort?: SortKey;
   top?: ReactNode;
-  readOnly?: boolean;
-  onGoal?: (rows: Row[], perPrint: boolean) => void;
 }
 
-export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top, readOnly, onGoal }: BrowseProps) {
-  const db = env.db;
-  const mine = !!entries;
+/** A list of stacks with its own search, for the collection, a binder or something shared. */
+export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top }: BrowseProps) {
+  const { db } = env;
   const [text, setText] = useKept(`${id}-text`, '');
   const [filters, setFilters] = useKept<Filters>(`${id}-filters`, NO_FILTERS);
   const [sort, setSort] = useKept<SortKey>(`${id}-sort`, defaultSort);
   const [desc, setDesc] = useKept(`${id}-desc`, defaultSort === 'added');
-  const [printings, setPrintings] = useKept(`${id}-printings`, false);
-  const [layout, setLayout] = usePref<Layout>(mine ? 'layout-mine' : 'layout', 'grid');
-  const [sheet, setSheet] = useState<'' | 'filter' | 'sort' | 'export'>('');
+  const [layout, setLayout] = usePref<Layout>('layout-mine', 'grid');
+  const [sheet, setSheet] = useState<'' | 'filter' | 'sort'>('');
 
   const slowText = useDebounced(text, 120);
   const slowFilters = useDeferredValue(filters);
-  const parts = filterParts(filters, { set: (c) => db.set(c)?.name ?? c, format: formatName, lang: (l) => LANGS[l] ?? l, condition: (c) => CONDITION_NAME[c as Condition] });
-  const query = useMemo(() => compileQuery(`${slowText.trim() ? `(${slowText}) ` : ''}${filtersToQuery(slowFilters)}`, env), [slowText, slowFilters, env]);
-  const idle = !mine && query.empty;
-
+  const rule: Rule = { ...NEW_RULE, text: slowText, filters: slowFilters, scope: MINE };
+  const read = useMemo(() => openRule(rule, env), [slowText, slowFilters, env]);
+  const query = read.compiled;
   const rows = useMemo(() => {
-    if (idle) return [];
-    let out: Row[];
-    if (entries) {
-      out = [];
-      for (const e of entries) {
-        const print = printOf(db, e) ?? (db.card(e.oid) && db.defaultPrinting(db.card(e.oid)!));
-        if (print && query.test(print.card, print, e)) out.push({ card: print.card, print, entry: e });
-      }
-    } else out = searchCards(query, env, { printings });
+    if (read.stopped) return [];
     // Sorting typed into the search, such as order:cmc, wins over the buttons.
-    const key = query.view.sort ?? sort, down = query.view.desc ?? desc;
-    const by = comparator(key, down);
-    return out.sort(key === 'name' && !down ? closestFirst(slowText, by) : by);
-  }, [slowText, entries, query, env, db, sort, desc, printings, idle]);
+    const key = query.view.sort ?? sort, down = query.view.desc ?? desc, by = comparator(key, down);
+    return searchStacks(query, env, entries).sort(key === 'name' && !down ? closestFirst(slowText, by) : by);
+  }, [slowText, entries, query, env, sort, desc, read]);
 
-  const perPrint = query.view.printings ?? printings;
-  const total = mine ? rows.reduce((n, r) => n + r.entry!.qty, 0) : rows.length;
-  const near = !rows.length && !idle && slowText.trim() && !/[:<>=]/.test(slowText) ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];
-  const keyOf = (r: Row) => r.entry?.id ?? String(r.print.index);
-  const click = (r: Row) => (selecting && r.entry ? selecting.toggle(r.entry.id) : onOpen(r));
+  const total = rows.reduce((n, r) => n + r.entry!.qty, 0);
+  const near = !rows.length && read.reading.kind === 'name' ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];
+  const keyOf = (r: Row) => r.entry!.id;
+  const click = (r: Row) => (selecting ? selecting.toggle(r.entry!.id) : onOpen(r));
+  const change = (r: Rule) => { setText(r.text); setFilters(r.filters); };
 
   return (
     <>
-      <div className="search-bar">
-        <label className="search-box">
-          <Icon name="search" size={20} />
-          <input type="search" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label={placeholder} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-        </label>
-        <IconButton icon="filter" label="Filters" badge={parts.length} onClick={() => setSheet('filter')} />
+      <SearchField value={text} onChange={setText} placeholder={placeholder} env={env}>
+        <IconButton icon="filter" label="Filters" badge={filterParts(filters).length} onClick={() => setSheet('filter')} />
         <IconButton icon="sort" label="Sort and layout" onClick={() => setSheet('sort')} />
-      </div>
+      </SearchField>
       {top}
-      {parts.length > 0 && (
-        <div className="chips active-filters">
-          {parts.map((p, i) => <button type="button" key={i} className="chip chip-remove" aria-label={`Remove filter ${p.label}`} onClick={() => setFilters({ ...filters, ...p.clear })}>{p.label}<Icon name="close" size={14} /></button>)}
-        </div>
-      )}
-      {query.problems.map((p) => <p key={p} className="problem">{p}{query.empty ? '' : ' The rest of your search still ran.'}</p>)}
-      {idle ? (
-        <div className="search-help">
-          <p>Search {db.cards.length.toLocaleString()} cards by name, or use these terms. Tap one to try it.</p>
-          <dl>{HELP.map(([q, d]) => <div key={q}><dt><button type="button" onClick={() => setText(q)}>{q}</button></dt><dd>{d}</dd></div>)}</dl>
-        </div>
-      ) : rows.length ? (
+      <Conditions groups={conditionsOf(rule, read, env, change)} />
+      <UnknownWords rule={rule} read={read} onChange={change} />
+      {query.problems.map((p) => <p key={p} className="problem">{p}{read.stopped || query.empty ? '' : ' The rest of your search still ran.'}</p>)}
+      {rows.length ? (
         <>
-          <p className="count">{mine ? `${plural(total, 'card')}${total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}` : plural(total, perPrint ? 'printing' : 'card')}{!mine && !readOnly && <button type="button" className="link" onClick={() => setSheet('export')}>Export or make a goal</button>}</p>
+          <p className="count">{plural(total, 'card')}{total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}</p>
           {layout === 'grid'
-            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid))} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)} />} />
-            : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => (
-                <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(r.entry?.id ?? '')} onClick={() => click(r)}
-                  sub={<>{r.entry && !printOf(db, r.entry) ? <span className="check-me">Printing unknown</span> : <PrintLine print={r.print} />}{(() => { const where = r.entry ? whereText(env.binderName!(r.entry.binder), r.entry.place) : env.placeOf?.(r.card.oid, perPrint ? r.print.id : undefined), more = r.entry && entryLine(r.entry); return (where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>; })()}</>}
-                  end={(() => { const n = r.entry?.qty ?? (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)); return n ? <span className="qty">{n}×</span> : null; })()} />
-              )} />}
+            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} count={r.entry!.qty} selected={selecting?.ids.has(r.entry!.id)} onClick={() => click(r)} />} />
+            : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
+                const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = entryLine(e);
+                return <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(e.id)} onClick={() => click(r)}
+                  sub={<>{printOf(db, e) ? <PrintLine print={r.print} /> : <span className="check-me">Printing unknown</span>}{(where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>}</>}
+                  end={<span className="qty">{e.qty}×</span>} />;
+              }} />}
         </>
-      ) : mine && !entries!.length ? empty : (
-        <Empty title="No cards match" action={parts.length ? <Button onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button> : undefined}>
+      ) : !entries.length ? empty : !read.stopped && (
+        <Empty title="No cards match" action={filterParts(filters).length ? <Button onClick={() => setFilters(NO_FILTERS)}>Clear filters</Button> : undefined}>
           {near.length ? 'Did you mean one of these?' : 'Check the spelling, or remove a filter.'}
         </Empty>
       )}
       {near.length > 0 && <div className="chips center">{near.map((m) => <Chip key={m.card.oid} onClick={() => setText(m.card.name)}>{m.card.name}</Chip>)}</div>}
 
-      {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} count={rows.length} mine={mine} perPrint={perPrint} onClose={() => setSheet('')} />}
-      {sheet === 'export' && (
-        <Sheet title="Use this list" onClose={() => setSheet('')}>
-          <p className="hint">{plural(rows.length, perPrint ? 'printing' : 'card')} from this search.</p>
-          {onGoal && rows.length <= 2000 && <MenuItem icon="star" detail="A checklist that fills in as you log cards" onClick={() => { setSheet(''); onGoal(rows, perPrint); }}>Make a goal of it</MenuItem>}
-          <MenuItem icon="list" detail="One line per card, with set and number" onClick={() => { void copyText(printingsText(rows.map((r) => r.print)), 'List copied'); setSheet(''); }}>Copy as text</MenuItem>
-          <MenuItem icon="download" detail="For Excel, Numbers or Google Sheets" onClick={() => { void giveFile(`card-list-${new Date().toISOString().slice(0, 10)}.csv`, printingsCsv(rows.map((r) => r.print), env.ownedPrints), 'text/csv'); setSheet(''); }}>Spreadsheet (CSV)</MenuItem>
-        </Sheet>
-      )}
-      {sheet === 'sort' && <SortSheet sort={sort} desc={desc} onSort={(s, d) => { setSort(s); setDesc(d); }} layout={layout} onLayout={setLayout} printings={printings} onPrintings={mine ? undefined : setPrintings} mine={mine} onClose={() => setSheet('')} />}
+      {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} env={env} count={rows.length} mine onClose={() => setSheet('')} />}
+      {sheet === 'sort' && <SortSheet sort={sort} desc={desc} onSort={(s, d) => { setSort(s); setDesc(d); }} layout={layout} onLayout={setLayout} mine onClose={() => setSheet('')} />}
     </>
   );
 }
+const MINE = { in: 'mine' } as const;

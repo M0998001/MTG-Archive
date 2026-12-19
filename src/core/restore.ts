@@ -1,11 +1,12 @@
 // Reads a backup file and works out exactly what restoring it would change, before anything is written.
 import { FINISHES } from './cards.ts';
-import { BOARDS, CONDITIONS, type Binder, type Deck, type DeckCard, type Entry, type Goal, type Item } from '../store/types.ts';
+import { BOARDS, CONDITIONS, type Binder, type Deck, type DeckCard, type Entry, type Goal, type Item, type Saved } from '../store/types.ts';
 import { cleanPlace, placeText, POCKETS } from './places.ts';
 import { lineKey, same } from '../store/merge.ts';
 import type { Backup } from './exporters.ts';
+import { readRule } from './rule.ts';
 
-type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[] };
+type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[] };
 export interface ReadBackup extends Data { made: string; skipped: string[] }
 
 const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
@@ -47,7 +48,14 @@ export function readBackup(raw: string): ReadBackup | null {
     id: x.id, kind: 'goal', name: x.name.slice(0, 60), ...(text(x.set) ? { set: x.set } : { list: x.list!.filter((c) => { const ok = id(c?.oid) && (c.print === undefined || id(c.print)); if (!ok) skipped.push(`${c?.name ?? 'A card'} in “${x.name}”`); return ok; }) }),
     count: x.count === 'prints' ? 'prints' : 'cards', variants: x.variants === true, finish: x.finish === 'foil' || x.finish === 'both' ? x.finish : 'any', ...(x.pinned === true ? { pinned: true } : {}), added: time(x.added),
   }));
-  return { entries, binders, decks, ...(goals ? { goals } : {}), made: text(b.made) ? b.made : '', skipped };
+  if (b.searches !== undefined && !Array.isArray(b.searches)) fail('This backup file is damaged.');
+  const searches = b.searches?.flatMap((x): Saved[] => {
+    const rule = readRule(x?.rule);
+    if (!text(x?.name) || !rule) { skipped.push(text(x?.name) ? `Saved search “${x.name}”` : 'A damaged saved search'); return []; }
+    if (!fresh(x, `Saved search “${x.name}”`)) return [];
+    return [{ id: x.id, kind: 'search', name: x.name.slice(0, 60), rule, ...(x.pinned === true ? { pinned: true } : {}), ...(x.shelf === true ? { shelf: true } : {}), ...(text(x.cover) && /^(\w{1,20}|print:[0-9a-f-]{36})$/i.test(x.cover) ? { cover: x.cover } : {}), added: time(x.added) }];
+  });
+  return { entries, binders, decks, ...(goals ? { goals } : {}), ...(searches ? { searches } : {}), made: text(b.made) ? b.made : '', skipped };
 }
 function fail(why: string): never { throw new Error(why); }
 
@@ -61,19 +69,23 @@ export interface Plan { put: Item[]; remove: string[]; cards: [before: number, a
   /** Decks that get back notes they no longer have. */
   notes: string[];
   /** Goals to bring back, and goals that would be removed. */
-  newGoals: string[]; lostGoals: string[] }
+  newGoals: string[]; lostGoals: string[];
+  /** The same for saved searches. */
+  newSearches: string[]; lostSearches: string[] }
 const total = (l: Entry[]) => l.reduce((n, e) => n + e.qty, 0);
 
 /** Make everything match the backup. */
 export function planReplace(now: Data, b: Data): Plan {
-  const keep = new Set([...b.entries, ...b.binders, ...b.decks, ...(b.goals ?? [])].map((x) => x.id));
-  // A backup from before goals existed says nothing about them, so they stay.
+  const keep = new Set([...b.entries, ...b.binders, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? [])].map((x) => x.id));
+  // A backup from before goals or saved searches existed says nothing about them, so they stay.
   const goals = b.goals ? now.goals ?? [] : [];
-  const remove = [...now.entries, ...now.binders, ...now.decks, ...goals].filter((x) => !keep.has(x.id)).map((x) => x.id);
+  const searches = b.searches ? now.searches ?? [] : [];
+  const remove = [...now.entries, ...now.binders, ...now.decks, ...goals, ...searches].filter((x) => !keep.has(x.id)).map((x) => x.id);
   return {
-    put: [...b.binders, ...b.entries, ...b.decks, ...(b.goals ?? [])], remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
+    put: [...b.binders, ...b.entries, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? [])], remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
     newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), kept: 0, unsure: [], unsureDecks: [], notes: [],
     newGoals: (b.goals ?? []).filter((g) => !now.goals?.some((x) => x.id === g.id)).map((g) => g.name), lostGoals: goals.filter((g) => !keep.has(g.id)).map((g) => g.name),
+    newSearches: (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id)).map((s) => s.name), lostSearches: searches.filter((s) => !keep.has(s.id)).map((s) => s.name),
   };
 }
 
@@ -85,7 +97,7 @@ export function planReplace(now: Data, b: Data): Plan {
  */
 export function planMissing(now: Data, b: Data, newId: () => string, addUnsure = false): Plan {
   const put: Item[] = [];
-  const used = new Set([...now.entries, ...now.binders, ...now.decks, ...(now.goals ?? [])].map((x) => x.id));
+  const used = new Set([...now.entries, ...now.binders, ...now.decks, ...(now.goals ?? []), ...(now.searches ?? [])].map((x) => x.id));
   const binder = new Map<string, string>();
   for (const x of b.binders) {
     const mine = now.binders.find((y) => y.id === x.id) ?? now.binders.find((y) => y.name.trim().toLowerCase() === x.name.trim().toLowerCase());
@@ -152,9 +164,17 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
   }
   const alikeGoal = (x: Goal, y: Goal) => x.id === y.id || (x.name === y.name && x.set === y.set && same(x.list, y.list));
   const goals = (b.goals ?? []).filter((g) => !now.goals?.some((x) => alikeGoal(x, g)));
-  put.push(...goals);
+  const searches = (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id || (x.name === s.name && same(x.rule, s.rule))))
+    // A binder that was matched by name has another id here.
+    .map((s) => ({ ...s, rule: pointTo(s.rule, binder) }));
+  put.push(...goals, ...searches);
   const newBinders = put.filter((x) => x.kind === 'binder').length;
-  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [] };
+  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [] };
+}
+/** The same rule with binder ids swapped for the ones in use here. */
+function pointTo(rule: Saved['rule'], ids: Map<string, string>): Saved['rule'] {
+  const fix = (q: string) => q.replace(/(binder:)([0-9a-f-]{36})/gi, (_, k, id) => k + (ids.get(id) ?? id));
+  return { ...rule, text: fix(rule.text), any: rule.any.map(fix), not: rule.not.map(fix) };
 }
 const sameCards = (x: DeckCard[], y: DeckCard[]) => same(Object.fromEntries(x.map((c) => [lineKey(c), c.qty])), Object.fromEntries(y.map((c) => [lineKey(c), c.qty])));
 
@@ -196,7 +216,7 @@ export function compareBackup(now: Data, file: Data): Compared {
   const rest = (by: typeof inFile) => [...by.values()].flat().filter((s) => s.qty).map((s) => `${s.qty} ${label(s)}`);
   out.onlyInFile.push(...rest(inFile)); out.onlyHere.push(...rest(here));
 
-  const pair = <T extends Binder | Deck | Goal>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
+  const pair = <T extends Binder | Deck | Goal | Saved>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
     const free = [...h];
     for (const x of f) {
       let i = free.findIndex((y) => y.id === x.id);
@@ -210,6 +230,7 @@ export function compareBackup(now: Data, file: Data): Compared {
   pair(file.binders, now.binders, 'Binder', (x, y) => [...(x.color !== y.color ? ['color'] : []), ...(x.cover !== y.cover ? ['cover'] : []), ...((x.label ?? '') !== (y.label ?? '') ? ['label'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : []), ...(!x.box !== !y.box || (x.pockets ?? 9) !== (y.pockets ?? 9) ? ['page layout'] : [])]);
   pair(file.decks, now.decks, 'Deck', (x, y) => [...(x.format !== y.format ? ['format'] : []), ...(sameCards(x.cards, y.cards) ? [] : ['cards']), ...((x.notes ?? '') !== (y.notes ?? '') ? ['notes'] : [])]);
   pair(file.goals ?? [], now.goals ?? [], 'Goal', (x, y) => [...(x.set !== y.set || !same(x.list, y.list) ? ['cards'] : []), ...(x.count !== y.count || x.variants !== y.variants || x.finish !== y.finish ? ['what counts'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : [])]);
+  pair(file.searches ?? [], now.searches ?? [], 'Saved search', (x, y) => [...(same(x.rule, y.rule) ? [] : ['what it looks for']), ...(!x.pinned !== !y.pinned || !x.shelf !== !y.shelf ? ['pin'] : []), ...(x.cover !== y.cover ? ['cover'] : [])]);
   out.exact = !out.onlyInFile.length && !out.onlyHere.length && !out.different.length;
   return out;
 }

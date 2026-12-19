@@ -4,8 +4,10 @@ import {
   CARD, COLOR_BIT, COLOR_NAME, FINISH_BIT, PRINT, RARITIES, isExtra, plain, subtypes,
   type Card, type CardDB, type Printing,
 } from './cards.ts';
-import type { Entry } from '../store/types.ts';
+import type { Board, Deck, Entry } from '../store/types.ts';
 import { canBeCommander } from './formats.ts';
+import { purpose, purposeName } from './purposes.ts';
+import { printOf } from './resolve.ts';
 
 export interface QueryEnv {
   db: CardDB;
@@ -18,10 +20,14 @@ export interface QueryEnv {
   /** Where the owner keeps a card, such as "Commander · Page 7 · Pocket 5". With a printing id, only that printing. */
   placeOf?: (oid: string, print?: string) => string | undefined;
   binderName?: (id: string | null) => string;
+  /** The user's own copies, binders and decks, for searches that look through them. */
+  entries?: Entry[];
+  binders?: { id: string; name: string }[];
+  decks?: Deck[];
 }
 
 type Test = (c: Card, p: Printing, e?: Entry) => boolean;
-interface Node { test: Test; print: boolean }
+interface Node { test: Test; print: boolean; /** Only true of a copy the user owns. */ mine?: boolean }
 export interface Compiled {
   test: Test;
   /** True when the query asks about a specific printing, not just the card. */
@@ -32,10 +38,17 @@ export interface Compiled {
   empty: boolean;
   /** Sorting and layout asked for inside the query, such as order:cmc or unique:prints. */
   view: View;
+  /** Every match has to be a copy the user owns, so finish, condition and place are read from the copy itself. */
+  mine: boolean;
+  /** Decks and binders the query names that don't exist any more. */
+  missing: ('deck' | 'binder')[];
 }
 interface View { printings?: boolean; sort?: SortKey; desc?: boolean;
   /** Each printing is its own result right now, so owning a card means owning that printing. */
-  each?: boolean }
+  each?: boolean;
+  /** How many of the matching copies there have to be, worked out once they've all been found. */
+  copies?: { op: string; n: number }[];
+  missing?: ('deck' | 'binder')[] }
 
 const COLOR_SETS: Record<string, string> = {
   white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: '', colourless: '',
@@ -121,6 +134,13 @@ function cardNode(f: (c: Card) => boolean): Node {
   return { print: false, test: (c) => (c === last ? result : ((last = c), (result = f(c)))) };
 }
 const printNode = (test: Test): Node => ({ print: true, test });
+/** About a copy the user owns, so never true of a card on its own. */
+const copyNode = (f: (e: Entry) => boolean): Node => ({ print: true, mine: true, test: (_c, _p, e) => !!e && f(e) });
+/** An id from a saved search, as opposed to a name someone typed. */
+const ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+/** What's in a deck. Cards only being considered aren't. */
+export const inDeck = (d: Deck): Set<string> => new Set(d.cards.filter((c) => c.board !== 'maybe').map((c) => c.oid));
+export const commandersOf = (d: Deck) => d.cards.filter((c) => c.board === 'command');
 
 function matcher(value: string): (s: string) => boolean {
   const re = value.match(/^\/(.+)\/$/);
@@ -139,6 +159,7 @@ const copiesOf = (env: QueryEnv, view: View) => (c: Card, p?: Printing) => (view
 
 function isTest(v: string, env: QueryEnv, view: View): Node | null {
   const copies = copiesOf(env, view);
+  const own = (test: Test): Node => ({ print: false, mine: true, test });
   const flag = (bit: number) => printNode((_, p) => !!(p.flags & bit));
   switch (v) {
     case 'foil': return printNode((_, p, e) => (e ? e.finish === 'foil' : !!(p.finishes & FINISH_BIT.foil)));
@@ -171,12 +192,12 @@ function isTest(v: string, env: QueryEnv, view: View): Node | null {
       return cardNode((c) => c.layout === v);
     case 'multicolor': case 'multicolour': return cardNode((c) => bitCount(c.colors) > 1);
     case 'colorless': return cardNode((c) => c.colors === 0);
-    case 'owned': return { print: false, test: (c, p) => copies(c, p) > 0 };
+    case 'owned': return own((c, p) => copies(c, p) > 0);
     case 'ownedany': return cardNode((c) => (env.owned?.get(c.oid) ?? 0) > 0);
     case 'indeck': return cardNode((c) => (env.inDecks?.get(c.oid) ?? 0) > 0);
-    case 'spare': return { print: false, test: (c, p) => copies(c, p) > 0 && (env.owned?.get(c.oid) ?? 0) > (env.inDecks?.get(c.oid) ?? 0) };
-    case 'placed': return printNode((_c, _p, e) => !!e?.place);
-    case 'unsorted': return printNode((_c, _p, e) => !!e && e.binder === null);
+    case 'spare': return own((c, p) => copies(c, p) > 0 && (env.owned?.get(c.oid) ?? 0) > (env.inDecks?.get(c.oid) ?? 0));
+    case 'placed': return copyNode((e) => !!e.place);
+    case 'unsorted': return copyNode((e) => e.binder === null);
     default: return null;
   }
 }
@@ -236,11 +257,44 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
     case 'own': case 'owned': {
       const n = parseInt(value, 10), copies = copiesOf(env, view);
       if (Number.isNaN(n)) { problems.push(`“${key}” needs a number, not “${value}”.`); return null; }
-      return { print: false, test: (c, p) => cmp(copies(c, p), op, n) };
+      return { print: false, mine: !cmp(0, op, n), test: (c, p) => cmp(copies(c, p), op, n) };
     }
     case 'qty': case 'quantity': {
       const n = parseInt(value, 10);
-      return Number.isNaN(n) ? null : printNode((_c, _p, e) => !!e && cmp(e.qty, op, n));
+      return Number.isNaN(n) ? null : copyNode((e) => cmp(e.qty, op, n));
+    }
+    // Copies that match everything else in the search, added up. "is:foil copies>=2" wants two foils, not one foil and one regular.
+    case 'copies': {
+      const n = parseInt(value, 10);
+      if (Number.isNaN(n)) { problems.push(`“${key}” needs a number, not “${value}”.`); return null; }
+      (view.copies ??= []).push({ op, n });
+      return { print: false, mine: true, test: (c) => (env.owned?.get(c.oid) ?? 0) > 0 };
+    }
+    case 'role': case 'for': case 'purpose': case 'function': case 'otag': {
+      const k = purpose(value);
+      if (!k) { problems.push(`“${value}” isn't a purpose this app knows. Try draw, ramp, removal, wipe, tokens or tutor.`); return null; }
+      return cardNode((c) => k.why(db, c) !== undefined);
+    }
+    case 'deck': {
+      if (value.toLowerCase() === 'any') return cardNode((c) => (env.inDecks?.get(c.oid) ?? 0) > 0);
+      const v = plain(value), list = (env.decks ?? []).filter((d) => (ID.test(value) ? d.id === value : plain(d.name).includes(v)));
+      if (!list.length) { (view.missing ??= []).push('deck'); problems.push(ID.test(value) ? 'This search uses a deck that was deleted.' : `You don't have a deck called “${value}”.`); return NOTHING; }
+      const sets = list.map(inDeck);
+      return cardNode((c) => sets.some((s) => s.has(c.oid)));
+    }
+    // Everything a commander may have in its deck, by its full color identity.
+    case 'commander': case 'fits': {
+      const colors = parseColors(value);
+      if (typeof colors === 'number') return cardNode((c) => cmpMask(c.identity, '<=', colors));
+      const deck = env.decks?.find((d) => (ID.test(value) ? d.id === value : plain(d.name) === plain(value)));
+      const lead = deck ? commandersOf(deck).flatMap((x) => db.card(x.oid) ?? []) : [db.byName(value)].flatMap((c) => (c && canBeCommander(c, 'commander') ? c : []));
+      if (!lead.length) {
+        if (ID.test(value) && !deck) (view.missing ??= []).push('deck');
+        problems.push(deck ? `“${deck.name}” has no commander to match.` : ID.test(value) ? 'This search uses a deck that was deleted.' : `“${value}” isn't a commander or one of your decks.`);
+        return NOTHING;
+      }
+      const mask = lead.reduce((m, c) => m | c.identity, 0);
+      return cardNode((c) => cmpMask(c.identity, '<=', mask));
     }
     case 'm': case 'mana': {
       const want = manaCounts(parseManaValue(value));
@@ -304,13 +358,20 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
     }
     // The user's own copies
     case 'lang': case 'language': { const v = value.toLowerCase(); return printNode((_, p, e) => (e ? e.lang : p.lang) === v); }
-    case 'cond': case 'condition': { const v = value.toUpperCase(); return printNode((_c, _p, e) => !!e && e.condition === v); }
+    case 'cond': case 'condition': { const v = value.toUpperCase(); return copyNode((e) => e.condition === v); }
     case 'finish': return isTest(value.toLowerCase(), env, view);
-    case 'binder': { const v = plain(value); return printNode((_c, _p, e) => !!e && plain(env.binderName?.(e.binder) ?? '').includes(v)); }
-    case 'page': { const n = parseInt(value, 10); return printNode((_c, _p, e) => !!e?.place?.page && cmp(e.place.page, op, n)); }
+    case 'binder': {
+      if (ID.test(value)) {
+        if (env.binders && !env.binders.some((b) => b.id === value)) { (view.missing ??= []).push('binder'); problems.push('This search uses a binder that was deleted.'); return NOTHING; }
+        return copyNode((e) => e.binder === value);
+      }
+      const v = plain(value);
+      return copyNode((e) => plain(env.binderName?.(e.binder) ?? '').includes(v));
+    }
+    case 'page': { const n = parseInt(value, 10); return copyNode((e) => !!e.place?.page && cmp(e.place.page, op, n)); }
     // The one heading a card is filed under in Stats, so an artifact creature is only a creature.
     case 'kind': { const v = plain(value); return cardNode((c) => mainType(c).toLowerCase() === v); }
-    case 'note': { const v = plain(value); return printNode((_c, _p, e) => !!e && plain(e.note ?? '').includes(v)); }
+    case 'note': { const v = plain(value); return copyNode((e) => plain(e.note ?? '').includes(v)); }
     case 'sub': case 'subtype': { const v = plain(value); return cardNode((c) => subtypes(c.type).some((s) => plain(s) === v)); }
     default:
       problems.push(`“${key}” isn't a search term. Put quotes around it to search card names for it.`);
@@ -322,6 +383,9 @@ const ORDER: Record<string, SortKey> = { name: 'name', cmc: 'mv', mv: 'mv', colo
 const FORMAT_ALIAS: Record<string, string> = { edh: 'commander', cedh: 'commander', pdh: 'paupercommander', brawl: 'standardbrawl', os: 'oldschool', pm: 'premodern' };
 
 type Tok = { k: '(' | ')' | 'or' | 'not' } | { k: 'term'; key?: string; op?: string; value: string; exact?: boolean };
+
+/** Stands in for a condition that can't be met, so the rest of the search doesn't pass for the whole of it. */
+const NOTHING: Node = { print: false, test: () => false };
 
 function tokenize(q: string): Tok[] {
   const out: Tok[] = [];
@@ -381,7 +445,7 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
     if (list.length === 1) return list[0];
     // Cheap whole-card tests first, so most cards are ruled out before looking at printings.
     const s = [...list].sort((a, b) => +a.print - +b.print);
-    return { print: s.some((n) => n.print), test: (c, p, e) => { for (const n of s) if (!n.test(c, p, e)) return false; return true; } };
+    return { print: s.some((n) => n.print), mine: s.some((n) => n.mine), test: (c, p, e) => { for (const n of s) if (!n.test(c, p, e)) return false; return true; } };
   };
   function parseOr(): Node | null {
     const alts: Node[] = [];
@@ -394,13 +458,15 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
     }
     flush();
     if (alts.length < 2) return alts[0] ?? null;
-    return { print: alts.some((n) => n.print), test: (c, p, e) => alts.some((n) => n.test(c, p, e)) };
+    return { print: alts.some((n) => n.print), mine: alts.every((n) => n.mine), test: (c, p, e) => alts.some((n) => n.test(c, p, e)) };
   }
   function parseOne(): Node | null {
     const t = toks[i++];
     if (t.k === 'not') {
       if (i >= toks.length) return null;
+      const before = view.copies?.length ?? 0;
       const n = parseOne();
+      if ((view.copies?.length ?? 0) > before) { view.copies!.length = before; problems.push('“copies” can’t be left out or turned around. Try “own” instead.'); }
       return n && { print: n.print, test: (c, p, e) => !n.test(c, p, e) };
     }
     if (t.k === '(') { const n = parseOr(); i++; return n; }
@@ -422,7 +488,7 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
   return {
     test: root?.test ?? (() => true),
     print: root?.print ?? false,
-    problems, view,
+    problems, view, mine: !!root?.mine, missing: view.missing ?? [],
     includeExtras: /\b(is:(token|extra|funny)|include:extras|st:|settype:|t(ype)?:("?)(token|emblem|plane\b|scheme|vanguard|dungeon|phenomenon))/i.test(q) || /!/.test(q),
     empty: !root,
   };
@@ -442,7 +508,19 @@ const COLOR_ORDER = (c: Card) => {
 };
 const cnNum = (p: Printing) => parseInt(p.number.replace(/^\D+/, ''), 10) || 0;
 
-export interface Row { card: Card; print: Printing; entry?: Entry }
+export interface Row {
+  card: Card; print: Printing; entry?: Entry;
+  /** The copies behind this result, when the search looked through the user's own. */
+  entries?: Entry[];
+  /** Where it sits in the user's decks, when the search looked through those. */
+  inDecks?: { deck: Deck; board: Board; qty: number }[];
+}
+
+/** Where to look: every card, the user's own copies, or their decks. */
+export interface Scope { in: 'all' | 'mine' | 'decks'; /** One deck, rather than all of them. */ deck?: string }
+
+export const copiesIn = (r: Row) => r.entry?.qty ?? r.entries?.reduce((n, e) => n + e.qty, 0) ?? 0;
+const lastAdded = (r: Row) => r.entry?.added ?? r.entries?.reduce((n, e) => Math.max(n, e.added), 0) ?? 0;
 
 export function comparator(key: SortKey, desc: boolean): (a: Row, b: Row) => number {
   const by: Record<SortKey, (a: Row, b: Row) => number> = {
@@ -454,8 +532,8 @@ export function comparator(key: SortKey, desc: boolean): (a: Row, b: Row) => num
     popular: (a, b) => (a.card.rank ?? 1e9) - (b.card.rank ?? 1e9),
     set: (a, b) => a.print.set.name.localeCompare(b.print.set.name) || cnNum(a.print) - cnNum(b.print),
     power: (a, b) => (statValue(a.card.power) ?? -99) - (statValue(b.card.power) ?? -99),
-    added: (a, b) => (a.entry?.added ?? 0) - (b.entry?.added ?? 0),
-    qty: (a, b) => (a.entry?.qty ?? 0) - (b.entry?.qty ?? 0),
+    added: (a, b) => lastAdded(a) - lastAdded(b),
+    qty: (a, b) => copiesIn(a) - copiesIn(b),
   };
   const f = by[key];
   const s = desc ? -1 : 1;
@@ -471,8 +549,71 @@ export function closestFirst(text: string, then: (a: Row, b: Row) => number): (a
   return (a, b) => place(a) - place(b) || then(a, b);
 }
 
+const enough = (q: Compiled, n: number) => (q.view.copies ?? []).every((x) => cmp(n, x.op, x.n));
+
+/** Search the user's own copies. Only the copies that match count, and they're gathered into one result per card or printing. */
+export function searchOwned(q: Compiled, env: QueryEnv, opts: { printings?: boolean } = {}): Row[] {
+  const printings = q.view.printings ?? opts.printings;
+  q.view.each = !!printings;
+  const out = new Map<string, Row>();
+  for (const e of env.entries ?? []) {
+    const known = printOf(env.db, e), card = known?.card ?? env.db.card(e.oid);
+    if (!card) continue;
+    const print = known ?? env.db.defaultPrinting(card);
+    if (!q.test(card, print, e)) continue;
+    const key = printings ? `${e.print}` : card.oid, row = out.get(key);
+    if (row) row.entries!.push(e); else out.set(key, { card, print, entries: [e] });
+  }
+  return [...out.values()].filter((r) => enough(q, copiesIn(r)));
+}
+
+/** Stacks that match, for lists that show each stack on its own. */
+export function searchStacks(q: Compiled, env: QueryEnv, entries: Entry[]): Row[] {
+  const out: Row[] = [];
+  for (const e of entries) {
+    const known = printOf(env.db, e), card = known?.card ?? env.db.card(e.oid);
+    if (card) { const print = known ?? env.db.defaultPrinting(card); if (q.test(card, print, e)) out.push({ card, print, entry: e }); }
+  }
+  if (!q.view.copies) return out;
+  const sum = new Map<string, number>();
+  for (const r of out) sum.set(r.card.oid, (sum.get(r.card.oid) ?? 0) + r.entry!.qty);
+  return out.filter((r) => enough(q, sum.get(r.card.oid)!));
+}
+
+/** Search the cards in one deck or all of them. Being in a deck says nothing about owning the card. */
+export function searchDecks(q: Compiled, env: QueryEnv, opts: { printings?: boolean; deck?: string } = {}): Row[] {
+  const printings = q.view.printings ?? opts.printings;
+  q.view.each = !!printings;
+  const at = new Map<string, Row>();
+  for (const deck of env.decks ?? []) {
+    if (opts.deck && deck.id !== opts.deck) continue;
+    for (const x of deck.cards) {
+      const card = env.db.card(x.oid);
+      if (!card) continue;
+      const chosen = x.print ? env.db.printById(x.print) : undefined, print = chosen?.card === card ? chosen : env.db.defaultPrinting(card);
+      const key = printings ? `${print.index}` : card.oid, row = at.get(key);
+      const line = { deck, board: x.board, qty: x.qty };
+      if (row) row.inDecks!.push(line); else at.set(key, { card, print, inDecks: [line] });
+    }
+  }
+  const own = new Map<string, Entry[]>();
+  for (const e of env.entries ?? []) { const l = own.get(e.oid); if (l) l.push(e); else own.set(e.oid, [e]); }
+  return [...at.values()].flatMap((r) => {
+    if (!q.mine) return q.test(r.card, r.print) || (q.print && !printings && r.card.prints.some((i) => q.test(r.card, env.db.printing(i)))) ? [r] : [];
+    const entries = (own.get(r.card.oid) ?? []).filter((e) => (!printings || e.print === r.print.id) && q.test(r.card, printOf(env.db, e) ?? r.print, e));
+    return entries.length && enough(q, entries.reduce((n, e) => n + e.qty, 0)) ? [{ ...r, entries }] : [];
+  });
+}
+
+export function searchIn(scope: Scope, q: Compiled, env: QueryEnv, opts: { printings?: boolean } = {}): Row[] {
+  if (scope.in === 'decks') return searchDecks(q, env, { ...opts, deck: scope.deck });
+  return scope.in === 'mine' ? searchOwned(q, env, opts) : searchCards(q, env, opts);
+}
+
 /** Search every card. With `printings`, each matching printing is its own result. */
 export function searchCards(q: Compiled, env: QueryEnv, opts: { printings?: boolean; extras?: boolean } = {}): Row[] {
+  // Asking for cards you own is asking about your copies, so that's where to look.
+  if (q.mine && env.entries) return searchOwned(q, env, opts);
   const out: Row[] = [];
   opts = { ...opts, printings: q.view.printings ?? opts.printings };
   q.view.each = !!opts.printings;
@@ -516,10 +657,16 @@ export interface Filters {
   traits: string[];
   conditions: string[];
   langs: string[];
+  /** What the card is for. With several, it has to do all of them. */
+  purposes: string[];
+  /** A deck or a commander whose colors it has to fit. */
+  fits: string;
+  /** The deck it's in, or "any". */
+  deck: string;
 }
 export const NO_FILTERS: Filters = {
   colors: [], colorMode: 'any', colorIn: 'color', types: [], rarities: [], sets: [], format: '', mvMin: '', mvMax: '',
-  powMin: '', powMax: '', touMin: '', touMax: '', text: '', subtype: '', keywords: [], artist: '', finish: '', owned: '', traits: [], conditions: [], langs: [],
+  powMin: '', powMax: '', touMin: '', touMax: '', text: '', subtype: '', keywords: [], artist: '', finish: '', owned: '', traits: [], conditions: [], langs: [], purposes: [], fits: '', deck: '',
 };
 
 const q = (s: string) => (/[^\w/*+-]/.test(s) ? `"${s.replace(/"/g, '')}"` : s);
@@ -527,11 +674,12 @@ const any = (key: string, list: string[]) => (list.length === 1 ? `${key}:${q(li
 
 export interface FilterPart { key: keyof Filters; query: string; label: string; clear: Partial<Filters> }
 /** Each active filter as a piece of query text and a label, so the UI can show and remove them one at a time. */
-export function filterParts(f: Filters, name: { set?: (code: string) => string; format?: (f: string) => string; lang?: (l: string) => string; condition?: (c: string) => string } = {}): FilterPart[] {
+export function filterParts(f: Filters, name: { set?: (code: string) => string; format?: (f: string) => string; lang?: (l: string) => string; condition?: (c: string) => string; deck?: (id: string) => string } = {}): FilterPart[] {
   const out: FilterPart[] = [];
   const add = (key: keyof Filters, query: string, label: string, clear?: Partial<Filters>) => out.push({ key, query, label, clear: clear ?? { [key]: NO_FILTERS[key] } });
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   const list = (l: string[]) => cap(l.join(' or '));
+  for (const p of f.purposes) add('purposes', `role:${p}`, purposeName(p), { purposes: f.purposes.filter((x) => x !== p) });
   if (f.colors.length) {
     const k = f.colorIn === 'identity' ? 'id' : 'c';
     const wubrg = f.colors.filter((c) => c !== 'C').join('').toLowerCase();
@@ -546,6 +694,8 @@ export function filterParts(f: Filters, name: { set?: (code: string) => string; 
   if (f.subtype.trim()) add('subtype', `t:${q(f.subtype.trim())}`, cap(f.subtype.trim()));
   if (f.rarities.length) add('rarities', any('r', f.rarities), list(f.rarities));
   if (f.sets.length) add('sets', any('s', f.sets), f.sets.map((s) => name.set?.(s) ?? s.toUpperCase()).join(' or '));
+  if (f.fits) add('fits', `fits:${q(f.fits)}`, `Fits ${name.deck?.(f.fits) ?? f.fits}`);
+  if (f.deck) add('deck', `deck:${q(f.deck)}`, f.deck === 'any' ? 'In a deck' : `In ${name.deck?.(f.deck) ?? f.deck}`);
   if (f.format) add('format', `f:${f.format}`, `Legal in ${name.format?.(f.format) ?? f.format}`);
   const range = (a: 'mvMin' | 'powMin' | 'touMin', b: 'mvMax' | 'powMax' | 'touMax', k: string, word: string) => {
     if (f[a] !== '' && f[a] === f[b]) add(a, `${k}=${f[a]}`, `${word} ${f[a]}`, { [a]: '', [b]: '' });
