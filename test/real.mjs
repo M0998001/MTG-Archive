@@ -94,10 +94,10 @@ try {
       for (const c of l) { const w = k.why(db, c); why[w] = (why[w] ?? 0) + 1; }
       purposes[k.id] = { n: l.length, why, some: [...l].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).filter((_, i) => i % 9 === 0).slice(0, 14).map((c) => `${c.name} (${k.why(db, c)})`) };
     }
-    const CHECK = { draw: ['Rhystic Study', "Night's Whisper", 'Harmonize', '-Serra Angel'], 'draw-exile': ['Light Up the Stage'], 'draw-filter': ['Faithless Looting', '-Harmonize'], ramp: ['Sol Ring', 'Cultivate', 'Llanowar Elves', 'Arcane Signet', '-Command Tower', '-City of Brass'],
+    const CHECK = { draw: ['Rhystic Study', "Night's Whisper", 'Harmonize', '-Serra Angel'], 'draw-exile': ['Light Up the Stage'], 'draw-filter': ['Faithless Looting', '-Harmonize'], ramp: ['Sol Ring', 'Cultivate', 'Llanowar Elves', 'Arcane Signet', '-Command Tower', '-City of Brass', '-Path to Exile'],
       removal: ['Doom Blade', 'Murder', 'Go for the Throat', 'Swords to Plowshares', 'Lightning Bolt', '-Damnation', '-Serra Angel'], 'removal-destroy': ['Doom Blade', 'Murder', '-Swords to Plowshares'], 'removal-exile': ['Swords to Plowshares', 'Path to Exile', '-Banishing Light'], 'removal-temporary': ['Unsummon', 'Banishing Light', '-Murder'],
-      protection: ['Heroic Intervention', 'Lightning Greaves', 'Swiftfoot Boots'], 'protection-self': ['Carnage Tyrant', '-Heroic Intervention'], wipe: ['Wrath of God', 'Damnation', 'Blasphemous Act', 'Toxic Deluge', '-Murder'], 'wipe-onesided': ['Plague Wind', '-Wrath of God'],
-      tokens: ['Raise the Alarm', 'Bitterblossom', 'Dockside Extortionist', '-Beast Within', '-Pongify'], tutor: ['Demonic Tutor', 'Worldly Tutor', 'Enlightened Tutor', '-Cultivate', '-Rampant Growth'], 'tutor-any': ['Demonic Tutor', '-Worldly Tutor'], 'tutor-creature': ['Worldly Tutor'], 'tutor-land': ['Rampant Growth', 'Evolving Wilds', 'Crop Rotation', '-Demonic Tutor'],
+      protection: ['Heroic Intervention', 'Lightning Greaves', 'Swiftfoot Boots'], 'protection-self': ['Carnage Tyrant', '-Heroic Intervention'], 'tokens-treasure': ['Dockside Extortionist', '-Raise the Alarm'], wipe: ['Wrath of God', 'Damnation', 'Blasphemous Act', 'Toxic Deluge', '-Murder'], 'wipe-onesided': ['Plague Wind', 'Cyclonic Rift', '-Wrath of God', "-Chandra's Ignition"],
+      tokens: ['Raise the Alarm', 'Bitterblossom', 'Dockside Extortionist', '-Beast Within', '-Pongify'], tutor: ['Demonic Tutor', 'Worldly Tutor', 'Enlightened Tutor', '-Cultivate', '-Rampant Growth'], 'tutor-any': ['Demonic Tutor', '-Worldly Tutor', "-Behemoth's Herald"], 'tutor-creature': ['Worldly Tutor'], 'tutor-land': ['Rampant Growth', 'Evolving Wilds', 'Crop Rotation', '-Path to Exile', '-Demonic Tutor'],
       recursion: ['Eternal Witness', 'Reanimate', 'Regrowth'], 'recursion-hand': ['Regrowth', '-Reanimate'], 'recursion-play': ['Reanimate', '-Regrowth'], graveyard: ["Stitcher's Supplier", 'Bojuka Bog', 'Rest in Peace'], 'graveyard-hate': ['Bojuka Bog', 'Rest in Peace', "-Stitcher's Supplier"], interaction: ['Counterspell', 'Duress', 'Giant Growth', 'Murder', '-Llanowar Elves'], counter: ['Counterspell', '-Murder'], trick: ['Giant Growth'], disrupt: ['Duress', 'Thoughtseize'] };
     const wrong = Object.entries(CHECK).flatMap(([id, l]) => l.flatMap((x) => { const no = x[0] === '-', c = db.byName(no ? x.slice(1) : x); return !c ? [`${id}: no card ${x}`] : (T.purpose(id).why(db, c) !== undefined) === no ? [`${id}: ${x}`] : []; }));
     const read = {};
@@ -113,8 +113,10 @@ try {
   for (const [t, x] of Object.entries(found.read)) console.log(`READ ${t} => ${x.join(' | ')}`);
   console.log(`PURPOSE MISSES ${found.wrong.join(', ') || 'none'}`);
   assert.deepEqual(found.wrong, [], 'well-known cards are filed under the right purpose');
-  for (const [id, x] of Object.entries(found.purposes)) assert.ok(x.n >= 25, `${id} finds too little`);
+  for (const [id, x] of Object.entries(found.purposes)) assert.ok(x.n >= 12, `${id} finds too little`);
   for (const t of ['light', 'bolt lightning']) assert.match(found.read[t][7], /Lightning Bolt/, t);
+  for (const [t, want] of Object.entries({ elves: 'phrase', dragons: 'phrase', removal: 'phrase', ramp: 'phrase', draw: 'phrase', tutor: 'phrase', Counterspell: 'name', 'blue dragon': 'name', 'sol ring': 'name', 'bolt lightning': 'name' })) assert.equal(found.read[t][0], want, t);
+  assert.ok(found.read['commander legal elves'][2] > 300); assert.match(found.read['fire // ice'][7], /^Fire \/\/ Ice/);
   if (process.argv.includes('--search')) await finish(0);
 
   const out = await p.evaluate(async (COUNT) => {

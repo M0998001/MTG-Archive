@@ -43,9 +43,11 @@ const removal = (db: CardDB, c: Card): string | undefined => {
 };
 const removalBy = (re: RegExp, why: string, not?: RegExp) => (db: CardDB, c: Card) => (has(db, c, 'role:removal') && re.test(rules(c)) && !not?.test(rules(c)) ? why : undefined);
 
+const THEIRS = " (you don't|your opponents?|an opponent|target player|target opponent|that player|defending player|they)";
 const wipe = (db: CardDB, c: Card): string | undefined => (has(db, c, 'role:wipe') ? first(c, [
-  [/opponents? controls?|you don't control|each opponent/, 'Other players only'], [/all (other )?(nonland )?permanents|each (other )?(nonland )?permanent/, 'Everything'],
-  [/all (other )?(\w+ )?creatures|each (other )?(\w+ )?creature/, 'All creatures'], [/all [^.]*\b(artifacts|enchantments|lands|planeswalkers)/, 'Other permanents'],
+  // "Each creature you don't control" isn't every creature.
+  [new RegExp(`\\b(all|each) (other )?(nonland )?permanents?\\b(?!${THEIRS})`), 'Everything'], [new RegExp(`\\b(all|each) (other )?(\\w+ )?creatures?\\b(?!${THEIRS})`), 'All creatures'],
+  [/opponents? controls?|you don't control|each opponent|target player controls/, 'Other players only'], [/all [^.]*\b(artifacts|enchantments|lands|planeswalkers)/, 'Other permanents'],
 ], 'Board wipe') : undefined);
 
 const counter = (db: CardDB, c: Card) => (has(db, c, 'role:counter') ? 'Counter' : undefined);
@@ -61,6 +63,9 @@ const PLAYS_EXILED = /\bexile\b[\s\S]*\b(play|cast)\b/;
 const LOOKS = /\bdraws?\b[^.]*(\.|,)? ?(then |if you do, )?[^.]*\bdiscards?\b|\bdiscards?\b[^.]*\bdraws?\b|\bscry\b|\bsurveil\b|\blook at the top\b/;
 const LAND_WORD = /\b(lands?|plains|islands?|swamps?|mountains?|forests?|gates?)\b/;
 const searches = (c: Card) => rules(c).match(/\bsearch(es)? (your|their|his or her) library [^.]*/)?.[0] ?? '';
+/** Only someone else gets to search, as with Path to Exile. */
+const THEY_SEARCH = /\b(controller|opponents?|that player) (may )?search(es)?\b/;
+const ANY_CARD = /for (a|two|three|up to \w+|any number of) cards?\b(?! (named|with|that|from|other))/;
 const tutor = (db: CardDB, c: Card, re?: RegExp) => has(db, c, 'role:tutor') && (!re || re.test(searches(c)));
 const recursion = (db: CardDB, c: Card) => (has(db, c, 'role:recursion') ? first(c, [[/graveyards?\b[^.]*\bto the battlefield|\bonto the battlefield/, 'Back into play'], [/graveyards?\b[^.]*\bhand/, 'Back to hand'], [/graveyards?\b[^.]*\blibrary/, 'Back to library'], [/\b(cast|play)\b[^.]*graveyard|graveyard[^.]*\b(cast|play)\b/, 'Play from graveyard']], 'Recursion') : undefined);
 const GRAVE_HATE = /\bexiles? (all|each|target|up to|any number of|that|two|three|x)[^.]*\bgraveyards?\b|\bexiles? (their|his or her|that player's|each opponent's|all) graveyards?|would be put into (a|an opponent's) graveyard[^.]*exile/;
@@ -69,6 +74,7 @@ const SELF = ['hexproof', 'shroud', 'indestructible', 'ward', 'protection'];
 
 const ramp = (db: CardDB, c: Card): string | undefined => {
   if (!has(db, c, 'role:ramp')) return undefined;
+  if (THEY_SEARCH.test(rules(c)) && !/\badd\b|\byou may search/.test(rules(c))) return undefined;
   // A land that taps for one mana of any color fixes colors. It doesn't get you ahead.
   if (isLand(c) && !/\badd \{[^}]+\}\{/.test(rules(c))) return undefined;
   return first(c, [[/search[^.]*\blibrary\b[^.]*/, 'Finds lands'], [/treasure/, 'Makes Treasure'], [/additional land|lands? [^.]*onto the battlefield/, 'Extra land'], [/\badd\b/, 'Adds mana'], [/cost \{?\w+\}? less/, 'Costs less']], 'Ramp');
@@ -102,7 +108,6 @@ export const PURPOSES: Purpose[] = [
   { id: 'protection', name: 'Protection', icon: 'protection', words: ['protection', 'protects', 'protection spells'],
     why: (db, c) => (has(db, c, 'role:protection') ? protects(c) : undefined),
     kinds: [
-      { id: 'protection-others', name: 'Protects your cards', why: (db, c) => (has(db, c, 'role:protection') ? protects(c) : undefined) },
       { id: 'protection-self', name: 'Protects only itself', apart: true, why: (db, c) => (!has(db, c, 'role:protection') && /\b(Creature|Planeswalker|Artifact|Enchantment)\b/.test(c.type) && c.keywords.some((k) => SELF.includes(k.toLowerCase())) ? protects(c) : undefined) },
     ] },
   { id: 'wipe', name: 'Board wipes', icon: 'board-wipes', words: ['board wipe', 'board wipes', 'wipe', 'wipes', 'wrath', 'wraths', 'sweeper', 'sweepers', 'mass removal'],
@@ -116,17 +121,18 @@ export const PURPOSES: Purpose[] = [
     why: (_db, c) => (makesToken(c) ? (makesToken(c, /creature token/) ? 'Creature tokens' : makesToken(c, /treasure/) ? 'Treasure' : 'Makes tokens') : undefined),
     kinds: [
       { id: 'tokens-creature', name: 'Creature tokens', why: (_db, c) => (makesToken(c, /creature token/) ? 'Creature tokens' : undefined) },
-      { id: 'tokens-other', name: 'Treasure, Food and others', why: (_db, c) => (makesToken(c, /\b(treasure|food|clue|blood|map|powerstone|gold)\b/) ? 'Makes tokens' : undefined) },
+      { id: 'tokens-treasure', name: 'Treasure', why: (_db, c) => (makesToken(c, /\btreasure\b/) ? 'Treasure' : undefined) },
+      { id: 'tokens-other', name: 'Food, Clues and others', why: (_db, c) => (makesToken(c, /\b(food|clue|blood|map|powerstone|gold|junk|lander)\b/) ? 'Makes tokens' : undefined) },
       { id: 'tokens-payoff', name: 'Better with tokens', apart: true, why: (db, c) => (has(db, c, 'pays:tokens') ? 'Better with tokens' : undefined) },
     ] },
   { id: 'tutor', name: 'Tutors', icon: 'tutors', words: ['tutor', 'tutors', 'search my library', 'searches library'],
-    why: (db, c) => (tutor(db, c) ? (/for (a|two|three|up to \w+|any number of) cards?\b/.test(searches(c)) ? 'Finds any card' : /creature/.test(searches(c)) ? 'Finds a creature' : 'Finds a card') : undefined),
+    why: (db, c) => (tutor(db, c) ? (ANY_CARD.test(searches(c)) ? 'Finds any card' : /creature/.test(searches(c)) ? 'Finds a creature' : 'Finds a card') : undefined),
     kinds: [
-      { id: 'tutor-any', name: 'Any card', why: (db, c) => (tutor(db, c, /for (a|two|three|up to \w+|any number of) cards?\b/) ? 'Finds any card' : undefined) },
+      { id: 'tutor-any', name: 'Any card', why: (db, c) => (tutor(db, c, ANY_CARD) ? 'Finds any card' : undefined) },
       { id: 'tutor-creature', name: 'Creatures', why: (db, c) => (tutor(db, c, /creature/) ? 'Finds a creature' : undefined) },
       { id: 'tutor-artifact', name: 'Artifacts and enchantments', why: (db, c) => (tutor(db, c, /artifact|enchantment|equipment|aura/) ? 'Finds an artifact or enchantment' : undefined) },
       { id: 'tutor-spell', name: 'Instants and sorceries', why: (db, c) => (tutor(db, c, /instant|sorcery/) ? 'Finds a spell' : undefined) },
-      { id: 'tutor-land', name: 'Land searches instead', apart: true, why: (_db, c) => (LAND_WORD.test(searches(c)) ? 'Finds lands' : undefined) },
+      { id: 'tutor-land', name: 'Land searches instead', apart: true, why: (_db, c) => (LAND_WORD.test(searches(c)) && !THEY_SEARCH.test(rules(c)) ? 'Finds lands' : undefined) },
     ] },
   { id: 'recursion', name: 'Recursion', icon: 'recursion', words: ['recursion', 'reanimation', 'reanimate'],
     why: recursion,
@@ -155,7 +161,7 @@ export const KIND_WORDS: Record<string, string[]> = {
   counter: ['counterspell', 'counterspells', 'counter spells', 'counter magic', 'countermagic'], trick: ['combat trick', 'combat tricks'], disrupt: ['disruption', 'hand disruption'],
   'tutor-land': ['land tutor', 'land tutors', 'land search', 'land searches'], 'graveyard-hate': ['graveyard hate'], 'removal-temporary': ['bounce', 'bounce spells', 'temporary removal'],
   'recursion-play': ['reanimation spells'], 'draw-filter': ['looting', 'looters', 'card filtering'], 'draw-exile': ['impulse draw', 'impulsive draw'], 'wipe-onesided': ['one sided board wipes', 'one sided wipes'],
-  'ramp-artifact': ['mana rock', 'mana rocks'], 'ramp-creature': ['mana dork', 'mana dorks'], 'tokens-payoff': ['token payoffs', 'token synergy'],
+  'ramp-artifact': ['mana rock', 'mana rocks'], 'ramp-creature': ['mana dork', 'mana dorks'], 'tokens-treasure': ['treasure', 'treasures', 'treasure makers', 'treasure tokens', 'makes treasure'], 'tokens-payoff': ['token payoffs', 'token synergy'],
 };
 
 const BY_ID = new Map<string, Kind>(PURPOSES.flatMap((p) => [[p.id, p] as [string, Kind], ...p.kinds.map((k) => [k.id, k] as [string, Kind])]));

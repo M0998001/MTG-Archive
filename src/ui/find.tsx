@@ -1,7 +1,7 @@
 // The search box with its suggestions, and the conditions a search is made of.
 import { useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { suggestCards, type Suggestion } from '../core/complete.ts';
-import { completions, without, type Offer } from '../core/phrase.ts';
+import { completions, interpret, without, type Offer } from '../core/phrase.ts';
 import { describe, splitQuery, type ReadRule, type Rule } from '../core/rule.ts';
 import { filterParts, type QueryEnv } from '../core/query.ts';
 import { formatName } from '../core/formats.ts';
@@ -21,7 +21,7 @@ export function SearchField({ value, onChange, placeholder, env, onPick, onSubmi
   const typed = useDeferredValue(value);
   const show = !!onPick && open && typed.trim().length > 1;
   const words = useMemo(() => (show ? completions(typed, env) : []), [show, typed, env]);
-  const cards = useMemo(() => (show ? suggestCards(env.db, typed, 5 - words.length) : []), [show, typed, env.db, words]);
+  const cards = useMemo(() => (show ? suggestCards(env.db, typed, 5 - words.length).filter((s) => !s.guess || interpret(typed, env).kind === 'name') : []), [show, typed, env.db, words]);
   const own = (s: Suggestion) => (s.print === env.db.defaultPrinting(s.card) ? env.owned?.get(s.card.oid) : env.ownedPrints?.get(s.print.id)) ?? 0;
   const done = () => { setOpen(false); input.current?.blur(); };
   return (

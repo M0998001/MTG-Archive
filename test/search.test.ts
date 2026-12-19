@@ -142,6 +142,8 @@ test('a card’s exact name wins over the words it is made of', () => {
   assert.match(r.offers[0].label, /browse counterspells/i);
   assert.equal(interpret('Counterspell', env, r.offers[0].as).query, 'role:counter');
   assert.equal(interpret('goblin', env).kind, 'name');
+  assert.equal(interpret('tutor', env).kind, 'phrase', 'no card’s name starts with it, so the purpose is the likelier meaning');
+  assert.equal(interpret('elves', env).query, 'sub:elf');
   assert.equal(interpret('goblins', env).kind, 'phrase');
   assert.equal(interpret('goblin grenade', env).kind, 'name');
   assert.equal(interpret('angel serra', env).kind, 'name', 'part of it is a creature type, but together they find a card');

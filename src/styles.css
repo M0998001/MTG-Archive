@@ -84,6 +84,7 @@ main section + section { margin-top: 10px; }
 .chip { position: relative; min-height: 38px; border: 1px solid var(--line); background: var(--surface); border-radius: 19px; padding: 6px 14px; font-size: 0.9375rem; }
 .chip::after { content: ""; position: absolute; inset: -4px 0; }
 .chip[aria-pressed="true"] { background: var(--felt); border-color: var(--felt); color: var(--on-felt); font-weight: 600; }
+@media (prefers-color-scheme: dark) { .chip[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: var(--on-main); } }
 .chip-remove { display: inline-flex; align-items: center; gap: 6px; background: var(--sunk); font-size: 0.875rem; min-height: 34px; }
 .field { display: grid; gap: 5px; min-width: 0; }
 .field label, .range legend { font-weight: 600; font-size: 0.9375rem; }

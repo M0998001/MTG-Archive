@@ -15,6 +15,10 @@ Use a spare device, or save a full backup first.
 | Lock the phone while scanning, then unlock it | The camera comes back, or offers to restart. No scans are lost | |
 | Find a card whose pocket you've saved, using only the app and the binder | The page and pocket match, and you didn't need to edit anything | |
 | Fill one page of a binder from **Pages** | Each card lands in the pocket you tapped, and Undo takes it back | |
+| In Search, type "light" slowly, then tap a suggestion and go back | Suggestions sit above the keyboard, the right card opens, and your words, filters and scroll position are still there | |
+| Search "black removal I own", then take out one chip at a time | The list matches the chips left each time | |
+| Save that search as a Smart Binder, log a card that fits, then delete the Smart Binder | Its count goes up by one, and deleting it changes no card | |
+| With VoiceOver on, search, open a result, then open and close the filters | You hear the number of results once, and you land back where you were | |
 | Set the iPhone to dark mode, then to its largest text size | Covers, pockets and buttons stay readable and nothing runs off the side | |
 | Turn on larger text and VoiceOver. Find a printing, change the quantity, save a note | Everything can be reached, and the set and number are read out | |
 | On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |

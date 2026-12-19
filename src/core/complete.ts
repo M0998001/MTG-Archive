@@ -14,7 +14,7 @@ function named(db: CardDB): Named[] {
     const add = (name: string, card: Card, face: number) => { const key = simple(name); if (key) l!.push({ key, words: ` ${key}`, card, face }); };
     for (const c of db.cards) {
       if (c.layout === 'art_series') continue;
-      if (c.faces?.length) c.faces.forEach((f, i) => add(f.name, c, i)); else add(c.name, c, 0);
+      if (c.faces?.length) { c.faces.forEach((f, i) => add(f.name, c, i)); add(c.name, c, 0); } else add(c.name, c, 0);
     }
     for (const [n, c] of db.flavorNames()) add(n, c, 0);
     cache.set(db, l);
@@ -36,12 +36,13 @@ export function suggestCards(db: CardDB, text: string, limit = 5): Suggestion[] 
   };
   const typed = printTyped(db, text);
   const list = named(db), words = t.split(' ').map((w) => ` ${w}`);
+  const extra = (c: Card) => (c.flags & (CARD.extra | CARD.funny) ? 1 : 0);
   const hits: { n: Named; place: number }[] = [];
   for (const n of list) {
-    const place = n.key === t ? 0 : n.key.startsWith(t) ? 2 : words.every((w) => n.words.includes(w)) ? 3 : 9;
+    // A token called just "Dragon" waits behind the cards people play.
+    const place = n.key === t ? (extra(n.card) ? 2.5 : 0) : n.key.startsWith(t) ? 2 : words.every((w) => n.words.includes(w)) ? 3 : 9;
     if (place < 9) hits.push({ n, place });
   }
-  const extra = (c: Card) => (c.flags & (CARD.extra | CARD.funny) ? 1 : 0);
   hits.sort((a, b) => a.place - b.place || extra(a.n.card) - extra(b.n.card) || (a.place === 0 ? a.n.face - b.n.face : 0) || (a.n.card.rank ?? 1e9) - (b.n.card.rank ?? 1e9) || a.n.card.index - b.n.card.index);
   let i = 0;
   for (; i < hits.length && hits[i].place === 0; i++) put(hits[i].n.card, 0, hits[i].n.face);

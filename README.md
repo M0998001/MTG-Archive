@@ -7,12 +7,14 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Where it is.** Give a card a page, side and pocket in a binder, or a divider in a box. Search and the card's page then say “Commander · Page 7 · Pocket 5”, and a binder can be filled page by page.
 - **Goals.** Pick a set or paste a list, choose what counts, and see what's left. Progress comes only from cards you own.
 - **Nothing lost quietly.** A warning stays up if a change can't be saved.
-- **Search.** Filters, or typed searches such as `t:elf id<=bg mv<=3 f:commander`. The same search works on your own cards, plus terms like `is:spare` and `cond:lp`. With every printing shown, `is:owned` means that printing, so `s:lea -is:owned unique:prints` lists what you're missing from a set. Any result list can be exported.
+- **Search.** Pick a purpose such as removal or card draw, type a name, or say it in a few words: “black removal I own”, “red creatures under 3 mana”. Look through every card, your collection or your decks. Each condition shows as a chip you can take out, and words the search doesn't know are pointed out, never skipped. Filters can match all, match any or leave out. It all works offline.
+- **Search terms.** For exact control, typed searches such as `t:elf id<=bg mv<=3 f:commander` follow Scryfall's, plus terms for your own cards like `is:spare`, `cond:lp`, `deck:any` and `role:removal`. `s:lea -is:owned unique:prints` lists what you're missing from a set. Any result list can be exported.
+- **Saved searches and Smart Binders.** Save any search, or show it on the shelf like a binder. It always holds whatever matches now, and never moves a card. Recent searches stay on the device, apart for each account, and can be turned off.
 - **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set. Cards that could be another printing wait until you've checked them. Photos never leave the phone.
 - **Decks.** Checks legality in 14 paper formats, suggests cards you own, cards you don't, or every legal card, and shows what the deck is short on.
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
-- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, goals and where cards are kept are never included.
+- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, goals, saved searches and where cards are kept are never included.
 
 ## Put it online
 

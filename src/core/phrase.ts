@@ -1,6 +1,6 @@
 // Reads everyday wording, such as "black removal I own", as a search. It works offline from a fixed vocabulary,
 // and says which words it didn't know rather than leaving them out.
-import { COLOR_NAME, plain, subtypes, TYPES, type CardDB } from './cards.ts';
+import { CARD, COLOR_NAME, plain, subtypes, TYPES, type CardDB } from './cards.ts';
 import { formatName } from './formats.ts';
 import { KIND_WORDS, parentOf, purposeName, PURPOSES } from './purposes.ts';
 import { commandersOf, nameOf, parseColors, TRAITS, type QueryEnv } from './query.ts';
@@ -50,7 +50,7 @@ const EXTRA: [string[], string, string, Tag?][] = [
   [['foil', 'foils', 'in foil', 'foil copies'], 'is:foil', 'Foil', 'foil'], [['nonfoil', 'non foil', 'regular', 'regular copies'], 'is:nonfoil', 'Nonfoil', 'foil'], [['etched', 'etched foil', 'etched foils'], 'is:etched', 'Etched foil', 'foil'],
   [['full art'], 'is:fullart', 'Full art'], [['extended art'], 'is:extended', 'Extended art'], [['old frame', 'old border', 'retro frame'], 'is:oldframe', 'Old frame'], [['borderless'], 'is:borderless', 'Borderless'], [['showcase'], 'is:showcase', 'Showcase'], [['promo', 'promos'], 'is:promo', 'Promo'],
   [['reserved list', 'on the reserved list'], 'is:reserved', 'Reserved List'], [['game changer', 'game changers'], 'is:gamechanger', 'Game changer'], [['double faced', 'double sided', 'two sided', 'two faced'], 'is:dfc', 'Double-faced'],
-  [['commanders', 'can be a commander', 'can be my commander', 'legendary creature', 'legendary creatures'], 'is:commander', 'Can be a commander'], [['token cards'], 'is:token', 'Token'],
+  [['commanders', 'can be a commander', 'can be my commander'], 'is:commander', 'Can be a commander'], [['token cards'], 'is:token', 'Token'],
   [['multicolor', 'multicolored', 'multi color', 'multicolour', 'gold cards', 'multi colored'], 'is:multicolor', 'Multicolor', 'color'], [['permanent', 'permanents'], 'is:permanent', 'Permanent', 'type'], [['vanilla'], 'is:vanilla', 'No rules text'],
   [['historic'], 'is:historic', 'Historic'], [['spell', 'spells', 'nonland'], 'is:spell', 'Not a land', 'type'],
 ];
@@ -66,7 +66,9 @@ function vocabulary(db: CardDB): Vocabulary {
   const add = (words: string[], c: Cond, over = true) => { for (const w of words) { const k = simple(w); if (k && (over || !phrases.has(k))) phrases.set(k, { ...c, sure: c.sure ?? k.includes(' ') }); } };
   // Least particular first, so a word with two meanings gets the one people use most.
   const subs = new Set<string>();
-  for (const c of db.cards) for (const s of subtypes(c.type)) if (/^[A-Z]/.test(s) && s.length > 2) subs.add(s);
+  // Tokens and joke cards have names like "Elves" and "Removal", which would get in the way of what people mean.
+  const real = db.cards.filter((c) => !(c.flags & (CARD.extra | CARD.funny)));
+  for (const c of real) for (const s of subtypes(c.type)) if (/^[A-Z]/.test(s) && s.length > 2) subs.add(s);
   for (const s of subs) {
     const c: Cond = { query: `sub:${quote(s.toLowerCase())}`, label: s, tag: 'type' };
     add([s], c); add([pluralOf(s.toLowerCase())], { ...c, sure: true });
@@ -78,6 +80,7 @@ function vocabulary(db: CardDB): Vocabulary {
   for (const t of [...TYPES, 'Legendary', 'Basic', 'Snow', 'Kindred']) { const w = t.toLowerCase(); const c: Cond = { query: `t:${w}`, label: t, tag: 'type' }; add([w, ...(TYPES.includes(t as never) ? [] : [])], c); if (TYPES.includes(t as never)) add([pluralOf(w), `${w} cards`], { ...c, sure: true }); }
   add(['basic lands', 'basic land'], { query: 't:"basic land"', label: 'Basic land', tag: 'type' });
   for (const r of RARITY) { const c: Cond = { query: `r:${r}`, label: cap(r), tag: 'other' }; add([r], c); add([`${r}s`, `${r} cards`], { ...c, sure: true }); }
+  add(['legendary creature', 'legendary creatures', 'legends'], { query: 't:"legendary creature"', label: 'Legendary creature', tag: 'type' });
   add(['mythic rare', 'mythic rares'], { query: 'r:mythic', label: 'Mythic', tag: 'other' });
   for (const [l, name] of Object.entries(COLOR_NAME)) if (l !== 'C') {
     const n = name.toLowerCase(), c: Cond = { query: `c>=${l.toLowerCase()}`, label: name, tag: 'color', colors: l.toLowerCase() };
@@ -96,7 +99,7 @@ function vocabulary(db: CardDB): Vocabulary {
   for (const [words, query, label] of OWNED) add(words, { query, label, tag: 'own', sure: true });
 
   const names: string[] = [], whole = new Set<string>();
-  for (const c of db.cards) {
+  for (const c of real) {
     const n = simple(nameOf(c));
     names.push(` ${n} `);
     whole.add(n);
@@ -329,11 +332,12 @@ export function interpret(text: string, env: Names, as?: 'name' | 'phrase'): Rea
   if (v.whole.has(s)) return { ...asName, offers: browse };
   const inName = v.names.some((n) => n.includes(` ${s}`));
   if (r.unknown.length) {
-    const ws = s.split(' ');
-    return inName || v.names.some((n) => ws.every((w) => n.includes(w))) ? asName : phrase();
+    const ws = s.split(' '), any = (n: string) => n.includes(` ${s}`) || ws.every((w) => n.includes(w));
+    return inName || v.names.some(any) || db.cards.some((c) => c.flags & (CARD.extra | CARD.funny) && any(` ${simple(nameOf(c))} `)) ? asName : phrase();
   }
   // "Goblins" describes cards. "Goblin" is as likely the start of a name.
-  const wholeWords = inName && (r.single ? !r.single.sure : true) && v.names.some((n) => n.includes(` ${s} `) || (r.conds > 1 && n.startsWith(` ${s}`)));
+  const starts = v.names.some((n) => n.startsWith(` ${s} `));
+  const wholeWords = inName && !(r.single?.tag === 'purpose' && !starts) && (r.single ? !r.single.sure : true) && v.names.some((n) => n.includes(` ${s} `) || (r.conds > 1 && n.startsWith(` ${s}`)));
   if (wholeWords) return { ...asName, offers: browse };
   return { ...phrase(), offers: [...phrase().offers, ...(inName ? [{ label: `Card names with “${t}”`, as: 'name' as const }] : [])] };
 }
