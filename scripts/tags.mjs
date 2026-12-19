@@ -45,6 +45,11 @@ export const THEME_TAGS = {
   grouphug: { makes: ['group-hug'], pays: [] },
 };
 
+// Things the power check looks for.
+export const POWER_TAGS = {
+  extraturn: ['extra-turn'], landdenial: ['mass-land-denial'], overrun: ['overrun'], altwin: ['alternate-win-condition'], extracombat: ['extra-combat'],
+};
+
 /** @returns names of the app's tags and, for each oracle id, the tags it has. */
 export function resolveTags(tags, log = () => {}) {
   const byId = new Map(tags.map((t) => [t.id, t]));
@@ -83,5 +88,6 @@ export function resolveTags(tags, log = () => {}) {
     put(`makes:${k}`, v.makes);
     put(`pays:${k}`, v.pays, v.not);
   }
+  for (const [k, v] of Object.entries(POWER_TAGS)) put(`power:${k}`, v);
   return { names, cards };
 }

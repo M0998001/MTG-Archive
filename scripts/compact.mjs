@@ -171,6 +171,7 @@ export class Compactor {
       rarity: RARITY[c.rarity] ?? 'c', finishes: finishes || 1, flags, lang: c.lang ?? 'en',
       artist: c.artist ?? '', released: c.released_at ?? '', flavor: c.flavor_name,
       ill: c.illustration_id ?? faces[0]?.illustration_id ?? '',
+      tcg: c.tcgplayer_id ?? 0, tcgEtched: c.tcgplayer_etched_id ?? 0,
     });
   }
 
@@ -254,6 +255,8 @@ export class Compactor {
       return r;
     });
     return {
+      // TCGplayer's product numbers in the same order as the printings. Only the price refresh needs them.
+      tcg: { ids: prints.map((p) => p.tcg), etched: prints.map((p) => p.tcgEtched) },
       cards: { formats: FORMATS, keywords: this.keywords, tags: tags.names, cards },
       prints: {
         ...cols, id: cols.id.join(''), r: cols.r.join(''), l: cols.l, langs, artists, sets: outSets,
