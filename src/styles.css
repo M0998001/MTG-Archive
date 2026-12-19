@@ -470,3 +470,33 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
   .pockets { max-width: 560px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; } }
+
+/* Scanned cards and their binders */
+.tray-group { gap: 0 !important; } .tray-group h2 { font-size: 1.25rem; margin-top: 10px; } .tray-group h2 small { font: .9375rem var(--body); color: var(--ink-2); letter-spacing: 0; }
+.place-list > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 56px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.place-list > div > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Power */
+.power-top { display: flex !important; flex-wrap: wrap; align-items: center; gap: 12px 18px !important; }
+.power-top > div:last-child { flex: 1 1 13rem; min-width: 0; display: grid; gap: 4px; }
+.power-score { display: grid; justify-items: center; align-content: center; min-width: 6.25rem; min-height: 6.25rem; padding: 10px; border-radius: 18px; background: var(--felt); color: var(--brass); }
+.power-score b { font: 400 2.75rem/1 var(--display); } .power-score span { font-size: .8125rem; color: var(--on-felt-2); }
+.rule-list { display: grid; gap: 12px; } .rule-list li { display: grid; gap: 2px; padding-left: 12px; border-left: 4px solid var(--brass); } .rule-list span { font-size: .9375rem; } .rule-list li > span { color: var(--ink-2); }
+.card-links { font-size: .9375rem; line-height: 1.9; overflow-wrap: anywhere; }
+.power-part { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); } .power-part p { font-size: .9375rem; } .power-part details { border: 0; padding: 0; }
+.power-part summary { min-height: 44px; display: flex; align-items: center; color: var(--link); }
+.power-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; } .power-name h3 { flex: 0 1 8.5rem; }
+.power-bar { flex: 1 1 7rem; height: 10px; border-radius: 5px; background: var(--sunk); overflow: hidden; } .power-bar i { display: block; height: 100%; border-radius: 5px; background: var(--bar); }
+.changers li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 40px; } .changers small { color: var(--ink-2); font-size: .875rem; }
+.combo { display: grid; gap: 2px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); font-size: .9375rem; overflow-wrap: anywhere; } .combo b { font-size: 1rem; } .combo span { color: var(--ink-2); } .combo a { justify-self: start; padding: 6px 0; }
+
+/* Value */
+.price-date { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: space-between; } .price-date p { flex: 1 1 14rem; font-size: .9375rem; }
+.value-total h2 { font-size: min(2.75rem, 14vw); } .value-total { gap: 2px !important; }
+.price { font-variant-numeric: tabular-nums; }
+.deck-price > span { display: grid; } .deck-price span small { font-weight: 400; color: var(--ink-2); font-size: .875rem; } .deck-price b { font-variant-numeric: tabular-nums; }
+.price-list li { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--line); } .price-list li > div { display: grid; grid-template-columns: minmax(5rem, 1fr) auto minmax(0, 2fr); gap: 2px 12px; align-items: baseline; font-size: .9375rem; } .price-list b { font-variant-numeric: tabular-nums; } .price-list small { color: var(--ink-2); font-size: .8125rem; }
+.card-prices { margin-left: 14px; }
+.bracket-list { display: grid; gap: 10px; margin-top: 8px; } .bracket-list li { display: grid; font-size: .9375rem; } .bracket-list span { color: var(--ink-2); }
+.look-up .search-bar { margin-right: 0; }
+.binder-values li { display: flex; flex-wrap: wrap; justify-content: space-between; } .binder-values b { margin-left: auto; font-variant-numeric: tabular-nums; }

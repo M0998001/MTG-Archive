@@ -7,12 +7,12 @@ import { addEntries, getData, getEpoch, saved, useData } from '../store/store.ts
 import { CONDITION_NAME, type Condition } from '../store/types.ts';
 import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
 import { lookalikes } from '../scan/identify.ts';
-import { addScan, loadTray, needsLook, returnScans, saveTray, subscribeTray, takeScans, type Scanned } from '../scan/tray.ts';
-import { useDB } from '../ui/app-context.ts';
+import { addScan, loadTray, needsLook, returnScans, saveTray, sendScans, splitScan, subscribeTray, takeScans, type Scanned } from '../scan/tray.ts';
+import { NO_BINDER, useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
-import { CardRow, CopyFields, FINISH_NAME, PrintLine, PrintPicker, type CopyDetails } from '../ui/cards-ui.tsx';
+import { BinderSheet, CardRow, CopyFields, FINISH_NAME, PrintLine, PrintPicker, type CopyDetails } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, CardImage, cx, Empty, Header, SetIcon, IconButton, plural, say, Sheet, Stepper } from '../ui/parts.tsx';
+import { Button, CardImage, cx, Empty, Header, SetIcon, IconButton, MenuItem, plural, say, Sheet, Stepper } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
 type Camera = 'starting' | 'on' | 'denied' | 'none';
@@ -61,14 +61,17 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
   const [copy, setCopy] = useState<CopyDetails>({ finish: 'nonfoil', condition: 'NM', lang: 'en', binder: binder && getData().binders.some((b) => b.id === binder) ? binder : null });
   const copyRef = useRef(copy);
   copyRef.current = copy;
-  const paused = !!editing || details || busy || reviewing;
+  /** Scans being sent to other binders: the ones ticked so far, and whether their binders are being chosen. */
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const paused = !!editing || details || busy || reviewing || !!picked;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
   const found = useCallback((print: Printing, sure: boolean) => {
     const finish = realFinish(print, copyRef.current.finish);
     const key = crypto.randomUUID();
-    setTray((t) => addScan(t, { print: print.id, finish, sure, name: print.card.name, ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) }, key));
+    setTray((t) => addScan(t, { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) }, key));
     setLast(print);
     setOutside(undefined);
     setFlash((n) => n + 1);
@@ -191,6 +194,9 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
     try { await track.current?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }); setTorch(on); } catch { setTorch(null); }
   };
 
+  /** Where a scan is going. A binder deleted since counts as none. */
+  const binderOf = (s: Scanned) => { const b = s.binder === undefined ? copy.binder : s.binder; return b && binders.some((x) => x.id === b) ? b : null; };
+  const binderName = (b: string | null) => binders.find((x) => x.id === b)?.name ?? NO_BINDER;
   /** Rows that could be another printing. They wait until the user has looked, or says to add them anyway. */
   const doubtful = tray.filter((s) => { const p = db.printById(s.print); return p && needsLook(s, twinsOf(db, s, p).length); });
   const unsure = doubtful.reduce((n, s) => n + s.qty, 0);
@@ -200,16 +206,26 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
     const before = tray.filter((s) => db.printById(s.print) && (guesses || !doubtful.includes(s))), n = before.reduce((k, s) => k + s.qty, 0);
     if (!n) return;
     setBusy(true);
-    const undo = addEntries(before.flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: copy.binder }] : []; }));
+    const undo = addEntries(before.flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: binderOf(s) }] : []; }));
     // Only let go of the scans once the cards are really on the device.
     try { await saved(); } catch (e) { undo(); setBusy(false); say((e as Error).message); return; }
     setTray((t) => takeScans(t, before));
     setLast(undefined);
     setBusy(false);
-    say(`Added ${plural(n, 'card')}${copy.binder ? ` to ${binders.find((b) => b.id === copy.binder)?.name}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
+    const went = [...new Set(before.map(binderOf))].filter((b) => b !== null).map(binderName);
+    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} binders` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));
+  const groups = [...tray.reduce((m, s) => { const b = binderOf(s); m.set(b, [...(m.get(b) ?? []), s]); return m; }, new Map<string | null, Scanned[]>())];
+  const row = (s: Scanned) => {
+              const p = db.printById(s.print);
+              if (!p) return <div key={s.key} className="row lost-row"><span><b>{s.qty} {s.name ?? 'Unknown card'}</b><br /><span className="check-me">Its printing isn’t in the database any more. Remove it and scan or search again.</span></span><Button label={`Remove ${s.name ?? 'unknown card'}`} onClick={() => setTray((t) => t.filter((x) => x.key !== s.key))}>Remove</Button></div>;
+              const twins = s.picked ? [] : [...new Set(twinsOf(db, s, p).map((x) => x.set.name))];
+              return <CardRow key={s.key} card={p.card} print={p} selected={picked && !placing ? picked.has(s.key) : undefined} onClick={() => (picked ? setPicked((old) => { const n = new Set(old); if (!n.delete(s.key)) n.add(s.key); return n; }) : setEditing(s.key))}
+                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check edition', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
+                end={picked ? undefined : <Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
+  };
   const where = [lock && db.set(lock)?.name, copy.binder ? binders.find((b) => b.id === copy.binder)?.name : 'No binder', FINISH_NAME[copy.finish], CONDITION_NAME[copy.condition as Condition]].filter(Boolean).join(', ');
 
   return (
@@ -232,17 +248,19 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
         )}
       </div>
       <main className="tray">
-        <button type="button" className="tray-where" onClick={() => setDetails(true)}><span>Adding to</span><b>{where}</b><Icon name="edit" size={18} /></button>
+        <button type="button" className="tray-where" onClick={() => setDetails(true)}><span>New scans go to</span><b>{where}</b><Icon name="edit" size={18} /></button>
         {tray.length ? (
           <>
-            {tray.map((s) => {
-              const p = db.printById(s.print);
-              if (!p) return <div key={s.key} className="row lost-row"><span><b>{s.qty} {s.name ?? 'Unknown card'}</b><br /><span className="check-me">Its printing isn’t in the database any more. Remove it and scan or search again.</span></span><Button label={`Remove ${s.name ?? 'unknown card'}`} onClick={() => setTray((t) => t.filter((x) => x.key !== s.key))}>Remove</Button></div>;
-              const twins = s.picked ? [] : [...new Set(twinsOf(db, s, p).map((x) => x.set.name))];
-              return <CardRow key={s.key} card={p.card} print={p} onClick={() => setEditing(s.key)}
-                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check edition', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
-                end={<Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
-            })}
+            <div className="select-bar">
+              {picked ? <><span>{picked.size ? `${plural(picked.size, 'row')} chosen` : 'Tap cards to choose them'}</span><Button kind="quiet" onClick={() => setPicked(new Set(picked.size === tray.length ? [] : tray.map((s) => s.key)))}>{picked.size === tray.length ? 'None' : 'All'}</Button><Button kind="quiet" disabled={!picked.size} onClick={() => setPlacing(true)}>Choose binders</Button><Button kind="quiet" onClick={() => setPicked(null)}>Done</Button></>
+                : <Button kind="quiet" icon="collection" onClick={() => setPicked(new Set())}>Sort into binders</Button>}
+            </div>
+            {groups.map(([b, list]) => (
+              <section key={b ?? ''} className="tray-group">
+                {groups.length > 1 && <h2>{binderName(b)} <small>{plural(list.reduce((n, s) => n + s.qty, 0), 'card')}</small></h2>}
+                {list.map(row)}
+              </section>
+            ))}
             {unsure > 0 && (
               <div className="notice"><p>{plural(unsure, 'card')} could be another printing. {unsure === 1 ? 'It isn’t' : 'They aren’t'} added until you’ve checked.</p>
                 <div className="action-row"><Button onClick={() => setReviewing(true)}>Check {unsure === 1 ? 'it' : 'them'}</Button><Button disabled={busy} onClick={() => void commit(true)}>Add all {known} as shown</Button></div></div>
@@ -253,7 +271,8 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
           </>
         ) : <p className="hint">Cards appear here as they’re read. Nothing joins your collection until you tap Add. English cards read best. <button type="button" className="link" onClick={() => go('search')}>Search by name</button> for anything that won’t scan.</p>}
       </main>
-      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}><p className="hint">These apply to every card you scan. The finish applies from the next card on.</p><CopyFields value={copy} onChange={setCopy} /><SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
+      {placing && picked && <PlaceSheet scans={tray.filter((s) => picked.has(s.key))} binderOf={binderOf} onClose={() => setPlacing(false)} onDone={(f) => { setTray(f); setPlacing(false); setPicked(null); setEditing(undefined); }} />}
+      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}><p className="hint">The binder and finish apply from the next card on, so you can switch binders partway through a stack. The rest applies to every card here.</p><CopyFields value={copy} onChange={setCopy} />{tray.some((s) => binderOf(s) !== copy.binder) && <Button onClick={() => { setTray((t) => t.map((s) => ({ ...s, binder: copy.binder }))); say(`Cards already scanned go to ${binderName(copy.binder)} too`); }}>Move the cards already scanned there too</Button>}<SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
       {reviewing && doubtful.length > 0 && <Review key={doubtful[0].key} scan={doubtful[0]} left={doubtful.length} onClose={() => setReviewing(false)} onPick={(p) => {
         const s = doubtful[0];
         setTray((t) => t.map((x) => (x.key === s.key ? { ...x, print: p.id, name: p.card.name, sure: true, picked: true, finish: realFinish(p, x.finish) } : x)));
@@ -262,6 +281,7 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
       {edit && (() => { const p = db.printById(edit.print)!; return (
         <Sheet title={p.card.name} onClose={() => setEditing(undefined)} footer={<><Button kind="danger" icon="trash" onClick={() => { setTray((t) => t.filter((s) => s.key !== edit.key)); setEditing(undefined); }}>Remove</Button><Button kind="main" wide onClick={() => { change({ sure: true, picked: true }); setEditing(undefined); }}>Done</Button></>}>
           <p className="sheet-lead"><PrintLine print={p} /></p>
+          <MenuItem icon="collection" detail={edit.qty > 1 ? 'Move it, or divide the copies between binders' : 'Move it, or log a copy in another binder too'} onClick={() => { setPicked(new Set([edit.key])); setPlacing(true); }}>Goes to {binderName(binderOf(edit))}</MenuItem>
           {lookalikes(db, p).length > 0 && (
             <div className="filter-group"><h3>These look the same</h3>
               <p className="hint">The camera can’t tell them apart. Promo copies have a stamp or a date on them, and cards from The List have a small symbol in the bottom left corner.</p>
@@ -294,6 +314,30 @@ function Review({ scan, left, onPick, onRemove, onClose }: { scan: Scanned; left
       ))}</div>
       {twins.length > 0 && <p className="hint">Promo copies have a stamp or a date on them. Cards from The List have a small symbol in the bottom left corner.</p>}
       {inSet && <div className="filter-group"><h3>Or another printing</h3><PrintPicker card={p.card} value={pick.index} onPick={setPick} /></div>}
+    </Sheet>
+  );
+}
+
+/** Where scanned cards go. One stack can be divided between binders, and several stacks can go to one binder or a copy to each of several. */
+function PlaceSheet({ scans, binderOf, onDone, onClose }: { scans: Scanned[]; binderOf: (s: Scanned) => string | null; onDone: (f: (t: Scanned[]) => Scanned[]) => void; onClose: () => void }) {
+  const { binders } = useData();
+  const one = scans.length === 1 ? scans[0] : undefined;
+  const [parts, setParts] = useState<Map<string | null, number>>(() => new Map(one ? [[binderOf(one), one.qty]] : []));
+  const [ticked, setTicked] = useState<(string | null)[]>([]);
+  const [making, setMaking] = useState(false);
+  const list: [string | null, string][] = [...binders.map((b) => [b.id, b.name] as [string, string]), [null, NO_BINDER]];
+  const total = [...parts.values()].reduce((a, b) => a + b, 0), cards = scans.reduce((n, s) => n + s.qty, 0);
+  if (making) return <BinderSheet onClose={(id) => { setMaking(false); if (id) { if (one) setParts((p) => new Map(p).set(id, 0)); else setTicked((t) => [...t, id]); } }} />;
+  const newKey = () => crypto.randomUUID();
+  const save = () => onDone((t) => (one ? splitScan(t, one.key, [...parts].map(([binder, qty]) => ({ binder, qty })), newKey) : sendScans(t, new Set(scans.map((s) => s.key)), ticked, newKey)));
+  return (
+    <Sheet title={one ? `Where ${one.name?.split(' // ')[0] ?? 'it'} goes` : `Where ${plural(cards, 'card')} go`} onClose={onClose} footer={<Button kind="main" wide disabled={one ? !total : !ticked.length} onClick={save}>{one ? `Use ${plural(total, 'copy', 'copies')}` : ticked.length > 1 ? `Make it ${cards * ticked.length} cards` : 'Move them'}</Button>}>
+      <p className="hint">{one ? `You scanned ${one.qty}. Set how many go in each binder.` : 'Pick one binder to move them, or more than one to log a copy in each.'}</p>
+      <div className="place-list">{list.map(([id, name]) => one
+        ? <div key={id ?? ''}><span>{name}</span><Stepper label={`Copies for ${name}`} value={parts.get(id) ?? 0} onChange={(n) => setParts((p) => new Map(p).set(id, n))} /></div>
+        : <label key={id ?? ''} className="check"><input type="checkbox" checked={ticked.includes(id)} onChange={() => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]))} /><span>{name}</span></label>)}</div>
+      <p role="status">{one ? (total === one.qty ? 'Every copy has a place.' : total > one.qty ? `That’s ${total - one.qty} more than you scanned. They’ll be logged as extra copies.` : `${plural(one.qty - total, 'copy', 'copies')} won’t be logged.`) : ticked.length > 1 ? `Each binder gets its own copy, so ${plural(cards, 'scanned card')} become ${cards * ticked.length} logged cards.` : ''}</p>
+      <Button icon="plus" onClick={() => setMaking(true)}>New binder</Button>
     </Sheet>
   );
 }

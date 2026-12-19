@@ -11,3 +11,7 @@ export { searchIn } from '../src/core/query.ts';
 export { NEW_RULE, openRule } from '../src/core/rule.ts';
 export { suggestCards } from '../src/core/complete.ts';
 export { purpose, PURPOSES } from '../src/core/purposes.ts';
+export { loadExtra } from '../src/core/extras.ts';
+export { ComboDB } from '../src/core/combos.ts';
+export { LISTED, powerOf } from '../src/core/power.ts';
+export { hoursOld, Prices } from '../src/core/prices.ts';

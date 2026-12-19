@@ -11,7 +11,8 @@ if (shots) mkdirSync(shots, { recursive: true });
 const safari = process.argv.includes('--webkit');
 const CLOUD = 54400, APP = 8091;
 const run = (...a) => execFileSync('node', a, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, SUPABASE_URL: `http://127.0.0.1:${CLOUD}`, SUPABASE_KEY: 'sb_publishable_test' } });
-run('test/sample.ts', '--write', '/tmp/mtg-sample.json');
+// Prices copied three hours ago.
+run('test/sample.ts', '--write', '/tmp/mtg-sample.json', new Date(Date.now() - 3 * 36e5).toISOString());
 run('scripts/build-cards.mjs', '--sample', '/tmp/mtg-sample.json', '--out', '/tmp/mtg-data');
 run('scripts/build.mjs');
 execFileSync('cp', ['-r', '/tmp/mtg-data', 'dist/data']);
@@ -246,6 +247,37 @@ await step('recent searches can be cleared or turned off', async () => {
   await btn(p, 'Clear recent searches').click(); await p.getByRole('heading', { name: 'Try a search' }).waitFor(); await btn(p, 'Stop keeping them').click();
   await btn(p, 'Black removal I own').click(); await p.locator('.results .row').first().click(); await btn(p, 'Back').click(); await btn(p, 'Clear search').click(); await p.getByText('Recent searches aren’t being kept.').waitFor(); assert.equal(await p.getByRole('heading', { name: 'Recent searches' }).count(), 0); await btn(p, 'Keep them').click();
 });
+await step('scanned cards can go to several binders', async () => {
+  const idOf = async (q, name) => { await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill(q); await p.keyboard.press('Enter'); await p.locator('.count', { hasText: '1 printing' }).waitFor(); await p.locator('.results .row-main', { hasText: name }).first().click(); return new URLSearchParams(p.url().split('?')[1]).get('p'); };
+  const ids = [await idOf('M10 146', 'Lightning Bolt'), await idOf('cmr 472', 'Sol Ring'), await idOf('cmr 219', 'Beast Within')], rows = () => p.locator('.tray .row'), sheet = p.locator('.sheet');
+  await p.evaluate(([a, b, c]) => localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([[a, 'Lightning Bolt', 3], [b, 'Sol Ring', 1], [c, 'Beast Within', 1]].map(([print, name, qty], i) => ({ key: `z${i}`, print, name, qty, finish: 'nonfoil', sure: true, picked: true })))), ids);
+  await p.goto(`http://localhost:${APP}/#/scan`); await p.reload(); await rows().first().waitFor(); assert.equal(await rows().count(), 3);
+  // Two cards to one binder.
+  await btn(p, 'Sort into binders').click(); await rows().filter({ hasText: 'Sol Ring' }).getByRole('button').first().click(); await rows().filter({ hasText: 'Beast Within' }).getByRole('button').first().click(); await p.getByText('2 rows chosen').waitFor(); await btn(p, 'Choose binders').click();
+  await sheet.getByLabel('Trades').check(); await sheet.getByLabel('Elves').check(); await p.getByText('Each binder gets its own copy, so 2 scanned cards become 4 logged cards.').waitFor(); await shot(p, '51-binders'); await sheet.getByLabel('Elves').uncheck(); await btn(p, 'Move them').click();
+  await p.locator('.tray-group h2', { hasText: 'Trades 2 cards' }).waitFor();
+  // One stack divided.
+  await rows().filter({ hasText: 'Lightning Bolt' }).getByRole('button').first().click(); await btn(p, /^Goes to Not in a binder/).click(); const step = (n, b) => sheet.getByRole('group', { name: `Copies for ${n}` }).getByRole('button', { name: b });
+  for (let i = 0; i < 3; i++) await step('Not in a binder', 'One fewer').click(); await step('Trades', 'One more').click(); await step('Trades', 'One more').click(); await p.getByText('1 copy won’t be logged.').waitFor(); await step('Elves', 'One more').click(); await p.getByText('Every copy has a place.').waitFor(); await shot(p, '52-divide'); await btn(p, 'Use 3 copies').click();
+  await p.locator('.tray-group h2', { hasText: 'Elves 1 card' }).waitFor(); await p.locator('.tray-group h2', { hasText: 'Trades 4 cards' }).waitFor(); await shot(p, '53-tray', true);
+  await btn(p, 'Add 5 cards').click(); await toast(p, 'Added 5 cards to Trades and Elves'); const undone = btn(p, 'Undo'); await undone.click(); await p.locator('.tray-group').first().waitFor(); assert.equal(await rows().count(), 4); await btn(p, 'Clear').click();
+});
+await step('the power check gives a score, the bracket rules and the combos behind it', async () => {
+  await tab(p, 'Decks'); await p.getByText('Elf Party').click(); await btn(p, 'Power', { exact: true }).click(); await p.getByRole('heading', { name: 'A few more cards first' }).waitFor();
+  await p.goto(`http://localhost:${APP}/#/import?to=deck`); await p.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n20 Forest\n15 Swamp\n1 Demonic Tutor\n1 Sol Ring\n1 Arcane Signet\n1 Kitchen Finks\n1 Elvish Archdruid\n1 Llanowar Elves\n1 Elvish Mystic\n1 Imperious Perfect\n1 Cultivate\n1 Beast Within\n1 Putrefy\n1 Damnation\n1 Harmonize\n1 Beast Whisperer\n1 Craterhoof Behemoth\n50 Relentless Rats'); await p.getByLabel('Deck name').fill('Test of strength'); await btn(p, /^Create deck with/).click();
+  await btn(p, 'Power', { exact: true }).click(); await p.locator('.combo', { hasText: 'Kitchen Finks + Elvish Archdruid' }).waitFor(); await p.getByText('1 two-card combo').waitFor(); await p.getByText('1 Game Changer', { exact: true }).waitFor(); await p.getByRole('heading', { name: 'By the rules: Bracket 4 or higher' }).waitFor();
+  await p.locator('.power-score').waitFor(); await p.getByRole('heading', { name: /^Plays like Bracket \d$/ }).waitFor(); await p.getByRole('heading', { name: /^By the rules:/ }).waitFor(); await p.getByRole('heading', { name: 'Combos in the deck' }).waitFor(); await p.getByText('What the brackets mean').click(); await p.getByText(/rules of December 14, 2026/).waitFor(); await shot(p, '54-power', true);
+  await btn(p, 'Deck options').click(); await btn(p, 'Delete deck').click(); await btn(p, 'Delete deck').last().click(); await toast(p, 'Deleted Test of strength');
+});
+await step('prices live in their own part, each with its date', async () => {
+  await tab(p, 'Collection'); assert.equal(await p.getByText('$').count(), 0, 'no prices outside Value'); await btn(p, /^Value/).click();
+  await p.getByText(/^TCGplayer market prices, copied/).getByText(/3 hours ago/).waitFor(); await p.getByText('7 cards at market price').or(p.getByText(/cards at market price/)).first().waitFor(); await shot(p, '55-value', true);
+  const top = p.locator('.tall-rows .row').first(); assert.match(await top.innerText(), /Black Lotus[\s\S]*\$25,000\.00/); await p.locator('.row', { hasText: 'Serra Angel' }).getByText('No recent sales. Cheapest listing $799.00, not counted').waitFor();
+  await btn(p, 'My decks').click(); await p.locator('.deck-price', { hasText: 'Elf Party' }).waitFor(); await btn(p, 'Look up').click(); await p.getByRole('searchbox').fill('sol ring'); await p.locator('.suggest-row').first().click();
+  await p.locator('.price-list li', { hasText: 'Commander Legends #472' }).getByText('$1.50').waitFor(); await shot(p, '56-lookup'); await btn(p, 'Check for newer').click(); await toast(p, 'These are the newest there are');
+  // Kept for later, with the same date, when there's no connection.
+  await p.route(/\/data\//, (r) => r.abort()); await p.reload(); await p.getByText(/3 hours ago/).waitFor(); await p.unroute(/\/data\//);
+});
 await step('the shelf shows covers, and binders can be pinned, arranged and given another cover', async () => {
   await tab(p, 'Collection'); await btn(p, 'Binders').click(); const names = () => p.locator('.cover > b').allInnerTexts();
   await p.locator('.cover').first().waitFor(); assert.deepEqual(await names(), ['Trades', 'Elves']);
@@ -442,7 +474,7 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await p.getByText('Elf Parade').click(); await btn(p, 'Deck options').click(); await btn(p, 'Duplicate').click(); await toast(p, 'duplicated'); await p.waitForTimeout(2000);
   await p.goto(`http://localhost:${APP}/#/settings`); await p.getByText('having trouble').waitFor();
   mock.ctl.down = false; await btn(p, 'Sync now').click(); await p.getByText('Synced just now').waitFor();
-  assert.equal(await mock.psql("select count(*) from public.records where kind='deck'"), '2');
+  assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted"), '2');
   await q.context().close();
 });
 await step('an expired sign-in renews itself', async () => {
@@ -489,6 +521,7 @@ await step('no page is wider than the phone', async () => {
   await btn(p, 'Pocket 1, empty').click(); await p.locator('.sheet .row-main').first().click(); await fits('locate'); await btn(p, /Save this place|Cancel/).first().click();
   await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('removal I own'); await p.keyboard.press('Enter'); await p.locator('.results .row').first().waitFor(); await fits('results'); await p.getByRole('searchbox').fill('light'); await p.locator('.suggest-row').first().waitFor(); await fits('suggestions'); await p.keyboard.press('Enter');
   await btn(p, /^Filters/).click(); await fits('filters'); await btn(p, 'Match any').click(); await fits('match-any'); await btn(p, /^Show/).click(); await btn(p, 'Save search').click(); await fits('save-search'); await btn(p, 'Save', { exact: true }).click(); await btn(p, 'Search options').waitFor(); await fits('saved-search'); await btn(p, 'Search options').click(); await btn(p, 'Syntax help').click(); await fits('syntax-help'); await btn(p, 'Close').click();
+  await p.goto(`http://localhost:${APP}/#/value`); await p.locator('.value-total').waitFor(); await fits('value'); await btn(p, 'Look up').click(); await fits('value-lookup');
   await p.evaluate(() => { document.documentElement.style.fontSize = ''; document.getElementById('wide')?.remove(); }); await p.setViewportSize({ width: 390, height: 844 });
   for (const r of ['', 'search', 'decks', 'stats', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)) <= 390, r); }
 });

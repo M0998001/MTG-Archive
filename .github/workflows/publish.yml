@@ -5,7 +5,14 @@ on:
   schedule:
     # New cards every Friday morning, when sets usually release.
     - cron: '17 10 * * 5'
+    # New prices every day, soon after TCGCSV copies them from TCGplayer.
+    - cron: '41 20 * * *'
   workflow_dispatch:
+    inputs:
+      prices:
+        description: Only refresh prices
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -20,6 +27,7 @@ jobs:
       publish: true
       # The weekly card refresh tests a different random handful of cards each time, so a near miss there shouldn't block new cards.
       scanner: ${{ github.event_name != 'schedule' }}
+      prices: ${{ inputs.prices == true || github.event.schedule == '41 20 * * *' }}
   deploy:
     # Publishes the very files that were just tested.
     needs: check

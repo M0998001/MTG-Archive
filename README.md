@@ -2,7 +2,7 @@
 
 A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a collection, binders and decks, reads cards with the camera, and works offline once installed.
 
-- **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and there are no prices.
+- **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and prices stay out of the way in a part of their own.
 - **Collection and binders.** A shelf of illustrated covers, or your own card art, with favorites pinned in front. Log printing, finish, condition, language and notes, with undo everywhere.
 - **Where it is.** Give a card a page, side and pocket in a binder, or a divider in a box. Search and the card's page then say “Commander · Page 7 · Pocket 5”, and a binder can be filled page by page.
 - **Goals.** Pick a set or paste a list, choose what counts, and see what's left. Progress comes only from cards you own.
@@ -10,7 +10,9 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Search.** Pick a purpose such as removal or card draw, type a name, or say it in a few words: “black removal I own”, “red creatures under 3 mana”. Look through every card, your collection or your decks. Each condition shows as a chip you can take out, and words the search doesn't know are pointed out, never skipped. Filters can match all, match any or leave out. It all works offline.
 - **Search terms.** For exact control, typed searches such as `t:elf id<=bg mv<=3 f:commander` follow Scryfall's, plus terms for your own cards like `is:spare`, `cond:lp`, `deck:any` and `role:removal`. `s:lea -is:owned unique:prints` lists what you're missing from a set. Any result list can be exported.
 - **Saved searches and Smart Binders.** Save any search, or show it on the shelf like a binder. It always holds whatever matches now, and never moves a card. Recent searches stay on the device, apart for each account, and can be turned off.
-- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set. Cards that could be another printing wait until you've checked them. Photos never leave the phone.
+- **Scanner.** Reads the name, then the set code and number, then compares artwork if the printing is still unclear. You can limit it to one set, switch binders partway through a stack, or divide copies between several. Cards that could be another printing wait until you've checked them. Photos never leave the phone.
+- **Power check.** For Commander decks: a score out of 10 from 300 practice games, the lowest bracket Wizards' rules of December 14, 2026 allow, and the cards and combos behind both. It's an estimate, and it shows its reasons.
+- **Value.** What your cards, binders and decks sell for, from TCGplayer's market prices. Every screen says when the prices were copied, and every price says when it last moved. Cards with no recent sales aren't counted. Prices are only downloaded when you open it, and never appear in shared links.
 - **Decks.** Checks legality in 14 paper formats, suggests cards you own, cards you don't, or every legal card, and shows what the deck is short on.
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
@@ -80,5 +82,7 @@ npm test          # search, deck rules, import and export, saving, syncing, scan
 Every push to a branch runs all of them, in Chrome and in WebKit, the engine Safari uses. Publishing runs them too, and puts online the same files that were tested.
 
 ---
+
+Card data comes from [Scryfall](https://scryfall.com), combos from [Commander Spellbook](https://commanderspellbook.com), and prices from TCGplayer by way of [TCGCSV](https://tcgcsv.com). Cards and combos refresh every Friday, prices every afternoon US time. GitHub pauses scheduled refreshes when a repository has had no activity for 60 days. If the Value page says its prices are behind, open **Actions > Publish** and choose **Enable workflow**.
 
 MTG Archive is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.

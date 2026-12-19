@@ -80,7 +80,7 @@ export function CardPage({ oid, printId, side }: { oid: string; printId?: string
         <section><h2>Where it’s legal</h2><Legality card={card} /></section>
 
         {card.prints.length > 1 && <section><h2>{plural(card.prints.length, 'printing')}</h2><PrintPicker card={card} value={print.index} onPick={(p) => { setBack(false); go(`card/${oid}?p=${p.id}`, { replace: true }); }} /></section>}
-        <p className="hint"><a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer">Rulings on Scryfall</a></p>
+        <p className="hint"><a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer">Rulings on Scryfall</a> <button type="button" className="link card-prices" onClick={() => go(`value?card=${oid}`)}>Prices</button></p>
       </main>
       {sheet === 'add' && <AddSheet print={print} onClose={() => setSheet('')} />}
       {sheet === 'deck' && <AddToDeckSheet print={print} onClose={() => setSheet('')} onNew={() => setSheet('newdeck')} />}
