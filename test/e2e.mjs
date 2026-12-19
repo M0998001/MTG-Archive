@@ -212,7 +212,7 @@ await step('a backup says what it will change, and restoring can be undone', asy
   await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, /Before restoring a backup/).waitFor();
 });
 await step('a failed save is impossible to miss and nothing is lost', async () => {
-  await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('serra'); await p.locator('.tile').first().click();
+  await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('serra'); await p.getByRole('button', { name: /^Serra Angel/ }).first().click();
   await p.evaluate(() => { window.realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
   await btn(p, 'Add to collection').click(); await btn(p, 'Add 1 copy').click();
   const alert = p.getByRole('alert').filter({ hasText: 'aren’t saved on this device' }); await alert.waitFor(); await shot(p, '21-unsaved');
@@ -223,8 +223,9 @@ await step('a failed save is impossible to miss and nothing is lost', async () =
   await p.locator('.card-page .row').last().locator('.row-main').click(); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed');
 });
 await step('a second tab follows along', async () => {
-  const t = await p.context().newPage(); await t.goto(`http://localhost:${APP}/#/`); await t.getByText('77 cards').first().waitFor();
-  await t.goto(`http://localhost:${APP}/#/search`); await t.getByRole('searchbox').fill('sol ring'); await t.locator('.tile').first().click();
+  const t = await p.context().newPage(); t.setDefaultTimeout(9000); await t.goto(`http://localhost:${APP}/#/`);
+  await t.getByText('77 cards').first().waitFor().catch(async (e) => { throw new Error(`${e.message}\nFirst tab: ${(await p.locator('body').innerText()).slice(0, 200)}\nSecond tab: ${(await t.locator('body').innerText()).slice(0, 300)}`); });
+  await t.goto(`http://localhost:${APP}/#/search`); await t.getByRole('searchbox').fill('sol ring'); await t.getByRole('button', { name: /^Sol Ring/ }).first().click();
   await btn(t, 'Add to collection').click(); await btn(t, 'Add 1 copy').click(); await toast(t, 'Added 1');
   await p.goto(`http://localhost:${APP}/#/`); await p.getByText('78 cards').first().waitFor();
   await btn(t, 'Undo').click(); await p.getByText('77 cards').first().waitFor(); await t.close();
@@ -322,7 +323,9 @@ await step('opens and searches with no connection', async () => {
   if (!(await o.evaluate(() => 'serviceWorker' in navigator))) throw new Skip('this test browser has no service workers');
   await o.evaluate(async () => { await navigator.serviceWorker.ready; while (!navigator.serviceWorker.controller) await new Promise((r) => setTimeout(r, 50)); });
   await o.goto(`http://127.0.0.1:${APP}/#/settings`); await o.locator('.format-list li', { hasText: 'Search, collection and decks' }).getByText('Ready').waitFor();
-  await ctx.setOffline(true); await o.reload();
+  await ctx.setOffline(true);
+  // WebKit's test build can't reload a page while it pretends to be offline. That's the test browser, not the app.
+  await o.reload().catch((e) => { if (safari && /internal error/i.test(e.message)) throw new Skip('storage was checked and is ready, but this test browser can’t reload while offline. Check it on an iPhone.'); throw e; });
   await o.getByRole('navigation').waitFor(); await tab(o, 'Search');
   await o.getByRole('searchbox').fill('sol ring'); await o.locator('.count', { hasText: '1 card' }).waitFor();
   await ctx.close();
