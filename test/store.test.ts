@@ -423,7 +423,7 @@ test('one copy or the whole stack can be put in a pocket, and undone', () => {
   assert.equal(onPage(S.getData().entries, uuid('Commander'), 7).get(5)!.length, 1); assert.equal(onPage(S.getData().entries, uuid('Commander'), 7, 'back').size, 0);
 });
 test('a pocket does not follow a card to another binder', () => {
-  S.save([bind('A'), bind('B')]); S.addEntries([E(1)]); S.placeEntry(S.getData().entries[0], 1, uuid('A'), at(2, 3));
+  S.save([bind('A'), bind('B')]); S.addEntries([E(1)]); S.placeEntry(S.getData().entries[0], 'one', uuid('A'), at(2, 3));
   const undo = S.moveEntries([S.getData().entries[0].id], uuid('B')); assert.equal(S.getData().entries[0].place, undefined);
   undo(); assert.deepEqual(S.getData().entries[0].place, at(2, 3));
   S.deleteBinder(uuid('A'), false); assert.deepEqual([S.getData().entries[0].binder, S.getData().entries[0].place], [null, undefined]);
@@ -431,7 +431,7 @@ test('a pocket does not follow a card to another binder', () => {
 test('two phones filing one card in different pockets are asked, and binder and pocket stay together', async () => {
   S.save([bind('A'), bind('B')]); S.addEntries([E(1)]); await C.signIn('al', 'x'); await C.sync();
   const id = S.getData().entries[0].id;
-  S.placeEntry(S.getData().entries[0], 1, uuid('A'), at(1, 1)); fromOtherPhone('al', id, (d) => ({ ...d, binder: uuid('B'), place: at(9, 9) })); await C.sync();
+  S.placeEntry(S.getData().entries[0], 'one', uuid('A'), at(1, 1)); fromOtherPhone('al', id, (d) => ({ ...d, binder: uuid('B'), place: at(9, 9) })); await C.sync();
   let [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('A'), at(1, 1), [{ field: 'binder', other: { binder: uuid('B'), place: at(9, 9) } }]]);
   S.settle(id, S.getData().entries[0].clash!.find((c) => c.field === 'binder')!, true); [e] = S.getData().entries; assert.deepEqual([e.binder, e.place, e.clash], [uuid('B'), at(9, 9), undefined]);
   // One phone files it, the other only regrades it.
@@ -440,7 +440,7 @@ test('two phones filing one card in different pockets are asked, and binder and 
 });
 test('places, covers and goals survive a backup, and older backups leave goals alone', () => {
   S.save([bind('Commander', { cover: 'ember', label: 'Trade', pinned: true, pockets: 12 }), goal(), goal({ id: uuid('g2'), name: 'L', set: undefined, list: [{ oid: bolt.card.oid }], count: 'cards' })]);
-  S.addEntries([E(2)]); S.placeEntry(S.getData().entries[0], 2, uuid('Commander'), at(3, 11, 'back'));
+  S.addEntries([E(2)]); S.placeEntry(S.getData().entries[0], 'all', uuid('Commander'), at(3, 11, 'back'));
   const all = { ...snap(), goals: structuredClone(S.getData().goals) }, file = readBackup(backup(all.entries, all.binders, all.decks, all.goals))!;
   assert.deepEqual([compareBackup(all, file).exact, file.skipped], [true, []]);
   assert.deepEqual(compareBackup(all, { ...file, entries: file.entries.map((e) => ({ ...e, place: at(3, 12, 'back') })) }).different, ['2 Lightning Bolt: location'].map((x) => x.replace('Lightning Bolt', file.entries[0].name ?? 'card')));
@@ -519,7 +519,7 @@ test('two tabs that both correct four copies to two leave two, on the device too
   const again = await tab();
   assert.deepEqual([total(), T.getData().entries[0].qty, again.getData().entries[0].qty, onDisk()], [2, 2, 2, [2]]);
   assert.equal(S.getData().entries[0].clash, undefined);
-  const undo = correct(S, 1); await settled(S, T); T.addEntries([E(1)]); await settled(S, T); undo(); await settled(S, T);
+  const undo = correct(S, 1); await settled(S, T); T.addEntries([E(1)]); await settled(S, T); undo!(); await settled(S, T);
   assert.deepEqual([total(), onDisk()], [3, [3]], 'undoing a correction keeps the copy added since');
 });
 test('two tabs that correct a count differently keep both numbers and ask', async () => {
