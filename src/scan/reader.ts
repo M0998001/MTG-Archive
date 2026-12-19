@@ -1,5 +1,5 @@
 // Reads a card from a picture: name, then small print, then artwork if the printing is still unclear.
-import { imageUrl, type CardDB, type Printing } from '../core/cards.ts';
+import { imageUrl, PRINT, type CardDB, type Printing } from '../core/cards.ts';
 import { likelyFirst, readName, readPrinting } from './identify.ts';
 import { cleanText, fingerprint, liftText, PRINT_H, PRINT_W, sharpness, similarity, toGray } from './image.ts';
 
@@ -81,14 +81,34 @@ function pictureOf(p: Printing): Promise<Float32Array | null> {
   return f;
 }
 
-/** Compare the photo with pictures of each candidate printing. */
-async function byArtwork(src: Source, card: Box, list: Printing[]): Promise<{ print: Printing; sure: boolean } | null> {
-  // One picture per artwork and frame is enough; more than this takes too long on a phone connection.
-  const pool = list.slice(0, 48);
+/**
+ * Compare the photo with pictures of the candidates: first one picture per artwork and frame, then the printings that share the winner's.
+ * Basic lands have hundreds of artworks, so any that the small print hints at go first.
+ */
+async function byArtwork(src: Source, card: Box, list: Printing[], hints: Map<number, number>): Promise<{ print: Printing; sure: boolean } | null> {
   const mine = fingerprint(grab(src, card, PRINT_W, PRINT_H).data);
-  const scored = (await Promise.all(pool.map(async (p) => { const f = await pictureOf(p); return f && { p, s: similarity(mine, f) }; }))).filter((x) => !!x).sort((a, b) => b.s - a.s);
-  if (!scored.length || scored[0].s < 0.35) return null;
-  return { print: scored[0].p, sure: scored.length === 1 || scored[0].s - scored[1].s > 0.05 };
+  const hint = (p: Printing) => hints.get(p.index) ?? 0;
+  let missing = 0;
+  const rank = async (pool: Printing[], weight: number) => {
+    const out = await Promise.all(pool.map(async (p) => {
+      const f = await pictureOf(p);
+      if (!f) { missing++; return null; }
+      return { p, s: similarity(mine, f) + weight * hint(p) };
+    }));
+    return out.filter((x) => !!x).sort((a, b) => b.s - a.s);
+  };
+  const LOOK = PRINT.oldFrame | PRINT.borderless | PRINT.showcase | PRINT.fullArt | PRINT.extended;
+  const groups = new Map<string, Printing[]>();
+  for (const p of list) { const k = `${p.art}/${p.flags & LOOK}`; const g = groups.get(k); if (g) g.push(p); else groups.set(k, [p]); }
+  const best = (g: Printing[]) => Math.max(...g.map(hint));
+  const all = [...groups.values()].sort((a, b) => best(b) - best(a));
+  const first = await rank(all.slice(0, 60).map((g) => g.find((p) => hint(p) === best(g))!), 0.01);
+  if (!first.length || first[0].s < 0.35) return null;
+  const clear = all.length <= 60 && (first.length === 1 || first[0].s - first[1].s > 0.05);
+  const group = groups.get(`${first[0].p.art}/${first[0].p.flags & LOOK}`)!;
+  if (group.length === 1) return { print: group[0], sure: clear && !missing };
+  const second = await rank([...group].sort((a, b) => hint(b) - hint(a)).slice(0, 30), 0.04);
+  return { print: second[0].p, sure: clear && !missing && second.length > 1 && second[0].s - second[1].s > 0.05 };
 }
 
 export interface ReadResult { print: Printing; score: number; sure: boolean; printSure: boolean; text: string }
@@ -134,7 +154,7 @@ export async function read(db: CardDB, src: Source, card: Box, known?: Awaited<R
   let print = likelyFirst(db, c, narrowed.prints);
   let printSure = narrowed.certain;
   if (!printSure && narrowed.prints.length > 1) {
-    const art = await byArtwork(src, card, narrowed.prints);
+    const art = await byArtwork(src, card, narrowed.prints, narrowed.hints);
     if (art) { print = art.print; printSure = art.sure; }
   }
   return { print, score: first.name.score, sure: first.name.sure, printSure, text: `${first.text.trim()}\n${data.text.trim()}` };

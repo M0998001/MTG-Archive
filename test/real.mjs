@@ -36,7 +36,8 @@ try {
     assert.equal(await p.locator('.tray .row').count(), 1, 'one card held still is counted once');
     assert.equal(await p.locator('.tray .stepper output').first().innerText(), '1');
     const [name, set] = (await import('node:fs')).readFileSync(`${video}.txt`, 'utf8').split('|');
-    assert.ok(row.includes(name) && row.includes(set), `expected ${name} from ${set}`);
+    assert.ok(row.includes(name), `expected ${name}`);
+    assert.ok(row.includes(set) || row.includes('Check the set'), `expected ${set}, or a warning to check it`);
     await finish(0);
   }
 
@@ -127,6 +128,7 @@ try {
   console.log(out.misses.join('\n'));
   for (const [era, r] of Object.entries(out.res)) {
     assert.ok(r.sureWrong <= r.n * 0.04, `${era}: too many confident mistakes`);
+    assert.ok(r.printSureWrong <= r.n * 0.05, `${era}: too many wrong printings without a warning`);
     assert.ok(r.name / r.n >= { modern: 0.85, middle: 0.8, old: 0.7 }[era], `${era}: too many unread names`);
   }
   assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);

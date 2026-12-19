@@ -31,9 +31,9 @@ export function readName(db: CardDB, text: string): NameRead | null {
 const loosen = (s: string) => s.toUpperCase().replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
 
 /** Narrow a card's printings using the small print at the bottom. Returns the best group, or all of them if it said nothing useful. */
-export function readPrinting(db: CardDB, card: Card, text: string): { prints: Printing[]; certain: boolean } {
+export function readPrinting(db: CardDB, card: Card, text: string): { prints: Printing[]; certain: boolean; hints: Map<number, number> } {
   const all = card.prints.map((i) => db.printing(i));
-  if (all.length === 1) return { prints: all, certain: true };
+  if (all.length === 1) return { prints: all, certain: true, hints: new Map() };
   const words = text.toUpperCase().split(/[^A-Z0-9/★†]+/).filter(Boolean);
   const codes = new Set(words.filter((w) => w.length >= 3 && w.length <= 5).map(loosen));
   // Numbers come as "0123", "123/280" or "R 0123".
@@ -46,12 +46,13 @@ export function readPrinting(db: CardDB, card: Card, text: string): { prints: Pr
     if (year && p.released.startsWith(year)) s += 1;
     return { p, s, code };
   });
+  const hints = new Map(scored.filter((x) => x.s).map((x) => [x.p.index, x.s]));
   const top = Math.max(...scored.map((x) => x.s));
-  if (top < 1) return { prints: all, certain: false };
+  if (top < 1) return { prints: all, certain: false, hints };
   const best = scored.filter((x) => x.s === top);
-  // Without a set code, a number or year could belong to several sets, or be a misreading. Let the artwork decide, unless there are too many to compare.
-  if (!best.some((x) => x.code) && all.length <= 48) return { prints: all, certain: false };
-  return { prints: best.map((x) => x.p), certain: best.length === 1 && best[0].code };
+  // Without a set code, a number or year could belong to several sets, or be a misreading. Pass it on as a hint and let the artwork decide.
+  if (!best.some((x) => x.code)) return { prints: all, certain: false, hints };
+  return { prints: best.map((x) => x.p), certain: best.length === 1, hints };
 }
 
 export const likelyFirst = (db: CardDB, card: Card, prints: Printing[]): Printing =>
