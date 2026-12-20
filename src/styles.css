@@ -93,7 +93,7 @@ main section + section { margin-top: 10px; }
 .field { display: grid; gap: 5px; min-width: 0; }
 .field label, .range legend { font-weight: 600; font-size: 0.9375rem; }
 input:not([type="checkbox"], [type="radio"]), select, textarea { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 9px 12px; font-size: 1rem; appearance: none; }
-select { padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%); background-size: 6px 6px; background-position: calc(100% - 18px) 55%, calc(100% - 12px) 55%; background-repeat: no-repeat; text-overflow: ellipsis; }
+select { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%); background-size: 6px 6px; background-position: calc(100% - 18px) 55%, calc(100% - 12px) 55%; background-repeat: no-repeat; text-overflow: ellipsis; }
 textarea { resize: vertical; line-height: 1.5; }
 input::placeholder, textarea::placeholder { color: var(--ink-2); opacity: .85; }
 input::-webkit-search-cancel-button { -webkit-appearance: none; }
@@ -233,6 +233,7 @@ code { font: 0.875rem/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywher
 .divider-none .divider-tab { background: var(--sunk); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .divider-none .divider-body { border-top-color: var(--line); }
 .after-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.adding .field { grid-template-columns: minmax(0, 1fr); overflow: hidden; margin: -4px; padding: 4px; }
 .adding { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 
 /* Card page */

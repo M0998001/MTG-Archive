@@ -43,7 +43,7 @@ export function countIn(d: Dest, print: Printing, named: boolean, { entries, dec
 export function DestSelect({ value, onChange, label }: { value: Dest; onChange: (d: Dest) => void; label: string }) {
   const data = useData(), names = binderLabels(data.binders);
   return <Select label={label} value={destText(value)} onChange={(t) => onChange(readDest(t, data) ?? COLLECTION)}
-    options={[['collection', 'My collection, no binder'], ...data.binders.map((b) => [`binder:${b.id}`, `Binder: ${names.get(b.id) ?? b.name}`] as const), ...data.decks.map((d) => [`deck:${d.id}`, `Deck: ${d.name}`] as const)]} />;
+    options={[['collection', 'My collection'], ...data.binders.map((b) => [`binder:${b.id}`, `Binder: ${names.get(b.id) ?? b.name}`] as const), ...data.decks.map((d) => [`deck:${d.id}`, `Deck: ${d.name}`] as const)]} />;
 }
 
 /** The ways to add cards, opened from wherever the cards should go. */
