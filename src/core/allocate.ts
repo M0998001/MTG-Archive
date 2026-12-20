@@ -12,15 +12,27 @@ export interface Allocation {
   missing: Map<string, number>;
 }
 
-const ORDER: Board[] = ['command', 'main', 'side'];
-export function allocate(cards: DeckCard[], entries: Entry[]): Allocation {
-  const wanted = new Set(cards.map((c) => c.oid));
-  const free = new Map<string, Map<string, number>>();
+/** Owned copies that nothing has taken yet, by card and then printing. */
+export type Pool = Map<string, Map<string, number>>;
+export function poolOf(entries: Entry[], wanted?: Set<string>): Pool {
+  const pool: Pool = new Map();
   for (const e of entries) {
-    if (!wanted.has(e.oid)) continue;
-    const m = free.get(e.oid) ?? free.set(e.oid, new Map()).get(e.oid)!;
+    if (e.qty < 1 || (wanted && !wanted.has(e.oid))) continue;
+    const m = pool.get(e.oid) ?? pool.set(e.oid, new Map()).get(e.oid)!;
     m.set(e.print, (m.get(e.print) ?? 0) + e.qty);
   }
+  return pool;
+}
+
+const ORDER: Board[] = ['command', 'main', 'side'];
+export const allocate = (cards: DeckCard[], entries: Entry[]): Allocation => fill(cards, poolOf(entries, new Set(cards.map((c) => c.oid))));
+
+/**
+ * Fill a deck from a pool, taking what it uses out of the pool.
+ * @param strict a line that names a printing accepts no other
+ * @param wanted printings that other lists name, to leave alone while there's another to take
+ */
+export function fill(cards: DeckCard[], free: Pool, { strict = false, wanted }: { strict?: boolean; wanted?: Set<string> } = {}): Allocation {
   const lines = new Map(cards.map((c) => [lineKey(c), { exact: 0, other: 0 }]));
   const playing = ORDER.flatMap((b) => cards.filter((c) => c.board === b));
   const take = (oid: string, print: string, n: number) => {
@@ -34,7 +46,8 @@ export function allocate(cards: DeckCard[], entries: Entry[]): Allocation {
   const missing = new Map<string, number>();
   for (const c of playing) {
     const l = lines.get(lineKey(c))!;
-    for (const print of free.get(c.oid)?.keys() ?? []) if (l.exact + l.other < c.qty) l.other += take(c.oid, print, c.qty - l.exact - l.other);
+    const prints = strict && c.print ? [] : [...free.get(c.oid)?.keys() ?? []].sort((a, b) => +!!wanted?.has(a) - +!!wanted?.has(b));
+    for (const print of prints) if (l.exact + l.other < c.qty) l.other += take(c.oid, print, c.qty - l.exact - l.other);
     // A line that doesn't name a printing is happy with any.
     if (!c.print) { l.exact += l.other; l.other = 0; }
     const got = l.exact + l.other;

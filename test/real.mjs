@@ -188,6 +188,18 @@ try {
     const deck60 = { format: 'modern', cards: ['Lightning Bolt', 'Monastery Swiftspear', 'Lava Spike'].map((n) => ({ oid: mk(n).oid, qty: 4, board: 'main' })) };
     { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; suggestions['Modern burn'].cheapDamage = suggestions['Modern burn'].top.filter((n) => { const c = mk(n); return c.mv <= 2 && /deals? .*damage/i.test(c.text); }).length; }
 
+    // What could stand in for well-known cards, to read through, and checked for the rules that can't bend.
+    const stand = {};
+    for (const [format, lead, rest, olds] of [
+      ['commander', 'Lathril, Blade of the Elves', ['Llanowar Elves', 'Elvish Archdruid', 'Beast Whisperer', 'Cultivate', 'Putrefy', 'Command Tower', 'Elvish Mystic', 'Imperious Perfect'], ['Assassin\'s Trophy', 'Demonic Tutor', 'Overgrown Tomb', 'Priest of Titania', 'Toxic Deluge', 'Sol Ring']],
+      ['commander', "Atraxa, Praetors' Voice", ['Doubling Season', 'Deepglow Skate', 'Evolution Sage', 'Farseek'], ['Swords to Plowshares', 'Rhystic Study', 'Counterspell', 'Teferi\'s Protection', 'Breeding Pool']],
+      ['modern', '', ['Monastery Swiftspear', 'Lava Spike', 'Rift Bolt', 'Mountain'], ['Lightning Bolt', 'Goblin Guide', 'Sacred Foundry']]]) for (const old of olds) {
+      const four = format === 'modern' ? 4 : 1, line = { oid: mk(old).oid, qty: four, board: 'main' }, deck = { format, cards: [...(lead ? [{ oid: mk(lead).oid, qty: 1, board: 'command' }] : []), line, ...rest.map((n) => ({ oid: mk(n).oid, qty: four, board: 'main' }))] };
+      const t = performance.now(), r = T.replacements(db, deck, line, four, { free: new Map(), from: 'all', limit: 6 });
+      const id = lead ? mk(lead).identity : 63, bad = r.filter((x) => x.card === mk(old) || x.card.identity & ~id || db.legality(x.card, format) !== 'legal').map((x) => x.card.name);
+      stand[`${old} (${format})`] = { ms: Math.round(performance.now() - t), bad, top: r.map((x) => `${x.card.name}: ${[...x.keeps, ...x.loses.map((l) => `- ${l}`)].join('; ')}`) };
+    }
+
     // Photos: real card pictures, tilted, shifted, dimmed, softened and made grainy.
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const BOX = { x: 60, y: 750 - (960 * 88) / 63 / 2, w: 960, h: (960 * 88) / 63 };
@@ -238,7 +250,7 @@ try {
       const told = typeof got !== 'string' && (got.print.id === x.id || !got.printSure || !got.sure || T.lookalikes(db, got.print).some((l) => l.id === x.id));
       fixed.push(`${told || typeof got === 'string' ? 'ok' : 'SILENT'} ${set} ${number}: ${typeof got === 'string' ? got : `${got.print.set.code} ${got.print.number}${got.printSure ? '' : ', check'}`}`);
     }
-    return { goals, fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, res, misses, avgMs: Math.round(ms / n) };
+    return { goals, fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, stand, res, misses, avgMs: Math.round(ms / n) };
   }, COUNT);
   console.log(JSON.stringify({ ...out, misses: undefined, fixed: undefined }, null, 1));
   console.log(out.misses.join('\n'));
@@ -256,6 +268,7 @@ try {
   // Suggestions are partly taste, but a plain burn deck and an Elf deck should be offered obvious company.
   const among = (deck, names) => names.filter((n) => out.suggestions[deck].top.includes(n)).length;
   assert.ok(among('Lathril, Blade of the Elves', ['Priest of Titania', 'Imperious Perfect', 'Leaf-Crowned Visionary', 'Elvish Warmaster', 'Marwyn, the Nurturer', 'Elvish Champion', 'Canopy Tactician', 'Timberwatch Elf']) >= 2, 'Elf suggestions');
+  for (const [old, x] of Object.entries(out.stand)) { console.log(`\nInstead of ${old}, ${x.ms} ms\n  ${x.top.join('\n  ')}`); assert.deepEqual(x.bad, [], old); assert.ok(x.top.length, `${old} has something in its place`); }
   assert.ok(out.suggestions['Modern burn'].cheapDamage >= 8, 'a burn deck should mostly be offered cheap damage');
   assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);
   assert.deepEqual(errors, []);

@@ -6,6 +6,7 @@ export { importAny } from '../src/core/importers.ts';
 export { compileQuery, searchCards } from '../src/core/query.ts';
 export { nameIndex } from '../src/core/names.ts';
 export { analyze, suggest } from '../src/core/suggest.ts';
+export { replacements } from '../src/core/replace.ts';
 export { imageUrl } from '../src/core/cards.ts';
 export { goalRows } from '../src/core/goals.ts';
 export { searchIn } from '../src/core/query.ts';

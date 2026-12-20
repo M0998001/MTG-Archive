@@ -43,7 +43,7 @@ export function rolesOf(db: CardDB, c: Card): Role[] {
   if (c.tags.length) for (const r of SPELL_ROLES) if (!(out[0] === 'land' && r === 'ramp') && purpose(r)!.why(db, c) !== undefined) out.push(r);
   return out;
 }
-function themesOf(db: CardDB, c: Card): Map<string, number> {
+export function themesOf(db: CardDB, c: Card): Map<string, number> {
   const m = new Map<string, number>();
   for (const t of c.tags) {
     const [kind, name] = db.tags[t].split(':');
@@ -65,7 +65,7 @@ function themesOf(db: CardDB, c: Card): Map<string, number> {
 const PLURAL: Record<string, string> = { elf: 'elves', dwarf: 'dwarves', wolf: 'wolves', werewolf: 'werewolves', merfolk: 'merfolk', mouse: 'mice', ox: 'oxen', sphinx: 'sphinxes', faerie: 'faeries', ally: 'allies', mercenary: 'mercenaries', harpy: 'harpies' };
 const typeWord = (t: string) => new RegExp(`\\b(${t}|${PLURAL[t] ?? `${t}s`})\\b`, 'i');
 const TYPE_RE = new Map<string, RegExp>();
-function mentions(c: Card, type: string): boolean {
+export function mentions(c: Card, type: string): boolean {
   const t = type.toLowerCase();
   let re = TYPE_RE.get(t);
   if (!re) TYPE_RE.set(t, (re = typeWord(t)));
@@ -233,7 +233,10 @@ export interface SuggestOptions {
   limit?: number;
 }
 
-export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Analysis, opts: SuggestOptions): Suggestion[] {
+export const suggest = (db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Analysis, opts: SuggestOptions): Suggestion[] => mixed(ranked(db, deck, a, opts), opts.limit ?? 60);
+
+/** Every card that could go in the deck, best first, without thinning out cards of one kind. */
+export function ranked(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Analysis, opts: SuggestOptions): Suggestion[] {
   const format = deck.format;
   const rule = ruleFor(format);
   const inDeck = new Map<string, number>();
@@ -327,8 +330,7 @@ export function suggest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
     if (!reasons.length) reasons.push(roles.length ? ROLES[roles[0]].name : 'Legal in your deck');
     out.push({ card, score: s, reasons, roles, themes: hitThemes, owned });
   }
-  out.sort((x, y) => y.score - x.score || x.card.index - y.card.index);
-  return mixed(out, opts.limit ?? 60);
+  return out.sort((x, y) => y.score - x.score || x.card.index - y.card.index);
 }
 
 /** Take the best cards, but ease off a kind of card each time one is chosen, so the list isn't ten of the same thing. */

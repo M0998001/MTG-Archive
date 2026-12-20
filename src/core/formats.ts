@@ -32,7 +32,7 @@ export const CASUAL: FormatRule = { name: 'Casual', size: 60, copies: 4, side: 1
 export const ruleFor = (format: string): FormatRule => RULES[format] ?? CASUAL;
 export const formatName = (format: string) => ruleFor(format).name;
 
-const isBasic = (c: Card) => /\bBasic\b/.test(c.type);
+export const isBasic = (c: Card) => /\bBasic\b/.test(c.type);
 
 /** How many copies of this card a deck may run. Some cards set their own limit in their text. */
 export function copyLimit(c: Card, rule: FormatRule, restricted = false): number {
