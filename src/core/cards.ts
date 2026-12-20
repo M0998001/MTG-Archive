@@ -176,18 +176,19 @@ export class CardDB {
       const put = (k: string, c: Card) => {
         const key = plain(k).trim();
         const old = m.get(key);
-        // Real cards win over tokens and joke cards of the same name.
+        // Real cards win over tokens, art cards and joke cards of the same name, whichever comes first.
         if (!old || (old.flags & (CARD.extra | CARD.funny)) > (c.flags & (CARD.extra | CARD.funny))) m.set(key, c);
       };
       for (const c of this.cards) put(c.name, c);
-      for (const c of this.cards) if (c.faces) for (const f of c.faces.slice(0, 1)) if (!m.has(plain(f.name))) put(f.name, c);
+      for (const c of this.cards) if (c.faces) put(c.faces[0].name, c);
       for (const i of Object.keys(this.p.v)) {
         const k = plain(this.p.v[i]);
         if (!m.has(k)) m.set(k, this.cards[this.p.o[+i]]);
       }
     }
-    const key = plain(name).trim().replace(/\s*\/{1,2}\s*/g, ' // ');
-    return this.nameMap.get(key) ?? this.nameMap.get(key.split(' // ')[0]);
+    // A few names have a slash of their own, such as Summon: Choco/Mog.
+    const own = plain(name).trim(), key = own.replace(/\s*\/{1,2}\s*/g, ' // ');
+    return this.nameMap.get(own) ?? this.nameMap.get(key) ?? this.nameMap.get(key.split(' // ')[0]);
   }
 
   /** Alternate names printed on some versions of a card. */

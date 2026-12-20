@@ -30,6 +30,12 @@ test('a card whose name starts like a heading is still a card', () => {
   assert.deepEqual(read('about face (USG) 907').cards, ['1 About Face']);
   assert.deepEqual(read('1996 World Champion\n2 1996 World Champion\n1996 World Champion (USG) 908').cards, ['1 1996 World Champion', '2 1996 World Champion', '1 1996 World Champion']);
 });
+test('a name means the real card, not the art card or token with the same name', () => {
+  for (const t of ['Delver of Secrets', '1 Delver of Secrets', '1 Delver of Secrets (ISD) 51', 'Delver of Secrets // Insectile Aberration']) assert.deepEqual(read(t).cards, ['1 Delver of Secrets // Insectile Aberration'], t);
+  assert.deepEqual(read('1 Delver of Secrets (TFDN) 51').cards, ['1 Delver of Secrets // Delver of Secrets'], 'unless the set and number say so');
+  const d = deck('Blue', [line('Delver of Secrets // Insectile Aberration', 4)]); assert.deepEqual(importAny(db, deckText(db, d)).rows.map((r) => r.print!.card.oid), [d.cards[0].oid]);
+  assert.deepEqual(read('Summon: Choco/Mog\n2 summon: choco/mog (USG) 909').cards, ['1 Summon: Choco/Mog', '2 Summon: Choco/Mog']);
+});
 test('every line is a card, a heading, or shown as something else', () => {
   const arena = importAny(db, 'About\nName Burn & friends\n\nDeck\n4 Lightning Bolt');
   assert.deepEqual([arena.deckName, arena.rows.length, arena.aside.length], ['Burn & friends', 1, 0]);

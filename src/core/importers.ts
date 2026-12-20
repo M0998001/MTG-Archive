@@ -137,7 +137,8 @@ export function findPrinting(db: CardDB, o: { id?: string; set?: string; number?
   const code = o.set ? setCode(db, o.set) : undefined;
   if (code && o.number) {
     const p = db.printBySetNumber(code, o.number);
-    if (p && (!o.name || card === p.card)) return { print: p, match: 'exact' };
+    // Some cards share a name or a front name, and the set and number say which.
+    if (p && (!o.name || card === p.card || [p.card.name, p.card.faces?.[0].name ?? ''].some((n) => plain(n) === plain(o.name!).trim()))) return { print: p, match: 'exact' };
     if (p && !card) {
       // A misspelled name is fine if it's close. A translated one can't be checked, so the set and number decide.
       if (o.foreign || (nameIndex(db).match(o.name!, 5).find((m) => m.card === p.card)?.score ?? 0) > 0.75) return { print: p, match: 'exact' };

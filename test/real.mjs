@@ -147,7 +147,7 @@ try {
   // Every real card, pasted as a list: by name alone, by its front name, with a quantity, and every printing by set and number.
   const pasted = await p.evaluate(async () => {
     const T = await import('/real-test.js'), { db } = await T.loadCards(() => {}), out = {}, cards = db.cards.filter((c) => !(c.flags & 4)), prints = Array.from({ length: db.printCount }, (_, i) => db.printing(i)).filter((x) => !(x.card.flags & 4));
-    const ways = { name: [cards, (c) => c.name, (c, r) => r.card.name === c.name], front: [cards, (c) => c.name.split(' // ')[0], (c, r) => r.card.name.split(' // ').includes(c.name.split(' // ')[0])], counted: [cards, (c) => `2 ${c.name}`, (c, r, q) => r.card.name === c.name && q === 2],
+    const ways = { name: [cards, (c) => c.name, (c, r) => r.card.name === c.name], front: [cards, (c) => c.name.split(' // ')[0], (c, r) => !(r.card.flags & 4) && r.card.name.split(' // ').includes(c.name.split(' // ')[0])], counted: [cards, (c) => `2 ${c.name}`, (c, r, q) => r.card.name === c.name && q === 2],
       printing: [prints, (x) => `1 ${x.card.name.split(' // ')[0]} (${x.set.code.toUpperCase()}) ${x.number}`, (x, r) => r.id === x.id] };
     for (const [way, [all, text, right]] of Object.entries(ways)) {
       const t = performance.now(), r = T.importAny(db, all.map(text).join('\n')), at = new Map([...r.rows, ...r.badQty, ...r.aside].map((x) => [x.line, x]));
@@ -158,6 +158,7 @@ try {
   });
   for (const [way, x] of Object.entries(pasted)) console.log(`PASTED ${way}: ${x.n} lines in ${x.ms} ms, ${x.bad} read wrongly. ${x.some.join('; ')} GONE: ${x.gone.join('; ') || 'none'}`);
   for (const [way, x] of Object.entries(pasted)) assert.deepEqual(x.gone, [], `${way}: no line disappears`);
+  for (const way of ['name', 'front', 'counted']) assert.deepEqual(pasted[way].some, [], `${way}: every name is read`);
   if (process.argv.includes('--search')) await finish(0);
 
   const out = await p.evaluate(async (COUNT) => {

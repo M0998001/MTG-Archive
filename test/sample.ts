@@ -22,6 +22,8 @@ type C = { n: string; m?: string; t: string; o?: string; pt?: string; ci?: strin
 const land = (n: string, c: string): C => ({ n, t: `Basic Land — ${n}`, o: `({T}: Add {${c}}.)`, ci: c, c: '', leg: 'all', prod: c, sets: ['lea 290', 'm10 240', 'fdn 280'], r: 'common' });
 export const CARDS: C[] = [
   land('Plains', 'W'), land('Island', 'U'), land('Swamp', 'B'), land('Mountain', 'R'), land('Forest', 'G'),
+  { n: 'Delver of Secrets // Delver of Secrets', t: 'Card // Card', ci: '', leg: 'none', sets: ['tfdn 51 back'], r: 'common', layout: 'art_series', faces: [{ name: 'Delver of Secrets', type_line: 'Card', mana_cost: '', oracle_text: '', colors: [] }, { name: 'Delver of Secrets', type_line: 'Card', mana_cost: '', oracle_text: '', colors: [] }] },
+  { n: 'Summon: Choco/Mog', m: '{W}', t: 'Enchantment Creature — Saga Bird Moogle', pt: '2/2', leg: 'none', rank: 20009, sets: ['usg 909'], r: 'common' },
   { n: 'Lightning Bolt', m: '{R}', t: 'Instant', o: 'Lightning Bolt deals 3 damage to any target.', leg: 'pauper', rank: 60, tags: ['spot-removal', 'burn-any'], sets: ['lea 161', 'leb 162', 'm10 146', '2xm 129 f'], r: 'common' },
   { n: 'Black Lotus', m: '{0}', t: 'Artifact', o: '{T}, Sacrifice Black Lotus: Add three mana of any one color.', leg: 'none', restrict: 'vintage', ban: 'legacy commander duel', rank: 9000, tags: ['ramp'], sets: ['lea 232', 'vma 4 digital'], r: 'rare', prod: 'WUBRG', extra: { reserved: true } },
   { n: 'Sol Ring', m: '{1}', t: 'Artifact', o: '{T}: Add {C}{C}.', leg: 'none', restrict: 'vintage', ban: 'legacy oathbreaker duel', rank: 1, tags: ['ramp'], sets: ['lea 269', 'cmr 472', 'lcc 311'], r: 'uncommon', prod: 'C', extra: {} },
