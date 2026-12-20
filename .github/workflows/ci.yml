@@ -58,6 +58,14 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
+      - name: Time a collection of 10,000 stacks
+        if: ${{ inputs.prices != true }}
+        continue-on-error: ${{ inputs.publish == true && inputs.scanner == false }}
+        run: node test/big.mjs --save /tmp/big-collection.json
+      # To restore on a spare phone and time there.
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.publish != true && inputs.prices != true }}
+        with: { name: big-collection, path: /tmp/big-collection.json, retention-days: 14 }
       - name: Read photos of 120 real cards
         if: ${{ inputs.prices != true }}
         continue-on-error: ${{ inputs.publish == true && inputs.scanner == false }}
@@ -73,7 +81,7 @@ jobs:
           scan "2xm/129" swap
           scan "2xm/129" shake
       - if: inputs.publish
-        run: rm -f dist/real-test.js
+        run: rm -f dist/real-test.js dist/big-test.js
       - if: inputs.publish
         uses: actions/upload-pages-artifact@v4
         with: { path: dist }

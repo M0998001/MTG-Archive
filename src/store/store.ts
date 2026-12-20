@@ -736,9 +736,9 @@ export async function clearStore(alsoMeta: string[] = []) {
   unsaved.clear();
   tick = last = null; notes.clear(); receipts.clear(); gap = false;
   if (problem === 'save') problem = undefined;
-  publish();
-  // Anything saved from now on waits for this, so it lands in the emptied store.
+  // Anything saved or read from now on waits for this, so it lands in the emptied store. That includes whatever redraws because of publish().
   const clearing = writing.then(async () => { mark = await idb.clearItems(alsoMeta); tabs?.postMessage({ mark, put: [] }); });
   writing = clearing.catch(() => {});
+  publish();
   await clearing;
 }

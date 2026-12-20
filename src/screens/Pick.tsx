@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { placeText } from '../core/places.ts';
 import { printOf } from '../core/resolve.ts';
 import { stops, type PickList } from '../core/picks.ts';
@@ -20,11 +20,22 @@ export function PickPage() {
   return <Picking list={list} />;
 }
 
+const STEP = 60;
 function Picking({ list }: { list: PickList }) {
   const db = useDB(), { entries, binders, tags } = useData();
   const [locating, setLocating] = useState<Entry>();
   const [moving, setMoving] = useState(false);
-  const { stops: at, gone } = stops(list.picks, entries, binders, NO_BINDER);
+  // Ticking a card changes neither which cards are on the list nor where they are, so the order is only worked out again when those do.
+  const order = useMemo(() => stops(list.picks, entries, binders, NO_BINDER), [list.made, list.picks.length, entries, binders]), now = useMemo(() => new Map(list.picks.map((p) => [p.id, p])), [list]);
+  const gone = order.gone, at = useMemo(() => order.stops.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r, pick: now.get(r.pick.id) ?? r.pick })) })), [order, now]);
+  // A long list is drawn a screenful or two at a time, as it's walked through.
+  const [drawn, setDrawn] = useState(STEP), total = order.stops.reduce((k, s) => k + s.rows.length, 0), end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (drawn >= total) return;
+    const o = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setDrawn((k) => k + STEP); }, { rootMargin: '1200px' });
+    o.observe(end.current!); return () => o.disconnect();
+  }, [drawn, total]);
+  let before = 0;
   const rows = at.flatMap((s) => s.rows), found = rows.filter((r) => r.pick.found), n = (l: typeof rows) => l.reduce((k, r) => k + Math.min(r.pick.qty, r.entry.qty), 0);
   const toggle = (id: string) => setPick({ ...list, picks: list.picks.map((p) => { if (p.id !== id) return p; const { found: was, ...rest } = p; return was ? rest : { ...rest, found: true }; }) });
   const finish = () => { setPick(null); go('', { replace: true }); say('Pick list finished. Your cards are unchanged', 'Undo', () => { setPick(list); go('pick'); }); };
@@ -35,10 +46,10 @@ function Picking({ list }: { list: PickList }) {
       <Header title="Pick list" sub={list.title} backTo="" actions={<IconButton icon="list" label="Copy the list as text" onClick={() => void copyText(text(), 'List copied')} />} />
       <main>
         <div className="pick-progress"><p role="status"><b>{progress(list)}</b></p><span className="bar-track"><span className="bar" style={{ width: `${all ? (done / all) * 100 : 0}%`, minWidth: 0 }} /></span></div>
-        {at.map((s) => (
+        {at.map((s) => { const from = before; before += s.rows.length; return from >= drawn ? null : (
           <section key={s.key}>
             <div className="pick-stop"><h2>{s.title}</h2>{s.binder?.shelf && <p>{s.binder.shelf}</p>}</div>
-            {s.rows.map(({ pick, entry: e }) => {
+            {s.rows.slice(0, drawn - from).map(({ pick, entry: e }) => {
               const p = printOf(db, e), more = [entryLine(e), ...tagNames(e, tags)].filter(Boolean).join(', '), short = pick.qty > e.qty;
               const where = e.place ? placeText(e.place) : e.binder ? (s.binder?.box ? 'No divider chosen' : 'No pocket chosen') : 'No place chosen';
               return p ? <div key={e.id} className={cx('pick', pick.found && 'pick-found')}><CardRow card={p.card} print={p} selected={!!pick.found} onClick={() => toggle(e.id)}
@@ -47,7 +58,8 @@ function Picking({ list }: { list: PickList }) {
                 : <label key={e.id} className="check"><input type="checkbox" checked={!!pick.found} onChange={() => toggle(e.id)} /><span>{pick.qty} {pick.name}<small>{where}</small></span></label>;
             })}
           </section>
-        ))}
+        ); })}
+        {drawn < total && <div ref={end} className="hint">{(total - drawn).toLocaleString()} more below</div>}
         {gone.length > 0 && <section><h2>Moved or removed since</h2><p className="hint">These were put somewhere else, or taken out of your collection, after you made the list.</p><ul className="change-lines">{gone.map((p) => <li key={p.id}>{p.qty} {p.name}</li>)}</ul></section>}
         {list.short.length > 0 && <section><h2>Not in your collection</h2><ul className="change-lines">{list.short.map((x) => <li key={x.name}>{x.qty} {x.name}</li>)}</ul></section>}
         <section>

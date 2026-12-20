@@ -6,10 +6,12 @@ import { binderLabel } from './binders.ts';
 export interface Pick { id: string; qty: number; name: string; found?: true }
 export interface PickList { v: 1; title: string; made: number; picks: Pick[]; /** Cards that were wanted and aren't owned. */ short: { name: string; qty: number }[] }
 
+/** Kept, because making one for every comparison takes far longer than comparing. */
+const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 /** In the order of the shelf: by binder as they're arranged, then page, front before back, and pocket, or divider. Cards with no place come last. */
 export function shelfOrder(binders: Binder[]): (a: Entry, b: Entry) => number {
-  const order = new Map(binders.map((b, i) => [b.id, i])), n = (e: Entry) => (e.binder === null ? Infinity : order.get(e.binder) ?? Infinity);
-  const text = (a = '', b = '') => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  const place = new Map(binders.map((b, i) => [b.id, i])), n = (e: Entry) => (e.binder === null ? Infinity : place.get(e.binder) ?? Infinity);
+  const text = (a = '', b = '') => (a === b ? 0 : order.compare(a, b));
   return (a, b) => {
     const x = n(a), y = n(b), p = a.place, q = b.place;
     if (x !== y) return x < y ? -1 : 1;
@@ -21,10 +23,10 @@ export function shelfOrder(binders: Binder[]): (a: Entry, b: Entry) => number {
 export interface Stop { key: string; /** Undefined for cards in no binder. */ binder?: Binder; title: string; rows: { pick: Pick; entry: Entry }[] }
 /** The list by binder, as things are now. `gone` are stacks that have been moved or removed since it was made. */
 export function stops(list: Pick[], entries: Entry[], binders: Binder[], none: string): { stops: Stop[]; gone: Pick[] } {
-  const here = new Map(entries.map((e) => [e.id, e])), by = shelfOrder(binders), out = new Map<string, Stop>();
+  const here = new Map(entries.map((e) => [e.id, e])), by = shelfOrder(binders), out = new Map<string, Stop>(), named = new Map(binders.map((b) => [b.id, b]));
   const rows = list.flatMap((pick) => { const entry = here.get(pick.id); return entry ? [{ pick, entry }] : []; }).sort((a, b) => by(a.entry, b.entry));
   for (const r of rows) {
-    const binder = binders.find((b) => b.id === r.entry.binder), key = binder?.id ?? '';
+    const binder = r.entry.binder === null ? undefined : named.get(r.entry.binder), key = binder?.id ?? '';
     if (!out.has(key)) out.set(key, { key, binder, title: binder ? binderLabel(binder, binders) : none, rows: [] });
     out.get(key)!.rows.push(r);
   }

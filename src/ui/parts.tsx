@@ -230,7 +230,7 @@ export function CardImage({ print, size = 'normal', face = 'front', eager, named
           <span className="proxy-top"><b>{f.name}</b><Mana cost={f.mana} /></span>
           <span className="proxy-type">{f.type}</span>
           <span className="proxy-text">{f.text}</span>
-          {f.power != null && <span className="proxy-pt">{f.power}/{f.toughness}</span>}
+          <span className="proxy-foot"><span>{print.set.code.toUpperCase()} {print.number}</span>{f.power != null && <span className="proxy-pt">{f.power}/{f.toughness}</span>}</span>
         </span>
       )}
       {state !== 'bad' && !(print.flags & PRINT.noImage && size === 'small') && (

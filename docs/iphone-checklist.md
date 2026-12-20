@@ -31,10 +31,12 @@ Use a spare device, or save a full backup first.
 | Look at the top of a few screens in the app on your Home Screen | The title and buttons are sharp, with nothing soft or faded under the clock | |
 | Open a deck, tap **+**, scan five cards, and add them with the collection box off, then on | Both times the deck gains five. The collection only gains them the second time, and Undo takes back both | |
 | In Import, choose As a deck and paste Island, About Face and Lightning Bolt on separate lines. Clear it, then paste a 75-card list with a blank line before the last 15 cards | Three cards, then 60 in the main deck and 15 in the sideboard, with a choice to keep them together | |
-| On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |
+| On a spare device, restore `big-collection.json` (from the latest run under **Actions > CI**, at the bottom of the page). Search, scroll, open a pick list of everything, and export. Note the phone and iOS version | No reloads or stuck screens | |
 | Tag one of three copies in a pocket, then search `tag:` and its name | One copy is found, and the other two are still in the pocket without the tag | |
 | Select ten cards, make a pick list, and walk it along your shelf. Close the app halfway and reopen it | The order matches how you'd reach them, and your ticks are still there | |
 | Open **What can I build?**, pick two decks that share cards under All at once, and tap them in the other order | Whichever you tap first gets the shared cards, and nothing in your collection changes | |
+| In a deck's options, open **Artwork for offline** and save it. Turn on airplane mode, close the app fully, open it from the Home Screen, and look through that deck, turning a double-faced card over | Every picture shows. Log a card while offline, reconnect, and it's counted once | |
+| Start saving a deck's artwork, then close the app partway | What arrived is kept, and the button offers only the missing pictures | |
 
 Once accounts are on, also try these with a throwaway account:
 

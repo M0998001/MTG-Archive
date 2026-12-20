@@ -148,8 +148,8 @@ input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .proxy-top .mana { flex: none; font-size: .85em; }
 .proxy-type { font-size: 5.6cqw; line-height: 1.2; margin-top: 34cqw; border-block: 1px solid rgb(0 0 0 / .25); padding: 2% 0; }
 .proxy-text { font-size: 5.2cqw; line-height: 1.25; white-space: pre-line; overflow: hidden; flex: 1; }
-.proxy-pt { align-self: flex-end; font-weight: 700; font-size: 7cqw; }
-.card-small .proxy-top { font-size: 15cqw; } .card-small .proxy-type, .card-small .proxy-text, .card-small .proxy-pt, .card-small .proxy-top .mana { display: none; }
+.proxy-foot { display: flex; justify-content: space-between; align-items: end; font-size: 5.2cqw; } .proxy-pt { font-weight: 700; font-size: 7cqw; }
+.card-small .proxy-top { font-size: 15cqw; } .card-small .proxy-type, .card-small .proxy-text, .card-small .proxy-foot, .card-small .proxy-top .mana { display: none; }
 .set-icon { display: inline-block; flex: none; width: 18px; height: 18px; background: currentColor; mask: center / contain no-repeat; -webkit-mask: center / contain no-repeat; }
 .r-uncommon { color: #66808e; } .r-rare { color: #a98330; } .r-mythic { color: #cc5217; } .r-special, .r-bonus { color: #87559c; }
 .print-line { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }

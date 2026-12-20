@@ -21,6 +21,7 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **What can I build?** Checks every deck list against your cards, one at a time or several at once from the same cards, and says why a card is missing. A list that isn't finished or legal is never called ready. For a missing card it can find one that does the same job, and says what you'd give up.
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. A list can be added whole, or compared so that only what's missing is added. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
+- **Offline.** Search, your collection and your decks work without a connection. Save a deck's pictures before you travel, and see exactly which ones are on the device.
 - **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, tags, goals, saved searches and where cards and binders are kept are never included.
 
 ## Put it online

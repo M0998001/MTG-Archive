@@ -2,6 +2,8 @@
 const VERSION = '%VERSION%';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images-1';
+// Pictures of decks the user asked to keep. Unlike the ones above, these never make way for newer ones. The app fills and empties this.
+const KEPT = 'deck-art-1';
 // The scanner's files are big and rarely change, so they outlive app updates.
 const READER = 'reader-%READER%';
 const FILES = %FILES%;
@@ -19,10 +21,18 @@ self.addEventListener('activate', (e) => {
 
 let saved = 0;
 async function image(req) {
-  const cache = await caches.open(IMAGES);
+  const cache = await caches.open(IMAGES), kept = await caches.open(KEPT);
   // Image addresses are the same whether a page or the scanner asks, so ignore how it was asked.
-  const hit = await cache.match(req.url);
+  const hit = (await kept.match(req.url)) ?? (await cache.match(req.url));
   if (hit) return hit;
+  // The same picture in the ordinary size does for a smaller or larger one when there's no connection, or a very slow one.
+  const usual = req.url.replace(/(scryfall\.io\/)(?:small|large)\//, '$1normal/');
+  const spare = usual === req.url ? undefined : (await kept.match(usual)) ?? (await cache.match(usual));
+  const asked = download(req, cache);
+  if (!spare) return asked;
+  return Promise.race([asked.then((r) => (r.ok ? r : spare), () => spare), new Promise((r) => setTimeout(() => r(spare), 4000))]);
+}
+async function download(req, cache) {
   // Ask in a way that returns a readable copy. Hidden copies count for far more storage than their real size.
   const res = await fetch(req.url, { mode: 'cors', credentials: 'omit' });
   if (res.ok) {
@@ -36,6 +46,8 @@ self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  // The app is fetching artwork to keep, and puts it away itself.
+  if (request.cache === 'no-store') return;
   if (url.hostname === 'cards.scryfall.io' || url.hostname === 'svgs.scryfall.io') { e.respondWith(image(request)); return; }
   if (url.origin !== location.origin || url.pathname.includes('/data/')) return;
   if (request.mode === 'navigate' || url.pathname.endsWith('/config.json')) {

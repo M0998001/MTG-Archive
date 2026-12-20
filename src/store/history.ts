@@ -13,6 +13,8 @@ export interface Version { name: string; at: number; deck: Deck }
 export const OP = 'j:', VERSION = 'v:', RECEIPT = 'r:';
 /** The pick list in use. */
 export const PICK = 'pick';
+/** Which decks' artwork is kept for use offline. */
+export const ART = 'art';
 export const DAYS = 30;
 /** In characters, for the whole history and for any one change. */
 export const MOST = 16_000_000, MOST_OP = 8_000_000;

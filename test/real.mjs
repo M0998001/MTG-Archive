@@ -189,6 +189,7 @@ try {
     { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; suggestions['Modern burn'].cheapDamage = suggestions['Modern burn'].top.filter((n) => { const c = mk(n); return c.mv <= 2 && /deals? .*damage/i.test(c.text); }).length; }
 
     // What could stand in for well-known cards, to read through, and checked for the rules that can't bend.
+    const sizes = []; for (const name of ['Lightning Bolt', 'Forest', 'Sol Ring', 'Counterspell', 'Atraxa, Praetors\' Voice', 'Serra Angel', 'Command Tower', 'Beast Within', 'Delver of Secrets', 'Llanowar Elves', 'Rhystic Study', 'Cultivate']) { const r = await fetch(T.imageUrl(db.defaultPrinting(mk(name)), 'normal')); sizes.push(r.ok ? (await r.blob()).size : 0); }
     const stand = {};
     for (const [format, lead, rest, olds] of [
       ['commander', 'Lathril, Blade of the Elves', ['Llanowar Elves', 'Elvish Archdruid', 'Beast Whisperer', 'Cultivate', 'Putrefy', 'Command Tower', 'Elvish Mystic', 'Imperious Perfect'], ['Assassin\'s Trophy', 'Demonic Tutor', 'Overgrown Tomb', 'Priest of Titania', 'Toxic Deluge', 'Sol Ring']],
@@ -250,7 +251,7 @@ try {
       const told = typeof got !== 'string' && (got.print.id === x.id || !got.printSure || !got.sure || T.lookalikes(db, got.print).some((l) => l.id === x.id));
       fixed.push(`${told || typeof got === 'string' ? 'ok' : 'SILENT'} ${set} ${number}: ${typeof got === 'string' ? got : `${got.print.set.code} ${got.print.number}${got.printSure ? '' : ', check'}`}`);
     }
-    return { goals, fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, stand, res, misses, avgMs: Math.round(ms / n) };
+    return { goals, fixed, loadMs: Math.round(loadMs), indexMs: Math.round(indexMs), timed, suggestions, stand, sizes, res, misses, avgMs: Math.round(ms / n) };
   }, COUNT);
   console.log(JSON.stringify({ ...out, misses: undefined, fixed: undefined }, null, 1));
   console.log(out.misses.join('\n'));
@@ -268,6 +269,7 @@ try {
   // Suggestions are partly taste, but a plain burn deck and an Elf deck should be offered obvious company.
   const among = (deck, names) => names.filter((n) => out.suggestions[deck].top.includes(n)).length;
   assert.ok(among('Lathril, Blade of the Elves', ['Priest of Titania', 'Imperious Perfect', 'Leaf-Crowned Visionary', 'Elvish Warmaster', 'Marwyn, the Nurturer', 'Elvish Champion', 'Canopy Tactician', 'Timberwatch Elf']) >= 2, 'Elf suggestions');
+  console.log(`\nA deck picture takes ${Math.round(out.sizes.reduce((a, b) => a + b, 0) / out.sizes.length / 1000)} kB on average, ${Math.min(...out.sizes)} to ${Math.max(...out.sizes)}`); assert.ok(out.sizes.every((n) => n > 5000), 'every picture arrives');
   for (const [old, x] of Object.entries(out.stand)) { console.log(`\nInstead of ${old}, ${x.ms} ms\n  ${x.top.join('\n  ')}`); assert.deepEqual(x.bad, [], old); assert.ok(x.top.length, `${old} has something in its place`); }
   assert.ok(out.suggestions['Modern burn'].cheapDamage >= 8, 'a burn deck should mostly be offered cheap damage');
   assert.ok(out.timed['banned:commander'][0] > 30 && out.timed['s:lea'][0] > 250 && out.timed['is:reserved'][0] > 500);

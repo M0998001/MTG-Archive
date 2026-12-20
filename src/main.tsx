@@ -24,6 +24,8 @@ import { GoalPage, Goals } from './screens/Goals.tsx';
 import { DeckHistory, History } from './screens/History.tsx';
 import { Value } from './screens/Value.tsx';
 import { Import } from './screens/Import.tsx';
+import { ArtworkPage } from './screens/Artwork.tsx';
+import { watchArt } from './store/artwork.ts';
 import { BuildPage } from './screens/Build.tsx';
 import { PickPage } from './screens/Pick.tsx';
 import { Tags } from './screens/Tags.tsx';
@@ -42,6 +44,7 @@ function Screen() {
     case '': return <Collection />;
     case 'binder': return <BinderPage key={b} id={b} />;
     case 'value': return <Value card={r.params.get('card') ?? undefined} />;
+    case 'artwork': return <ArtworkPage />;
     case 'build': return <BuildPage />;
     case 'tags': return <Tags />;
     case 'pick': return <PickPage />;
@@ -174,6 +177,7 @@ void navigator.storage?.persist?.().catch(() => {});
 loadStore().finally(() => void startCloud());
 createRoot(document.getElementById('root')!).render(<App />);
 
+watchArt();
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});

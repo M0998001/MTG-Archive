@@ -1,3 +1,6 @@
+import { megabytes } from '../core/artwork.ts';
+import { keepArt, useArt } from '../store/artwork.ts';
+import { artSize } from '../ui/artwork.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
 import { readBackup, type ReadBackup } from '../core/restore.ts';
@@ -96,6 +99,7 @@ export function Settings() {
   const [kept, setKept] = useState<boolean>();
   useEffect(() => { setRestoring(undefined); void listSafety(cloud.ownerId ?? null).then(setSafety); void navigator.storage?.persisted?.().then(setKept).catch(() => {}); }, [data.epoch, cloud.ownerId]);
   const { made, checked } = backupRecord();
+  const art = useArt();
   const safe = protection({ problem: data.problem, full: data.full, configured: cloud.configured, signedIn: !!cloud.session, sync: cloud.sync, pending, lastSync: cloud.lastSync, lastTry: cloud.lastTry, made, checked, since: checked ? changedSince(checked) : 0 }, ago);
   const check = useRef<HTMLInputElement>(null);
   const [checkedFile, setCheckedFile] = useState<Checked>();
@@ -108,6 +112,7 @@ export function Settings() {
         <section>
           <h2>Keeping your cards safe</h2>
           <dl className="safety">{([['On this device', safe.here], ['In your account', safe.account], ['In a backup file', safe.file]] as const).map(([name, l]) => l && <div key={name}><dt><Icon name={l.ok ? 'check' : 'warn'} size={18} />{name}</dt><dd>{l.text}</dd></div>)}</dl>
+          {data.problem === 'save' && artSize(art) > 0 && <Button onClick={() => void keepArt([], new Set())}>Remove saved artwork to free {megabytes(artSize(art))}</Button>}
           {kept === false && !cloud.session && <p className="hint">iOS may clear this device’s copy if space runs low or the app goes unused, so keep a backup file somewhere else.</p>}
           <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
           <MenuItem icon="check" detail="Opens the file and compares it with this device. Nothing is changed." onClick={() => check.current!.click()}>Check a saved backup</MenuItem>
@@ -156,6 +161,7 @@ export function Settings() {
 
 /** Says what will work without a connection, and lets the user fix what won't. */
 function OfflineReady() {
+  const art = useArt();
   const [now, setNow] = useState<Offline>();
   const [busy, setBusy] = useState<'' | 'cards' | 'scanner'>('');
   const [bad, setBad] = useState('');
@@ -172,6 +178,7 @@ function OfflineReady() {
         <li><span>Scanner</span>{now.scanner ? <span className="ok">Ready</span> : <Button disabled={!!busy || !now.app} onClick={() => void run('scanner', async () => { keepReader(); await startReader(); releaseReader(); })}>{busy === 'scanner' ? 'Storing' : 'Store it, about 7 MB'}</Button>}</li>
       </ul>
       {bad && <p className="problem" role="alert">{bad}</p>}
+      <div><MenuItem icon="photo" detail={art.decks.length ? `${plural(art.decks.length, 'deck')}, ${megabytes(artSize(art))}` : 'Keep the pictures of decks you choose'} onClick={() => go('artwork')}>Deck artwork</MenuItem></div>
       <p className="hint">Card pictures you’ve seen recently also stay available.</p>
     </section>
   );

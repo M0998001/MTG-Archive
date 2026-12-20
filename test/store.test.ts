@@ -20,7 +20,7 @@ Object.assign(idb, {
     for (const [k, v] of also) if (v === null) disk.meta.delete(k); else disk.meta.set(k, structuredClone(v));
     return ids.map((id) => { const next = f(id, structuredClone(disk.items.get(id))); disk.items.set(id, structuredClone(next)); return next; });
   },
-  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of [...also, 'pick']) disk.meta.delete(k); for (const k of [...disk.meta.keys()]) if (/^[jvr]:/.test(k)) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
+  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of [...also, 'pick', 'art']) disk.meta.delete(k); for (const k of [...disk.meta.keys()]) if (/^[jvr]:/.test(k)) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
   del: async (s: keyof typeof disk, ks: string[]) => { for (const k of ks) disk[s].delete(k); }, clear: async (s: keyof typeof disk) => { disk[s].clear(); },
 });
 const kept = new Map<string, string>();
@@ -1164,4 +1164,61 @@ test('a backup from before tags still restores in full, and leaves the tags here
   const t = S.tagNamed('Trade'), sol = S.getData().entries.find((e) => e.qty === 2)!, red = S.getData().binders.find((x) => x.label)!; S.tagCopies([{ id: sol.id }], [t.id]); S.save([{ ...red, shelf: 'Office' }]);
   const plan = planReplace(S.getData(), b); S.save(plan.put, plan.remove); assert.deepEqual([plan.lostTags, S.getData().tags.length, S.getData().entries.find((e) => e.id === sol.id)!.tags, S.getData().binders.find((x) => x.id === red.id)!.shelf], [[], 1, [t.id], 'Office']);
   assert.deepEqual(planMissing(S.getData(), b, () => crypto.randomUUID()).put, [], 'nothing is missing');
+});
+
+// Beside the cards ------------------------------------------------------------------------------------------------
+
+const P = await import('../src/store/pick.ts'), A = await import('../src/store/artwork.ts');
+const settle = async () => { for (let i = 0; i < 8; i++) { await S.saved(); await new Promise((r) => setTimeout(r, 2)); } };
+test('a pick list never survives the cards it was for', async () => {
+  const l = { v: 1 as const, title: 'Mine', made: 1, picks: [], short: [] }; P.setPick(l); await settle(); assert.deepEqual(disk.meta.get('pick'), l);
+  // The wipe takes a while, and the next person's screen is drawn straight away.
+  const real = idb.clearItems; idb.clearItems = (async (...a: [string[]?]) => { await new Promise((r) => setTimeout(r, 5)); return real(...a); }) as typeof real;
+  const off = S.subscribe(() => { P.getPick(); });
+  const wiping = S.clearStore(); assert.equal(P.getPick(), null); await wiping; idb.clearItems = real; await settle(); assert.equal(P.getPick(), null); assert.equal(disk.meta.get('pick'), undefined); off();
+  // One made meanwhile belongs to the new cards, and stays.
+  const w = S.clearStore(); P.setPick({ ...l, title: 'New' }); await w; await settle(); assert.equal((disk.meta.get('pick') as typeof l).title, 'New');
+});
+
+const shelf = new Map<string, Map<string, Response>>(), net = { asked: [] as string[], fail: (_: string): 'no' | 'gone' | 'bad' | undefined => undefined, put: () => {} };
+const art = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `https://cards.scryfall.io/normal/front/a/b/${from + i}.jpg`);
+Object.assign(globalThis, { caches: {
+  open: async (n: string) => { const m = shelf.get(n) ?? shelf.set(n, new Map()).get(n)!; return { match: async (u: string) => m.get(u)?.clone(), matchAll: async () => [...m.values()].map((r) => r.clone()), put: async (u: string, r: Response) => { net.put(); m.set(u, r); }, delete: async (u: string) => m.delete(u) }; },
+  delete: async (n: string) => shelf.delete(n) } });
+const cloudFetch = globalThis.fetch;
+(globalThis as any).fetch = async (u: string, init: any) => {
+  if (!u.startsWith('https://cards.scryfall.io')) return cloudFetch(u, init);
+  net.asked.push(u); await new Promise((r) => setTimeout(r, 1)); if (init.signal?.aborted) throw new DOMException('', 'AbortError');
+  assert.equal(init.cache, 'no-store', 'so the rolling cache doesn’t keep a second copy');
+  const f = net.fail(u); if (f === 'no') throw new TypeError('offline'); if (f === 'gone') return new Response('', { status: 404 });
+  return new Response(new Uint8Array(1000), { headers: { 'content-type': f === 'bad' ? 'text/html' : 'image/jpeg' } });
+};
+const fresh = async () => { shelf.clear(); net.asked = []; net.fail = () => undefined; net.put = () => {}; await S.clearStore(); await settle(); await A.lookAtArt(); };
+const files = () => A.getArt().files!.size;
+test('artwork that was interrupted only fetches what’s still missing, and counts what’s really there', async () => {
+  await fresh(); net.fail = (u) => (+/(\d+)\.jpg/.exec(u)![1] >= 94 ? 'no' : undefined); await A.saveArt('elves', art(100), 1000);
+  assert.deepEqual([files(), A.getArt().ended!.why, A.getArt().job], [94, 'offline', undefined]);
+  // Opened again later, in what could be another run of the app.
+  net.asked = []; net.fail = () => undefined; await A.lookAtArt(); await A.saveArt('elves', art(100), 1000); assert.equal(net.asked.length, 6); assert.deepEqual([files(), A.getArt().ended!.why], [100, 'done']);
+  shelf.get('deck-art-1')!.delete(art(1)[0]); await A.lookAtArt(); assert.equal(files(), 99, 'one the system cleared is missed');
+});
+test('artwork is shared between decks, and removing one deck keeps what the other uses', async () => {
+  await fresh(); await A.saveArt('a', art(10), 1000); net.asked = []; await A.saveArt('b', art(10, 5), 1000); assert.equal(net.asked.length, 5); assert.equal(files(), 15);
+  await A.keepArt(['b'], new Set(art(10, 5))); assert.deepEqual([files(), A.getArt().decks], [10, ['b']]); await A.keepArt([], new Set()); assert.equal(files(), 0); assert.equal(shelf.get('deck-art-1')?.size ?? 0, 0); await settle(); assert.equal(disk.meta.get('art'), undefined);
+  // A picture seen lately is already on the device.
+  shelf.set('card-images-1', new Map([[art(1)[0], new Response(new Uint8Array(5), { headers: { 'content-type': 'image/jpeg' } })]])); net.asked = []; await A.saveArt('a', art(3), 1000); assert.equal(net.asked.length, 2); assert.equal(files(), 3);
+});
+test('artwork stops when asked or when room runs out, and never at the cost of a card', async () => {
+  await fresh(); net.fail = (u) => { if (u.endsWith('/20.jpg')) A.stopArt(); return undefined; }; await A.saveArt('a', art(60), 1000); assert.equal(A.getArt().ended!.why, 'stopped'); assert.ok(files() >= 15 && files() < 30, `${files()}`);
+  await fresh(); let n = 0; net.put = () => { if (++n > 12) throw new DOMException('', 'QuotaExceededError'); }; await A.saveArt('a', art(60), 1000); assert.deepEqual([A.getArt().ended!.why, files()], ['full', 12]);
+  S.addEntries([E(1)]); await S.saved(); assert.equal(total(), 1);
+  await fresh(); Object.defineProperty(navigator, 'storage', { configurable: true, value: { estimate: async () => ({ quota: 70e6, usage: 5e6 }) } }); net.asked = []; await A.saveArt('a', art(60), 1e5); assert.deepEqual([A.getArt().ended!.why, net.asked.length], ['full', 0], 'it doesn’t even start'); Object.defineProperty(navigator, 'storage', { configurable: true, value: undefined });
+});
+test('a page that isn’t a picture is never kept as one', async () => {
+  await fresh(); net.fail = (u) => (u.endsWith('/1.jpg') ? 'bad' : u.endsWith('/2.jpg') ? 'gone' : undefined); await A.saveArt('a', art(5), 1000); assert.deepEqual([files(), A.getArt().ended!.why], [3, 'some']);
+});
+test('artwork goes when the cards do, even halfway through saving it', async () => {
+  await fresh(); A.watchArt(); await A.saveArt('a', art(5), 1000); assert.equal(files(), 5); await S.clearStore(); await settle(); assert.deepEqual([A.getArt().files?.size, A.getArt().decks], [0, []]);
+  assert.equal(shelf.get('deck-art-1')?.size ?? 0, 0);
+  const going = A.saveArt('a', art(200), 1000); await new Promise((r) => setTimeout(r, 12)); assert.ok(A.getArt().job); await S.clearStore(); await going; await settle(); await A.lookAtArt(); assert.deepEqual([A.getArt().job, A.getArt().decks, shelf.get('deck-art-1')?.size ?? 0], [undefined, [], 0]);
 });

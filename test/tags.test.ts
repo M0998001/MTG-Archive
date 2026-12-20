@@ -97,3 +97,12 @@ test('the next free pocket goes by what’s there, and uses backs only if the bi
   assert.deepEqual(nextFree(at(...full.slice(0, 4)), { ...b, pockets: 4 }), p(2, 1)); assert.deepEqual(nextFree(at(p(1, 1)), b, { page: 7 }), p(7, 1)); assert.deepEqual(nextFree(at(p(1, 1, 'back')), b, { page: 1, side: 'back' }), p(1, 2, 'back'));
   assert.deepEqual(nextFree([...at(p(1, 1)), e('Sol Ring', { binder: 'other', place: p(1, 2) })], b), p(1, 2), 'another binder’s cards don’t count');
 });
+
+test('the large collection used for timing is the same every time, and a full backup of it restores exactly', async () => {
+  const { bigCollection, bigBackup } = await import('./big.ts'), { compareBackup, planReplace, readBackup } = await import('../src/core/restore.ts');
+  const small = { stacks: 600, lists: 12 }, a = bigCollection(db, small); assert.deepEqual(a, bigCollection(db, small)); assert.equal(a.entries.length, 600); assert.equal(a.decks.length, 12);
+  const b = readBackup(bigBackup(db, small))!, none = { entries: [], binders: [], decks: [], goals: [], searches: [], tags: [], emptied: [] }, put = planReplace(none, b).put; assert.deepEqual(b.skipped, []); assert.equal(put.length, 600 + 40 + 12 + 4 + 5);
+  assert.equal(compareBackup({ ...a, searches: [], emptied: [] }, b).exact, true);
+  // Every copy is on a pick list of everything, once, however long the list.
+  const s = stops(picksOf(a.entries, a.binders, (x) => x.name!), a.entries, a.binders, 'None'); assert.equal(new Set(s.stops.flatMap((x) => x.rows.map((r) => r.entry.id))).size, 600);
+});

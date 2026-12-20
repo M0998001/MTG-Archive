@@ -17,6 +17,8 @@ import { Bars, Columns, Meter } from '../ui/charts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { useArt } from '../store/artwork.ts';
+import { ArtSheet, artLine, artOf } from '../ui/artwork.tsx';
 import { PickSheet } from '../ui/pick.tsx';
 import { ReplaceSheet } from '../ui/build.tsx';
 import { replaceable } from '../core/replace.ts';
@@ -47,7 +49,8 @@ export function DeckPage({ id }: { id: string }) {
   const data = useData();
   const deck = data.decks.find((d) => d.id === id);
   const [tab, setTab] = useKept<Tab>(`deck-tab-${id}`, 'cards');
-  const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'share' | 'delete' | 'export' | 'pick'>('');
+  const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'share' | 'delete' | 'export' | 'pick' | 'art'>('');
+  const art = useArt(), kept = art.decks;
   const check = useMemo(() => deck && checkDeck(db, deck.cards, deck.format), [db, deck]);
   if (!deck || !check) return <><Header title="Deck" backTo="decks" /><main><Empty title="This deck was deleted" action={<Button onClick={() => go('decks')}>Go to your decks</Button>} /></main></>;
   const rule = ruleFor(deck.format);
@@ -75,12 +78,14 @@ export function DeckPage({ id }: { id: string }) {
           <MenuItem icon="history" detail="See earlier versions and go back to one" onClick={() => go(`history?deck=${deck.id}`)}>History</MenuItem>
           <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
+          <MenuItem icon="photo" detail={kept.includes(deck.id) ? artLine(artOf(db, art, deck)) : 'Keep its pictures for when there’s no connection'} onClick={() => setSheet('art')}>Artwork for offline</MenuItem>
           <MenuItem icon="list" detail="Cards in this deck that you don’t own" onClick={() => { const m = missing(); if (m.length) void copyText(m.join('\n'), `Copied ${plural(m.length, 'missing card')}`); else say('You own every card in this deck'); setSheet(''); }}>Copy missing cards</MenuItem>
           <MenuItem icon="decks" onClick={() => { const nid = newId(); save([{ ...deck, id: nid, name: `${deck.name} copy`, added: Date.now(), edited: Date.now() }]); setSheet(''); go(`deck/${nid}`, { replace: true }); say('Deck duplicated'); }}>Duplicate</MenuItem>
           <MenuItem icon="trash" danger onClick={() => setSheet('delete')}>Delete deck</MenuItem>
         </Sheet>
       )}
       {sheet === 'add' && <AddCardsSheet to={{ in: 'deck', id: deck.id }} onClose={() => setSheet('')} />}
+      {sheet === 'art' && <ArtSheet deck={deck} onClose={() => setSheet('')} />}
       {sheet === 'pick' && <PickSheet title={deck.name} from={deck} onClose={() => setSheet('')} />}
       {sheet === 'edit' && <DeckSheet deck={deck} onClose={() => setSheet('')} />}
       {sheet === 'share' && <ShareSheet kind="deck" target={deck.id} name={deck.name} onClose={() => setSheet('')} />}
