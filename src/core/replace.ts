@@ -26,7 +26,7 @@ const less = (cards: DeckCard[], line: DeckCard, n: number) => cards.flatMap((c)
 const PLAIN = /^(?:creatures?|planeswalkers?|artifacts?|enchantments?|lands?|permanents?|players?|opponents?|battles?|nonland|or|and|and\/or|other|another|a|an|up|to|one|two|three)$/;
 interface Reach { can: Set<string>; /** The wording, if it's choosy about which ones. */ only?: string }
 /** The parts of a card's text that get rid of something. "Target creature loses flying" isn't one. */
-const removing = (c: Card) => c.text.split(/[.;\n•]/).filter((s) => /\b(?:destroys?|exiles?|fights?|sacrifices?)\b|\bdeals?\b.*\bdamage\b|[-−][\dX]+\/[-−][\dX]+|\breturn\b.*\bhand\b|\bon (?:top|the bottom) of\b.*\blibrary\b/i.test(s));
+const removing = (c: Card) => c.text.split(/[.;\n•]/).filter((s) => /\b(?:destroys?|exiles?|fights?|sacrifices?)\b|\bdeals?\b.*\bdamage\b|[-−+][\dX]+\/[-−][\dX]+|\breturn\b.*\bhand\b|\bon (?:top|the bottom) of\b.*\blibrary\b/i.test(s));
 /** What a card's removal can be pointed at, read from "target …". Undefined if that can't be read. */
 export function reach(c: Card): Reach | undefined {
   const can = new Set<string>(); let only: string | undefined, raw: string | undefined, open = false;
@@ -49,21 +49,22 @@ export function reach(c: Card): Reach | undefined {
   return can.size || raw ? { can, ...((only && !open) || !can.size ? { only: only ?? raw } : {}) } : undefined;
 }
 /** What removal does to what it hits, from gone for good down to put back in hand. */
-function blow(c: Card): { kind: 'gone' | 'damage' | 'shrink' | 'fight' | 'hand' | 'choice'; n?: number } | undefined {
-  const t = removing(c).join('. '), dmg = /deals (\d+) damage to/i.exec(t), less = /[-−]\d+\/[-−](\d+)/.exec(t);
+function blow(c: Card): { kind: 'gone' | 'damage' | 'shrink' | 'fight' | 'hand' | 'choice'; n?: number; as?: string } | undefined {
+  const t = removing(c).join('. '), dmg = /deals (\d+) damage to/i.exec(t), less = /([-−+]\d+)\/[-−](\d+)/.exec(t);
   if (/\b(?:destroy|exile)s? (?:up to \w+ )?(?:another |other )?target/i.test(t)) return { kind: 'gone' };
   if (dmg) return { kind: 'damage', n: +dmg[1] };
   if (/\bfights?\b/i.test(t)) return { kind: 'fight' };
   if (/\b(?:each|target) (?:opponent|player)s? sacrifices?/i.test(t)) return { kind: 'choice' };
-  if (less) return { kind: 'shrink', n: +less[1] };
+  if (less) return { kind: 'shrink', n: +less[2], as: `${less[1].replace('−', '-')}/-${less[2]}` };
   if (/\breturn (?:up to \w+ )?target [^.]*\bhand\b/i.test(t)) return { kind: 'hand' };
 }
 /** What a counterspell stops: every spell if it's empty. And whether paying gets around it. */
-const stops = (c: Card) => { const m = /\bcounter target ((?:[\w,’'-]+ )*?)spell\b([^.]*)/i.exec(c.text); return m ? { what: m[1].trim().toLowerCase(), pay: /unless/i.test(m[2]) } : undefined; };
+const stops = (c: Card) => { const m = /\bcounter target ((?:[\w,’'-]+ )*?)spell\b([^.]*)/i.exec(c.text); return m ? { what: m[1].trim().toLowerCase(), pay: /unless/i.test(m[2]), sometimes: /\b(?:if|that|with)\b/i.test(m[2]) } : undefined; };
 /** The kind of card a tutor looks for. Empty if it can be any card. */
 const seeks = (c: Card) => { const m = /search your library(?: and\/or graveyard)? for (?:up to \w+ )?(?:an? )?([^.,]*?)\bcards?\b( named)?/i.exec(c.text); return m && (m[2] ? 'particular' : m[1].trim()); };
 const extraCost = (c: Card) => /As an additional cost to cast [^,]+, ([^.]+)\./i.exec(c.text)?.[1];
 const KEYWORDS = ['Flying', 'Haste', 'Trample', 'Deathtouch', 'Lifelink', 'Menace', 'Vigilance', 'First strike', 'Double strike', 'Hexproof', 'Indestructible', 'Ward', 'Reach'];
+const CONDITION = 'Only works under a condition, so read the card';
 const BASICS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
 const onAnyTurn = (c: Card) => /\bInstant\b/.test(frontType(c)) || c.keywords.includes('Flash');
 const tapped = (c: Card) => /enters(?: the battlefield)? tapped(?:\.|$)/im.test(c.text);
@@ -115,19 +116,22 @@ export function replacements(db: CardDB, deck: List, line: DeckCard, need: numbe
         if (does.kind === 'choice' && hit.kind !== 'choice') { loses.push('They choose what to give up'); score -= 1.2; }
         else if (does.kind === 'hand' && hit.kind !== 'hand') { loses.push('Only returns it to hand'); score -= 1.2; }
         else if (does.kind === 'fight' && hit.kind !== 'fight') { loses.push('Needs a creature of yours to fight'); score -= 0.8; }
-        else if (does.kind === 'shrink' && hit.kind === 'gone') { loses.push(`Gives -${does.n}/-${does.n} instead`); score -= Math.max(0.3, 1.5 - 0.3 * does.n!); }
+        else if (does.kind === 'shrink' && hit.kind === 'gone') { loses.push(`Gives ${does.as} instead`); score -= Math.max(0.3, 1.5 - 0.3 * does.n!); }
         else if (does.kind === 'damage' && hit.kind === 'gone') { loses.push(`Deals ${does.n} damage instead`); score -= Math.max(0.3, 1.5 - 0.25 * does.n!); }
         else if (does.kind === 'damage' && hit.kind === 'damage' && does.n! < hit.n!) { loses.push(`Deals ${does.n} damage, not ${hit.n}`); score -= 0.5 * (hit.n! - does.n!); }
       }
+      // Saying nothing would look like praise.
+      if (hits && !now && jobs.includes('removal') && does?.kind !== 'choice') { loses.push('The app can’t tell what it hits, so read the card'); score -= 1.5; }
       if (now) {
         const cannot = [...hits!.can].filter((t) => !now.can.has(t));
         if (cannot.length && now.can.size) { loses.push(`Can’t hit ${and(cannot.map((t) => `${t}s`), 'or')}`); score -= 0.4 * cannot.length; }
         if (now.only && !hits!.only) { loses.push(`Only hits “${now.only}”`); score -= 0.6; }
       }
-      if (jobs.includes('removal') && removing(c).length && removing(c).every((x) => /\bif you\b|\bas long as\b/i.test(x)) && !removing(old).some((x) => /\bif you\b/i.test(x))) { loses.push('Only works if you meet its condition'); score -= 1; }
+      if (jobs.includes('removal') && removing(c).length && removing(c).every((x) => /\bif\b|\bas long as\b/i.test(x)) && !removing(old).some((x) => /\bif\b/i.test(x))) { loses.push(CONDITION); score -= 1; }
       const stop = jobs.includes('counter') ? stops(c) : undefined, stopped = stops(old);
       if (stop && stopped) {
         if (stop.what && !stopped.what) { loses.push(`Counters only ${stop.what} spells`); score -= 0.8; }
+        if (stop.sometimes && !stopped.sometimes) { loses.push(CONDITION); score -= 1; }
         if (stop.pay && !stopped.pay) { loses.push('They can pay to get around it'); score -= 0.5; }
       }
       if (c.mana.includes('{X}') && !old.mana.includes('{X}')) { loses.push('Costs more to do more, because of its X'); score -= 0.4; }
