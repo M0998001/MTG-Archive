@@ -275,7 +275,7 @@ export function importText(db: CardDB, text: string, split?: boolean): ImportRes
     const sb = /^SB:\s*/i.exec(line);
     if (sb) { rowBoard = 'side'; explicit = true; line = line.slice(sb[0].length); }
 
-    const m = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+[([]([A-Za-z0-9_]{2,6})[)\]](?:\s+([A-Za-z0-9★†-]+))?)?((?:\s+(?:\*[FE]\*|\^[^^]*\^|\[[^\]]*\]|#\S+|F))*)$/.exec(line);
+    const m = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+[([]([A-Za-z0-9_]{2,6})[)\]](?:\s+([A-Za-z0-9★†Φ_-]+))?)?((?:\s+(?:\*[FE]\*|\^[^^]*\^|\[[^\]]*\]|#\S+|F))*)$/.exec(line);
     if (!m) { rows.push({ line: i + 1, raw: lineRaw, said: lineRaw, qty: 1, print: undefined, match: 'none', finish: 'nonfoil', condition: 'NM', lang: 'en', board: rowBoard }); return; }
     const tail = m[5] ?? '';
     const finish: Finish = /\*E\*/.test(tail) ? 'etched' : /\*F\*|\sF\b/.test(tail) ? 'foil' : 'nonfoil';
