@@ -66,7 +66,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
   const deckRef = useRef(deck);
   deckRef.current = deck;
   /** Cards scanned for a deck may be logged already, so they only join the collection when asked to. */
-  const [log, setLog] = usePref('scan-log-deck', false);
+  const [log, setLog] = usePref<boolean>('scan-log-deck', false);
   const copyRef = useRef(copy);
   copyRef.current = copy;
   /** Scans being sent to other binders: the ones ticked so far, and whether their binders are being chosen. */
