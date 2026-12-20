@@ -79,6 +79,7 @@ test('a weaker stand-in says how it is weaker', () => {
   assert.ok(say('Edict', 'Target player sacrifices a creature.')!.includes('They choose what to give up')); assert.ok(say('Unsummon', "Return target creature to its owner's hand.")!.includes('Only returns it to hand'));
   assert.deepEqual(say('Collateral Damage', 'As an additional cost to cast this spell, sacrifice a creature.\nCollateral Damage deals 3 damage to any target.'), ['You also have to sacrifice a creature']);
   assert.ok(say('Prey', 'Target creature you control fights target creature you don’t control.')!.includes('Needs a creature of yours to fight')); assert.ok(say('Wound', 'Put a -1/-1 counter on target creature.')!.some((x) => /planeswalkers or players/.test(x)));
+  assert.equal(say('Claim', 'Destroy target artifact or enchantment.'), undefined, 'nothing in common');
   assert.ok(say('Push', 'Destroy target creature if it has mana value 2 or less.')!.includes('Only works under a condition, so read the card')); assert.ok(say('Odd', 'It vanishes.')!.some((x) => /can’t tell what it hits/.test(x))); assert.ok(say('Twist', 'Target creature gets +3/-3 until end of turn.')!.some((x) => /^Can’t hit/.test(x)));
   assert.ok(say('Slow', 'Slow deals 3 damage to any target.', { type: 'Sorcery' })!.includes('Only on your own turn'));
 });

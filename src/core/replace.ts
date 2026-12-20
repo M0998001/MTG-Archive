@@ -122,6 +122,8 @@ export function replacements(db: CardDB, deck: List, line: DeckCard, need: numbe
       }
       // Saying nothing would look like praise.
       if (hits && !now && jobs.includes('removal') && does?.kind !== 'choice') { loses.push('The app can’t tell what it hits, so read the card'); score -= 1.5; }
+      // Removal that can't touch anything the old card could isn't the same job.
+      if (now?.can.size && jobs.length === 1 && ![...hits!.can].some((t) => now.can.has(t))) return [];
       if (now) {
         const cannot = [...hits!.can].filter((t) => !now.can.has(t));
         if (cannot.length && now.can.size) { loses.push(`Can’t hit ${and(cannot.map((t) => `${t}s`), 'or')}`); score -= 0.4 * cannot.length; }
