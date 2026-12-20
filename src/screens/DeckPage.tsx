@@ -11,6 +11,7 @@ import { addDeckCard, changeDeckLine, countDeckCard, editDeck, newId, save, save
 import { lineKey } from '../store/merge.ts';
 import { BOARD_NAME, BOARDS, type Board, type Deck, type DeckCard } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
+import { AddCardsSheet, homeFor } from '../ui/add.tsx';
 import { CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
 import { Bars, Columns, Meter } from '../ui/charts.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -43,7 +44,7 @@ export function DeckPage({ id }: { id: string }) {
   const data = useData();
   const deck = data.decks.find((d) => d.id === id);
   const [tab, setTab] = useKept<Tab>(`deck-tab-${id}`, 'cards');
-  const [sheet, setSheet] = useState<'' | 'menu' | 'edit' | 'share' | 'delete' | 'export'>('');
+  const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'share' | 'delete' | 'export'>('');
   const check = useMemo(() => deck && checkDeck(db, deck.cards, deck.format), [db, deck]);
   if (!deck || !check) return <><Header title="Deck" backTo="decks" /><main><Empty title="This deck was deleted" action={<Button onClick={() => go('decks')}>Go to your decks</Button>} /></main></>;
   const rule = ruleFor(deck.format);
@@ -53,7 +54,7 @@ export function DeckPage({ id }: { id: string }) {
   const file = (deck.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'deck') + '.txt';
   return (
     <>
-      <Header title={deck.name} backTo="decks" sub={`${formatName(deck.format)}, ${check.count}${rule.exact ? ` of ${rule.size}` : ''} cards${check.side ? `, ${check.side} in sideboard` : ''}`} actions={<IconButton icon="more" label="Deck options" onClick={() => setSheet('menu')} />}>
+      <Header title={deck.name} backTo="decks" sub={`${formatName(deck.format)}, ${check.count}${rule.exact ? ` of ${rule.size}` : ''} cards${check.side ? `, ${check.side} in sideboard` : ''}`} actions={<><IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} /><IconButton icon="more" label="Deck options" onClick={() => setSheet('menu')} /></>}>
         <Segmented label="Deck view" value={tab} onChange={setTab} options={[['cards', 'Cards'], ['suggest', 'Suggest'], ...(rated(deck.format) ? [['power', 'Power'] as const] : []), ['stats', 'Stats'], ['legal', check.legal ? 'Legal' : `Legal (${check.issues.length})`]]} />
       </Header>
       <main>
@@ -65,6 +66,7 @@ export function DeckPage({ id }: { id: string }) {
       </main>
       {sheet === 'menu' && (
         <Sheet title={deck.name} onClose={() => setSheet('')}>
+          <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="edit" onClick={() => setSheet('edit')}>Name, format and notes</MenuItem>
           <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
@@ -73,6 +75,7 @@ export function DeckPage({ id }: { id: string }) {
           <MenuItem icon="trash" danger onClick={() => setSheet('delete')}>Delete deck</MenuItem>
         </Sheet>
       )}
+      {sheet === 'add' && <AddCardsSheet to={{ in: 'deck', id: deck.id }} onClose={() => setSheet('')} />}
       {sheet === 'edit' && <DeckSheet deck={deck} onClose={() => setSheet('')} />}
       {sheet === 'share' && <ShareSheet kind="deck" target={deck.id} name={deck.name} onClose={() => setSheet('')} />}
       {sheet === 'export' && (
@@ -99,11 +102,6 @@ function DeckSheet({ deck, onClose }: { deck: Deck; onClose: () => void }) {
       <Field label="Notes" hint="Only you can see these.">{(id) => <textarea id={id} rows={5} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
     </Sheet>
   );
-}
-
-/** Where a newly added card belongs: the command zone if the deck still needs a commander and this card can be one. */
-function homeFor(deck: Deck, card: Card): Board {
-  return ruleFor(deck.format).command === 'commander' && !deck.cards.some((c) => c.board === 'command') && canBeCommander(card, deck.format) && !deck.cards.length ? 'command' : 'main';
 }
 
 function QuickAdd({ deck }: { deck: Deck }) {

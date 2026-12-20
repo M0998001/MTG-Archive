@@ -16,7 +16,6 @@ import { go, useRoute } from './ui/router.ts';
 import { BinderPage, Collection } from './screens/Collection.tsx';
 import { Search, Searches } from './screens/Search.tsx';
 import { CardPage } from './screens/CardPage.tsx';
-import { Decks } from './screens/Decks.tsx';
 import { DeckPage } from './screens/DeckPage.tsx';
 import { Scan } from './screens/Scan.tsx';
 import { Stats } from './screens/Stats.tsx';
@@ -27,10 +26,8 @@ import { Import } from './screens/Import.tsx';
 import { SharedPage } from './screens/SharedPage.tsx';
 
 const TABS: [string, string, IconName, string[]][] = [
-  ['', 'Collection', 'collection', ['', 'binder', 'import', 'settings', 'goals', 'goal', 'value']],
-  ['search', 'Search', 'search', ['search', 'searches', 'card']],
-  ['scan', 'Scan', 'scan', ['scan']],
-  ['decks', 'Decks', 'decks', ['decks', 'deck']],
+  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'goals', 'goal', 'value']],
+  ['search', 'Search & add', 'search', ['search', 'searches', 'card', 'scan', 'import']],
   ['stats', 'Stats', 'stats', ['stats']],
 ];
 
@@ -43,15 +40,15 @@ function Screen() {
     case 'value': return <Value card={r.params.get('card') ?? undefined} />;
     case 'goals': return <Goals />;
     case 'goal': return <GoalPage key={b} id={b} />;
-    case 'search': return <Search id={b || undefined} />;
+    case 'search': return <Search id={b || undefined} to={r.params.get('to') ?? undefined} />;
     case 'searches': return <Searches />;
-    case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} side={r.params.get('side') ?? undefined} />;
-    case 'decks': return <Decks />;
+    case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} side={r.params.get('side') ?? undefined} to={r.params.get('to') ?? undefined} />;
+    case 'decks': return <Collection key="decks" decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
-    case 'scan': return <Scan binder={r.params.get('b') ?? undefined} />;
+    case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
-    case 'import': return <Import mode={r.params.get('to') ?? undefined} />;
+    case 'import': return <Import to={r.params.get('to') ?? undefined} />;
     case 'shared': return <SharedPage key={b} token={b} />;
     default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
   }
@@ -63,7 +60,7 @@ function TabBar() {
   return (
     <nav className="tabs" aria-label="Main">
       {TABS.map(([to, label, icon, has]) => (
-        <button type="button" key={label} aria-current={has.includes(at) ? 'page' : undefined} className={cx(to === 'scan' && 'tab-scan')} onClick={() => go(to)}>
+        <button type="button" key={label} aria-current={has.includes(at) ? 'page' : undefined} onClick={() => go(to)}>
           <Icon name={icon} /><span>{label}</span>
         </button>
       ))}

@@ -5,13 +5,14 @@ import { refOf } from '../core/resolve.ts';
 import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/restore.ts';
 import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
-import { addDeckCard, addEntries, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
+import { addDeckCard, addEntries, editDeck, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
 import { BOARD_NAME, BOARDS, LANGS, type Binder, type DeckCard, type Goal } from '../store/types.ts';
 import { binderLabel, nameKey, routeKey, routes } from '../core/binders.ts';
 import { layoutFor, onPage, placeText, wrongPlace } from '../core/places.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
+import { readDest } from '../ui/add.tsx';
 import { BinderSelect, FINISH_NAME } from '../ui/cards-ui.tsx';
-import { Button, Field, Header, plural, say, Segmented } from '../ui/parts.tsx';
+import { Button, Field, Header, plural, say, Segmented, Select } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
 const RECENT = 'mtg-archive-recent-imports';
@@ -86,12 +87,17 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
   );
 }
 
-export function Import({ mode: first }: { mode?: string }) {
+/** @param to where the cards should go: "deck" for a new one, or a binder or deck that's already here */
+export function Import({ to: asked }: { to?: string }) {
   const db = useDB();
   const data = useData();
-  const [mode, setMode] = useState<'collection' | 'deck'>(first === 'deck' ? 'deck' : 'collection');
+  const [first] = useState(() => readDest(asked, data));
+  const [mode, setMode] = useState<'collection' | 'deck'>(asked === 'deck' || first?.in === 'deck' ? 'deck' : 'collection');
+  /** The deck to add to, or none for a new one. */
+  const [into, setInto] = useState(first?.in === 'deck' ? first.id : '');
+  const target = data.decks.find((d) => d.id === into);
   const [text, setText] = useState('');
-  const [binder, setBinder] = useState<string | null>(null);
+  const [binder, setBinder] = useState<string | null>(first?.in === 'binder' ? first.id : null);
   const [useFileBinders, setUseFileBinders] = useState(true);
   const [deckName, setDeckName] = useState('');
   const [fileName, setFileName] = useState('');
@@ -166,6 +172,11 @@ export function Import({ mode: first }: { mode?: string }) {
   const toDeck = () => {
     let cards: DeckCard[] = [];
     for (const r of good) cards = addDeckCard(cards, { oid: r.print!.card.oid, name: r.print!.card.name, board: r.board ?? 'main', qty: r.qty, ...(r.match === 'exact' ? { print: r.print!.id } : {}) });
+    if (target) {
+      const undo = editDeck(target.id, (d) => ({ ...d, cards: cards.reduce((l, c) => addDeckCard(l, c), d.cards) }));
+      void finish(undo, `deck/${target.id}`, `Added ${plural(copies, 'card')} to ${target.name}`);
+      return;
+    }
     const size = cards.filter((c) => c.board !== 'maybe' && c.board !== 'side').reduce((n, c) => n + c.qty, 0);
     const id = newId();
     const undo = save([{ id, kind: 'deck', name: deckName.trim() || result?.deckName || 'Imported deck', format: cards.some((c) => c.board === 'command') || size >= 95 ? 'commander' : 'casual', cards, added: Date.now(), edited: Date.now() }]);
@@ -217,8 +228,9 @@ export function Import({ mode: first }: { mode?: string }) {
                 <dl className="boards">{BOARDS.map((b) => [b, good.reduce((n, r) => ((r.board ?? 'main') === b ? n + r.qty : n), 0)] as const).filter(([b, n]) => n || b === 'main').map(([b, n]) => <div key={b}><dt>{BOARD_NAME[b]}</dt><dd>{n.toLocaleString()}</dd></div>)}</dl>
                 {result.split && <div className="filter-group"><p>{result.split.taken ? `The ${plural(result.split.copies, 'card')} after the last blank line, from line ${result.split.line} on, ${split === undefined ? 'look like' : 'are'} the sideboard.` : `There’s a blank line before line ${result.split.line}. Is what follows the sideboard?`}</p>
                   <div className="action-row" role="group" aria-label="Cards after the blank line"><button type="button" className="chip" aria-pressed={!result.split.taken} onClick={() => setSplit(false)}>Keep them in the main deck</button><button type="button" className="chip" aria-pressed={result.split.taken} onClick={() => setSplit(true)}>Put {plural(result.split.copies, 'card')} in the sideboard</button></div></div>}
-                <Field label="Deck name">{(id) => <input id={id} value={deckName} placeholder={result.deckName ?? 'Imported deck'} onChange={(e) => setDeckName(e.target.value)} />}</Field>
-                <Button kind="main" wide disabled={busy || undecided} onClick={toDeck}>Create deck with {plural(copies, 'card')}</Button>
+                {data.decks.length > 0 && <Select label="Put them in" value={target ? into : ''} onChange={setInto} options={[['', 'A new deck'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
+                {!target && <Field label="Deck name">{(id) => <input id={id} value={deckName} placeholder={result.deckName ?? 'Imported deck'} onChange={(e) => setDeckName(e.target.value)} />}</Field>}
+                <Button kind="main" wide disabled={busy || undecided} onClick={toDeck}>{target ? `Add ${plural(copies, 'card')} to ${target.name}` : `Create deck with ${plural(copies, 'card')}`}</Button>
               </>
             )}
           </section>

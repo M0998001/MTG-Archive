@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { collectionCsv, collectionText } from '../core/exporters.ts';
 import { printOf } from '../core/resolve.ts';
 import { useCloud } from '../store/cloud.ts';
@@ -13,10 +13,12 @@ import { Dividers } from '../ui/dividers.tsx';
 import { ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
 import { BinderPages, LocateSheet } from '../ui/locate.tsx';
 import { placeText } from '../core/places.ts';
+import { AddCardsSheet } from '../ui/add.tsx';
+import { DeckList } from './Decks.tsx';
 import { GoalCard, GoalSheet } from './Goals.tsx';
 import { useSmartCount } from './Search.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Confirm, copyText, cx, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
+import { Button, Confirm, copyText, cx, Empty, giveFile, Header, IconButton, keepFor, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
@@ -42,17 +44,23 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
   );
 }
 
-export function Collection() {
+/** @param decks open on the decks */
+export function Collection({ decks = false }: { decks?: boolean }) {
   const data = useData();
   const env = useEnv();
-  const [tab, setTab] = useKept<'binders' | 'all'>('collection-tab', 'binders');
+  const [kept, setKept] = useKept<'binders' | 'decks' | 'all'>('collection-tab', 'binders');
+  const tab = decks ? 'decks' : kept;
+  // Coming back here opens the section that was open last, decks included.
+  useEffect(() => { if (decks) setKept('decks'); }, [decks]);
+  const setTab = (t: typeof kept) => { setKept(t); if (decks && t !== 'decks') { keepFor('collection-tab', t); go('', { replace: true }); } };
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
-  const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal'>('');
+  const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal' | 'add'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
   const smart = data.searches.filter((s) => s.shelf);
-  const used = total > 0 || smart.length > 0 || data.binders.length > 0 || data.goals.length > 0;
+  const used = total > 0 || smart.length > 0 || data.binders.length > 0 || data.goals.length > 0 || data.decks.length > 0 || decks;
+  const value = <section><button type="button" className="loose" onClick={() => go('value')}><span>Value</span><span>What your cards sell for<Icon name="chevron" size={18} /></span></button></section>;
   const welcome = (
-    <Empty title="Every card has a place." action={<><Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button><Button icon="search" onClick={() => go('search')}>Search for a card</Button><Button icon="upload" onClick={() => go('import')}>Import a list</Button></>}>
+    <Empty title="Every card has a place." action={<><Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button><Button icon="search" onClick={() => go('search?to=collection')}>Search by name</Button><Button icon="upload" onClick={() => go('import')}>Import a list</Button><Button icon="decks" onClick={() => go('decks')}>Build a deck</Button></>}>
       Scan your first card, search by name or import a collection.
     </Empty>
   );
@@ -62,14 +70,15 @@ export function Collection() {
       <main>
         {used ? (
           <>
-            <div className="page-title"><h1>My collection</h1><p>{plural(total, 'card')}{data.binders.length > 0 && ` across ${plural(data.binders.length, 'binder')}`}</p></div>
-            <Segmented label="View" value={tab} onChange={setTab} options={[['binders', 'Binders'], ['all', 'All cards']]} />
+            <div className="page-title"><h1>My collection</h1><p>{plural(total, 'card')}{data.binders.length > 0 && `, ${plural(data.binders.length, 'binder')}`}{data.decks.length > 0 && `, ${plural(data.decks.length, 'deck')}`}</p></div>
+            <Button kind="main" wide icon="plus" onClick={() => setSheet('add')}>Add cards</Button>
+            <Segmented label="View" value={tab} onChange={setTab} options={[['binders', 'Binders'], ['decks', 'Decks'], ['all', 'All cards']]} />
           </>
         ) : <div className="welcome-art" style={{ backgroundImage: artUrl('meridian') }} />}
         <Decisions />
         <LostCards entries={data.entries} />
         <BackupReminder total={total} />
-        {!used ? welcome : tab === 'binders' ? (
+        {!used ? welcome : tab === 'decks' ? <><DeckList />{value}</> : tab === 'binders' ? (
           <>
             <section>
               <div className="section-head"><h2>Binders</h2>{data.binders.length > 0 && <Button kind="quiet" icon="arrange" onClick={() => setSheet('arrange')}>Arrange</Button>}</div>
@@ -83,9 +92,7 @@ export function Collection() {
               {!data.goals.length && <p className="hint">Pick a set or paste a list, and see what you have and what’s left to find.</p>}
               <div className="after-list"><Button icon="star" onClick={() => setSheet('goal')}>New goal</Button></div>
             </section>
-            <section>
-              <button type="button" className="loose" onClick={() => go('value')}><span>Value</span><span>What your cards sell for<Icon name="chevron" size={18} /></span></button>
-            </section>
+            {value}
           </>
         ) : <EntryBrowser id="collection" entries={data.entries} empty={welcome} env={env} binder={undefined} />}
       </main>
@@ -97,6 +104,7 @@ export function Collection() {
           <MenuItem icon="plus" onClick={() => setSheet('binder')}>New binder</MenuItem>
         </Sheet>
       )}
+      {sheet === 'add' && <AddCardsSheet to={{ in: 'collection' }} onClose={() => setSheet('')} />}
       {sheet === 'arrange' && <ArrangeSheet view={view} onView={setView} onClose={() => setSheet('')} />}
       {sheet === 'goal' && <GoalSheet onClose={(id) => { setSheet(''); if (id) go(`goal/${id}`); }} />}
       {sheet === 'binder' && <BinderSheet onClose={(id) => { setSheet(''); if (id) go(`binder/${id}`); }} />}
@@ -221,25 +229,25 @@ export function BinderPage({ id }: { id: string }) {
   const [, setText] = useKept(`binder-${id}-text`, '');
   const [card, setCard] = useState<Entry>();
   const paged = !!binder && !binder.box;
-  const [sheet, setSheet] = useState<'' | 'menu' | 'edit' | 'export' | 'share' | 'delete' | 'deleteAll'>('');
+  const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'export' | 'share' | 'delete' | 'deleteAll'>('');
   if (!binder && key) return <><Header title="Binder" backTo="" /><main><Empty title="This binder was deleted" action={<Button onClick={() => go('')}>Go to your collection</Button>} /></main></>;
   const name = binder?.name ?? NO_BINDER;
   const total = entries.reduce((n, e) => n + e.qty, 0);
   const remove = (withCards: boolean) => { const undo = deleteBinder(id, withCards); go('', { replace: true }); say(`Deleted ${name}`, 'Undo', undo); };
   return (
     <>
-      <Header title={name} sub={total ? plural(total, 'card') : undefined} backTo="" actions={<IconButton icon="more" label="Binder options" onClick={() => setSheet('menu')} />}>
+      <Header title={name} sub={total ? plural(total, 'card') : undefined} backTo="" actions={<><IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} /><IconButton icon="more" label="Binder options" onClick={() => setSheet('menu')} /></>}>
         {paged && <Segmented label="View" value={view} onChange={setView} options={[['cards', 'Cards'], ['pages', 'Pages']]} />}
       </Header>
       <main>
         {paged && view === 'pages' ? <BinderPages binder={binder} entries={entries} onCard={setCard} onUnplaced={() => { setText('-is:placed'); setView('cards'); }} /> : <EntryBrowser key={id} id={`binder-${id}`} entries={entries} env={env} binder={key} empty={
-          <Empty title="Nothing in this binder yet" action={<><Button kind="main" icon="scan" onClick={() => go(`scan?b=${id}`)}>Scan into this binder</Button><Button icon="search" onClick={() => go('search')}>Search for a card</Button></>}>Add new cards, or select cards in your collection and move them here.</Empty>
+          <Empty title="Nothing in this binder yet" action={<><Button kind="main" icon="scan" onClick={() => go(`scan?to=binder:${id}`)}>Scan into this binder</Button><Button icon="search" onClick={() => go(`search?to=binder:${id}`)}>Search by name</Button><Button icon="upload" onClick={() => go(`import?to=binder:${id}`)}>Import a list</Button></>}>Add new cards, or select cards in your collection and move them here.</Empty>
         } />}
         {card && <EntryActions entry={card} onClose={() => setCard(undefined)} />}
       </main>
       {sheet === 'menu' && (
         <Sheet title={name} onClose={() => setSheet('')}>
-          <MenuItem icon="scan" onClick={() => go(key ? `scan?b=${id}` : 'scan')}>Scan cards into it</MenuItem>
+          <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
           {binder && <>
             <MenuItem icon="share" detail="Give someone a link to just this binder" onClick={() => setSheet('share')}>Share binder</MenuItem>
@@ -249,6 +257,7 @@ export function BinderPage({ id }: { id: string }) {
           </>}
         </Sheet>
       )}
+      {sheet === 'add' && <AddCardsSheet to={key ? { in: 'binder', id: key } : { in: 'collection' }} onClose={() => setSheet('')} />}
       {sheet === 'edit' && <BinderSheet id={id} onClose={() => setSheet('')} />}
       {sheet === 'export' && <ExportSheet entries={entries} name={name} onClose={() => setSheet('')} />}
       {sheet === 'share' && <ShareSheet kind="binder" target={id} name={name} onClose={() => setSheet('')} />}

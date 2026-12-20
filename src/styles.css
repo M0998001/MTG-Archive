@@ -9,6 +9,8 @@
   --display: Georgia, "Times New Roman", "Liberation Serif", serif;
   --body: -apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px);
+  /* Where the page runs under the clock, iOS 26 also blurs a strip below it, so nothing to read goes there. */
+  --haze: min(var(--top), 28px);
   --left: max(20px, env(safe-area-inset-left, 0px)); --right: max(20px, env(safe-area-inset-right, 0px));
   --tabs: calc(min(3.9rem, 70px) + var(--bottom));
 }
@@ -45,7 +47,7 @@ a, .link { color: var(--link); text-decoration: underline; text-underline-offset
 .problem { color: var(--bad); background: var(--bad-bg); padding: 10px 12px; border-radius: 8px; font-size: 0.9375rem; }
 
 /* Page frame */
-.header { position: sticky; top: 0; z-index: 5; background: var(--felt); color: var(--on-felt); padding: calc(var(--top) + 10px) var(--right) 14px var(--left); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.header { position: sticky; top: 0; z-index: 5; background: var(--felt); color: var(--on-felt); padding: calc(var(--top) + var(--haze) + 10px) var(--right) 14px var(--left); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .header-row { display: flex; align-items: center; gap: 4px; min-height: 44px; }
 .header-row > .icon-btn:first-child { margin-left: -10px; }
 .header-text { flex: 1; min-width: 0; }
@@ -230,7 +232,8 @@ code { font: 0.875rem/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywher
 .divider[style*="#d9b02c"] .divider-tab, .divider[style*="#d98324"] .divider-tab { color: #082f30; }
 .divider-none .divider-tab { background: var(--sunk); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .divider-none .divider-body { border-top-color: var(--line); }
-.after-list { display: grid; justify-items: start; margin-top: 4px; }
+.after-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.adding { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 
 /* Card page */
 .card-hero { display: grid; justify-items: center; gap: 12px; }
@@ -343,7 +346,7 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 
 /* The name of the app, and the title of the first screen */
 .wordmark { display: block; width: 11.8rem; max-width: 62vw; height: auto; }
-.shared-brand { background: var(--felt); padding: calc(var(--top) + 14px) var(--right) 0 var(--left); } .shared-brand + .header { padding-top: 6px; }
+.shared-brand { background: var(--felt); padding: calc(var(--top) + var(--haze) + 14px) var(--right) 0 var(--left); } .shared-brand + .header { padding-top: 6px; }
 .page-title { display: grid; gap: 4px; } .page-title h1 { font-size: min(2.125rem, 12.5vw); overflow-wrap: anywhere; } .page-title p { color: var(--ink-2); }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
 .section-head .btn-quiet { margin-right: -10px; }

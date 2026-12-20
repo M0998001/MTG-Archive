@@ -25,7 +25,7 @@ try {
   await p.goto('http://localhost:8092/');
   await p.getByRole('navigation').waitFor({ timeout: 60000 });
   if (video) {
-    await p.getByRole('navigation').getByRole('button', { name: 'Scan' }).click();
+    await p.getByRole('navigation').getByRole('button', { name: 'Search' }).click(); await p.getByRole('button', { name: 'Scan cards' }).first().click();
     const t = Date.now();
     await p.locator('.tray .row').first().waitFor({ timeout: 45000 }).catch(async (e) => {
       console.log('Nothing scanned.', await p.evaluate(() => { const v = document.querySelector('video'), b = (s) => JSON.stringify(document.querySelector(s)?.getBoundingClientRect()); return `${v?.videoWidth}x${v?.videoHeight} stage ${b('.stage')} guide ${b('.guide')} ${document.querySelector('.scan-status')?.textContent}`; }));

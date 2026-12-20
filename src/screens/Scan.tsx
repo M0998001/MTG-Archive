@@ -3,16 +3,17 @@ import { FINISH_BIT, type CardDB, type Finish, type Printing } from '../core/car
 import { getCloud, useCloud } from '../store/cloud.ts';
 import { realFinish } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
-import { addEntries, getData, getEpoch, saved, useData } from '../store/store.ts';
+import { addDeckCard, addEntries, editDeck, getData, getEpoch, saved, useData } from '../store/store.ts';
 import { CONDITION_NAME, type Condition } from '../store/types.ts';
 import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
 import { lookalikes } from '../scan/identify.ts';
 import { addScan, loadTray, needsLook, returnScans, saveTray, sendScans, splitScan, subscribeTray, takeScans, type Scanned } from '../scan/tray.ts';
+import { homeFor, readDest } from '../ui/add.tsx';
 import { NO_BINDER, useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
 import { BinderSheet, CardRow, CopyFields, FINISH_NAME, PrintLine, PrintPicker, type CopyDetails } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, CardImage, cx, Empty, Header, SetIcon, IconButton, MenuItem, plural, say, Sheet, Stepper } from '../ui/parts.tsx';
+import { Button, CardImage, cx, Empty, Header, SetIcon, IconButton, MenuItem, plural, say, Select, Sheet, Stepper, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
 type Camera = 'starting' | 'on' | 'denied' | 'none';
@@ -21,15 +22,16 @@ type Camera = 'starting' | 'on' | 'denied' | 'none';
 const twinsOf = (db: CardDB, s: Scanned, p: Printing) => lookalikes(db, p).filter((x) => !s.only || x.set.code === s.only);
 
 /** Each account, and the device itself, has its own unfinished scans. Switching starts the screen afresh, so nothing carries over. */
-export function Scan(props: { binder?: string }) {
+export function Scan(props: { to?: string }) {
   const { ownerId } = useCloud();
   const { epoch } = useData();
   return <Scanner key={`${ownerId ?? ''}/${epoch}`} owner={ownerId ?? null} born={epoch} {...props} />;
 }
 
-function Scanner({ binder, owner, born }: { binder?: string; owner: string | null; born: number }) {
+function Scanner({ to, owner, born }: { to?: string; owner: string | null; born: number }) {
   const db = useDB();
-  const { binders, owned } = useData();
+  const { binders, decks, owned } = useData();
+  const [first] = useState(() => readDest(to, getData()));
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const track = useRef<MediaStreamTrack | null>(null);
@@ -58,7 +60,13 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
   const lockRef = useRef(lock);
   lockRef.current = lock;
   const reopen = useRef<() => void>(() => {});
-  const [copy, setCopy] = useState<CopyDetails>({ finish: 'nonfoil', condition: 'NM', lang: 'en', binder: binder && getData().binders.some((b) => b.id === binder) ? binder : null });
+  const [copy, setCopy] = useState<CopyDetails>({ finish: 'nonfoil', condition: 'NM', lang: 'en', binder: first?.in === 'binder' ? first.id : null });
+  /** New scans go to this deck rather than a binder. */
+  const [deck, setDeck] = useState(first?.in === 'deck' ? first.id : '');
+  const deckRef = useRef(deck);
+  deckRef.current = deck;
+  /** Cards scanned for a deck may be logged already, so they only join the collection when asked to. */
+  const [log, setLog] = usePref('scan-log-deck', false);
   const copyRef = useRef(copy);
   copyRef.current = copy;
   /** Scans being sent to other binders: the ones ticked so far, and whether their binders are being chosen. */
@@ -71,7 +79,7 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
   const found = useCallback((print: Printing, sure: boolean) => {
     const finish = realFinish(print, copyRef.current.finish);
     const key = crypto.randomUUID();
-    const s = { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) };
+    const s = { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, ...(deckRef.current ? { deck: deckRef.current } : {}), ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) };
     const doubt = needsLook({ ...s, key, qty: 1 }, twinsOf(db, { ...s, key, qty: 1 }, print).length);
     setTray((t) => addScan(t, s, key, doubt));
     setLast(print);
@@ -198,28 +206,34 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
 
   /** Where a scan is going. A binder deleted since counts as none. */
   const binderOf = (s: Scanned) => { const b = s.binder === undefined ? copy.binder : s.binder; return b && binders.some((x) => x.id === b) ? b : null; };
+  /** The deck a scan is for. One deleted since is no longer a place for it. */
+  const deckOf = (s: Scanned) => decks.find((d) => d.id === s.deck);
   const binderName = (b: string | null) => binders.find((x) => x.id === b)?.name ?? NO_BINDER;
   /** Rows that could be another printing. They wait until the user has looked, or says to add them anyway. */
   const doubtful = tray.filter((s) => { const p = db.printById(s.print); return p && needsLook(s, twinsOf(db, s, p).length); });
   const unsure = doubtful.reduce((n, s) => n + s.qty, 0);
   const known = tray.filter((s) => db.printById(s.print)).reduce((n, s) => n + s.qty, 0);
+  const goesTo = (s: Scanned) => deckOf(s)?.name ?? binderName(binderOf(s));
   const commit = async (guesses = false) => {
     // Rows whose printing has left the database stay in the tray to be sorted out.
     const before = tray.filter((s) => db.printById(s.print) && (guesses || !doubtful.includes(s))), n = before.reduce((k, s) => k + s.qty, 0);
     if (!n) return;
     setBusy(true);
-    const undo = addEntries(before.flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: binderOf(s) }] : []; }));
+    const undos = [...new Set(before.flatMap((s) => deckOf(s)?.id ?? []))].map((id) => editDeck(id, (d) => ({ ...d, cards: before.filter((s) => s.deck === id).reduce((l, s) => { const p = db.printById(s.print)!; return addDeckCard(l, { oid: p.card.oid, name: p.card.name, board: homeFor({ ...d, cards: l }, p.card), qty: s.qty, print: p.id }); }, d.cards) })));
+    undos.push(addEntries(before.filter((s) => log || !deckOf(s)).flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: binderOf(s) }] : []; })));
+    const undo = () => { for (const u of undos) u(); };
     // Only let go of the scans once the cards are really on the device.
     try { await saved(); } catch (e) { undo(); setBusy(false); say((e as Error).message); return; }
     setTray((t) => takeScans(t, before));
     setLast(undefined);
     setBusy(false);
-    const went = [...new Set(before.map(binderOf))].filter((b) => b !== null).map(binderName);
-    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} binders` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
+    const went = [...new Set(before.map(goesTo))].filter((x) => x !== NO_BINDER);
+    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));
-  const groups = [...tray.reduce((m, s) => { const b = binderOf(s); m.set(b, [...(m.get(b) ?? []), s]); return m; }, new Map<string | null, Scanned[]>())];
+  const groups = [...tray.reduce((m, s) => { const d = deckOf(s), b = binderOf(s), k = d ? `deck:${d.id}` : b ?? '', g = m.get(k); if (g) g.list.push(s); else m.set(k, { name: d ? `Deck: ${d.name}` : binderName(b), list: [s] }); return m; }, new Map<string, { name: string; list: Scanned[] }>())];
+  const forDeck = tray.some(deckOf), here = decks.find((d) => d.id === deck);
   const row = (s: Scanned) => {
               const p = db.printById(s.print);
               if (!p) return <div key={s.key} className="row lost-row"><span><b>{s.qty} {s.name ?? 'Unknown card'}</b><br /><span className="check-me">Its printing isn’t in the database any more. Remove it and scan or search again.</span></span><Button label={`Remove ${s.name ?? 'unknown card'}`} onClick={() => setTray((t) => t.filter((x) => x.key !== s.key))}>Remove</Button></div>;
@@ -228,11 +242,11 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
                 sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check edition', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
                 end={picked ? undefined : <Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
   };
-  const where = [lock && db.set(lock)?.name, copy.binder ? binders.find((b) => b.id === copy.binder)?.name : 'No binder', FINISH_NAME[copy.finish], CONDITION_NAME[copy.condition as Condition]].filter(Boolean).join(', ');
+  const where = [lock && db.set(lock)?.name, here ? `Deck: ${here.name}` : copy.binder ? binders.find((b) => b.id === copy.binder)?.name : 'No binder', ...(here && !log ? [] : [FINISH_NAME[copy.finish], CONDITION_NAME[copy.condition as Condition]])].filter(Boolean).join(', ');
 
   return (
     <div className="scan">
-      <Header title="Scan" actions={<>{torch !== null && <IconButton icon="light" label="Light" active={torch} onClick={() => void setLight()} />}<IconButton icon="photo" label="Read from a photo" onClick={() => photo.current!.click()} /></>} />
+      <Header title="Scan cards" backTo="search" actions={<>{torch !== null && <IconButton icon="light" label="Light" active={torch} onClick={() => void setLight()} />}<IconButton icon="photo" label="Read from a photo" onClick={() => photo.current!.click()} /></>} />
       <input ref={photo} type="file" accept="image/*" multiple hidden onChange={(e) => { const l = [...(e.target.files ?? [])]; if (l.length) void fromPhoto(l); e.target.value = ''; }} />
       <div className={cx('stage', camera !== 'on' && camera !== 'starting' && 'stage-off')} ref={stage}>
         <video ref={video} playsInline muted autoPlay />
@@ -257,9 +271,9 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
               {picked ? <><span>{picked.size ? `${plural(picked.size, 'row')} chosen` : 'Tap cards to choose them'}</span><Button kind="quiet" onClick={() => setPicked(new Set(picked.size === tray.length ? [] : tray.map((s) => s.key)))}>{picked.size === tray.length ? 'None' : 'All'}</Button><Button kind="quiet" disabled={!picked.size} onClick={() => setPlacing(true)}>Choose binders</Button><Button kind="quiet" onClick={() => setPicked(null)}>Done</Button></>
                 : <Button kind="quiet" icon="collection" onClick={() => setPicked(new Set())}>Sort into binders</Button>}
             </div>
-            {groups.map(([b, list]) => (
-              <section key={b ?? ''} className="tray-group">
-                {groups.length > 1 && <h2>{binderName(b)} <small>{plural(list.reduce((n, s) => n + s.qty, 0), 'card')}</small></h2>}
+            {groups.map(([k, { name, list }]) => (
+              <section key={k} className="tray-group">
+                {(groups.length > 1 || (forDeck && !here)) && <h2>{name} <small>{plural(list.reduce((n, s) => n + s.qty, 0), 'card')}</small></h2>}
                 {list.map(row)}
               </section>
             ))}
@@ -267,14 +281,15 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
               <div className="notice"><p>{plural(unsure, 'card')} could be another printing. {unsure === 1 ? 'It isn’t' : 'They aren’t'} added until you’ve checked.</p>
                 <div className="action-row"><Button onClick={() => setReviewing(true)}>Check {unsure === 1 ? 'it' : 'them'}</Button><Button disabled={busy} onClick={() => void commit(true)}>Add all {known} as shown</Button></div></div>
             )}
+            {forDeck && <label className="check"><input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /><span>Also log the deck’s cards in my collection. Leave this off if they’re already logged.</span></label>}
             <div className="tray-foot"><Button onClick={() => { const before = tray; setTray([]); setLast(undefined); say('Cleared', 'Undo', () => setTray((t) => returnScans(t, before))); }}>Clear</Button>{unsure > 0 && unsure === known
               ? <Button kind="main" wide onClick={() => setReviewing(true)}>Check {plural(unsure, 'card')}</Button>
               : <Button kind="main" wide disabled={busy || !known} onClick={() => void commit()}>{busy ? 'Saving' : unsure ? `Add ${known - unsure} confirmed` : `Add ${plural(known, 'card')}`}</Button>}</div>
           </>
-        ) : <p className="hint">Cards appear here as they’re read. Nothing joins your collection until you tap Add. English cards read best. <button type="button" className="link" onClick={() => go('search')}>Search by name</button> for anything that won’t scan.</p>}
+        ) : <p className="hint">Cards appear here as they’re read. Nothing joins your collection until you tap Add. English cards read best. <button type="button" className="link" onClick={() => go(`search?to=${here ? `deck:${here.id}` : copy.binder ? `binder:${copy.binder}` : 'collection'}`, { replace: true })}>Search by name</button> for anything that won’t scan.</p>}
       </main>
       {placing && picked && <PlaceSheet scans={tray.filter((s) => picked.has(s.key))} binderOf={binderOf} onClose={() => setPlacing(false)} onDone={(f) => { setTray(f); setPlacing(false); setPicked(null); setEditing(undefined); }} />}
-      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}><p className="hint">The binder and finish apply from the next card on, so you can switch binders partway through a stack. The rest applies to every card here.</p><CopyFields value={copy} onChange={setCopy} />{tray.some((s) => binderOf(s) !== copy.binder) && <Button onClick={() => { setTray((t) => t.map((s) => ({ ...s, binder: copy.binder }))); say(`Cards already scanned go to ${binderName(copy.binder)} too`); }}>Move the cards already scanned there too</Button>}<SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
+      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}>{decks.length > 0 && <Select label="Scan for" value={here ? deck : ''} onChange={setDeck} options={[['', 'My collection'], ...decks.map((d) => [d.id, `Deck: ${d.name}`] as const)]} />}<p className="hint">{here ? `Cards go in ${here.name}. The details below only matter if you log them in your collection too.` : 'The binder and finish apply from the next card on, so you can switch binders partway through a stack. The rest applies to every card here.'}</p><CopyFields value={copy} onChange={setCopy} />{tray.some((s) => deckOf(s)?.id !== here?.id || (!here && binderOf(s) !== copy.binder)) && <Button onClick={() => { setTray((t) => t.map((s) => ({ ...s, binder: copy.binder, deck: here?.id }))); say(`Cards already scanned go to ${here?.name ?? binderName(copy.binder)} too`); }}>Move the cards already scanned there too</Button>}<SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
       {reviewing && doubtful.length > 0 && <Review key={doubtful[0].key} scan={doubtful[0]} left={doubtful.length} onClose={() => setReviewing(false)} onPick={(p) => {
         const s = doubtful[0];
         setTray((t) => t.map((x) => (x.key === s.key ? { ...x, print: p.id, name: p.card.name, sure: true, picked: true, finish: realFinish(p, x.finish) } : x)));
@@ -283,7 +298,7 @@ function Scanner({ binder, owner, born }: { binder?: string; owner: string | nul
       {edit && (() => { const p = db.printById(edit.print)!; return (
         <Sheet title={p.card.name} onClose={() => setEditing(undefined)} footer={<><Button kind="danger" icon="trash" onClick={() => { setTray((t) => t.filter((s) => s.key !== edit.key)); setEditing(undefined); }}>Remove</Button><Button kind="main" wide onClick={() => { change({ sure: true, picked: true }); setEditing(undefined); }}>Done</Button></>}>
           <p className="sheet-lead"><PrintLine print={p} /></p>
-          <MenuItem icon="collection" detail={edit.qty > 1 ? 'Move it, or divide the copies between binders' : 'Move it, or log a copy in another binder too'} onClick={() => { setPicked(new Set([edit.key])); setPlacing(true); }}>Goes to {binderName(binderOf(edit))}</MenuItem>
+          <MenuItem icon="collection" detail={edit.qty > 1 ? 'Move it, or divide the copies between binders' : 'Move it, or log a copy in another binder too'} onClick={() => { setPicked(new Set([edit.key])); setPlacing(true); }}>Goes to {goesTo(edit)}</MenuItem>
           {lookalikes(db, p).length > 0 && (
             <div className="filter-group"><h3>These look the same</h3>
               <p className="hint">The camera can’t tell them apart. Promo copies have a stamp or a date on them, and cards from The List have a small symbol in the bottom left corner.</p>

@@ -131,3 +131,9 @@ test('scans keep the binder they were scanned into, and can be divided or copied
   assert.deepEqual(sendScans(t, new Set([t[0].key]), ['A', 'B'], key).map((x) => [x.print, x.binder]), [['ring', 'A'], ['ring', 'B'], ['bolt', 'B'], ['bolt', 'A']], 'a copy in each');
   assert.equal(sendScans(t, new Set([t[0].key]), [], key), t);
 });
+
+test('cards scanned for a deck stay apart from ones for a binder, until they are sent to one', () => {
+  const s = { print: 'p', finish: 'nonfoil' as const, sure: true, binder: null }, of = (t: Scanned[]) => t.map((x) => [x.qty, x.binder, x.deck]);
+  const t = addScan(addScan(addScan([], { ...s, deck: 'd' }, '1'), { ...s, deck: 'd' }, '2'), s, '3'); assert.deepEqual(of(t), [[1, null, undefined], [2, null, 'd']]);
+  assert.deepEqual(of(sendScans(t, new Set(['1']), ['b'], () => 'n')), [[1, null, undefined], [2, 'b', undefined]]); assert.deepEqual(of(splitScan(t, '1', [{ binder: 'b', qty: 1 }, { binder: 'c', qty: 1 }], () => 'n')), [[1, null, undefined], [1, 'b', undefined], [1, 'c', undefined]]);
+});

@@ -15,6 +15,7 @@ import { clearRecent, keepRecent, remember, useRecent } from '../store/recent.ts
 import { getData, newId, save, saveEdited, useData } from '../store/store.ts';
 import { BOARD_NAME, type Entry, type Goal, type Saved } from '../store/types.ts';
 import { useEnv } from '../ui/app-context.ts';
+import { addOne, countIn, destName, DestSelect, destText, readDest, type Dest } from '../ui/add.tsx';
 import { FilterSheet, SortSheet } from '../ui/browse.tsx';
 import { CardRow, CardTile, entryLine, PrintLine, type Layout } from '../ui/cards-ui.tsx';
 import { Conditions, conditionsOf, Offers, SearchField, UnknownWords } from '../ui/find.tsx';
@@ -43,19 +44,22 @@ function reasons(read: ReadRule, env: QueryEnv): (c: Card) => string {
 }
 const places = (row: Row, env: QueryEnv) => [...new Set((row.entries ?? []).map((e) => whereText(env.binderName!(e.binder), e.place) || env.binderName!(e.binder)))];
 
-export function Search({ id }: { id?: string }) {
+/** @param to where to add cards from the results, when that's what the search is for */
+export function Search({ id, to }: { id?: string; to?: string }) {
   const { searches } = useData();
   const saved = id ? searches.find((s) => s.id === id) : undefined;
   if (id && !saved) return <><Header title="Saved search" backTo="search" /><main><Empty title="This search was deleted" action={<Button onClick={() => go('search', { replace: true })}>Start a new search</Button>}>Your cards weren’t changed.</Empty></main></>;
   const first = saved ? readRule(saved.rule) : NEW_RULE;
   if (!first) return <><Header title={saved!.name} backTo="search" /><main><Empty title="This search needs a newer version" action={<Button onClick={() => location.reload()}>Reload</Button>}>It was saved by a newer version of the app.</Empty></main></>;
-  return <Finder key={id ?? ''} saved={saved} first={first} />;
+  return <Finder key={id ?? ''} saved={saved} first={first} to={saved ? undefined : to} />;
 }
 
-function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
+function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string }) {
   const env = useEnv(), { db } = env;
   const data = useData();
   const key = saved ? `search-${saved.id}` : 'search';
+  const dest = readDest(to, data);
+  const addTo = (d: Dest | undefined) => go(d ? `search?to=${destText(d)}` : 'search', { replace: true });
   const [rule, setRule] = useKept<Rule>(`${key}-rule`, first);
   const [every, setEvery] = useKept(`${key}-every`, false);
   const [layout, setLayout] = usePref<Layout>('layout-search', 'list');
@@ -65,6 +69,8 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
 
   // Get the name lists ready before the first letter is typed.
   useEffect(() => { const t = setTimeout(() => { suggestCards(db, 'zz'); interpret('black removal', env); }, 350); return () => clearTimeout(t); }, [db]);
+  // Cards to add are looked for everywhere, whatever was being searched before.
+  useEffect(() => { if (to) setRule((old) => (old.scope.in === 'all' ? old : { ...old, scope: { in: 'all' } })); }, [to]);
   const change = (r: Partial<Rule>) => setRule((old) => ({ ...old, ...r }));
   const typed = (text: string) => setRule(({ as: _, ...old }) => ({ ...old, text }));
   const slowText = useDebounced(rule.text, 120);
@@ -90,7 +96,7 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
   const groups = conditionsOf(rule, now, env, (r) => setRule(r));
   const dirty = !!saved && !same(rule, first);
 
-  const open = (r: Row) => { if (!now.stopped) remember(rule); go(`card/${r.card.oid}?p=${r.print.id}${read.reading.kind === 'name' && backNamed(r.card, settled.text) ? '&side=back' : ''}`); };
+  const open = (r: Row) => { if (!now.stopped) remember(rule); go(`card/${r.card.oid}?p=${r.print.id}${read.reading.kind === 'name' && backNamed(r.card, settled.text) ? '&side=back' : ''}${dest ? `&to=${destText(dest)}` : ''}`); };
   const setScope = (to: Rule['scope']['in']) => {
     setEvery(false);
     // "I own" in the text already says where to look, so looking everywhere means taking it out.
@@ -133,15 +139,16 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
         {!saved && <h1 className="search-title">Search</h1>}
         <div className="search-top" ref={top}>
           <SearchField value={rule.text} onChange={typed} placeholder="Name, set or effect" env={env} onSubmit={() => { if (!now.stopped) remember(rule); }}
-            onPick={(s) => { remember({ ...NEW_RULE, text: s.print === db.defaultPrinting(s.card) ? s.card.name.split(' // ')[0] : rule.text.trim() }); go(`card/${s.card.oid}?p=${s.print.id}${s.back ? '&side=back' : ''}`); }}>
+            onPick={(s) => { if (dest) { typed(s.card.name.split(' // ')[0]); return; } remember({ ...NEW_RULE, text: s.print === db.defaultPrinting(s.card) ? s.card.name.split(' // ')[0] : rule.text.trim() }); go(`card/${s.card.oid}?p=${s.print.id}${s.back ? '&side=back' : ''}`); }}>
             <IconButton icon="filter" label="Filters" badge={filterParts(rule.filters).length + rule.any.length + rule.not.length} onClick={() => setSheet('filter')} />
+            <IconButton icon="scan" label="Scan cards" onClick={() => go(`scan${dest ? `?to=${destText(dest)}` : ''}`)} />
           </SearchField>
-          <Segmented label="Where to look" value={scope} onChange={setScope} options={[['all', 'All cards'], ['mine', 'My collection'], ['decks', 'My decks']]} />
+          {dest ? <div className="adding"><DestSelect label="Adding to" value={dest} onChange={addTo} /><Button onClick={() => (dest.in === 'collection' ? addTo(undefined) : go(`${dest.in}/${dest.id}`, { replace: true }))}>Done</Button></div> : <Segmented label="Where to look" value={scope} onChange={setScope} options={[['all', 'All cards'], ['mine', 'My collection'], ['decks', 'My decks']]} />}
         </div>
-        {scope === 'decks' && data.decks.length > 0 && <Select label="Deck" value={rule.scope.deck && data.decks.some((d) => d.id === rule.scope.deck) ? rule.scope.deck : ''} onChange={(deck) => change({ scope: { in: 'decks', ...(deck ? { deck } : {}) } })} options={[['', 'All my decks'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
+        {!dest && scope === 'decks' && data.decks.length > 0 && <Select label="Deck" value={rule.scope.deck && data.decks.some((d) => d.id === rule.scope.deck) ? rule.scope.deck : ''} onChange={(deck) => change({ scope: { in: 'decks', ...(deck ? { deck } : {}) } })} options={[['', 'All my decks'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
         <p className="sr" role="status">{heard}</p>
 
-        {idle ? <Home scope={scope} onPurpose={(p) => change({ filters: { ...NO_FILTERS, purposes: [p] } })} onRule={(r) => setRule(r)} onEvery={() => setEvery(true)} /> : (
+        {idle ? <Home scope={scope} dest={dest} onAdd={() => addTo({ in: 'collection' })} onPurpose={(p) => change({ filters: { ...NO_FILTERS, purposes: [p] } })} onRule={(r) => setRule(r)} onEvery={() => setEvery(true)} /> : (
           <>
             {saved && !dirty && groups.all.length + groups.any.length + groups.not.length > 0 ? <details className="looks-for"><summary>What it looks for</summary><Conditions groups={groups} onEdit={() => setSheet('filter')} /></details> : <Conditions groups={groups} onEdit={() => setSheet('filter')} />}
             {(!saved || dirty) && <Narrow rule={rule} read={now} onPick={narrow} />}
@@ -155,11 +162,13 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
                 <div className="section-head"><h2 className="count-head"><span className="count">{counted}</span>{scope === 'mine' && <small>{plural(total, 'copy', 'copies')}</small>}</h2><Button kind="quiet" onClick={() => setSheet('sort')}>Sort & layout</Button></div>
                 <div className="result-tools">
                   <Segmented label="Count by" value={perPrint ? 'p' : 'c'} onChange={(v) => setPrintings(v === 'p')} options={[['c', 'Cards'], ['p', 'Printings']]} />
-                  {!saved && <Button kind="main" onClick={() => setSheet('save')}>Save search</Button>}
+                  {!saved && !dest && <Button kind="main" onClick={() => setSheet('save')}>Save search</Button>}
+                  {!dest && <Button icon="plus" onClick={() => addTo({ in: 'collection' })}>Add cards</Button>}
                   <IconButton icon="share" label="Export or make a goal" onClick={() => setSheet('use')} />
                 </div>
                 {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
-                <Results rows={rows} layout={layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
+                {dest && <p className="hint">{perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Printings or open the card.' : 'Add logs the printing shown. For another one, tap Printings or open the card.'}</p>}
+                <Results dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
               </section>
             ) : <NoResults rule={settled} read={read} env={env} scope={scope} conditions={groups} onChange={(r) => setRule(r)} onScope={() => setScope('all')} onClear={() => { setEvery(false); setRule({ ...NEW_RULE, scope: rule.scope }); }} />}
           </>
@@ -190,16 +199,21 @@ const goalFrom = (rows: Row[], perPrint: boolean): Partial<Goal> => ({ count: pe
 
 // Before searching -------------------------------------------------------------------------------------------
 
-function Home({ scope, onPurpose, onRule, onEvery }: { scope: string; onPurpose: (id: string) => void; onRule: (r: Rule) => void; onEvery: () => void }) {
+function Home({ scope, dest, onAdd, onPurpose, onRule, onEvery }: { scope: string; dest?: Dest; onAdd: () => void; onPurpose: (id: string) => void; onRule: (r: Rule) => void; onEvery: () => void }) {
   const env = useEnv();
   const { searches, entries, decks } = useData();
   useCloud();
   const recent = useRecent();
   const pinned = [...searches].slice(0, 3);
-  const n = scope === 'mine' ? entries.length : decks.length;
+  const n = scope === 'mine' ? entries.length : decks.length, q = dest ? `?to=${destText(dest)}` : '';
   return (
     <>
-      {scope !== 'all' && n > 0 && <Button onClick={onEvery}>{scope === 'mine' ? 'Show everything in my collection' : 'Show every card in my decks'}</Button>}
+      <section>
+        <h2>Add cards</h2>
+        <div className="action-row"><Button kind="main" icon="scan" onClick={() => go(`scan${q}`)}>Scan cards</Button>{!dest && <Button icon="plus" onClick={onAdd}>Add by name</Button>}<Button icon="upload" onClick={() => go(`import${q}`)}>Import a list</Button></div>
+        {dest && <p className="hint">Type a name above, then tap Add beside each card.</p>}
+      </section>
+      {!dest && scope !== 'all' && n > 0 && <Button onClick={onEvery}>{scope === 'mine' ? 'Show everything in my collection' : 'Show every card in my decks'}</Button>}
       <section>
         <h2>Explore by purpose</h2>
         <div className="purposes">{PURPOSES.map((p) => <button type="button" key={p.id} onClick={() => onPurpose(p.id)}><PurposeIcon name={p.icon!} /><span>{p.name}</span></button>)}</div>
@@ -275,9 +289,9 @@ function Narrow({ rule, read, onPick }: { rule: Rule; read: ReadRule; onPick: (f
   );
 }
 
-function Results({ rows, layout, perPrint, scope, env, why, onOpen, onWhere, oneDeck }: { rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
+function Results({ dest, rows, layout, perPrint, scope, env, why, onOpen, onWhere, oneDeck }: { dest?: Dest; rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
   const own = (r: Row) => (r.entries ? copiesIn(r) : (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)) ?? 0);
-  const keyOf = (r: Row) => String(r.print.index);
+  const keyOf = (r: Row) => String(r.print.index), data = useData();
   if (layout === 'grid') return <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} onClick={() => onOpen(r)} />} />;
   const tall = !!why || rows.some((r) => r.match || (r.inDecks && perPrint));
   return (
@@ -295,7 +309,10 @@ function Results({ rows, layout, perPrint, scope, env, why, onOpen, onWhere, one
         return (
           <CardRow card={r.card} print={r.print} onClick={() => onOpen(r)}
             sub={<>{line}{kept && <span className="row-where">{kept}</span>}{why && <span className="row-why">{why(r.card)}</span>}</>}
-            end={at.length > 1 ? <button type="button" className="where-btn" aria-label={`${plural(n, 'copy', 'copies')} of ${r.card.name} in ${at.length} locations. Show them.`} onClick={() => onWhere(r)}><span className="qty">{n}×</span><Icon name="pin" size={18} /></button>
+            end={dest ? (() => {
+                const have = countIn(dest, r.print, perPrint, data), name = r.card.name.split(' // ')[0], where = destName(dest, data);
+                return <Button icon="plus" label={`Add ${name}${perPrint ? `, ${r.print.set.name} ${r.print.number},` : ''} to ${where}${have ? `, ${have} there` : ''}`} onClick={() => { const undo = addOne(dest, r.print, perPrint); say(`Added ${name}`, 'Undo', undo); }}>{have ? `${have} in` : 'Add'}</Button>;
+              })() : at.length > 1 ? <button type="button" className="where-btn" aria-label={`${plural(n, 'copy', 'copies')} of ${r.card.name} in ${at.length} locations. Show them.`} onClick={() => onWhere(r)}><span className="qty">{n}×</span><Icon name="pin" size={18} /></button>
               : scope === 'decks' ? <span className={n ? 'own-note' : 'own-note muted'}>{n ? `Own ${n}` : 'Not owned'}</span>
               : n ? <span className="qty"><span aria-hidden="true">{n}×</span><span className="sr">{plural(n, 'copy', 'copies')} owned</span></span> : null} />
         );

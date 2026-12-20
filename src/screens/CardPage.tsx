@@ -6,7 +6,8 @@ import { useData } from '../store/store.ts';
 import type { Entry } from '../store/types.ts';
 import { useDB, useEnv } from '../ui/app-context.ts';
 import { AddSheet, AddToDeckSheet, CardRow, EditEntrySheet, entryLine, PrintLine, PrintPicker } from '../ui/cards-ui.tsx';
-import { Button, CardImage, Empty, Header, Mana, plural, RulesText } from '../ui/parts.tsx';
+import { addOne, destName, readDest } from '../ui/add.tsx';
+import { Button, CardImage, Empty, Header, Mana, plural, RulesText, say } from '../ui/parts.tsx';
 import { whereText } from '../core/places.ts';
 import { LocateSheet } from '../ui/locate.tsx';
 import { Decisions } from '../ui/decisions.tsx';
@@ -28,7 +29,7 @@ export function Legality({ card }: { card: Card }) {
   );
 }
 
-export function CardPage({ oid, printId, side }: { oid: string; printId?: string; side?: string }) {
+export function CardPage({ oid, printId, side, to }: { oid: string; printId?: string; side?: string; /** Where cards were being added when this was opened. */ to?: string }) {
   const db = useDB();
   const env = useEnv();
   const data = useData();
@@ -41,6 +42,7 @@ export function CardPage({ oid, printId, side }: { oid: string; printId?: string
   const asked = printId ? db.printById(printId) : undefined;
   const print = asked?.card === card ? asked : db.defaultPrinting(card);
   const mine = data.entries.filter((e) => e.oid === oid);
+  const dest = readDest(to, data);
   const inDecks = data.decks.filter((d) => d.cards.some((c) => c.oid === oid));
   const faces = card.faces ?? [card];
   const flags = [card.flags & CARD.reserved && 'On the Reserved List', card.flags & CARD.gameChanger && 'Commander game changer'].filter(Boolean);
@@ -53,7 +55,8 @@ export function CardPage({ oid, printId, side }: { oid: string; printId?: string
           {hasBack(print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}
         </div>
         <div className="action-row">
-          <Button kind="main" icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
+          {dest && dest.in === 'deck' && <Button kind="main" wide icon="plus" onClick={() => { const undo = addOne(dest, print, true); say(`Added to ${destName(dest, data)}`, 'Undo', undo); }}>Add this printing to {destName(dest, data)}</Button>}
+          <Button kind={dest?.in === 'deck' ? 'plain' : 'main'} icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
           <Button icon="decks" onClick={() => setSheet('deck')}>Add to deck</Button>
         </div>
 
@@ -81,10 +84,10 @@ export function CardPage({ oid, printId, side }: { oid: string; printId?: string
 
         <section><h2>Where it’s legal</h2><Legality card={card} /></section>
 
-        {card.prints.length > 1 && <section><h2>{plural(card.prints.length, 'printing')}</h2><PrintPicker card={card} value={print.index} onPick={(p) => { setBack(false); go(`card/${oid}?p=${p.id}`, { replace: true }); }} /></section>}
+        {card.prints.length > 1 && <section><h2>{plural(card.prints.length, 'printing')}</h2><PrintPicker card={card} value={print.index} onPick={(p) => { setBack(false); go(`card/${oid}?p=${p.id}${to ? `&to=${to}` : ''}`, { replace: true }); }} /></section>}
         <p className="hint"><a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer">Rulings on Scryfall</a> <button type="button" className="link card-prices" onClick={() => go(`value?card=${oid}`)}>Prices</button></p>
       </main>
-      {sheet === 'add' && <AddSheet print={print} onClose={() => setSheet('')} />}
+      {sheet === 'add' && <AddSheet print={print} binder={dest?.in === 'binder' ? dest.id : undefined} onClose={() => setSheet('')} />}
       {sheet === 'deck' && <AddToDeckSheet print={print} onClose={() => setSheet('')} onNew={() => setSheet('newdeck')} />}
       {sheet === 'newdeck' && <NewDeckSheet first={print} onClose={() => setSheet('')} />}
       {locating && <LocateSheet entry={locating} onClose={() => setLocating(undefined)} />}
