@@ -30,11 +30,11 @@ function Coverage({ ops }: { ops: Op[] }) {
 const Lines = ({ lines }: { lines: string[] }) => <ul className="change-lines">{lines.slice(0, 200).map((l, i) => <li key={i}>{l}</li>)}{lines.length > 200 && <li>and {(lines.length - 200).toLocaleString()} more</li>}</ul>;
 
 export function History() {
-  const db = useDB(), data = useData(), ops = useOps(), names = { db, binders: data.binders };
+  const db = useDB(), data = useData(), ops = useOps(), names = { db, binders: data.binders, tags: data.tags };
   const [tab, setTab] = useState<'all' | 'deleted'>('all');
   const [open, setOpen] = useState<Op>();
   const [most, setMost] = useState(60);
-  const gone = useMemo(() => { const here = new Set([...data.entries, ...data.binders, ...data.decks, ...data.goals, ...data.searches].map((x) => x.id)); return new Map(deletions(ops ?? [], (id) => here.has(id)).map((d) => [d.op, d.gone])); }, [ops, data]);
+  const gone = useMemo(() => { const here = new Set([...data.entries, ...data.binders, ...data.decks, ...data.goals, ...data.searches, ...data.tags].map((x) => x.id)); return new Map(deletions(ops ?? [], (id) => here.has(id)).map((d) => [d.op, d.gone])); }, [ops, data]);
   const list = (ops ?? []).filter((o) => tab === 'all' || gone.has(o)), shown = list.slice(0, most);
   return (
     <>
@@ -61,7 +61,7 @@ export function History() {
 
 /** What a change did, what taking it back would do now, and the button that does it. */
 function TakeBack({ op, onClose }: { op: Op; onClose: () => void }) {
-  const db = useDB(), data = useData(), names = { db, binders: data.binders };
+  const db = useDB(), data = useData(), names = { db, binders: data.binders, tags: data.tags };
   const did = changeLines(op.steps, names), plan = useMemo(() => reversal(op.steps), [op, data]), will = changeLines(plan, names);
   const simple = changeLines(op.steps.map((s) => ({ ...s, before: s.after, after: s.before })), names);
   const asBefore = [...simple].sort().join('\n') === [...will].sort().join('\n');
@@ -77,7 +77,7 @@ function TakeBack({ op, onClose }: { op: Op; onClose: () => void }) {
 
 /** The versions of one deck, whether or not it's still here. */
 export function DeckHistory({ id }: { id: string }) {
-  const db = useDB(), data = useData(), ops = useOps(), names = { db, binders: data.binders };
+  const db = useDB(), data = useData(), ops = useOps(), names = { db, binders: data.binders, tags: data.tags };
   const deck = data.decks.find((d) => d.id === id);
   const [kept, setKept] = useState<Version[]>([]);
   const [name, setName] = useState('');

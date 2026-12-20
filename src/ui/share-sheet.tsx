@@ -27,7 +27,7 @@ export function ShareSheet({ kind, target, name, onClose }: { kind: Share['kind'
       {error && <p className="problem">{error}</p>}
       {share === undefined ? !error && <p className="hint">Checking for an existing link.</p> : share ? (
         <>
-          <p>Anyone with this link can look through {name}. It shows your cards as of your last sync. Your notes and email stay private.</p>
+          <p>Anyone with this link can look through {name}. It shows your cards as of your last sync. Your notes, tags, shelves and email stay private.</p>
           <p className="share-url">{shareUrl(share.token)}</p>
           <Button kind="main" wide icon="share" onClick={() => void shareLink(name, shareUrl(share.token))}>Send link</Button>
           <MenuItem icon="list" onClick={() => void copyText(shareUrl(share.token), 'Link copied')}>Copy link</MenuItem>
@@ -35,7 +35,7 @@ export function ShareSheet({ kind, target, name, onClose }: { kind: Share['kind'
         </>
       ) : (
         <>
-          <p>Create a link that lets anyone look through {name}. They can’t change anything, and your notes and email stay private.</p>
+          <p>Create a link that lets anyone look through {name}. They can’t change anything, and your notes, tags, shelves and email stay private.</p>
           <Field label="Your name on the page" hint="Leave it empty to stay anonymous.">{(id) => <input id={id} value={owner} maxLength={40} onChange={(e) => setOwner(e.target.value)} />}</Field>
           <Button kind="main" wide disabled={busy} onClick={() => void run(async () => setShare(await createShare(kind, target, owner.trim())))}>{busy ? 'Creating link' : 'Create link'}</Button>
         </>

@@ -195,7 +195,7 @@ export function printTyped(db: CardDB, text: string) {
   return m && db.set(m[1]) ? db.printBySetNumber(m[1], m[2]) : undefined;
 }
 
-type Names = Pick<QueryEnv, 'db' | 'decks' | 'binders'>;
+type Names = Pick<QueryEnv, 'db' | 'decks' | 'binders' | 'tags'>;
 /** Reads the words one condition at a time, longest match first. */
 function readPhrase(text: string, env: Names) {
   const { db } = env, v = vocabulary(db), sets = setNames(db), all = words(text);
@@ -225,6 +225,16 @@ function readPhrase(text: string, env: Names) {
       if (code && (lead || k > 1 || /\d/.test(s))) { take(k + lead, { query: `s:${code}`, label: db.set(code)!.name, tag: 'other', sure: true }); break; }
       if (lead && w === 'in' && binders.has(s)) { const b = binders.get(s)!; take(k + 1, { query: `binder:${b.id}`, label: `In ${b.name}`, tag: 'own', sure: true }); break; }
       if (lead && w === 'in' && decks.has(s)) { const d = decks.get(s)!; take(k + 1, { query: `deck:${d.id}`, label: `In ${d.name}`, tag: 'own', sure: true }); break; }
+    }
+    // "tagged signed", "with the tag signed". The word has to be there, because a tag can be called anything.
+    const at = /^(?:with (?:the |my )?)?(tagged|tag)(?: (?:as|with))? /.exec(`${rest} `);
+    if (at && env.tags?.length) {
+      const skip = at[0].trim().split(' ').length;
+      for (let k = Math.min(9, all.length - i - skip); k > 0; k--) {
+        const s = all.slice(i + skip, i + skip + k).map((x) => x.w).join(' '), t = env.tags.find((x) => simple(x.name) === s);
+        if (t) { take(k + skip, { query: `tag:${t.id}`, label: `Tagged ${t.name}`, tag: 'own', sure: true }); break; }
+      }
+      if (!best && at[0] === 'tagged ') take(1, { query: 'is:tagged', label: 'Tagged', tag: 'own', sure: true });
     }
     if (w === 'for' || w === 'fits') {
       const skip = /^(my|the)$/.test(all[i + 1]?.w ?? '') ? 2 : 1;

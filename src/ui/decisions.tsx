@@ -19,11 +19,11 @@ const copies = (n: number) => (n ? plural(n, 'copy', 'copies') : 'None, remove i
 export function Decisions({ only }: { only?: string } = {}) {
   const db = useDB();
   const env = useEnv();
-  const { entries, binders, decks, goals, searches, emptied } = useData();
+  const { entries, binders, decks, goals, searches, tags, emptied } = useData();
   const [open, setOpen] = useState(false);
   const about = (d: Item) => !only || (d.kind === 'entry' && d.oid === only);
   const owed = emptied.filter((e) => e.qty < 0 && about(e));
-  const list = [...entries, ...emptied, ...binders, ...decks, ...goals, ...searches].filter((d) => d.clash?.length && about(d)).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
+  const list = [...entries, ...emptied, ...binders, ...decks, ...goals, ...searches, ...tags].filter((d) => d.clash?.length && about(d)).flatMap((d) => openClashes(d).map((c) => ({ d, c })));
   const all = list.length + owed.length;
   if (!all) return null;
   const title = (d: Item, c: Clash) => {

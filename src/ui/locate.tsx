@@ -1,6 +1,6 @@
 // Where a card physically is, and moving it: pockets on a page, or dividers in a box.
 import { useMemo, useState } from 'react';
-import { ACROSS, cleanPlace, lastPage, onPage, placeText, pocketsOf } from '../core/places.ts';
+import { ACROSS, cleanPlace, lastPage, nextFree, onPage, placeText, pocketsOf } from '../core/places.ts';
 import { printOf } from '../core/resolve.ts';
 import { same } from '../store/merge.ts';
 import { placeEntry, sameSpot, useData } from '../store/store.ts';
@@ -81,8 +81,10 @@ function Locate({ entry, to, onClose }: { entry: Entry; to?: { binder: string; p
   const onThisPage = home && was?.page === page && was.side === side;
   const tooFar = !!binder && !binder.box && !!was?.pocket && home && was.pocket > pocketsOf(binder);
   const dividers = useMemo(() => [...new Set(entries.flatMap((e) => (e.binder === binderId && e.place?.divider ? [e.place.divider] : [])))].sort(), [entries, binderId]);
+  const free = useMemo(() => (binder && !binder.box ? nextFree(entries.filter((e) => e.id !== entry.id), binder, { page, side }) : undefined), [entries, binder, page, side, entry.id]);
   const go = (next?: Place) => {
-    const r = placeEntry(entry, just, binderId, next);
+    const r = placeEntry(entry, just, binderId, next, share !== next?.pocket);
+    if ('problem' in r && r.problem === 'taken') { say('Another card was just put in that pocket. Choose another one'); setPocket(undefined); return; }
     // The sheet above has already noticed, and says so.
     if ('problem' in r) return;
     const { undo, copies: n } = r;
@@ -108,6 +110,7 @@ function Locate({ entry, to, onClose }: { entry: Entry; to?: { binder: string; p
         <>
           <Pager page={page} onPage={look} side={side} onSide={flip} />
           <Pockets binder={binder} held={held} on={pocket} was={onThisPage ? was?.pocket : undefined} onPick={setPocket} dim icon />
+          {free && <Button onClick={() => { setPage(free.page!); setSide(free.side); setPocket(free.pocket); }}>Next free: {placeText(free).replace(' · ', ', ').toLowerCase()}</Button>}
           {tooFar && <p className="problem">This was in pocket {was!.pocket}, but pages in {binder.name} now have {pocketsOf(binder)} pockets. Choose a new one.</p>}
           {others.length > 0 ? (
             <div className="notice" role="status"><p>Pocket {pocket} already holds {others.map((e) => `${e.qty} ${nameOf(db, e)}`).join(' and ')}.</p>
@@ -139,7 +142,8 @@ export function BinderPages({ binder, entries, onCard, onUnplaced }: { binder: B
   const found = t ? loose.filter((e) => nameOf(db, e).toLowerCase().includes(t)) : loose;
   const choose = (e: Entry) => {
     if (e.qty > 1) { setPlacing(e); setFilling(false); return; }
-    const r = placeEntry(e, 'all', binder.id, spot);
+    const r = placeEntry(e, 'all', binder.id, spot, !here.length);
+    if ('problem' in r && r.problem === 'taken') { say('Another card was just put in that pocket'); setFilling(false); return; }
     if ('problem' in r) { say(`${nameOf(db, e)} was just moved or removed somewhere else`); return; }
     say(`${nameOf(db, e)}: page ${page}, pocket ${open}`, 'Undo', r.undo); close();
   };

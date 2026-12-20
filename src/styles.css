@@ -525,3 +525,18 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .binder-values li { display: flex; flex-wrap: wrap; justify-content: space-between; } .binder-values b { margin-left: auto; font-variant-numeric: tabular-nums; }
 
 .owed .btn small { display: block; font-weight: 400; color: var(--ink-2); }
+
+/* Tags and pick lists */
+.selecting { flex-wrap: wrap; margin-left: -10px; } .selecting > span { flex: 1 0 100%; padding-left: 10px; }
+.new-tag { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; } .new-tag > :first-child { flex: 1 1 12rem; }
+.tag-list { display: grid; } .check span:has(small) { display: grid; } .check small { color: var(--ink-2); }
+.check span { min-width: 0; overflow-wrap: anywhere; }
+.pick-progress { display: grid; gap: 8px; } .pick-progress .bar-track { height: 8px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
+.pick-stop { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); } .pick-stop p { color: var(--ink-2); }
+.tick { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--ink-2); border-radius: 50%; }
+.pick-found .tick { background: var(--felt); border-color: var(--felt); color: var(--on-felt, #fff); }
+.pick .row-on { background: none; } .pick-found .row-text, .pick-found .card-img { opacity: .6; }
+/* On a pick list the name and the place matter most, so they wrap rather than shorten, and the controls drop below when there's no room. */
+.pick .row { flex-wrap: wrap; padding-bottom: 4px; } .pick .row-main { flex: 1 1 9.5rem; } .pick .row-end { margin-left: auto; }
+.pick .mana { display: none; } .pick .row-name b, .pick .row-sub > span, .pick .print-line > span:last-child { white-space: normal; overflow: visible; overflow-wrap: anywhere; display: inline; -webkit-line-clamp: none; }
+.pick .row-sub > .print-line { display: flex; align-items: flex-start; } .tile-cap .icon, .tile-cap svg { flex: none; }

@@ -1,5 +1,6 @@
 // The search box with its suggestions, and the conditions a search is made of.
 import { useDeferredValue, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { tagLabel } from '../core/tags.ts';
 import { suggestCards, type Suggestion } from '../core/complete.ts';
 import { completions, interpret, type Offer } from '../core/phrase.ts';
 import { describe, dropPart, splitQuery, type ReadRule, type Rule } from '../core/rule.ts';
@@ -58,7 +59,7 @@ export function SearchField({ value, onChange, placeholder, env, onPick, onSubmi
 }
 
 interface Chipped { label: string; take: () => void }
-const names = (env: QueryEnv) => ({ set: (c: string) => env.db.set(c)?.name ?? c, format: formatName, lang: (l: string) => LANGS[l] ?? l, condition: (c: string) => CONDITION_NAME[c as Condition] ?? c, deck: (d: string) => env.decks?.find((x) => x.id === d)?.name ?? (d.length === 36 ? 'a deleted deck' : d) });
+const names = (env: QueryEnv) => ({ set: (c: string) => env.db.set(c)?.name ?? c, format: formatName, lang: (l: string) => LANGS[l] ?? l, condition: (c: string) => CONDITION_NAME[c as Condition] ?? c, deck: (d: string) => env.decks?.find((x) => x.id === d)?.name ?? (d.length === 36 ? 'a deleted deck' : d), tag: (t: string) => { const x = env.tags?.find((y) => y.id === t); return x ? tagLabel(x, env.tags!) : 'with a deleted tag'; } });
 
 /** Every condition in the rule, with how to take it out. Ownership that only says where to look is left to the scope buttons. */
 export function conditionsOf(r: Rule, read: ReadRule, env: QueryEnv, onChange: (r: Rule) => void): { all: Chipped[]; any: Chipped[]; not: Chipped[] } {

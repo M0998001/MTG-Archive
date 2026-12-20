@@ -3,7 +3,7 @@ import type { GoalRow } from './goals.ts';
 import { binderLabel } from './binders.ts';
 import { placeText, pocketsOf } from './places.ts';
 import { printOf } from './resolve.ts';
-import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry, type Goal, type Saved } from '../store/types.ts';
+import { CONDITION_NAME, LANGS, type Binder, type Board, type Deck, type Entry, type Goal, type Saved, type Tag } from '../store/types.ts';
 
 const cell = (v: string | number | undefined) => {
   let s = String(v ?? '');
@@ -79,6 +79,7 @@ export function deckText(db: CardDB, deck: Deck, opts: { printings?: boolean; ma
   return [...part('Commander', 'command'), ...part('Deck', 'main'), ...part('Sideboard', 'side'), ...(opts.maybe ? part('Maybeboard', 'maybe') : [])].join('\n\n') + '\n';
 }
 
-export interface Backup { app: 'mtg-archive'; version: 1; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[]; /** Missing in files from before searches could be saved. */ searches?: Saved[]; owed?: Entry[] }
-export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = [], searches: Saved[] = [], emptied: Entry[] = []): string =>
-  JSON.stringify({ app: 'mtg-archive', version: 1, made: new Date().toISOString(), entries, binders, decks, goals, searches, owed: emptied.filter((e) => e.qty < 0) } satisfies Backup, null, 1);
+export interface Backup { app: 'mtg-archive'; version: 1 | 2; made: string; entries: Entry[]; binders: Binder[]; decks: Deck[]; /** Missing in files from before goals existed. */ goals?: Goal[]; /** Missing in files from before searches could be saved. */ searches?: Saved[]; /** Missing in files from before tags and shelf labels existed. */ tags?: Tag[]; owed?: Entry[] }
+/** Version 2 if it has tags or shelf labels in it. An older copy of the app turns that away, where it would have lost them without a word. */
+export const backup = (entries: Entry[], binders: Binder[], decks: Deck[], goals: Goal[] = [], searches: Saved[] = [], emptied: Entry[] = [], tags: Tag[] = []): string =>
+  JSON.stringify({ app: 'mtg-archive', version: tags.length || binders.some((b) => b.shelf) || searches.some((s) => s.rule.v > 1) || [...entries, ...emptied].some((x) => x.tags) ? 2 : 1, made: new Date().toISOString(), entries, binders, decks, goals, searches, tags, owed: emptied.filter((e) => e.qty < 0) } satisfies Backup, null, 1);

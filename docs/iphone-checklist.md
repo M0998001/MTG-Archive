@@ -32,6 +32,8 @@ Use a spare device, or save a full backup first.
 | Open a deck, tap **+**, scan five cards, and add them with the collection box off, then on | Both times the deck gains five. The collection only gains them the second time, and Undo takes back both | |
 | In Import, choose As a deck and paste Island, About Face and Lightning Bolt on separate lines. Clear it, then paste a 75-card list with a blank line before the last 15 cards | Three cards, then 60 in the main deck and 15 in the sideboard, with a choice to keep them together | |
 | On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |
+| Tag one of three copies in a pocket, then search `tag:` and its name | One copy is found, and the other two are still in the pocket without the tag | |
+| Select ten cards, make a pick list, and walk it along your shelf. Close the app halfway and reopen it | The order matches how you'd reach them, and your ticks are still there | |
 
 Once accounts are on, also try these with a throwaway account:
 

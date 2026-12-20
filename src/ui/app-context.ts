@@ -24,7 +24,7 @@ export function useEnv(): QueryEnv {
       }
       return places.get(print ?? oid);
     };
-    return { db, placeOf, owned: d.owned, ownedPrints: d.ownedPrints, inDecks: d.inDecks, entries: d.entries, binders: d.binders, decks: d.decks, binderName: (id) => (id ? names.get(id) ?? NO_BINDER : NO_BINDER) };
+    return { db, placeOf, owned: d.owned, ownedPrints: d.ownedPrints, inDecks: d.inDecks, entries: d.entries, binders: d.binders, decks: d.decks, tags: d.tags, binderName: (id) => (id ? names.get(id) ?? NO_BINDER : NO_BINDER) };
   }, [db, d]);
 }
 

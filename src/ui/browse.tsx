@@ -7,6 +7,7 @@ import { describe, NEW_RULE, openRule, splitQuery, type Rule } from '../core/rul
 import { commandersOf, compileQuery } from '../core/query.ts';
 import { whereText } from '../core/places.ts';
 import { nameIndex } from '../core/names.ts';
+import { tagLabel, tagNames } from '../core/tags.ts';
 import { printOf } from '../core/resolve.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
@@ -61,7 +62,7 @@ function KeywordPicker({ value, onChange }: { value: string[]; onChange: (v: str
 function ConditionPicker({ value, onChange, env, not }: { value: string[]; onChange: (v: string[]) => void; env: QueryEnv; not?: boolean }) {
   const [text, setText] = useState('');
   const group = (title: string, list: string[]) => <div className="filter-group"><h3>{title}</h3><div className="chips">{list.map((q) => <Chip key={q} on={value.includes(q)} onClick={() => onChange(toggle(value, q))}>{describe(q, env)}</Chip>)}</div></div>;
-  const known = [...PURPOSES.map((p) => `role:${p.id}`), ...COLOR_TERMS, ...TYPE_TERMS, ...COPY_TERMS, ...(env.decks ?? []).map((d) => `deck:${d.id}`), ...(env.binders ?? []).map((b) => `binder:${b.id}`)];
+  const known = [...PURPOSES.map((p) => `role:${p.id}`), ...COLOR_TERMS, ...TYPE_TERMS, ...COPY_TERMS, ...(env.decks ?? []).map((d) => `deck:${d.id}`), ...(env.binders ?? []).map((b) => `binder:${b.id}`), ...(env.tags ?? []).map((t) => `tag:${t.id}`)];
   const other = value.filter((q) => !known.includes(q));
   const add = () => { const pieces = splitQuery(text.trim()); const t = pieces.length > 1 ? `(${text.trim()})` : text.trim(); if (t && !value.includes(t)) onChange([...value, t]); setText(''); };
   const typed = text.trim() ? compileQuery(text, env).problems : [];
@@ -73,6 +74,7 @@ function ConditionPicker({ value, onChange, env, not }: { value: string[]; onCha
       {group('Color', COLOR_TERMS)}
       {group('Type', TYPE_TERMS)}
       {group('Your copies', COPY_TERMS)}
+      {!!env.tags?.length && group('Your tags', env.tags.map((t) => `tag:${t.id}`))}
       {!!env.decks?.length && group('Your decks', env.decks.map((d) => `deck:${d.id}`))}
       {!!env.binders?.length && group('Your binders', env.binders.map((b) => `binder:${b.id}`))}
       <form className="filter-group" onSubmit={(e) => { e.preventDefault(); if (!typed.length) add(); }}>
@@ -103,6 +105,7 @@ export function FilterSheet({ value, onChange, onClose, count, mine, perPrint, e
       <div className="filter-group"><h3>What it does</h3>
         <div className="chips">{PURPOSES.map((p) => { const at = f.purposes.findIndex((x) => parentOf(x)?.id === p.id); return <Chip key={p.id} on={at >= 0} onClick={() => up({ purposes: at >= 0 ? f.purposes.filter((_, i) => i !== at) : [...f.purposes, p.id] })}>{p.name}</Chip>; })}</div>
       </div>
+      {!!env.tags?.length && <div className="filter-group"><h3>Your tags</h3><div className="chips">{env.tags.map((t) => <Chip key={t.id} on={f.tags.includes(t.id)} onClick={() => up({ tags: toggle(f.tags, t.id) })}>{tagLabel(t, env.tags!)}</Chip>)}</div></div>}
       <div className="filter-group">
         <h3>Color</h3>
         <div className="color-picks">
@@ -175,7 +178,7 @@ export interface BrowseProps {
   placeholder: string;
   onOpen: (r: Row) => void;
   empty?: ReactNode;
-  selecting?: { ids: Set<string>; toggle: (id: string) => void };
+  selecting?: { ids: Set<string>; toggle: (id: string) => void; all: (ids: string[]) => void };
   defaultSort?: SortKey;
   top?: ReactNode;
 }
@@ -220,11 +223,11 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
       {query.problems.map((p) => <p key={p} className="problem">{p}{read.stopped || query.empty ? '' : ' The rest of your search still ran.'}</p>)}
       {rows.length ? (
         <>
-          <p className="count">{plural(total, 'card')}{total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}</p>
+          <p className="count">{plural(total, 'card')}{total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}{selecting && (() => { const every = rows.every((r) => selecting.ids.has(r.entry!.id)); return <button type="button" className="link" onClick={() => selecting.all(every ? [] : rows.map((r) => r.entry!.id))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>
           {layout === 'grid'
-            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} count={r.entry!.qty} selected={selecting?.ids.has(r.entry!.id)} onClick={() => click(r)} />} />
+            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selecting?.ids.has(r.entry!.id)} onClick={() => click(r)} />} />
             : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
-                const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = entryLine(e);
+                const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = [entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ');
                 return <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(e.id)} onClick={() => click(r)}
                   sub={<>{printOf(db, e) ? <PrintLine print={r.print} /> : <span className="check-me">Printing unknown</span>}{(where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>}</>}
                   end={<span className="qty">{e.qty}×</span>} />;

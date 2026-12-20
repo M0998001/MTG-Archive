@@ -5,6 +5,8 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and prices stay out of the way in a part of their own.
 - **Collection and binders.** A shelf of illustrated covers, or your own card art, with favorites pinned in front. Log printing, finish, condition, language and notes, with undo everywhere.
 - **Where it is.** Give a card a page, side and pocket in a binder, or a divider in a box. Search and the card's page then say “Commander · Page 7 · Pocket 5”, and a binder can be filled page by page.
+- **Tags.** Your own private labels, such as “Signed” or “Available for trade”, on as many copies as they're true of. Tagging one of three copies leaves the other two alone, and none of them moves. Search by tag, or save that search as a Smart Binder that keeps working when you rename the tag.
+- **Pick lists.** From selected cards, a search, a binder or a deck: where each copy is, in the order of your shelf, with what you don't own listed after. Ticking cards off changes nothing. Moving them is a separate step.
 - **Goals.** Pick a set or paste a list, choose what counts, and see what's left. Progress comes only from cards you own.
 - **History.** Every change is kept on the device for 30 days, or less if space runs short. Take one back, bring back something you deleted, or return a deck to an earlier version. It's separate from backups, and goes with the phone.
 - **Nothing lost quietly.** A warning stays up if a change can't be saved.
@@ -18,7 +20,7 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Decks.** Checks legality in 14 paper formats, suggests cards you own, cards you don't, or every legal card, and shows what the deck is short on.
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. A list can be added whole, or compared so that only what's missing is added. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
-- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, goals, saved searches and where cards are kept are never included.
+- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, tags, goals, saved searches and where cards and binders are kept are never included.
 
 ## Put it online
 

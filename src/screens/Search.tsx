@@ -1,3 +1,6 @@
+import { tagNames } from '../core/tags.ts';
+import { PickSheet } from '../ui/pick.tsx';
+import { TagSheet } from '../ui/tags.tsx';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Card } from '../core/cards.ts';
 import { backNamed, suggestCards } from '../core/complete.ts';
@@ -8,7 +11,7 @@ import { interpret, simple } from '../core/phrase.ts';
 import { whereText } from '../core/places.ts';
 import { parentOf, purpose, PURPOSES, type Purpose } from '../core/purposes.ts';
 import { closestFirst, comparator, copiesIn, filterParts, NO_FILTERS, searchIn, type QueryEnv, type Row } from '../core/query.ts';
-import { dropPart, isBlank, NEW_RULE, openRule, readRule, ruleName, type ReadRule, type Rule } from '../core/rule.ts';
+import { dropPart, isBlank, NEW_RULE, openRule, readRule, ruleName, type ReadRule, type Rule, pinTags } from '../core/rule.ts';
 import { useCloud } from '../store/cloud.ts';
 import { same } from '../store/merge.ts';
 import { clearRecent, keepRecent, remember, useRecent } from '../store/recent.ts';
@@ -34,7 +37,7 @@ const TERMS: [string, string][] = [
   ['t:elf', 'Type line includes “elf”'], ['o:"draw a card"', 'Rules text'], ['role:removal', 'What a card does, like the buttons'], ['c:ug', 'Blue and green, maybe more'], ['c=ug', 'Exactly blue and green'], ['id<=bant', 'Fits a Bant commander deck'],
   ['fits:"Atraxa, Praetors\' Voice"', 'Fits this commander, or one of your decks'], ['mv<=3', 'Mana value 3 or less'], ['pow>=4', 'Power 4 or more'], ['kw:flying', 'Has flying'], ['r>=rare', 'Rare or mythic'], ['s:lea', 'In one set, by code or name'], ['f:modern', 'Legal in Modern'],
   ['banned:commander', 'Banned in Commander'], ['a:guay', 'Artist'], ['year<2000', 'Printed before 2000'], ['produces:g', 'Makes green mana'], ['is:owned', 'You own it'], ['is:spare', 'You own copies not used in a deck'], ['deck:any', 'In one of your decks'],
-  ['own>=4', 'You own four or more'], ['is:foil copies>=2', 'Two or more copies that match'], ['s:lea -is:owned unique:prints', 'Printings you’re missing from a set'], ['is:ownedany unique:prints', 'Every printing of cards you own'], ['-t:creature', 'Leave out creatures'], ['t:elf or t:goblin', 'Either one'], ['!"Lightning Bolt"', 'This exact name'],
+  ['tag:signed', 'Your copies with a tag you made'], ['own>=4', 'You own four or more'], ['is:foil copies>=2', 'Two or more copies that match'], ['s:lea -is:owned unique:prints', 'Printings you’re missing from a set'], ['is:ownedany unique:prints', 'Every printing of cards you own'], ['-t:creature', 'Leave out creatures'], ['t:elf or t:goblin', 'Either one'], ['!"Lightning Bolt"', 'This exact name'],
 ];
 
 /** Says why each result is there, from the purposes the search asks for. */
@@ -63,7 +66,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
   const [rule, setRule] = useKept<Rule>(`${key}-rule`, first);
   const [every, setEvery] = useKept(`${key}-every`, false);
   const [layout, setLayout] = usePref<Layout>('layout-search', 'list');
-  const [sheet, setSheet] = useState<'' | 'filter' | 'sort' | 'use' | 'help' | 'save' | 'menu' | 'delete'>('');
+  const [sheet, setSheet] = useState<'' | 'filter' | 'sort' | 'use' | 'help' | 'save' | 'menu' | 'delete' | 'tag' | 'pick'>('');
   const [goal, setGoal] = useState<Partial<Goal>>();
   const [where, setWhere] = useState<Row>();
 
@@ -109,6 +112,12 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
   const setPrintings = (printings: boolean) => change({ printings, text: rule.text.replace(/\s*\bunique:\w+/gi, '') });
 
   const total = rows.reduce((n, r) => n + copiesIn(r), 0);
+  /** The user's copies behind the results: the ones that matched, or every copy of a card found somewhere else. */
+  const copies = useMemo(() => {
+    if (sheet !== 'use' && sheet !== 'tag' && sheet !== 'pick') return [];
+    const want = new Set(rows.map((r) => (perPrint ? r.print.id : r.card.oid))), matched = rows.some((r) => r.entries);
+    return matched ? rows.flatMap((r) => r.entries ?? []) : data.entries.filter((e) => want.has(perPrint ? e.print : e.oid));
+  }, [sheet, rows, perPrint, data.entries]);
   const strays = rows.reduce((n, r) => (r.match ? n + 1 : n), 0);
   const counted = plural(rows.length, perPrint ? 'printing' : 'card');
   const heard = useDebounced(idle || read.stopped || slowText !== rule.text ? '' : rows.length ? `${counted} found` : 'No cards match', 700);
@@ -156,7 +165,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
             {calm && <UnknownWords rule={rule} read={now} onChange={(r) => setRule(r)} />}
             {compiled.missing.length > 0 ? <Missing rule={rule} read={read} env={env} onChange={(r) => setRule(r)} />
               : compiled.problems.map((p) => <p key={p} className="problem">{p}{compiled.empty ? '' : ' The rest of your search still ran.'}</p>)}
-            {dirty && <div className="action-row"><Button kind="main" onClick={() => { const undo = save([{ ...saved!, rule }]); say('Search updated', 'Undo', undo); }}>Save changes</Button><Button onClick={() => setRule(first)}>Discard changes</Button></div>}
+            {dirty && <div className="action-row"><Button kind="main" onClick={() => { const next = pinTags(rule, env), undo = save([{ ...saved!, rule: next }]); setRule(next); say('Search updated', 'Undo', undo); }}>Save changes</Button><Button onClick={() => setRule(first)}>Discard changes</Button></div>}
             {read.stopped ? null : rows.length ? (
               <section className="results">
                 <div className="section-head"><h2 className="count-head"><span className="count">{counted}</span>{scope === 'mine' && <small>{plural(total, 'copy', 'copies')}</small>}</h2><Button kind="quiet" onClick={() => setSheet('sort')}>Sort & layout</Button></div>
@@ -164,7 +173,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
                   <Segmented label="Count by" value={perPrint ? 'p' : 'c'} onChange={(v) => setPrintings(v === 'p')} options={[['c', 'Cards'], ['p', 'Printings']]} />
                   {!saved && !dest && <Button kind="main" onClick={() => setSheet('save')}>Save search</Button>}
                   {!dest && <Button icon="plus" onClick={() => addTo({ in: 'collection' })}>Add cards</Button>}
-                  <IconButton icon="share" label="Export or make a goal" onClick={() => setSheet('use')} />
+                  <IconButton icon="share" label="Use this list" onClick={() => setSheet('use')} />
                 </div>
                 {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
                 {dest && <p className="hint">{dest.in !== 'collection' && dest.gone ? 'Choose where cards should go before adding any.' : perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Printings or open the card.' : 'Add logs the printing shown. For another one, tap Printings or open the card.'}</p>}
@@ -182,12 +191,16 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
       {sheet === 'save' && <SaveSheet rule={rule} env={env} onGoal={() => { setSheet(''); setGoal(goalFrom(rows, perPrint)); }} onClose={(made) => { setSheet(''); if (made) go(`search/${made}`); }} />}
       {sheet === 'use' && (
         <Sheet title="Use this list" onClose={() => setSheet('')}>
-          <p className="hint">{counted} from this search.</p>
+          <p className="hint">{counted} from this search{copies.length > 0 && `, and ${plural(copies.reduce((n, e) => n + e.qty, 0), 'copy', 'copies')} you own`}.</p>
+          {copies.length > 0 && <MenuItem icon="pin" detail="Where your copies are, in the order of your shelf" onClick={() => setSheet('pick')}>Pick list</MenuItem>}
+          {copies.length > 0 && <MenuItem icon="tag" detail="Put private tags on your copies, or take them off" onClick={() => setSheet('tag')}>Tag these copies</MenuItem>}
           {rows.length <= 2000 && <MenuItem icon="star" detail="A checklist that fills in as you log cards" onClick={() => { setSheet(''); setGoal(goalFrom(rows, perPrint)); }}>Make a goal of it</MenuItem>}
           <MenuItem icon="list" detail="One line per card, with set and number" onClick={() => { void copyText(printingsText(rows.map((r) => r.print)), 'List copied'); setSheet(''); }}>Copy as text</MenuItem>
           <MenuItem icon="download" detail="For Excel, Numbers or Google Sheets" onClick={() => { void giveFile(`card-list-${new Date().toISOString().slice(0, 10)}.csv`, printingsCsv(rows.map((r) => r.print), env.ownedPrints), 'text/csv'); setSheet(''); }}>Spreadsheet (CSV)</MenuItem>
         </Sheet>
       )}
+      {sheet === 'tag' && <TagSheet ids={copies.map((e) => e.id)} onClose={() => setSheet('')} />}
+      {sheet === 'pick' && <PickSheet title={saved?.name ?? 'your search'} from={copies} onClose={() => setSheet('')} />}
       {sheet === 'menu' && saved && <SavedMenu saved={saved} env={env} onClose={() => setSheet('')} onDelete={() => setSheet('delete')} onHelp={() => setSheet('help')} />}
       {sheet === 'delete' && saved && <Confirm title={`Delete ${saved.name}?`} danger action={saved.shelf ? 'Delete Smart Binder' : 'Delete search'} onClose={() => setSheet('')} onConfirm={() => { const undo = save([], [saved.id]); go(saved.shelf ? '' : 'search', { replace: true }); say(`Deleted ${saved.name}`, 'Undo', undo); }}>This only deletes the search. Your cards and binders stay as they are.</Confirm>}
       {where && <Copies row={where} env={env} onClose={() => setWhere(undefined)} />}
@@ -328,7 +341,7 @@ function Copies({ row, env, onClose }: { row: Row; env: QueryEnv; onClose: () =>
     <Sheet title={`Where ${row.card.name.split(' // ')[0]} is`} onClose={onClose}>
       <div>{row.entries!.map((e) => {
         const p = env.db.printById(e.print) ?? row.print, at = whereText(env.binderName!(e.binder), e.place) || env.binderName!(e.binder);
-        return <CardRow key={e.id} card={row.card} print={p} onClick={() => setEntry(e)} sub={<><PrintLine print={p} /><span className="row-where">{at}</span>{entryLine(e) && <span>{entryLine(e)}</span>}</>} end={<span className="qty">{e.qty}×</span>} />;
+        return <CardRow key={e.id} card={row.card} print={p} onClick={() => setEntry(e)} sub={<><PrintLine print={p} /><span className="row-where">{at}</span>{[entryLine(e), ...tagNames(e, env.tags ?? [])].some(Boolean) && <span>{[entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ')}</span>}</>} end={<span className="qty">{e.qty}×</span>} />;
       })}</div>
       <p className="hint">Tap one to find it or choose its place.</p>
     </Sheet>
@@ -377,13 +390,13 @@ function NoResults({ rule, read, env, scope, conditions, onChange, onScope, onCl
 
 /** A deck or binder the search relied on is gone. It waits for another rather than quietly finding something else. */
 function Missing({ rule, read, env, onChange }: { rule: Rule; read: ReadRule; env: QueryEnv; onChange: (r: Rule) => void }) {
-  const kind = read.compiled.missing[0], list = (kind === 'deck' ? env.decks : env.binders) ?? [];
-  const ids = [...`${read.query} ${rule.scope.deck ? `deck:${rule.scope.deck}` : ''}`.matchAll(/\b(deck|fits|binder):([0-9a-f-]{36})/gi)].filter((m) => (m[1] === 'binder') === (kind === 'binder') && !list.some((x) => x.id === m[2])).map((m) => m[2]);
+  const kind = read.compiled.missing[0], list = (kind === 'deck' ? env.decks : kind === 'tag' ? env.tags : env.binders) ?? [];
+  const ids = [...`${read.query} ${rule.scope.deck ? `deck:${rule.scope.deck}` : ''}`.matchAll(/\b(deck|fits|binder|tag):([0-9a-f-]{36})/gi)].filter((m) => (/^(deck|fits)$/i.test(m[1]) ? 'deck' : m[1].toLowerCase()) === kind && !list.some((x) => x.id === m[2])).map((m) => m[2]);
   const gone = ids[0];
   const swap = (to: string) => onChange(readRule(JSON.parse(JSON.stringify(rule).replaceAll(gone, to)))!);
   const drop = () => {
     const keep = (l: string[]) => l.filter((q) => !q.includes(gone));
-    onChange({ ...rule, any: keep(rule.any), not: keep(rule.not), filters: { ...rule.filters, ...(rule.filters.deck === gone ? { deck: '' } : {}), ...(rule.filters.fits === gone ? { fits: '' } : {}) }, scope: rule.scope.deck === gone ? { in: 'decks' } : rule.scope, text: rule.text.replace(new RegExp(`-?(deck|fits|binder):${gone}`, 'gi'), '').trim() });
+    onChange({ ...rule, any: keep(rule.any), not: keep(rule.not), filters: { ...rule.filters, ...(rule.filters.deck === gone ? { deck: '' } : {}), ...(rule.filters.fits === gone ? { fits: '' } : {}), tags: rule.filters.tags.filter((t) => t !== gone) }, scope: rule.scope.deck === gone ? { in: 'decks' } : rule.scope, text: rule.text.replace(new RegExp(`-?(deck|fits|binder|tag):${gone}`, 'gi'), '').trim() });
   };
   return (
     <div className="notice">
@@ -396,7 +409,8 @@ function Missing({ rule, read, env, onChange }: { rule: Rule; read: ReadRule; en
 
 // Saving -----------------------------------------------------------------------------------------------------
 
-function SaveSheet({ rule, saved, env, onGoal, onClose }: { rule: Rule; saved?: Saved; env: QueryEnv; onGoal?: () => void; onClose: (made?: string) => void }) {
+function SaveSheet({ rule: asked, saved, env, onGoal, onClose }: { rule: Rule; saved?: Saved; env: QueryEnv; onGoal?: () => void; onClose: (made?: string) => void }) {
+  const rule = useMemo(() => pinTags(asked, env), [asked, env]);
   const suggested = ruleName(rule, env).slice(0, 60) || 'My search';
   const [name, setName] = useState(saved?.name ?? '');
   const [shelf, setShelf] = useState(!!saved?.shelf);

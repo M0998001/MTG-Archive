@@ -1,3 +1,4 @@
+import { tagNames } from '../core/tags.ts';
 import { useState } from 'react';
 import { CARD, hasBack, type Card } from '../core/cards.ts';
 import { formatName, RULES } from '../core/formats.ts';
@@ -77,7 +78,7 @@ export function CardPage({ oid, printId, side, to }: { oid: string; printId?: st
           <Decisions only={oid} />
           {mine.length ? mine.map((e) => {
             const p = printOf(db, e) ?? print;
-            return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span className={e.place && 'row-where'}>{whereText(env.binderName!(e.binder), e.place) || env.binderName!(e.binder)}</span>{entryLine(e) && <span>{entryLine(e)}</span>}</>} end={<span className="row-ends"><span className="qty">{e.qty}×</span><Button label={e.place ? `Show where these are: ${whereText(env.binderName!(e.binder), e.place)}` : 'Choose where these are kept'} icon="pin" onClick={() => setLocating(e)}>{e.place ? 'Find' : 'Place'}</Button></span>} />;
+            return <CardRow key={e.id} card={card} print={p} onClick={() => setEditing(e)} sub={<><PrintLine print={p} /><span className={e.place && 'row-where'}>{whereText(env.binderName!(e.binder), e.place) || env.binderName!(e.binder)}</span>{entryLine(e) && <span>{entryLine(e)}</span>}{tagNames(e, env.tags!).length > 0 && <span>{tagNames(e, env.tags!).join(', ')}</span>}</>} end={<span className="row-ends"><span className="qty">{e.qty}×</span><Button label={e.place ? `Show where these are: ${whereText(env.binderName!(e.binder), e.place)}` : 'Choose where these are kept'} icon="pin" onClick={() => setLocating(e)}>{e.place ? 'Find' : 'Place'}</Button></span>} />;
           }) : <p className="hint">You haven’t logged this card yet.</p>}
           {inDecks.length > 0 && <p className="deck-links">In {inDecks.map((d, i) => <span key={d.id}>{i > 0 && ', '}<button type="button" className="link" onClick={() => go(`deck/${d.id}`)}>{d.name}</button></span>)}</p>}
         </section>

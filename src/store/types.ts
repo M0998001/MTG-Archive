@@ -29,6 +29,8 @@ export interface Entry {
   /** Where in that binder or box. Only ever shown to the owner. */
   place?: Place;
   note?: string;
+  /** Ids of the owner's private tags, sorted. Only ever shown to the owner. */
+  tags?: string[];
   added: number;
   counted?: Counted;
   /**
@@ -84,6 +86,8 @@ export interface Binder {
   box?: boolean;
   /** Pockets on each side of a page. 9 unless it says otherwise. */
   pockets?: 4 | 9 | 12;
+  /** Where the binder or box itself is kept, such as "Office, top shelf". Only ever shown to the owner. */
+  shelf?: string;
   order: number;
   added: number;
   clash?: Clash[];
@@ -142,7 +146,8 @@ export interface Goal {
 
 /** A search kept for later. It holds the question, never the answer, so opening or deleting one can't change a card. */
 export interface Rule {
-  v: 1;
+  /** 2 if it uses tags. An app from before tags stops at that, rather than leave the tag out and find everything. */
+  v: 1 | 2;
   /** What was typed, kept as it was. */
   text: string;
   /** Read the text as a card name, or as a description, whatever it looks like. */
@@ -169,5 +174,8 @@ export interface Saved {
   clash?: Clash[];
 }
 
-export type Item = Entry | Binder | Deck | Goal | Saved;
+/** A label only the owner sees. Stacks point to it by id. */
+export interface Tag { id: string; kind: 'tag'; name: string; added: number; clash?: Clash[] }
+
+export type Item = Entry | Binder | Deck | Goal | Saved | Tag;
 export type Kind = Item['kind'];

@@ -3,7 +3,8 @@ import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
 import { MOST_OP, OP, opKey, RECEIPT, tooOld, VERSION, type Op, type Step, type Version, type Why } from './history.ts';
 import { askedAbout, finishFits, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
-import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved } from './types.ts';
+import { cleanTags, TAG_LENGTH, tagKey } from '../core/tags.ts';
+import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved, Tag } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
 export interface Stored {
@@ -41,6 +42,7 @@ export interface Snapshot {
   decks: Deck[];
   goals: Goal[];
   searches: Saved[];
+  tags: Tag[];
   /** Stacks that were emptied by moving their copies. Below zero, more were moved than there were, and the user is asked. */
   emptied: Entry[];
   owned: Map<string, number>;
@@ -70,7 +72,7 @@ function inBinder(e: Entry, binder: string | null): Entry {
 }
 
 function build(): Snapshot {
-  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [], emptied: Entry[] = [];
+  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [], tags: Tag[] = [], emptied: Entry[] = [];
   const owned = new Map<string, number>(), ownedPrints = new Map<string, number>(), inDecks = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of items.values()) {
@@ -81,6 +83,7 @@ function build(): Snapshot {
     else if (d.kind === 'binder') binders.push(d);
     else if (d.kind === 'goal') goals.push(d);
     else if (d.kind === 'search') searches.push(d);
+    else if (d.kind === 'tag') tags.push(d);
     else if (d.kind === 'deck') { decks.push(d); for (const c of d.cards) if (c.board !== 'maybe') bump(inDecks, c.oid, c.qty); }
   }
   // An entry whose binder was deleted on another device falls back to "not in a binder".
@@ -91,7 +94,8 @@ function build(): Snapshot {
   decks.sort((a, b) => b.edited - a.edited);
   goals.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
   searches.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
-  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, emptied, owned, ownedPrints, inDecks };
+  tags.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, tags, emptied, owned, ownedPrints, inDecks };
 }
 let checking = false;
 function publish() {
@@ -376,7 +380,7 @@ export async function dropReceipts(id?: string) { await idb.del('meta', id ? [`$
 export const newId = (): string => crypto.randomUUID();
 
 const sameStack = (a: Omit<Entry, 'id' | 'kind' | 'added' | 'qty'>, b: Entry) =>
-  !a.clash && !b.clash && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang && a.binder === b.binder && (a.note ?? '') === (b.note ?? '') && same(a.place, b.place);
+  !a.clash && !b.clash && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang && a.binder === b.binder && (a.note ?? '') === (b.note ?? '') && same(a.place, b.place) && same(a.tags ?? [], b.tags ?? []);
 
 export type NewEntry = Omit<Entry, 'id' | 'kind' | 'added'>;
 
@@ -424,6 +428,7 @@ export function editEntry(opened: Entry, change: Partial<Entry>, seen: Entry = o
   if (change.qty !== undefined && change.qty !== qty) draft = countAs(draft, change.qty);
   if (draft.binder !== from.binder) delete draft.place;
   if (!draft.note) delete draft.note;
+  if (!draft.tags?.length) delete draft.tags;
   for (const k of Object.keys(draft) as (keyof Entry)[]) if (draft[k] === undefined) delete draft[k];
   const next = merge(from, draft, now) as Entry, had = now.clash ?? [];
   return { undo: updateEntries([next]), asks: (next.clash ?? []).filter((c) => !had.some((x) => same(x, c))).map((c) => c.field) };
@@ -475,22 +480,68 @@ export function moveEntries(ids: string[], binder: string | null): () => void {
 
 /** Whether a stack is still the cards it was when a form opened, in the same place. How many there are may change. */
 export const sameSpot = (a: Entry, b: Entry) => a.binder === b.binder && same(a.place, b.place) && a.print === b.print && a.finish === b.finish && a.condition === b.condition && a.lang === b.lang;
-export type Placed = { undo: () => void; copies: number } | { problem: 'gone' | 'changed' };
+/**
+ * Change some copies of a stack and leave the rest as they were, in a stack of their own. The history of the count, and any question about
+ * it, stay with the stack the copies came from, which records how many left so that two phones doing this at once still add up.
+ */
+function split(e: Entry, copies: number, change: (e: Entry) => Entry): Entry[] {
+  const next = change(e);
+  if (copies >= e.qty) return [next];
+  const { counted: _c, out: _o, cut: _t, gave: _g, got: _h, clash, ...copy } = next, asked = clash?.filter((c) => c.field !== 'qty');
+  return [{ ...e, qty: e.qty - copies, out: (e.out ?? 0) + copies }, { ...copy, id: newId(), qty: copies, ...(asked?.length ? { clash: asked } : {}) }];
+}
+/** Copies of a stack to do something with: all of them, unless it says how many. */
+export interface Some { id: string; copies?: number }
+function eachOf(picks: Some[], change: (e: Entry) => Entry): { copies: number; undo: () => void } {
+  const here = new Map(snapshot.entries.map((e) => [e.id, e]));
+  let copies = 0;
+  const list = picks.flatMap((p) => {
+    const e = here.get(p.id), n = Math.min(p.copies ?? Infinity, e?.qty ?? 0);
+    if (!e || n < 1 || same(change(e), e)) return [];
+    copies += n;
+    return split(e, n, change);
+  });
+  return { copies, undo: list.length ? updateEntries(list) : () => {} };
+}
+
+/** Move copies to another binder, or out of any. They leave their pockets. @returns how many moved */
+export const moveCopies = (picks: Some[], binder: string | null) => eachOf(picks, (e) => inBinder(e, binder));
+
+/** Put tags on copies and take others off. They stay in the same pocket. @returns how many copies that changed */
+export const tagCopies = (picks: Some[], add: string[], remove: string[] = []) => eachOf(picks, (e) => {
+  const { tags: was = [], ...rest } = e, tags = cleanTags([...was.filter((t) => !remove.includes(t)), ...add]);
+  return same(tags, was) ? e : { ...rest, ...(tags.length ? { tags } : {}) };
+});
+
+/** The tag with this name, made if there isn't one. */
+export function tagNamed(name: string): Tag {
+  const n = name.replace(/\s+/g, ' ').trim().slice(0, TAG_LENGTH), have = snapshot.tags.find((t) => tagKey(t.name) === tagKey(n));
+  if (have) return have;
+  const t: Tag = { id: newId(), kind: 'tag', name: n, added: Date.now() };
+  save([t]);
+  return t;
+}
+/** Delete a tag and take it off every copy. The copies stay where they are. */
+export function deleteTag(id: string): () => void {
+  const { undo } = tagCopies(snapshot.entries.filter((e) => e.tags?.includes(id)).map((e) => ({ id: e.id })), [], [id]), undoDelete = save([], [id]);
+  return () => { undoDelete(); undo(); };
+}
+
+export type Placed = { undo: () => void; copies: number } | { problem: 'gone' | 'changed' | 'taken' };
 /**
  * Put one copy, or every copy there is now, in a pocket or behind a divider. Copies left behind stay where they were.
  * Taking them out of one place and putting them in the other is saved as one step.
  * @param opened the stack as the form showed it. Nothing moves if it has gone, or is somewhere else now.
+ * @param ifFree only if no other card is in that pocket now, whatever the form showed
  */
-export function placeEntry(opened: Entry, which: 'one' | 'all', binder: string | null, place?: Place): Placed {
+export function placeEntry(opened: Entry, which: 'one' | 'all', binder: string | null, place?: Place, ifFree = false): Placed {
   const e = snapshot.entries.find((x) => x.id === opened.id);
   if (!e) return { problem: 'gone' };
   if (!sameSpot(opened, e)) return { problem: 'changed' };
+  if (ifFree && place?.pocket && snapshot.entries.some((x) => x.id !== e.id && x.binder === binder && same(x.place, place))) return { problem: 'taken' };
   const copies = which === 'one' ? 1 : e.qty, { place: _, ...rest } = e;
   const there: Entry = { ...rest, binder, ...(place ? { place } : {}) };
-  if (copies >= e.qty) return { copies, undo: updateEntries([there]) };
-  // The history of the count, and any question about it, stay with the stack the copy came from.
-  const { counted: _c, out: _o, cut: _t, gave: _g, got: _h, clash, ...copy } = there, asked = clash?.filter((c) => c.field !== 'qty');
-  return { copies, undo: updateEntries([{ ...e, qty: e.qty - copies, out: (e.out ?? 0) + copies }, { ...copy, id: newId(), qty: copies, ...(asked?.length ? { clash: asked } : {}) }]) };
+  return { copies, undo: updateEntries(split(e, copies, () => there)) };
 }
 
 /** Stacks a copy could be taken back from, when more were moved out of `owed` than it had. */

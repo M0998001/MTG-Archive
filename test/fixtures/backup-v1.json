@@ -1,0 +1,255 @@
+{
+ "app": "mtg-archive",
+ "version": 1,
+ "made": "2026-12-20T06:30:00.000Z",
+ "entries": [
+  {
+   "id": "b6a5b9df-8c28-41db-800f-18fd4c4fa180",
+   "kind": "entry",
+   "qty": 2,
+   "finish": "nonfoil",
+   "condition": "NM",
+   "lang": "en",
+   "binder": "bda9643a-c660-4722-828f-238714274da4",
+   "added": 1,
+   "print": "6cf5ddf9-3fa3-4ba0-81c0-1bb8672d4e29",
+   "oid": "df1b01b9-e654-4a1f-895c-11950b494eea",
+   "name": "Sol Ring",
+   "set": "lcc",
+   "num": "311",
+   "out": 1,
+   "place": {
+    "page": 14,
+    "pocket": 6
+   },
+   "counted": {
+    "id": "c2",
+    "qty": 3
+   }
+  },
+  {
+   "id": "da4130d6-3b41-43b4-8b49-9303c7696170",
+   "kind": "entry",
+   "qty": 1,
+   "finish": "nonfoil",
+   "condition": "NM",
+   "lang": "en",
+   "binder": "bda9643a-c660-4722-828f-238714274da4",
+   "added": 1,
+   "print": "6cf5ddf9-3fa3-4ba0-81c0-1bb8672d4e29",
+   "oid": "df1b01b9-e654-4a1f-895c-11950b494eea",
+   "name": "Sol Ring",
+   "set": "lcc",
+   "num": "311",
+   "place": {
+    "page": 14,
+    "side": "back",
+    "pocket": 6
+   }
+  },
+  {
+   "id": "cf4cb19c-fabb-42dd-8e3c-6dd4e2ffd0cf",
+   "kind": "entry",
+   "qty": 1,
+   "finish": "nonfoil",
+   "condition": "NM",
+   "lang": "en",
+   "binder": "34be958a-921e-43d8-83a2-075297d8e862",
+   "added": 1,
+   "print": "984da9b1-8da0-435c-8b75-2436c695ed5e",
+   "oid": "df1b01b9-e654-4a1f-895c-11950b494eea",
+   "name": "Sol Ring",
+   "set": "cmr",
+   "num": "472",
+   "place": {
+    "divider": "Artifacts"
+   },
+   "note": "From Grandpa"
+  },
+  {
+   "id": "a6fe881c-ecd3-4b76-8008-3aea35cce430",
+   "kind": "entry",
+   "qty": 3,
+   "finish": "nonfoil",
+   "condition": "LP",
+   "lang": "en",
+   "binder": null,
+   "added": 1,
+   "print": "128a7615-56b6-4238-8bb9-193c6cddec5c",
+   "oid": "e45a65a6-435d-4da8-8978-6d633da32c4a",
+   "name": "Lightning Bolt",
+   "set": "2xm",
+   "num": "129",
+   "clash": [
+    {
+     "field": "condition",
+     "other": {
+      "condition": "MP"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aab4b125-bca4-47f9-8d4f-e7920863a1ed",
+   "kind": "entry",
+   "qty": 1,
+   "finish": "foil",
+   "condition": "NM",
+   "lang": "en",
+   "binder": "9f274107-25ab-4cc8-854a-2769c7a516b8",
+   "added": 1,
+   "print": "1cfee3ae-da15-41b3-8974-4a8d7c8bd1e6",
+   "oid": "36520cd7-c10c-47c4-887f-63979b0e04f9",
+   "name": "Llanowar Elves",
+   "set": "fdn",
+   "num": "227"
+  }
+ ],
+ "binders": [
+  {
+   "id": "bda9643a-c660-4722-828f-238714274da4",
+   "kind": "binder",
+   "name": "Trades",
+   "color": "#c2452d",
+   "order": 0,
+   "added": 1,
+   "label": "Good"
+  },
+  {
+   "id": "9f274107-25ab-4cc8-854a-2769c7a516b8",
+   "kind": "binder",
+   "name": "Trades",
+   "color": "#4f8f3a",
+   "order": 1,
+   "added": 1,
+   "pockets": 12
+  },
+  {
+   "id": "34be958a-921e-43d8-83a2-075297d8e862",
+   "kind": "binder",
+   "name": "Long box",
+   "color": "#c2452d",
+   "order": 2,
+   "added": 1,
+   "box": true,
+   "pinned": true
+  }
+ ],
+ "decks": [
+  {
+   "id": "91683193-6d6f-43dc-8a0b-e5208d14b6f9",
+   "kind": "deck",
+   "name": "Elves",
+   "format": "modern",
+   "added": 1,
+   "edited": 2,
+   "notes": "Bring the foils",
+   "cards": [
+    {
+     "oid": "36520cd7-c10c-47c4-887f-63979b0e04f9",
+     "name": "Llanowar Elves",
+     "qty": 4,
+     "board": "main"
+    },
+    {
+     "oid": "e45a65a6-435d-4da8-8978-6d633da32c4a",
+     "print": "006b0b0e-2682-4de5-8867-1d111413ef91",
+     "name": "Lightning Bolt",
+     "qty": 2,
+     "board": "side",
+     "counted": {
+      "id": "c1",
+      "qty": 2
+     }
+    }
+   ]
+  }
+ ],
+ "goals": [
+  {
+   "id": "199334da-e247-4640-82b5-c7658b601c7b",
+   "kind": "goal",
+   "name": "Foil elves",
+   "list": [
+    {
+     "oid": "36520cd7-c10c-47c4-887f-63979b0e04f9",
+     "print": "1cfee3ae-da15-41b3-8974-4a8d7c8bd1e6",
+     "name": "Llanowar Elves"
+    }
+   ],
+   "count": "prints",
+   "variants": false,
+   "finish": "foil",
+   "pinned": true,
+   "added": 1
+  }
+ ],
+ "searches": [
+  {
+   "id": "758a5c88-a6e6-4a15-844b-e189917bf0e6",
+   "kind": "search",
+   "name": "Elves in the deck",
+   "rule": {
+    "v": 1,
+    "text": "binder:9f274107-25ab-4cc8-854a-2769c7a516b8",
+    "filters": {
+     "colors": [],
+     "colorMode": "any",
+     "colorIn": "color",
+     "types": [],
+     "rarities": [],
+     "sets": [],
+     "format": "",
+     "mvMin": "",
+     "mvMax": "",
+     "powMin": "",
+     "powMax": "",
+     "touMin": "",
+     "touMax": "",
+     "text": "",
+     "subtype": "",
+     "keywords": [],
+     "artist": "",
+     "finish": "",
+     "owned": "",
+     "traits": [],
+     "conditions": [],
+     "langs": [],
+     "purposes": [],
+     "fits": "",
+     "deck": ""
+    },
+    "any": [],
+    "not": [],
+    "scope": {
+     "in": "decks",
+     "deck": "91683193-6d6f-43dc-8a0b-e5208d14b6f9"
+    },
+    "sort": "name",
+    "desc": false,
+    "printings": false
+   },
+   "shelf": true,
+   "cover": "vesper",
+   "added": 1
+  }
+ ],
+ "owed": [
+  {
+   "id": "d8aea03e-0a2a-4e49-890d-3d62728feafe",
+   "kind": "entry",
+   "qty": -1,
+   "finish": "nonfoil",
+   "condition": "NM",
+   "lang": "en",
+   "binder": "bda9643a-c660-4722-828f-238714274da4",
+   "added": 1,
+   "print": "394b6ba6-5f8a-408b-8fba-82faeaffaa1e",
+   "oid": "7c1bffb7-67b3-4d76-8b59-9755db2ec969",
+   "name": "Counterspell",
+   "set": "mh3",
+   "num": "303",
+   "out": 2
+  }
+ ]
+}

@@ -12,6 +12,8 @@ import { binderLabel } from '../core/binders.ts';
 import { BINDER_COLORS, NO_BINDER, useDB } from './app-context.ts';
 import { POCKETS, pocketsOf } from '../core/places.ts';
 import { ART, coverOf, CoverPicker } from './shelf.tsx';
+import { cleanTags } from '../core/tags.ts';
+import { TagChips } from './tags.tsx';
 import { Button, CardImage, cx, Field, Mana, MenuItem, plural, say, Segmented, Select, SetIcon, Sheet, Stepper, usePref } from './parts.tsx';
 import { Icon } from './icons.tsx';
 
@@ -41,13 +43,14 @@ export function entryLine(e: Entry): string {
   return [e.finish !== 'nonfoil' && FINISH_NAME[e.finish], e.condition !== 'NM' && CONDITION_NAME[e.condition], e.lang !== 'en' && (LANGS[e.lang] ?? e.lang)].filter(Boolean).join(', ');
 }
 
-export function CardTile({ row, onClick, count, selected, showSet }: { row: Row; onClick: () => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean }) {
+export function CardTile({ row, onClick, count, selected, showSet, tags }: { /** Names of the copy's private tags. */ tags?: string; row: Row; onClick: () => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean }) {
   return (
-    <button type="button" className={cx('tile', selected && 'tile-on')} onClick={onClick} aria-pressed={selected} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}`}>
+    <button type="button" className={cx('tile', selected && 'tile-on')} onClick={onClick} aria-pressed={selected} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}${tags ? `, tagged ${tags}` : ''}`}>
       <CardImage print={row.print} size="normal" />
       <span className="tile-cap">
         {count ? <b>{count}×</b> : null}
         <span>{row.entry && row.entry.finish !== 'nonfoil' ? FINISH_NAME[row.entry.finish] : showSet ? `${row.print.set.code.toUpperCase()} #${row.print.number}` : row.card.name}</span>
+        {tags && <Icon name="tag" size={16} />}
       </span>
     </button>
   );
@@ -151,11 +154,12 @@ export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () =
   /** The number set here, and the stack as it was then. Until one is set, the sheet shows however many there are. */
   const [count, setCount] = useState<{ n: number; seen: Entry }>();
   const [note, setNote] = useState(entry.note ?? '');
+  const [tags, setTags] = useState(entry.tags ?? []);
   const [d, setD] = useState<CopyDetails>({ finish: entry.finish, condition: entry.condition, lang: entry.lang, binder: entry.binder });
-  const change = (n: number): Partial<Entry> => ({ ...d, qty: n, note: note.trim(), ...(print ? refOf(print) : {}) });
+  const change = (n: number): Partial<Entry> => ({ ...d, qty: n, note: note.trim(), tags: tags.length ? cleanTags(tags) : undefined, ...(print ? refOf(print) : {}) });
   const { entries } = useData();
   const now = entries.find((e) => e.id === entry.id), qty = count?.n ?? now?.qty ?? entry.qty;
-  const elsewhere = !now ? [] : [now.qty !== (count?.seen ?? entry).qty && 'number of copies', now.print !== entry.print && 'printing', now.finish !== entry.finish && 'finish', now.condition !== entry.condition && 'condition', now.lang !== entry.lang && 'language', (now.binder !== entry.binder || !same(now.place, entry.place)) && 'place', (now.note ?? '') !== (entry.note ?? '') && 'note'].filter((x): x is string => !!x);
+  const elsewhere = !now ? [] : [now.qty !== (count?.seen ?? entry).qty && 'number of copies', now.print !== entry.print && 'printing', now.finish !== entry.finish && 'finish', now.condition !== entry.condition && 'condition', now.lang !== entry.lang && 'language', (now.binder !== entry.binder || !same(now.place, entry.place)) && 'place', (now.note ?? '') !== (entry.note ?? '') && 'note', !same(now.tags ?? [], entry.tags ?? []) && 'tags'].filter((x): x is string => !!x);
   const commit = (n: number) => {
     const r = editEntry(entry, change(n), count?.seen ?? now);
     if (!r) return;
@@ -170,6 +174,8 @@ export function EditEntrySheet({ entry, onClose }: { entry: Entry; onClose: () =
       {known && (!print || known.prints.length > 1) && <PrintPicker card={known} value={print?.index} onPick={(p) => { setPrint(p); setD({ ...d, finish: realFinish(p, d.finish) }); }} />}
       <CopyFields value={d} onChange={setD} print={print} />
       <Field label="Note">{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
+      <TagChips value={tags} onChange={setTags} />
+      {entry.qty > 1 && <p className="hint">This changes all {entry.qty} copies here. To tag only some of them, open them from their binder and tap Tags.</p>}
     </Sheet>
   );
 }
@@ -207,10 +213,11 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
   const [label, setLabel] = useState(old?.label ?? '');
   const [box, setBox] = useState(!!old?.box);
   const [pockets, setPockets] = useState(pocketsOf(old));
+  const [shelf, setShelf] = useState(old?.shelf ?? '');
   const submit = () => {
     if (!name.trim()) return;
-    const { label: _l, box: _b, pockets: _p, ...rest } = old ?? {} as Partial<Binder>;
-    const more = { cover, ...(label.trim() ? { label: label.trim() } : {}), ...(box ? { box } : {}), ...(!box && pockets !== 9 ? { pockets } : {}) };
+    const { label: _l, box: _b, pockets: _p, shelf: _s, ...rest } = old ?? {} as Partial<Binder>;
+    const more = { cover, ...(label.trim() ? { label: label.trim() } : {}), ...(box ? { box } : {}), ...(!box && pockets !== 9 ? { pockets } : {}), ...(shelf.trim() ? { shelf: shelf.trim() } : {}) };
     const b: Binder = old ? { ...(rest as Binder), name: name.trim(), color, ...more } : { id: newId(), kind: 'binder' as const, name: name.trim(), color, ...more, order: binders.length, added: Date.now() };
     if (old && !saveEdited(old, b)) { say(`${old.name} was deleted in another tab or on another phone, so nothing was saved`); onClose(); return; }
     if (!old) save([b]);
@@ -228,6 +235,7 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
         <Segmented label="Kind" value={box ? 'box' : 'pages'} onChange={(v) => setBox(v === 'box')} options={[['pages', 'Pages with pockets'], ['box', 'Box with dividers']]} />
         {!box && <Segmented label="Pockets on a page" value={String(pockets)} onChange={(v) => setPockets(+v as 4 | 9 | 12)} options={POCKETS.map((n) => [String(n), `${n} pockets`])} />}
       </div>
+      <Field label="Where it’s kept" hint="Only you can see this. Pick lists show it, so you know which shelf to go to.">{(fid) => <input id={fid} value={shelf} maxLength={40} placeholder="Office, top shelf" onChange={(e) => setShelf(e.target.value)} />}</Field>
       <h3>{cover === 'color' ? 'Color' : 'Color in the compact view'}</h3>
       <div className="swatches" role="group" aria-label="Color">
         {BINDER_COLORS.map(([c, n]) => <button type="button" key={c} style={{ background: c }} aria-label={n} aria-pressed={c === color} onClick={() => setColor(c)}>{c === color && <Icon name="check" size={20} />}</button>)}

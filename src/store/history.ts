@@ -11,6 +11,8 @@ export interface Op { id: string; at: number; why?: Why; steps: Step[] }
 export interface Version { name: string; at: number; deck: Deck }
 
 export const OP = 'j:', VERSION = 'v:', RECEIPT = 'r:';
+/** The pick list in use. */
+export const PICK = 'pick';
 export const DAYS = 30;
 /** In characters, for the whole history and for any one change. */
 export const MOST = 16_000_000, MOST_OP = 8_000_000;

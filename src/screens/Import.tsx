@@ -30,7 +30,7 @@ const inBinders = (n: number) => n.toLocaleString();
 
 export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone: () => void }) {
   const data = useData();
-  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length + data.searches.length > 0;
+  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length + data.searches.length + data.tags.length > 0;
   const [mode, setMode] = useState<'missing' | 'replace'>('missing');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -60,7 +60,7 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
         {([['Cards', plan.cards], ['Binders', plan.binders], ['Decks', plan.decks]] as const).map(([n, [x, y]]) => <tr key={n}><th>{n}</th><td>{inBinders(x)}</td><td>{x === y ? inBinders(y) : <b>{inBinders(y)}</b>}</td></tr>)}
       </tbody></table>
       {plan.disputed > 0 && <p className="notice">{plural(plan.disputed, 'copy', 'copies')} in this backup {plan.disputed === 1 ? 'was' : 'were'} moved in two places at once, and the app was still asking which place is wrong. The question comes back with {plan.disputed === 1 ? 'it' : 'them'}, so the total may be {plan.disputed} too high until you answer.</p>}
-      {plan.kept > 0 && <p className="hint">{plural(plan.kept, 'stack')} {plan.kept === 1 ? 'has' : 'have'} different details now than in the backup, such as condition, binder or pocket. {plan.kept === 1 ? 'It stays' : 'They stay'} as {plan.kept === 1 ? 'it is' : 'they are'} now.</p>}
+      {plan.kept > 0 && <p className="hint">{plural(plan.kept, 'stack')} {plan.kept === 1 ? 'has' : 'have'} different details now than in the backup, such as condition, binder, pocket or tags. {plan.kept === 1 ? 'It stays' : 'They stay'} as {plan.kept === 1 ? 'it is' : 'they are'} now.</p>}
       {plan.lostDecks.length > 0 && <p className="problem">These decks will be removed: {plan.lostDecks.join(', ')}.</p>}
       {plan.newDecks.length > 0 && <p className="hint">Decks to bring back: {plan.newDecks.join(', ')}.</p>}
       {plan.lostGoals.length > 0 && <p className="problem">These goals will be removed: {plan.lostGoals.join(', ')}.</p>}
@@ -70,6 +70,8 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
       })}</ul></div>}
       {plan.lostSearches.length > 0 && <p className="problem">These saved searches will be removed: {plan.lostSearches.join(', ')}.</p>}
       {plan.newSearches.length > 0 && <p className="hint">Saved searches to bring back: {plan.newSearches.join(', ')}.</p>}
+      {plan.lostTags.length > 0 && <p className="problem">These tags will be removed: {plan.lostTags.join(', ')}.</p>}
+      {plan.newTags.length > 0 && <p className="hint">Tags to bring back: {plan.newTags.join(', ')}.</p>}
       {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
       {plan.moved.map((m) => <p key={m.to} className="hint">{m.searches.join(', ')} {m.searches.length === 1 ? 'was' : 'were'} made for {m.deck} as it was in the backup, which is now a separate deck, {m.to}. {m.searches.length === 1 ? 'It' : 'They'} will look in <b>{live ? m.deck : m.to}</b>.</p>)}
       {plan.moved.length > 0 && <div className="action-row" role="group" aria-label="Which deck those searches look in"><button type="button" className="chip" aria-pressed={!live} onClick={() => setLive(false)}>The deck from the backup</button><button type="button" className="chip" aria-pressed={live} onClick={() => setLive(true)}>The deck as it is now</button></div>}

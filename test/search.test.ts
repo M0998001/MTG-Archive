@@ -207,7 +207,7 @@ test('a saved search says what it lost instead of showing everything', () => {
 });
 
 test('rules from files are checked, and ones from a newer app are refused', () => {
-  assert.equal(readRule({ ...NEW_RULE, v: 2 }), null);
+  assert.equal(readRule({ ...NEW_RULE, v: 3 }), null);
   assert.equal(readRule('x'), null);
   const r = readRule({ v: 1, text: 'elf', filters: { types: 'creature', colors: ['G'], nope: 1 }, any: [1, 'c:g'], scope: { in: 'moon' }, sort: 'sideways' })!;
   assert.deepEqual([r.filters.types, r.filters.colors, r.any, r.not, r.scope, r.sort], [[], ['G'], ['c:g'], [], { in: 'all' }, 'name']);

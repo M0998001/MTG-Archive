@@ -113,8 +113,8 @@ export const PRINTING = ['print', 'oid', 'name', 'set', 'num'];
 /** A pocket only means something in its own binder, so the two always change together. */
 const WHERE = ['binder', 'place'];
 /** Choices that can't be combined. If both sides made a different one, the user is asked. */
-export const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'], goal: ['name'], search: ['name', 'rule'] };
-const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes', goal: undefined, search: undefined };
+export const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'], goal: ['name'], search: ['name', 'rule'], tag: ['name'] };
+const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes', goal: undefined, search: undefined, tag: undefined };
 const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 /**
  * Two versions of a note, one after the other. Only a whole note that's already there is left out: "signed" and "unsigned" are different
@@ -193,7 +193,7 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
     if (ours.kind === 'entry' && (k === 'print' || k === 'finish')) continue;
     const fields = k === 'binder' ? WHERE : [k];
     const eq = (x: Record<string, unknown>, y: Record<string, unknown>) => fields.every((f) => same(x[f], y[f]));
-    if (k === 'clash' || k === 'place' || k === 'counted' || k === 'qty' || k === 'out' || k === 'cut' || k === 'gave' || k === 'got' || (eq(o, b) && !said(o, k)) || eq(o, t)) continue;
+    if (k === 'clash' || k === 'tags' || k === 'place' || k === 'counted' || k === 'qty' || k === 'out' || k === 'cut' || k === 'gave' || k === 'got' || (eq(o, b) && !said(o, k)) || eq(o, t)) continue;
     // A printing's set and number go with it, never with the other side's printing.
     if (PRINTING.includes(k) && ours.kind === 'entry' && !(same(o.print, b.print) && same(t.print, b.print))) continue;
     const keepOurs = () => { for (const f of fields) if (f in o || f in out) out[f] = o[f]; };
@@ -221,6 +221,9 @@ export function merge(base: Item | null, ours: Item | null, theirs: Item | null,
     out.qty = n.qty;
     for (const [k, v] of [['out', gone], ['cut', cut], ['gave', gave.length && gave], ['got', got.length && got]] as const) if (v) out[k] = v; else delete out[k];
     if (n.counted) out.counted = n.counted; else delete out.counted;
+    // Each tag is its own change, so one put on here and another taken off there are both kept.
+    const tags = mixNames(was?.tags, ours.tags, theirs.tags);
+    if (tags.length) out.tags = tags; else delete out.tags;
     if ('other' in n && n.other !== undefined) clashes.push(question(n, n.other as number));
   }
   if (ours.kind === 'deck' && theirs.kind === 'deck') {

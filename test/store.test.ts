@@ -20,7 +20,7 @@ Object.assign(idb, {
     for (const [k, v] of also) if (v === null) disk.meta.delete(k); else disk.meta.set(k, structuredClone(v));
     return ids.map((id) => { const next = f(id, structuredClone(disk.items.get(id))); disk.items.set(id, structuredClone(next)); return next; });
   },
-  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of also) disk.meta.delete(k); for (const k of [...disk.meta.keys()]) if (/^[jvr]:/.test(k)) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
+  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of [...also, 'pick']) disk.meta.delete(k); for (const k of [...disk.meta.keys()]) if (/^[jvr]:/.test(k)) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
   del: async (s: keyof typeof disk, ks: string[]) => { for (const k of ks) disk[s].delete(k); }, clear: async (s: keyof typeof disk) => { disk[s].clear(); },
 });
 const kept = new Map<string, string>();
@@ -380,7 +380,7 @@ test('replacing matches the backup exactly and can be undone', () => {
 });
 test('a damaged or newer backup is refused, and bad rows are named', () => {
   const good = JSON.parse(backup([{ ...E(1), id: uuid('1'), kind: 'entry', added: 1 }], [], []));
-  assert.throws(() => readBackup(JSON.stringify({ ...good, version: 2 })), /newer version/);
+  assert.throws(() => readBackup(JSON.stringify({ ...good, version: 3 })), /newer version/);
   assert.throws(() => readBackup(JSON.stringify(good).slice(0, 200)), /damaged/);
   assert.equal(readBackup('1 Lightning Bolt'), null);
   const r = readBackup(JSON.stringify({ ...good, entries: [...good.entries, { ...good.entries[0], id: uuid('2'), qty: 2.5, name: 'Bolt' }, good.entries[0]] }))!;
@@ -784,18 +784,20 @@ test('undoing a move leaves alone copies that were removed since', async () => {
   const T = await filed(2), { undo } = put(S, 'one', 1); await settled(S, T);
   T.removeEntries([T.getData().entries.find((e) => e.place)!.id]); await settled(S, T); undo(); await settled(S, T); assert.deepEqual(shown(), [[1, 0]]);
 });
-test('copies filed and added at random in two tabs and on a phone always add up', async () => {
+const TAGS = [uuid('t1'), uuid('t2')];
+test('copies filed, tagged and added at random in two tabs and on a phone always add up', async () => {
   const T = await import(`../src/store/store.ts?tab=${Math.random()}`) as typeof S; let r = 23; const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
   for (let round = 0; round < 60; round++) {
     await C.forget(); cloud.rows.clear(); await new Promise((z) => setTimeout(z, 5)); await T.loadStore(); await T.catchUp();
     S.save([bind('X')]); S.addEntries([E(3, { binder: X })]); await C.signIn('al', 'x'); await C.sync(); await settled(S, T); let want = 3; const later: (() => void)[] = [];
     for (let k = 0; k < 18; k++) {
-      const s = rnd(2) ? S : T, a = rnd(11), l = s.getData().entries, e = l[rnd(l.length)];
+      const s = rnd(2) ? S : T, a = rnd(13), l = s.getData().entries, e = l[rnd(l.length)];
       if (a < 5 && e) { const m = s.placeEntry(e, rnd(3) ? 'one' : 'all', X, rnd(5) ? at(1, 1 + rnd(3)) : undefined) as any; if (m.undo) later.push(m.undo); }
       else if (a === 9 && later.length) later.splice(rnd(later.length), 1)[0]();
       else if (a === 5) { s.addEntries([E(1, { binder: X })]); want++; }
       else if (a === 8 && s.getData().emptied.some((x) => x.qty < 0)) { const q = s.getData().emptied.find((x) => x.qty < 0)!, c = s.candidates(q); if (c.length) { const undo = s.settleOwed(q.id, c[rnd(c.length)].id); if (!rnd(4)) undo(); } }
       else if (a === 6 && e && table('al').get(e.id)?.data) { const on = table('al').get(e.id)!; if (on.data.qty > 0) { const id = crypto.randomUUID(); fromOtherPhone('al', e.id, (d) => ({ ...d, qty: d.qty - 1, out: (d.out ?? 0) + 1 })); pushRows('al', 'other', [{ id, kind: 'entry', data: { ...on.data, id, qty: 1, out: undefined, gave: undefined, got: undefined, cut: undefined, place: at(2, 1) }, deleted: false, modified: Date.now(), rev: 0, seq: 1 }]); } }
+      else if (a > 10 && e) later.push(s.tagCopies([{ id: e.id, copies: 1 + rnd(2) }], rnd(3) ? [TAGS[rnd(2)]] : [], TAGS.slice(rnd(3))).undo);
       else if (a === 7) void C.sync(); else await new Promise((z) => setTimeout(z, rnd(4)));
     }
     for (let i = 0; i < 3; i++) { await settled(S, T); await C.sync(); } await new Promise((z) => setTimeout(z, 10));
@@ -1078,9 +1080,9 @@ test('taking back any change, and taking that back, never makes or loses a card'
     await C.forget(); await S.saved(); S.save(['a', 'b'].map((id, i) => ({ id, kind: 'binder' as const, name: id, color: 'teal', order: i, added: 1 }))); await tickOver();
     const net = (ops: any[]) => ops.reduce((n, o) => n + o.steps.reduce((k: number, s: any) => k + (s.after?.qty ?? 0) - (s.before?.qty ?? 0), 0), 0);
     for (let k = 0; k < 14; k++) {
-      const all = S.getData().entries, e = all[rnd(Math.max(1, all.length))], a = rnd(6);
+      const all = S.getData().entries, e = all[rnd(Math.max(1, all.length))], a = rnd(8);
       if (a < 2 || !e) S.addEntries([E(1 + rnd(3), { binder: ['a', 'b', null][rnd(3)], finish: rnd(2) ? 'foil' : 'nonfoil' })]);
-      else if (a === 2) S.moveEntries([e.id], ['a', 'b', null][rnd(3)]); else if (a === 3) S.stepEntry(e.id, rnd(2) ? 1 : -1); else if (a === 4) S.placeEntry(e, 'one', ['a', 'b'][rnd(2)]); else S.removeEntries([e.id]);
+      else if (a === 2) S.moveEntries([e.id], ['a', 'b', null][rnd(3)]); else if (a === 3) S.stepEntry(e.id, rnd(2) ? 1 : -1); else if (a === 4) S.placeEntry(e, 'one', ['a', 'b'][rnd(2)]); else if (a > 5) S.tagCopies([{ id: e.id, copies: 1 + rnd(2) }], rnd(3) ? [['t1', 't2'][rnd(2)]] : [], ['t1', 't2'].slice(rnd(3))); else S.removeEntries([e.id]);
       await Promise.resolve();
     }
     await S.saved(); const had = total(), ops = await S.listOps(); assert.equal(net(ops.filter((o) => o.steps.every((s) => s.kind === 'entry'))), had, `the history adds up, round ${round}`);
@@ -1101,4 +1103,65 @@ test('signed in is not the same as saved in the account', async () => {
   assert.deepEqual([p().short, p().here.ok, p().account!.ok], ['Saved here, sync pending', true, false]); assert.match(p().account!.text, /1 change still to send/); assert.ok(C.getCloud().lastTry! >= C.getCloud().lastSync!);
   cloud.offline = false; await C.sync(); assert.deepEqual([p().short, p().account!.ok], ['Saved here, and in your account', true]);
   assert.equal(protection({ ...c(), checked: 5, since: 0 }, () => 'x').file.ok, true); assert.equal(protection({ ...c(), checked: 5, since: 2 }, () => 'x').file.ok, false); assert.equal(protection({ ...c(), made: 5 }, () => 'x').file.ok, false);
+});
+
+// Tags ------------------------------------------------------------------------------------------------------------
+
+const { backup: toFile } = await import('../src/core/exporters.ts');
+const asFile = (d = S.getData()) => toFile(d.entries, d.binders, d.decks, d.goals, d.searches, d.emptied, d.tags);
+test('tagging one of three copies in a pocket leaves two untagged there, and owned stays three', async () => {
+  S.save([bind('C')]); S.addEntries([E(3, { binder: uuid('C'), place: at(14, 6), finish: 'foil', note: 'Signed' })]);
+  const t = S.tagNamed('Available for trade'), { copies, undo } = S.tagCopies([{ id: S.getData().entries[0].id, copies: 1 }], [t.id]), d = S.getData();
+  assert.equal(copies, 1); assert.equal(d.owned.get(bolt.card.oid), 3);
+  assert.deepEqual(d.entries.map((e) => [e.qty, e.tags ?? [], e.place, e.finish, e.note, e.binder]).sort((a: any, b: any) => a[0] - b[0]), [[1, [t.id], at(14, 6), 'foil', 'Signed', uuid('C')], [2, [], at(14, 6), 'foil', 'Signed', uuid('C')]]);
+  undo(); assert.deepEqual(S.getData().entries.map((e) => [e.qty, e.tags]), [[3, undefined]]);
+  // Taking the tag off again joins them back up, and adding a copy never hands it someone else's tag.
+  S.tagCopies([{ id: S.getData().entries[0].id, copies: 1 }], [t.id]); S.addEntries([E(1, { binder: uuid('C'), place: at(14, 6), finish: 'foil', note: 'Signed' })]);
+  assert.deepEqual(S.getData().entries.map((e) => [e.qty, !!e.tags]).sort(), [[1, true], [3, false]]);
+  assert.equal(S.tagCopies(S.getData().entries.map((e) => ({ id: e.id })), [], [t.id]).copies, 1, 'only what changes is counted'); assert.deepEqual(S.getData().entries.map((e) => e.qty), [4]);
+  assert.equal(S.tagNamed('  available  FOR trade ').id, t.id, 'the same name is the same tag');
+});
+test('deleting a tag takes it off every copy, and undo puts it back', async () => {
+  const [a, b] = ['A', 'B'].map((x) => S.tagNamed(x)); S.addEntries([E(2, { tags: [a.id, b.id].sort() }), E(1, { lang: 'ja', tags: [a.id] })]);
+  const undo = S.deleteTag(a.id); assert.deepEqual([S.getData().tags.map((t) => t.name), S.getData().entries.map((e) => e.tags)], [['B'], [[b.id], undefined]]);
+  undo(); assert.deepEqual([S.getData().tags.map((t) => t.name), S.getData().entries.map((e) => e.tags?.length)], [['A', 'B'], [2, 1]]);
+});
+test('tags put on and taken off on two phones are combined, and two new names for one are asked about', async () => {
+  const [a, b, c] = ['A', 'B', 'C'].map((x) => S.tagNamed(x)); S.addEntries([E(3, { tags: [a.id] })]); await C.signIn('al', 'x'); await C.sync(); const id = S.getData().entries[0].id;
+  fromOtherPhone('al', id, (d) => ({ ...d, tags: [a.id, b.id].sort() })); S.tagCopies([{ id }], [c.id], [a.id]); await C.sync();
+  assert.deepEqual(S.getData().entries.map((e) => [e.qty, e.tags]), [[3, [b.id, c.id].sort()]]); assert.equal(S.getData().entries[0].clash, undefined);
+  // One copy tagged on each: two copies with a tag, and still three in all.
+  fromOtherPhone('al', id, (d) => ({ ...d, qty: 2, out: 1 })); pushRows('al', 'other', [{ id: uuid('n1'), kind: 'entry', data: { ...S.getData().entries[0], id: uuid('n1'), qty: 1, tags: [a.id] }, deleted: false, modified: 5, rev: 0, seq: 1 }]);
+  S.tagCopies([{ id, copies: 1 }], [a.id]); await C.sync(); await C.sync(); assert.equal(total(), 3); assert.equal(cloudTotal('al'), 3); assert.equal(S.getData().emptied.filter((e) => e.qty < 0).length, 0);
+  fromOtherPhone('al', b.id, (d) => ({ ...d, name: 'Borrowed' })); S.saveEdited(b, { ...b, name: 'Lent' }); await C.sync();
+  const t = S.getData().tags.find((x) => x.id === b.id)!; assert.deepEqual([t.name, t.clash], ['Lent', [{ field: 'name', other: { name: 'Borrowed' } }]]);
+  S.settle(t.id, t.clash![0], true); assert.equal(S.getData().tags.find((x) => x.id === b.id)!.name, 'Borrowed');
+});
+test('moving some copies out leaves the rest in their pocket', () => {
+  S.save([bind('A'), bind('B')]); S.addEntries([E(3, { binder: uuid('A'), place: at(1, 1) }), E(2, { finish: 'foil', binder: uuid('B') })]); const [x, y] = S.getData().entries;
+  const { copies, undo } = S.moveCopies([{ id: x.id, copies: 1 }, { id: y.id }, { id: 'gone' }], uuid('B')); assert.equal(copies, 1, 'the ones there already didn’t move');
+  assert.deepEqual(S.getData().entries.map((e) => [e.qty, e.binder, e.place?.pocket]).sort(), [[1, uuid('B'), undefined], [2, uuid('A'), 1], [2, uuid('B'), undefined]].sort()); undo(); assert.deepEqual(S.getData().entries.map((e) => e.qty).sort(), [2, 3]);
+});
+test('a pocket offered as free is checked again before the card goes in', () => {
+  S.save([bind('A')]); S.addEntries([E(1, { binder: uuid('A') }), E(1, { finish: 'foil', binder: uuid('A') })]); const [x, y] = S.getData().entries;
+  S.placeEntry(x, 'all', uuid('A'), at(1, 1)); assert.deepEqual(S.placeEntry(y, 'all', uuid('A'), at(1, 1), true), { problem: 'taken' }); assert.equal(S.getData().entries.find((e) => e.id === y.id)!.place, undefined);
+  assert.ok('undo' in S.placeEntry(y, 'all', uuid('A'), at(1, 1)), 'and they can still share it on purpose');
+});
+test('tags and shelf labels come back from a backup, and an older app turns that file away', async () => {
+  const t = S.tagNamed('Trade'); S.save([bind('A', { shelf: 'Office' })]); S.addEntries([E(2, { binder: uuid('A'), tags: [t.id] })]);
+  const text = asFile(), d = structuredClone(S.getData()); assert.equal(JSON.parse(text).version, 2); assert.equal(JSON.parse(toFile([], [], [])).version, 1);
+  await S.clearStore(); const b = readBackup(text)!; assert.deepEqual(b.skipped, []);
+  for (const plan of [planReplace(S.getData(), b), planMissing(S.getData(), b, () => crypto.randomUUID())]) { assert.deepEqual(plan.newTags, ['Trade']); const undo = S.save(plan.put, plan.remove); assert.equal(compareBackup(S.getData(), b).exact, true); undo(); }
+  // A tag of that name made since is the same tag.
+  const mine = S.tagNamed('trade'), p = planMissing(S.getData(), b, () => crypto.randomUUID()); assert.deepEqual([p.newTags, (p.put.find((x) => x.kind === 'entry') as Entry).tags], [[], [mine.id]]); S.save(p.put); assert.equal(compareBackup(S.getData(), b).different.length, 1, 'only its capital letter differs');
+  assert.deepEqual(compareBackup({ ...d, tags: [...d.tags] }, { ...b, entries: b.entries.map((e) => ({ ...e, tags: undefined })) }).different, ['2 Lightning Bolt: tags'].map((x) => x.replace('Lightning Bolt', 'card')));
+  const bad = JSON.parse(text); bad.entries[0].tags = ['x', t.id]; bad.tags.push({ id: 'no', name: 'Bad' }, {}); const r = readBackup(JSON.stringify(bad))!; assert.equal(r.skipped.length, 3); assert.deepEqual(r.entries[0].tags, [t.id]);
+});
+test('a backup from before tags still restores in full, and leaves the tags here alone', async () => {
+  const { readFileSync } = await import('node:fs'), b = readBackup(readFileSync(new URL('./fixtures/backup-v1.json', import.meta.url), 'utf8'))!; assert.deepEqual(b.skipped, []); assert.equal(b.tags, undefined);
+  S.save(planReplace(S.getData(), b).put); assert.equal(compareBackup(S.getData(), b).exact, true); assert.deepEqual(compareBackup(S.getData(), readBackup(asFile())!).different, []); assert.equal(compareBackup(S.getData(), readBackup(asFile())!).exact, true, 'and goes into a new backup the same');
+  assert.deepEqual([total(), S.getData().binders.length, S.getData().decks.length, S.getData().goals.length, S.getData().searches.length, S.getData().emptied[0].qty], [8, 3, 1, 1, 1, -1]);
+  const t = S.tagNamed('Trade'), sol = S.getData().entries.find((e) => e.qty === 2)!, red = S.getData().binders.find((x) => x.label)!; S.tagCopies([{ id: sol.id }], [t.id]); S.save([{ ...red, shelf: 'Office' }]);
+  const plan = planReplace(S.getData(), b); S.save(plan.put, plan.remove); assert.deepEqual([plan.lostTags, S.getData().tags.length, S.getData().entries.find((e) => e.id === sol.id)!.tags, S.getData().binders.find((x) => x.id === red.id)!.shelf], [[], 1, [t.id], 'Office']);
+  assert.deepEqual(planMissing(S.getData(), b, () => crypto.randomUUID()).put, [], 'nothing is missing');
 });

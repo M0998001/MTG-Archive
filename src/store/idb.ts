@@ -1,5 +1,5 @@
 // A thin promise layer over IndexedDB.
-import { OP, RECEIPT, VERSION } from './history.ts';
+import { OP, PICK, RECEIPT, VERSION } from './history.ts';
 
 const NAME = 'mtg-archive';
 const startingWith = (s: string) => IDBKeyRange.bound(s, `${s}\uffff`);
@@ -91,7 +91,7 @@ export const idb = {
   /** Remove every item, and these settings and the items' history with them. @returns the store's new mark. */
   clearItems: async (alsoMeta: string[] = []): Promise<string> => {
     const mark = crypto.randomUUID();
-    await both((i, m) => { i.clear(); for (const k of alsoMeta) m.delete(k); for (const p of [OP, VERSION, RECEIPT]) m.delete(startingWith(p)); m.put(mark, 'store'); }, 'readwrite');
+    await both((i, m) => { i.clear(); for (const k of [...alsoMeta, PICK]) m.delete(k); for (const p of [OP, VERSION, RECEIPT]) m.delete(startingWith(p)); m.put(mark, 'store'); }, 'readwrite');
     return mark;
   },
   /** Everything kept under keys that start this way, in order of key. */

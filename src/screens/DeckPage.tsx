@@ -17,6 +17,7 @@ import { Bars, Columns, Meter } from '../ui/charts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { PickSheet } from '../ui/pick.tsx';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { FORMAT_OPTIONS } from './Decks.tsx';
 import { PowerTab } from './Power.tsx';
@@ -44,7 +45,7 @@ export function DeckPage({ id }: { id: string }) {
   const data = useData();
   const deck = data.decks.find((d) => d.id === id);
   const [tab, setTab] = useKept<Tab>(`deck-tab-${id}`, 'cards');
-  const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'share' | 'delete' | 'export'>('');
+  const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'share' | 'delete' | 'export' | 'pick'>('');
   const check = useMemo(() => deck && checkDeck(db, deck.cards, deck.format), [db, deck]);
   if (!deck || !check) return <><Header title="Deck" backTo="decks" /><main><Empty title="This deck was deleted" action={<Button onClick={() => go('decks')}>Go to your decks</Button>} /></main></>;
   const rule = ruleFor(deck.format);
@@ -68,6 +69,7 @@ export function DeckPage({ id }: { id: string }) {
         <Sheet title={deck.name} onClose={() => setSheet('')}>
           <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="edit" onClick={() => setSheet('edit')}>Name, format and notes</MenuItem>
+          <MenuItem icon="pin" detail="Where your copies are, in the order of your shelf" onClick={() => setSheet('pick')}>Pick list</MenuItem>
           <MenuItem icon="history" detail="See earlier versions and go back to one" onClick={() => go(`history?deck=${deck.id}`)}>History</MenuItem>
           <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
@@ -77,6 +79,7 @@ export function DeckPage({ id }: { id: string }) {
         </Sheet>
       )}
       {sheet === 'add' && <AddCardsSheet to={{ in: 'deck', id: deck.id }} onClose={() => setSheet('')} />}
+      {sheet === 'pick' && <PickSheet title={deck.name} from={deck} onClose={() => setSheet('')} />}
       {sheet === 'edit' && <DeckSheet deck={deck} onClose={() => setSheet('')} />}
       {sheet === 'share' && <ShareSheet kind="deck" target={deck.id} name={deck.name} onClose={() => setSheet('')} />}
       {sheet === 'export' && (

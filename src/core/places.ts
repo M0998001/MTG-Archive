@@ -53,3 +53,16 @@ export function layoutFor(places: Place[], said?: string): Pick<Binder, 'box' | 
   const pockets = said && POCKETS.includes(n as 9) ? n : n > 9 ? 12 : 9;
   return pockets === 9 ? {} : { pockets: pockets as 4 | 12 };
 }
+
+const at = (p: Place) => `${p.page}/${p.side ?? ''}/${p.pocket}`;
+/** The first pocket with nothing in it, going by the cards that are there now, from this page on. Backs count only in a binder that uses them. */
+export function nextFree(entries: Entry[], b: Binder, from: Pick<Place, 'page' | 'side'> = {}): Place {
+  const held = entries.filter((e) => e.binder === b.id && e.place?.pocket), full = new Set(held.map((e) => at(e.place!)));
+  const last = held.reduce((n, e) => Math.max(n, e.place!.page!), 0), sides = from.side || held.some((e) => e.place!.side) ? [undefined, 'back' as const] : [undefined];
+  const start = Math.max(1, from.page ?? 1);
+  for (let page = start; page <= last; page++) for (const side of sides) {
+    if (page === start && from.side && !side) continue;
+    for (let pocket = 1; pocket <= pocketsOf(b); pocket++) { const p: Place = { page, ...(side ? { side } : {}), pocket }; if (!full.has(at(p))) return p; }
+  }
+  return { page: Math.min(999, Math.max(start, last + 1)), ...(from.side && start > last ? { side: from.side } : {}), pocket: 1 };
+}

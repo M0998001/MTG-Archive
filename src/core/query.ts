@@ -8,6 +8,7 @@ import type { Board, Deck, Entry } from '../store/types.ts';
 import { canBeCommander } from './formats.ts';
 import { purpose, purposeName } from './purposes.ts';
 import { printOf } from './resolve.ts';
+import { tagNames, tagsCalled } from './tags.ts';
 
 export interface QueryEnv {
   db: CardDB;
@@ -24,7 +25,10 @@ export interface QueryEnv {
   entries?: Entry[];
   binders?: { id: string; name: string }[];
   decks?: Deck[];
+  tags?: { id: string; name: string }[];
 }
+/** Things of the user's that a search can be built on, and that can be deleted from under it. */
+export type Used = 'deck' | 'binder' | 'tag';
 
 type Test = (c: Card, p: Printing, e?: Entry) => boolean;
 interface Node { test: Test; print: boolean; /** Only true of a copy the user owns. */ mine?: boolean }
@@ -40,15 +44,15 @@ export interface Compiled {
   view: View;
   /** Every match has to be a copy the user owns, so finish, condition and place are read from the copy itself. */
   mine: boolean;
-  /** Decks and binders the query names that don't exist any more. */
-  missing: ('deck' | 'binder')[];
+  /** Decks, binders and tags the query names that don't exist any more. */
+  missing: Used[];
 }
 interface View { printings?: boolean; sort?: SortKey; desc?: boolean;
   /** Each printing is its own result right now, so owning a card means owning that printing. */
   each?: boolean;
   /** How many of the matching copies there have to be, worked out once they've all been found. */
   copies?: { op: string; n: number }[];
-  missing?: ('deck' | 'binder')[] }
+  missing?: Used[] }
 
 const COLOR_SETS: Record<string, string> = {
   white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', colorless: '', colourless: '',
@@ -198,6 +202,7 @@ function isTest(v: string, env: QueryEnv, view: View): Node | null {
     case 'spare': return own((c, p) => copies(c, p) > 0 && (env.owned?.get(c.oid) ?? 0) > (env.inDecks?.get(c.oid) ?? 0));
     case 'placed': return copyNode((e) => !!e.place);
     case 'unsorted': return copyNode((e) => e.binder === null);
+    case 'tagged': return copyNode((e) => tagNames(e, env.tags ?? []).length > 0);
     default: return null;
   }
 }
@@ -367,6 +372,14 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
       }
       const v = plain(value);
       return copyNode((e) => plain(env.binderName?.(e.binder) ?? '').includes(v));
+    }
+    // A label the user gave the copy. What a card does is "role:", and Scryfall's own tags are "otag:".
+    case 'tag': {
+      if (value.toLowerCase() === 'any') return isTest('tagged', env, view);
+      const list = tagsCalled(value, env.tags ?? []);
+      if (!list.length) { (view.missing ??= []).push('tag'); problems.push(ID.test(value) ? 'This search uses a tag that was deleted.' : `You don't have a tag called “${value}”.`); return NOTHING; }
+      const ids = new Set(list.map((t) => t.id));
+      return copyNode((e) => !!e.tags?.some((t) => ids.has(t)));
     }
     case 'page': { const n = parseInt(value, 10); return copyNode((e) => !!e.place?.page && cmp(e.place.page, op, n)); }
     // The one heading a card is filed under in Stats, so an artifact creature is only a creature.
@@ -674,10 +687,12 @@ export interface Filters {
   fits: string;
   /** The deck it's in, or "any". */
   deck: string;
+  /** Ids of the user's tags. With several, a copy has to have all of them. */
+  tags: string[];
 }
 export const NO_FILTERS: Filters = {
   colors: [], colorMode: 'any', colorIn: 'color', types: [], rarities: [], sets: [], format: '', mvMin: '', mvMax: '',
-  powMin: '', powMax: '', touMin: '', touMax: '', text: '', subtype: '', keywords: [], artist: '', finish: '', owned: '', traits: [], conditions: [], langs: [], purposes: [], fits: '', deck: '',
+  powMin: '', powMax: '', touMin: '', touMax: '', text: '', subtype: '', keywords: [], artist: '', finish: '', owned: '', traits: [], conditions: [], langs: [], purposes: [], fits: '', deck: '', tags: [],
 };
 
 const q = (s: string) => (/[^\w/*+-]/.test(s) ? `"${s.replace(/"/g, '')}"` : s);
@@ -685,7 +700,7 @@ const any = (key: string, list: string[]) => (list.length === 1 ? `${key}:${q(li
 
 export interface FilterPart { key: keyof Filters; query: string; label: string; clear: Partial<Filters> }
 /** Each active filter as a piece of query text and a label, so the UI can show and remove them one at a time. */
-export function filterParts(f: Filters, name: { set?: (code: string) => string; format?: (f: string) => string; lang?: (l: string) => string; condition?: (c: string) => string; deck?: (id: string) => string } = {}): FilterPart[] {
+export function filterParts(f: Filters, name: { set?: (code: string) => string; format?: (f: string) => string; lang?: (l: string) => string; condition?: (c: string) => string; deck?: (id: string) => string; tag?: (id: string) => string } = {}): FilterPart[] {
   const out: FilterPart[] = [];
   const add = (key: keyof Filters, query: string, label: string, clear?: Partial<Filters>) => out.push({ key, query, label, clear: clear ?? { [key]: NO_FILTERS[key] } });
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -707,6 +722,7 @@ export function filterParts(f: Filters, name: { set?: (code: string) => string; 
   if (f.sets.length) add('sets', any('s', f.sets), f.sets.map((s) => name.set?.(s) ?? s.toUpperCase()).join(' or '));
   if (f.fits) add('fits', `fits:${q(f.fits)}`, `Fits ${name.deck?.(f.fits) ?? f.fits}`);
   if (f.deck) add('deck', `deck:${q(f.deck)}`, f.deck === 'any' ? 'In a deck' : `In ${name.deck?.(f.deck) ?? f.deck}`);
+  for (const t of f.tags) add('tags', `tag:${q(t)}`, `Tagged ${name.tag?.(t) ?? t}`, { tags: f.tags.filter((x) => x !== t) });
   if (f.format) add('format', `f:${f.format}`, `Legal in ${name.format?.(f.format) ?? f.format}`);
   const range = (a: 'mvMin' | 'powMin' | 'touMin', b: 'mvMax' | 'powMax' | 'touMax', k: string, word: string) => {
     if (f[a] !== '' && f[a] === f[b]) add(a, `${k}=${f[a]}`, `${word} ${f[a]}`, { [a]: '', [b]: '' });

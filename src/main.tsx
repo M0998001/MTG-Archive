@@ -24,10 +24,12 @@ import { GoalPage, Goals } from './screens/Goals.tsx';
 import { DeckHistory, History } from './screens/History.tsx';
 import { Value } from './screens/Value.tsx';
 import { Import } from './screens/Import.tsx';
+import { PickPage } from './screens/Pick.tsx';
+import { Tags } from './screens/Tags.tsx';
 import { SharedPage } from './screens/SharedPage.tsx';
 
 const TABS: [string, string, IconName, string[]][] = [
-  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value']],
+  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick']],
   ['search', 'Search & add', 'search', ['search', 'searches', 'card', 'scan', 'import']],
   ['stats', 'Stats', 'stats', ['stats']],
 ];
@@ -39,6 +41,8 @@ function Screen() {
     case '': return <Collection />;
     case 'binder': return <BinderPage key={b} id={b} />;
     case 'value': return <Value card={r.params.get('card') ?? undefined} />;
+    case 'tags': return <Tags />;
+    case 'pick': return <PickPage />;
     case 'goals': return <Goals />;
     case 'goal': return <GoalPage key={b} id={b} />;
     case 'search': return <Search id={b || undefined} to={r.params.get('to') ?? undefined} />;

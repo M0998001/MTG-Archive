@@ -15,8 +15,8 @@ try {
   const binder = id(), other = id(), e1 = id(), e2 = id(), deck = id();
   const entry = (i, more) => ({ id: i, kind: 'entry', data: { id: i, kind: 'entry', qty: 1, ...more } });
 
-  const first = await push(a, { id: binder, kind: 'binder', data: { id: binder, name: 'Trades' } }, { id: other, kind: 'binder', data: { id: other, name: 'Secret' } },
-    entry(e1, { binder, place: { page: 7, pocket: 5 }, note: 'private note', hidden: 'private field' }), entry(e2, { binder: other, qty: 9 }), { id: deck, kind: 'deck', data: { id: deck, name: 'Elves', notes: 'private plan', meant: { loops: true }, cards: [{ oid: e1, print: e2, qty: 4, board: 'main', name: 'Forest', id: 'line', counted: { id: 'private', qty: 4 }, out: 2 }, { oid: e2, qty: 1, board: 'side' }] } });
+  const first = await push(a, { id: binder, kind: 'binder', data: { id: binder, name: 'Trades', shelf: 'private shelf' } }, { id: other, kind: 'binder', data: { id: other, name: 'Secret' } },
+    entry(e1, { binder, place: { page: 7, pocket: 5 }, note: 'private note', tags: ['private tag'], hidden: 'private field' }), entry(e2, { binder: other, qty: 9 }), { id: deck, kind: 'deck', data: { id: deck, name: 'Elves', notes: 'private plan', meant: { loops: true }, cards: [{ oid: e1, print: e2, qty: 4, board: 'main', name: 'Forest', id: 'line', counted: { id: 'private', qty: 4 }, out: 2 }, { oid: e2, qty: 1, board: 'side' }] } });
   assert.ok(first.every((r) => r.ok));
   assert.equal((await rows(b)).length, 0, 'other users see nothing');
   await push(b, entry(e1, { qty: 77 }));
@@ -42,17 +42,18 @@ try {
   for (let k = 0; k < 60; k++) { const [r] = await pushFrom(a, other2, { ...entry(e1, { binder, qty: 3 + k }), rev: at }); assert.ok(r.ok); at = r.rev; }
   const [old] = await push(a, { ...entry(e1, { binder, qty: 2 }), rev, seq });
   assert.deepEqual([old.ok, old.data.qty, old.seen[phone]], [false, 62, seq]);
-  await push(a, { ...entry(e1, { binder, qty: 6, note: 'private note' }), rev: at });
+  await push(a, { ...entry(e1, { binder, qty: 6, note: 'private note', tags: ['private tag'] }), rev: at });
 
   const share = async (who, kind, target) => { const t = id().replaceAll('-', ''); await m.as(who, `insert into public.shares (token,kind,target,owner_name) values ('${t}','${kind}',${target ? `'${target}'` : 'null'},'Al')`); return t; };
   // A saved search syncs like anything else, and never reaches a shared link.
   const look = id(); assert.ok((await push(a, { id: look, kind: 'search', data: { id: look, kind: 'search', name: 'Secret search', rule: { v: 1, text: 'private wording' } } }))[0].ok);
+  const label = id(); assert.ok((await push(a, { id: label, kind: 'tag', data: { id: label, kind: 'tag', name: 'private tag name' } }))[0].ok, 'a tag syncs too');
   const open = async (t, after) => JSON.parse((await m.as(null, `select public.get_share('${t}'${after ? `,'${after}'` : ''})`)) || 'null');
   const sb = await share(a, 'binder', binder), sc = await share(a, 'collection'), sd = await share(a, 'deck', deck);
   let got = await open(sb);
   assert.deepEqual([got.entries.length, got.entries[0].qty, got.binders.length, got.owner, !!got.updated], [1, 6, 1, 'Al', true], 'a binder link shows only that binder');
   assert.ok(!/private|Secret/.test(JSON.stringify(got)) && !JSON.stringify(got).includes(a), 'no notes, unknown fields, other binders or account ids');
-  assert.equal((await open(sc)).entries.length, 2); assert.ok(!/Secret search|private wording/.test(JSON.stringify(await open(sc))), 'saved searches stay private');
+  assert.equal((await open(sc)).entries.length, 2); assert.ok(!/Secret search|private/.test(JSON.stringify(await open(sc))), 'saved searches, tags and shelves stay private');
   got = await open(sd); assert.equal(got.deck.name, 'Elves'); assert.ok(!('notes' in got.deck));
   assert.deepEqual(got.deck.cards, [{ oid: e1, print: e2, qty: 4, board: 'main', name: 'Forest' }, { oid: e2, qty: 1, board: 'side' }], 'a deck link carries the list and nothing else');
   { const gone = id(), owed = id(); await push(a, entry(gone, { binder: null, qty: 0, out: 2 }), entry(owed, { binder: null, qty: -1, out: 3 })); assert.equal((await open(sc)).entries.length, 2, 'emptied stacks stay private'); }
