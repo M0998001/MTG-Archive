@@ -39,6 +39,8 @@ const phone = async (opts = {}) => {
 };
 const shot = async (p, name, full) => { if (shots) { await p.waitForTimeout(350); await p.screenshot({ path: `${shots}/${name}.png`, fullPage: !!full }); } };
 const nav = (p, n) => p.getByRole('navigation').getByRole('button', { name: n }).click();
+/** Wait until a deck with this name is on the device. A reload straight after a tap can come before the save. */
+const stored = async (p, name) => { for (let i = 0; i < 60; i++) { if (await p.evaluate((name) => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((x) => !x.deleted && x.data?.kind === 'deck' && x.data.name === name)); }; }; }), name)) return; await p.waitForTimeout(50); } throw new Error(`${name} was never saved`); };
 /** Go to a part of the app. Decks are a section of the collection, and scanning starts from Search. */
 const tab = async (p, n) => { await nav(p, n === 'Decks' ? 'Collection' : n === 'Scan' ? 'Search' : n); if (n === 'Decks') await p.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Decks' }).click(); if (n === 'Scan') await p.getByRole('button', { name: 'Scan cards' }).first().click(); };
 const btn = (p, n, o = {}) => p.getByRole('button', { name: n, ...o });
@@ -707,7 +709,7 @@ await step('yesterday’s changes can be taken back, and a deck can go back to a
 await step('a scan says what it will change, keeps what isn’t certain, and is never added twice', async () => {
   const q = await phone(), uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; }, bolt = uuid('Lightning Bolt/2xm 129 f');
   const tray = (rows) => q.evaluate((rows) => localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify(rows)), rows), row = (key, qty, more = {}) => ({ key, print: bolt, name: 'Lightning Bolt', qty, finish: 'nonfoil', sure: true, picked: true, binder: null, ...more });
-  await q.goto(`http://localhost:${APP}/#/decks`); await btn(q, 'New deck').last().click(); await q.getByLabel('Name').fill('Burn'); await btn(q, 'Create deck').click(); await q.waitForURL(/#\/deck\//); const deck = q.url().split('deck/')[1];
+  await q.goto(`http://localhost:${APP}/#/decks`); await btn(q, 'New deck').last().click(); await q.getByLabel('Name').fill('Burn'); await btn(q, 'Create deck').click(); await q.waitForURL(/#\/deck\//); const deck = q.url().split('deck/')[1]; await stored(q, 'Burn');
   // 48 scanned, two of them in doubt.
   await tray([row('a', 46), row('b', 2, { sure: false, picked: false })]); await q.reload(); await q.goto(`http://localhost:${APP}/#/scan`); await q.getByText('Adds 46 cards to your collection.').waitFor(); await btn(q, 'Add 46 confirmed').click(); await toast(q, 'Added 46 cards'); await q.reload(); await btn(q, 'Check 2 cards').waitFor(); await btn(q, 'Clear').click();
   // For a deck, then for a deck and the collection. Undo takes both back.
