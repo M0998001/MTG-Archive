@@ -1,0 +1,237 @@
+import { useEffect, useMemo, useState } from 'react';
+import { BRACKETS } from '../core/power.ts';
+import { listVersions, useData } from '../store/store.ts';
+import type { Version } from '../store/history.ts';
+import { useDB } from '../ui/app-context.ts';
+import { Header } from '../ui/parts.tsx';
+import { go } from '../ui/router.ts';
+import { artUrl } from '../ui/shelf.tsx';
+import { generate, plans, prepare, type Seat, type Setup } from '../playtest/decks.ts';
+import { letter, type Game } from '../playtest/game.ts';
+import { summary, trial, type Run, type Trial } from '../playtest/lab.ts';
+
+declare const __PLAYTEST__: string;
+const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+type Choice = { id: string; plan: number; bracket: number; seed: number };
+const pct = (v: number) => (100 * v).toFixed(1).replace(/\.0$/, '') + '%';
+
+function Banner({ title, sub, art = 'meridian' }: { title: string; sub: string; art?: string }) {
+  return <div className="pt-hero" style={{ backgroundImage: 'linear-gradient(90deg,#06292bf5,#082f3080),' + artUrl(art) }}>
+    <strong>{sub}</strong><h2>{title}</h2>
+  </div>;
+}
+function Contents({ seat }: { seat: Seat }) {
+  const counts = new Map<string, number>();
+  for (const c of seat.library) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
+  return <details><summary>{seat.command.map(c => c.name).join(' + ')} · 100 cards</summary>
+    <ul>{[...counts].map(([name,n]) => <li key={name}>{n} × {name}</li>)}</ul>
+    {!!seat.gaps.length && <><b>Simplifications</b><ul>{seat.gaps.map((x,i) => <li key={i}>{x}</li>)}</ul></>}
+  </details>;
+}
+
+export function Playtest() {
+  const db = useDB(), { decks } = useData();
+  const saved = useMemo(() => decks.filter(d => d.format === 'commander'), [decks]);
+  const [size, setSize] = useState(4);
+  const [choices, setChoices] = useState<Choice[]>(() => [0,1,2,3].map(i => ({
+    id: i ? '' : saved[0]?.id ?? '', plan: i % plans.length, bracket: 2, seed: seed()
+  })));
+  const [games, setGames] = useState(1), [compare, setCompare] = useState('');
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [simple, setSimple] = useState(false);
+  const [run, setRun] = useState<Run>();
+  const [first, setFirst] = useState(-1);
+  const owner = choices[0].id;
+  useEffect(() => {
+    let live = true;
+    if (owner) void listVersions(owner).then(v => { if (live) setVersions(v.filter(x => x.deck.format === 'commander')); }).catch(() => { if (live) setVersions([]); });
+    return () => { live = false; };
+  }, [owner]);
+  function change(i: number, patch: Partial<Choice>) {
+    setChoices(old => old.map((x,j) => j === i ? { ...x, ...patch } : x));
+    if (!i) { setCompare(''); setVersions([]); }
+    setSimple(false);
+  }
+  const setup = useMemo(() => choices.slice(0,size).map((x): Setup => {
+    if (!x.id) return generate(db, x.bracket, x.seed, x.plan);
+    const deck = saved.find(d => d.id === x.id);
+    return deck ? prepare(db, deck) : { error: 'Choose an available deck.' };
+  }), [choices, size, saved, db]);
+  const version = versions.find(v => 'v' + v.at === compare);
+  const other = version?.deck ?? saved.find(d => d.id === compare);
+  const variant = games > 1 && compare ? other ? prepare(db, { name: version?.name || other.name, cards: other.cards }) : { error: 'Select another list.' } : undefined;
+  const checks = variant ? [...setup, variant] : setup;
+  const gaps = checks.reduce((n,s) => n + (s.seat?.gaps.length ?? 0), 0);
+  const ready = checks.every(s => s.seat) && (!gaps || simple);
+  function start() {
+    if (!ready) return;
+    setRun({ seats: setup.map(s => s.seat!), variant: variant?.seat, seed: seed(), games, simplified: !!gaps,
+      first: first < 0 ? seed() % size : first });
+    window.scrollTo(0,0);
+  }
+  return <><Header title="Playtest" sub="Commander · Preview" />
+    <main className="pt-shell">{run ? <Session run={run} close={() => { setRun(undefined); window.scrollTo(0,0); }} /> : <>
+      <Banner title="New game" sub="Commander / Automated table" />
+      <section className="pt-box">
+        <h3>Players</h3>
+        <div className="segmented" role="group" aria-label="Players">{[2,3,4].map(i =>
+          <button key={i} aria-pressed={size === i} onClick={() => { setSize(i); setFirst(-1); setSimple(false); }}>{i}</button>)}</div>
+        <p className="hint">40 life each. Every seat plays automatically. Watch or skip to the result.</p>
+      </section>
+      <div className="pt-grid">{setup.map((s,i) => {
+        const x = choices[i], label = letter(i) + (i ? ' · Opponent' : ' · Your deck');
+        return <section className="pt-box" key={i}>
+          <label>{label}
+            <select value={x.id} onChange={e => change(i, { id: e.target.value })}>
+              <option value="">{i ? 'Generated opponent' : 'Try a sample deck'}</option>
+              {saved.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+          {!x.id ? <>
+            <label>Strategy {letter(i)}<select value={x.plan} onChange={e => change(i,{plan: +e.target.value})}>
+              {plans.map((p,j) => <option key={j} value={j}>{p.name}</option>)}
+            </select></label>
+            <label>Bracket {letter(i)}<select value={x.bracket} onChange={e => change(i,{bracket: +e.target.value})}>
+              {BRACKETS.map(b => <option key={b.n} value={b.n}>{b.n} · {b.name}</option>)}
+            </select></label>
+            <button className="btn" onClick={() => change(i,{seed:seed()})}>Reroll {letter(i)}</button>
+          </> : <button className="link" onClick={() => go('deck/' + x.id)}>Open deck</button>}
+          {s.error && <p role="alert">{s.error}</p>}
+          {s.seat && <Contents seat={s.seat} />}
+          {!!s.seat?.gaps.length && <b>{s.seat.gaps.length} simplifications required</b>}
+        </section>;
+      })}</div>
+      {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
+      <section className="pt-box">
+        <h3>Playtest Lab</h3>
+        <label>Games<select value={games} onChange={e => { setGames(+e.target.value); setSimple(false); }}>
+          {[1,10,50,100].map(n => <option key={n} value={n}>{n === 1 ? '1 · Watch a game' : n + ' · Test this table'}</option>)}
+        </select></label>
+        <label>{games === 1 ? 'First player' : 'First player · rotates each game'}<select value={first} onChange={e => setFirst(+e.target.value)}>
+          <option value={-1}>Random</option>{setup.map((_,i) => <option key={i} value={i}>{letter(i)}</option>)}
+        </select></label>
+        {games > 1 && <><label>Compare seat A with<select value={compare} onChange={e => { setCompare(e.target.value); setSimple(false); }}>
+          <option value="">No comparison</option>
+          {versions.map(v => <option key={v.at} value={'v'+v.at}>Version · {v.name}</option>)}
+          {saved.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select></label>
+        {variant?.error && <p role="alert">{variant.error}</p>}
+        {variant?.seat && <><Contents seat={variant.seat}/><p>{games} matched pairs · {games * 2} games. Same opponents, seeds and starting seats.</p></>}</>}
+      </section>
+      <section className="pt-box">
+        <h3>Before you run</h3>
+        <p>Three experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
+        <details><summary>How the pilots play</summary><p>They prioritise mana, answers and creatures, usually attack one vulnerable opponent and assign one blocker per attacker. Only selected spells and abilities are modelled. No table politics or general combo detection. Games stop after 60 rounds.</p></details>
+        {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, lands share colours, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
+          <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
+        <button className="btn btn-main" disabled={!ready} onClick={start}>{games === 1 ? 'Simulate game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
+      </section>
+    </>}</main></>;
+}
+
+function Session({ run, close }: { run: Run; close: () => void }) {
+  const [results, setResults] = useState<Trial[]>([]);
+  const [paused, setPaused] = useState(false), [error, setError] = useState('');
+  const [watch, setWatch] = useState<Game>();
+  useEffect(() => {
+    if (paused || results.length >= run.games) return;
+    let worker: Worker | undefined, stopped = false;
+    function fail() { if (!stopped) { setError('Simulation interrupted. Retry or return to setup.'); setPaused(true); } }
+    try {
+      worker = new Worker(new URL(__PLAYTEST__, document.baseURI));
+      worker.onerror = fail;
+      worker.onmessageerror = fail;
+      worker.onmessage = (event: MessageEvent<Trial>) => {
+        if (stopped) return;
+        setResults(old => [...old, event.data]);
+        if (run.games === 1) setWatch(event.data.a);
+      };
+      worker.postMessage({ run, start: results.length });
+    } catch { fail(); }
+    return () => { stopped = true; worker?.terminate(); };
+  }, [run, paused]);
+  const done = results.length === run.games;
+  return <>
+    <div className="pt-controls"><button className="btn" onClick={close}>{done ? 'New game' : 'Cancel'}</button>
+      {done && run.games > 1 && watch && <button className="btn" onClick={() => setWatch(undefined)}>Back to Lab</button>}</div>
+    {run.simplified && <strong className="pt-note">Simplified · illustrative results only. Card abilities may be missing.</strong>}
+    {!done ? <section className="pt-box">
+      <h2>{paused ? 'Paused' : 'Simulating…'}</h2><progress max={run.games} value={results.length} aria-label="Simulation progress" />
+      <p role="status">{results.length} of {run.games} {run.variant ? 'pairs' : 'games'} complete</p>
+      {error && <p role="alert">{error}</p>}
+      <button className="btn" onClick={() => { setError(''); setPaused(!paused); }}>{paused ? 'Resume' : 'Pause'}</button>
+    </section> : watch ? <Replay game={watch} seats={run.seats} /> :
+    <Lab run={run} results={results} watch={i => { setWatch(trial(run,i,true).a); window.scrollTo(0,0); }} />}
+  </>;
+}
+
+function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
+  const [index, seek] = useState(0), [playing, play] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [speed, setSpeed] = useState(1);
+  const last = game.frames.length - 1, end = index === last;
+  useEffect(() => {
+    if (!playing || end) return;
+    const timer = setTimeout(() => seek(index + 1), 900 / speed);
+    return () => clearTimeout(timer);
+  }, [index, playing, speed, end]);
+  const f = game.frames[index];
+  function jump(i: number) { play(false); seek(i); }
+  return <>
+    <Banner title={end ? game.winner === null ? 'Game incomplete' : letter(game.winner) + ' wins · ' + seats[game.winner].name : 'Watch the table'}
+      sub={'Round ' + f.round + ' / ' + (end ? game.reason : 'Seat ' + letter(f.active))} art={end ? 'ember' : 'vesper'} />
+    <section className="pt-table">
+      <div className="pt-seats">{f.table.map((p,i) => <div key={i} className="pt-seat" aria-current={!end && f.active === i}>
+        <b>{letter(i)} · {seats[i].name}</b><strong>{p.out ? 'Out' : p.life + ' life'}</strong>
+        <span>{p.lands} lands · {p.hand} in hand · {p.left} left</span>
+        <details><summary>{p.creatures} creatures · {p.power} power</summary>{p.board.map(x => <div key={x}>{x}</div>)}</details>
+      </div>)}</div>
+      <p aria-live={playing && !end ? 'off' : 'polite'}>{f.event}</p>
+    </section>
+    <section className="pt-box">
+      <input type="range" min="0" max={last} value={index} aria-label="Game timeline" onChange={e => jump(+e.target.value)} />
+      <div className="pt-controls">
+        <button className="btn" onClick={() => { if (end) seek(0); play(end || !playing); }}>{end ? 'Replay' : playing ? 'Pause' : 'Play'}</button>
+        <button className="btn" disabled={end} onClick={() => jump(index+1)}>Step</button>
+        <button className="btn" aria-label={'Playback speed ' + speed + ' times'} onClick={() => setSpeed(speed === 4 ? 1 : speed*2)}>{speed}×</button>
+        <button className="btn" disabled={end} onClick={() => jump(last)}>Skip to report</button>
+      </div>
+      <details><summary>Event log · {index + 1} events</summary><div className="pt-log">{game.frames.slice(0,index+1).map((frame,i) =>
+        <button className="link" key={i} onClick={() => { jump(i); window.scrollTo(0,0); }}>{frame.round} · {frame.event}</button>)}</div></details>
+    </section>
+    {end && <section className="pt-box">
+      <h2>Game report</h2><p>Seat {letter(game.starter)} started · Seed {game.seed}</p>
+      {game.exits.map(x => <p key={x}>{x}</p>)}
+      {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
+        <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
+        <p>{s.cast ? 'First commander cast on turn ' + s.cast : 'Commander never cast'} · {s.damage} combat damage to players · {s.milled} cards milled · {s.draws} drawn</p>
+      </details>)}
+      {game.frames.map((x,i) => x.event.includes(' is out · ') && <button key={i} className="btn" onClick={() => { jump(Math.max(0,i-2)); window.scrollTo(0,0); }}>Review round {x.round} · {x.event.split(' · ')[0]}</button>)}
+    </section>}
+  </>;
+}
+
+function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:number) => void }) {
+  const s = summary(results);
+  const valid = results.filter(t => t.a.winner !== null && t.b?.winner !== null);
+  const misses = valid.filter(t => t.a.stats[0].misses > 0).length;
+  const absent = valid.filter(t => !t.a.stats[0].cast).length;
+  return <>
+    <Banner title={run.variant ? 'Compare lists' : 'Table results'} sub={'Playtest Lab / ' + s.n + ' complete'} />
+    <section className="pt-box">
+      <p>{s.excluded} {run.variant ? 'pairs' : 'games'} excluded at the round limit. Fixed opponents, rotating starts from {letter(run.first)}.</p>
+      {!!s.n && (run.variant ? <>
+        <b>Original · {run.seats[0].name} · {pct(s.a/s.n)}</b><b>Alternative · {run.variant.name} · {pct(s.b/s.n)}</b>
+        <p>{s.a-s.both} original only · {s.b-s.both} alternative only · {s.both} both · {s.n-s.a-s.b+s.both} neither</p>
+        <h3>{s.uncertain ? 'Too close to call' : 'Observed difference'} · {(s.delta*100).toFixed(1)} points</h3>
+        {s.n >= 50 && <p>Approximate paired 95% margin ±{(100*s.margin).toFixed(1)} points. This covers random draws, not modelling errors.</p>}
+      </> : run.seats.map((seat,i) => {
+        const wins = valid.filter(t => t.a.winner === i).length;
+        return <div key={i}><b>{letter(i)} · {seat.name} · {wins} wins ({pct(wins/s.n)})</b><progress value={wins} max={s.n} aria-label={letter(i)+' wins'} /></div>;
+      }))}
+      {!!s.n && <><h3>What to test next</h3>
+        <p>Seat A missed a land drop in {misses} of {s.n} completed games and never cast its commander in {absent}.</p>
+        <p>{absent > s.n/3 ? 'Compare a version with cheaper mana sources. Check the replays for counterspells and short games too.' : 'Try changing one opponent strategy while keeping the other seats fixed.'}</p></>}
+      <details><summary>Review original games</summary><div className="pt-log">{results.map(({a},i) => <button className="link" key={i} onClick={() => watch(i)}>Game {i+1} · {a.winner === null ? 'Incomplete' : letter(a.winner) + ' wins'} · Round {a.round}</button>)}</div></details>
+    </section>
+  </>;
+}

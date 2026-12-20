@@ -18,6 +18,7 @@ import { Search, Searches } from './screens/Search.tsx';
 import { CardPage } from './screens/CardPage.tsx';
 import { DeckPage } from './screens/DeckPage.tsx';
 import { Scan } from './screens/Scan.tsx';
+import { Playtest } from './screens/Playtest.tsx';
 import { Stats } from './screens/Stats.tsx';
 import { Settings } from './screens/Settings.tsx';
 import { GoalPage, Goals } from './screens/Goals.tsx';
@@ -38,6 +39,7 @@ const TABS: Area[] = [
   ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'build', 'artwork', 'compare']],
   ['search', 'Search & add', 'search', ['search', 'searches', 'card', 'scan', 'import']],
   ['stats', 'Stats', 'stats', ['stats']],
+  ['playtest', 'Playtest', 'playtest', ['playtest']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -90,6 +92,7 @@ function Screen() {
     case 'decks': return <Collection key="decks" decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
+    case 'playtest': return <Playtest />;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
     case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;

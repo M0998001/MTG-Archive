@@ -12,11 +12,16 @@ await cp('public', out, { recursive: true });
 const t = 'node_modules/tesseract.js/dist';
 const reader = existsSync(t) ? `tesseract-${JSON.parse(await readFile('node_modules/tesseract.js/package.json', 'utf8')).version}` : 'none';
 
+const workerBuild = await build({
+  entryPoints: { playtest: 'src/playtest/worker.ts' }, bundle: true, minify: true, format: 'iife',
+  target: ['safari16.4', 'chrome111', 'firefox121'], outdir: `${out}/assets`, entryNames: '[name]-[hash]', metafile: true,
+});
+const worker = Object.keys(workerBuild.metafile.outputs)[0].slice(out.length + 1);
 const result = await build({
-  entryPoints: { app: 'src/main.tsx', style: 'src/styles.css' },
+  entryPoints: { app: 'src/main.tsx', style: 'src/playtest/style.css' },
   bundle: true, minify: true, sourcemap: true, format: 'esm', target: ['safari16.4', 'chrome111', 'firefox121'],
   jsx: 'automatic', outdir: `${out}/assets`, entryNames: '[name]-[hash]', metafile: true,
-  define: { 'process.env.NODE_ENV': '"production"', __READER__: JSON.stringify(reader), __VERSION__: JSON.stringify(`${(process.env.GITHUB_SHA ?? 'local').slice(0, 7)}, ${new Date().toISOString().slice(0, 10)}`) },
+  define: { __PLAYTEST__: JSON.stringify(worker), 'process.env.NODE_ENV': '"production"', __READER__: JSON.stringify(reader), __VERSION__: JSON.stringify(`${(process.env.GITHUB_SHA ?? 'local').slice(0, 7)}, ${new Date().toISOString().slice(0, 10)}`) },
 });
 const files = Object.keys(result.metafile.outputs).map((f) => f.slice(out.length + 1));
 const js = files.find((f) => /app-.*\.js$/.test(f)), css = files.find((f) => /style-.*\.css$/.test(f));
@@ -45,7 +50,7 @@ if (reader !== 'none') {
   await cp('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', `${v}/lang/eng.traineddata.gz`);
 } else console.warn('tesseract.js is not installed, so this build has no card scanner.');
 
-const shell = ['./', js, css, 'config.json', 'manifest.webmanifest', 'icons/small.svg', 'icons/icon-180.png', 'icons/icon-192.png',
+const shell = ['./', js, css, worker, 'config.json', 'manifest.webmanifest', 'icons/small.svg', 'icons/icon-180.png', 'icons/icon-192.png',
   'brand/wordmark-on-dark.svg', 'art/meridian.webp', 'art/ember.webp', 'art/vesper.webp'];
 const version = createHash('sha256').update(html).update(await readFile('src/sw.js')).update(JSON.stringify(config)).digest('hex').slice(0, 10);
 await writeFile(`${out}/sw.js`, (await readFile('src/sw.js', 'utf8')).replace('%VERSION%', version).replace('%READER%', reader).replace('%FILES%', JSON.stringify(shell)));
