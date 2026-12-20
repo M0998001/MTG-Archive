@@ -27,13 +27,13 @@ export const useArt = () => useSyncExternalStore((f) => { listeners.add(f); retu
 /** See which pictures are really here. */
 export async function lookAtArt(): Promise<void> {
   const at = getEpoch();
-  await list.ready();
+  const read = await list.ready();
   try {
     const cache = await caches.open(KEPT), here = new Map<string, number>();
     for (const r of await cache.matchAll()) here.set(r.headers.get('x-url')!, Number(r.headers.get('x-size')) || 0);
     if (at !== getEpoch()) return;
     // Nobody here asked for these. They're from before the cards on this device were removed.
-    if (here.size && !job && !list.get()?.decks.length) { await caches.delete(KEPT); here.clear(); }
+    if (read && here.size && !job && !list.get()?.decks.length) { await caches.delete(KEPT); here.clear(); }
     files = here; able = true;
   } catch { files = new Map(); able = false; }
   tell();

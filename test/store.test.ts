@@ -1214,6 +1214,12 @@ test('artwork stops when asked or when room runs out, and never at the cost of a
   S.addEntries([E(1)]); await S.saved(); assert.equal(total(), 1);
   await fresh(); Object.defineProperty(navigator, 'storage', { configurable: true, value: { estimate: async () => ({ quota: 70e6, usage: 5e6 }) } }); net.asked = []; await A.saveArt('a', art(60), 1e5); assert.deepEqual([A.getArt().ended!.why, net.asked.length], ['full', 0], 'it doesn’t even start'); Object.defineProperty(navigator, 'storage', { configurable: true, value: undefined });
 });
+test('artwork is never cleared because the note of who wants it couldn’t be read', async () => {
+  await fresh(); await A.saveArt('a', art(5), 1000); await settle(); const real = idb.get, note = disk.meta.get('art');
+  // Another start of the app, on a bad day.
+  idb.get = (async (s: never, k: string) => { if (k === 'art') throw new Error('blocked'); return real(s, k); }) as typeof real; const m = await S.clearStore(); void m; disk.meta.set('art', note); shelf.set('deck-art-1', new Map(art(5).map((u) => [u, new Response(new Uint8Array(9), { headers: { 'content-type': 'image/jpeg', 'x-size': '9', 'x-url': u } })])));
+  await settle(); await A.lookAtArt(); assert.equal(files(), 5); idb.get = real;
+});
 test('a page that isn’t a picture is never kept as one', async () => {
   await fresh(); net.fail = (u) => (u.endsWith('/1.jpg') ? 'bad' : u.endsWith('/2.jpg') ? 'gone' : undefined); await A.saveArt('a', art(5), 1000); assert.deepEqual([files(), A.getArt().ended!.why], [3, 'some']);
 });

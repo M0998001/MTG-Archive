@@ -3,10 +3,10 @@ import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
 import { getEpoch, saved, subscribe } from './store.ts';
 
-export interface Beside<T> { get: () => T | null; set: (v: T | null) => void; use: () => T | null; /** Settles once the stored one has been read. */ ready: () => Promise<void> }
+export interface Beside<T> { get: () => T | null; set: (v: T | null) => void; use: () => T | null; /** Settles once the stored one has been read. False if it couldn't be, so nobody takes that for there being none. */ ready: () => Promise<boolean> }
 /** @param key one of the keys that wiping the cards also removes */
 export function beside<T>(key: string, good: (v: T) => boolean): Beside<T> {
-  let value: T | null = null, from = -1, touched = false, reading: Promise<void> = Promise.resolve();
+  let value: T | null = null, from = -1, touched = false, reading: Promise<boolean> = Promise.resolve(true);
   const listeners = new Set<() => void>();
   const tell = () => { for (const l of listeners) l(); };
   const get = (): T | null => {
@@ -15,7 +15,7 @@ export function beside<T>(key: string, good: (v: T) => boolean): Beside<T> {
       value = null;
       touched = false;
       // After a wipe, what's stored is only right once the wipe has finished. Until then it's still the last person's.
-      reading = saved().catch(() => {}).then(() => idb.get<T>('meta', key)).then((v) => { if (from === at && !touched && v && good(v)) { value = v; tell(); } }).catch(() => {});
+      reading = saved().catch(() => {}).then(() => idb.get<T>('meta', key)).then((v) => { if (from === at && !touched && v && good(v)) { value = v; tell(); } return true; }).catch(() => false);
     }
     return value;
   };
