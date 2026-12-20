@@ -72,12 +72,13 @@ test('no fifth copy, no card already used up, and nothing outside a commander’
 test('a weaker stand-in says how it is weaker', () => {
   const d = deck('Burn', 'legacy', [line('Lightning Bolt', 4), line('Forest', 56)]), say = (_name: string, text: string, more = {}) => {
     // A real card stands in with other words on it, and gets its own back.
-    const was = { ...card('Fireball') }, x = card('Fireball'); Object.assign(x, { text, type: 'Instant', ...more });
+    const was = { ...card('Fireball') }, x = card('Fireball'); Object.assign(x, { text, mana: '{R}', type: 'Instant', ...more });
     try { return replacements(db, d, d.cards[0], 1, { free: new Map(), from: 'all' }).find((r) => r.card === x)?.loses; } finally { Object.assign(x, was); }
   };
   assert.deepEqual(say('Shock', 'Shock deals 2 damage to any target.'), ['Deals 2 damage, not 3']);
   assert.ok(say('Edict', 'Target player sacrifices a creature.')!.includes('They choose what to give up')); assert.ok(say('Unsummon', "Return target creature to its owner's hand.")!.includes('Only returns it to hand'));
   assert.deepEqual(say('Collateral Damage', 'As an additional cost to cast this spell, sacrifice a creature.\nCollateral Damage deals 3 damage to any target.'), ['You also have to sacrifice a creature']);
+  assert.ok(say('Prey', 'Target creature you control fights target creature you don’t control.')!.includes('Needs a creature of yours to fight')); assert.ok(say('Wound', 'Put a -1/-1 counter on target creature.')!.some((x) => /planeswalkers or players/.test(x)));
   assert.ok(say('Slow', 'Slow deals 3 damage to any target.', { type: 'Sorcery' })!.includes('Only on your own turn'));
 });
 test('what a card can be pointed at is read from its words', () => {
@@ -90,4 +91,6 @@ test('what a card can be pointed at is read from its words', () => {
   assert.deepEqual(r('Destroy target artifact, enchantment, or creature with flying.'), ['artifact,creature,enchantment', 'artifact, enchantment, or creature with flying']);
   assert.deepEqual(r('Destroy target multicolored permanent.')?.[1], 'multicolored permanent'); assert.deepEqual(r('Destroy up to one other target artifact or enchantment.'), ['artifact,enchantment', undefined]); assert.equal(r('Target creature you control fights target creature an opponent controls.')?.[0], 'creature');
   assert.equal(r('Counter target creature spell.'), undefined); assert.equal(r('Target creature you control gets +1/+1.'), undefined); assert.equal(r('Draw a card.'), undefined);
+  assert.deepEqual(r('Choose one —\n• Untap target permanent.\n• Destroy target non-Aura enchantment.\n• Target creature loses flying until end of turn.'), ['enchantment', 'non-aura enchantment']);
+  assert.deepEqual(r('Destroy target Equipment. Add {R} equal to its mana value.'), ['', 'Equipment']);
 });

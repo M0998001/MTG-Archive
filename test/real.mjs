@@ -192,7 +192,7 @@ try {
     const stand = {};
     for (const [format, lead, rest, olds] of [
       ['commander', 'Lathril, Blade of the Elves', ['Llanowar Elves', 'Elvish Archdruid', 'Beast Whisperer', 'Cultivate', 'Putrefy', 'Command Tower', 'Elvish Mystic', 'Imperious Perfect'], ['Assassin\'s Trophy', 'Demonic Tutor', 'Overgrown Tomb', 'Priest of Titania', 'Toxic Deluge', 'Sol Ring']],
-      ['commander', "Atraxa, Praetors' Voice", ['Doubling Season', 'Deepglow Skate', 'Evolution Sage', 'Farseek'], ['Swords to Plowshares', 'Rhystic Study', 'Counterspell', 'Teferi\'s Protection', 'Breeding Pool']],
+      ['commander', "Atraxa, Praetors' Voice", ['Doubling Season', 'Deepglow Skate', 'Evolution Sage', 'Farseek'], ['Swords to Plowshares', 'Rhystic Study', 'Counterspell', 'Beast Within', 'Teferi\'s Protection', 'Breeding Pool']],
       ['modern', '', ['Monastery Swiftspear', 'Lava Spike', 'Rift Bolt', 'Mountain'], ['Lightning Bolt', 'Goblin Guide', 'Sacred Foundry']]]) for (const old of olds) {
       const four = format === 'modern' ? 4 : 1, line = { oid: mk(old).oid, qty: four, board: 'main' }, deck = { format, cards: [...(lead ? [{ oid: mk(lead).oid, qty: 1, board: 'command' }] : []), line, ...rest.map((n) => ({ oid: mk(n).oid, qty: four, board: 'main' }))] };
       const t = performance.now(), r = T.replacements(db, deck, line, four, { free: new Map(), from: 'all', limit: 6 });
