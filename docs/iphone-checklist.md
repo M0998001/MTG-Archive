@@ -34,6 +34,7 @@ Use a spare device, or save a full backup first.
 | On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |
 | Tag one of three copies in a pocket, then search `tag:` and its name | One copy is found, and the other two are still in the pocket without the tag | |
 | Select ten cards, make a pick list, and walk it along your shelf. Close the app halfway and reopen it | The order matches how you'd reach them, and your ticks are still there | |
+| Open **What can I build?**, pick two decks that share cards under All at once, and tap them in the other order | Whichever you tap first gets the shared cards, and nothing in your collection changes | |
 
 Once accounts are on, also try these with a throwaway account:
 

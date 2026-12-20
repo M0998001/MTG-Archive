@@ -25,6 +25,7 @@ import { ShareSheet } from '../ui/share-sheet.tsx';
 import { tagNames } from '../core/tags.ts';
 import { usePick } from '../store/pick.ts';
 import { PickSheet, progress } from '../ui/pick.tsx';
+import { WorthALook } from '../ui/build.tsx';
 import { TagSheet } from '../ui/tags.tsx';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -99,6 +100,7 @@ export function Collection({ decks = false }: { decks?: boolean }) {
               {!data.goals.length && <p className="hint">Pick a set or paste a list, and see what you have and what’s left to find.</p>}
               <div className="after-list"><Button icon="star" onClick={() => setSheet('goal')}>New goal</Button></div>
             </section>
+            <WorthALook />
             {value}
           </>
         ) : <EntryBrowser id="collection" entries={data.entries} empty={welcome} env={env} binder={undefined} />}

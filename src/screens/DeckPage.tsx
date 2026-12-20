@@ -18,6 +18,8 @@ import { Icon } from '../ui/icons.tsx';
 import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { PickSheet } from '../ui/pick.tsx';
+import { ReplaceSheet } from '../ui/build.tsx';
+import { replaceable } from '../core/replace.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { FORMAT_OPTIONS } from './Decks.tsx';
 import { PowerTab } from './Power.tsx';
@@ -179,15 +181,15 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
           </div>
         </section>
       ))}
-      {sel && db.card(sel.oid) && <DeckCardSheet deck={deck} line={sel} onClose={() => setOpen(undefined)} onMove={setOpen} />}
+      {sel && db.card(sel.oid) && <DeckCardSheet deck={deck} line={sel} missing={(() => { const l = has.lines.get(lineKey(sel)); return sel.qty - (l?.exact ?? 0) - (l?.other ?? 0); })()} onClose={() => setOpen(undefined)} onMove={setOpen} />}
     </>
   );
 }
 
-function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: DeckCard; onClose: () => void; onMove: (key: string) => void }) {
+function DeckCardSheet({ deck, line, missing, onClose, onMove }: { deck: Deck; line: DeckCard; /** Copies the user doesn't have. */ missing: number; onClose: () => void; onMove: (key: string) => void }) {
   const { oid, board, print } = line;
   const db = useDB();
-  const [pick, setPick] = useState(false);
+  const [pick, setPick] = useState(false), [swap, setSwap] = useState(false);
   const card = db.card(oid)!;
   const set = (qty: number) => editDeck(deck.id, (d) => ({ ...d, cards: countDeckCard(d.cards, { oid, board, print, qty }) }));
   const [split, setSplit] = useState(line.qty);
@@ -195,6 +197,7 @@ function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: Deck
     const undo = editDeck(deck.id, (d) => ({ ...d, cards: changeDeckLine(d.cards, line, line.qty, { board: to }) }));
     say(`Moved to ${BOARD_NAME[to].toLowerCase()}`, 'Undo', undo); onClose();
   };
+  if (swap) return <ReplaceSheet deck={deck} line={line} need={missing} onClose={onClose} />;
   return (
     <Sheet title={card.name} onClose={onClose}>
       {pick ? (
@@ -210,6 +213,7 @@ function DeckCardSheet({ deck, line, onClose, onMove }: { deck: Deck; line: Deck
         <>
           <div className="sheet-lead split"><span>Copies in {BOARD_NAME[board].toLowerCase()}</span><Stepper label="Copies" value={line.qty} min={1} onChange={set} /></div>
           <MenuItem icon="search" onClick={() => go(`card/${oid}${line.print ? `?p=${line.print}` : ''}`)}>View card</MenuItem>
+          {missing > 0 && replaceable(db, line) && <MenuItem icon="decks" detail={missing < line.qty ? `You’re missing ${missing} of ${line.qty}` : 'You don’t have it'} onClick={() => setSwap(true)}>Find a replacement</MenuItem>}
           {card.prints.length > 1 && <MenuItem icon="photo" detail={plural(card.prints.length, 'printing')} onClick={() => setPick(true)}>Choose the printing</MenuItem>}
           {BOARDS.filter((b) => b !== board && (b !== 'command' || (ruleFor(deck.format).command && (canBeCommander(card, deck.format) || deck.format === 'oathbreaker'))) && (b !== 'side' || ruleFor(deck.format).side > 0)).map((b) => <MenuItem key={b} icon="decks" onClick={() => moveTo(b)}>{b === 'command' ? 'Make this your commander' : `Move to ${BOARD_NAME[b].toLowerCase()}`}</MenuItem>)}
           <MenuItem icon="trash" danger onClick={() => { const undo = set(0); say(`Removed ${card.name}`, 'Undo', undo); onClose(); }}>Remove from deck</MenuItem>

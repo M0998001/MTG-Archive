@@ -534,9 +534,18 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .pick-progress { display: grid; gap: 8px; } .pick-progress .bar-track { height: 8px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
 .pick-stop { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); } .pick-stop p { color: var(--ink-2); }
 .tick { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--ink-2); border-radius: 50%; }
-.pick-found .tick { background: var(--felt); border-color: var(--felt); color: var(--on-felt, #fff); }
+.pick-found .tick { background: var(--main); border-color: var(--main); color: var(--on-main); }
 .pick .row-on { background: none; } .pick-found .row-text, .pick-found .card-img { opacity: .6; }
 /* On a pick list the name and the place matter most, so they wrap rather than shorten, and the controls drop below when there's no room. */
 .pick .row { flex-wrap: wrap; padding-bottom: 4px; } .pick .row-main { flex: 1 1 9.5rem; } .pick .row-end { margin-left: auto; }
 .pick .mana { display: none; } .pick .row-name b, .pick .row-sub > span, .pick .print-line > span:last-child { white-space: normal; overflow: visible; overflow-wrap: anywhere; display: inline; -webkit-line-clamp: none; }
 .pick .row-sub > .print-line { display: flex; align-items: flex-start; } .tile-cap .icon, .tile-cap svg { flex: none; }
+
+/* What can I build? */
+.build-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; width: 100%; min-height: 60px; padding: 12px 0; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); }
+.build-row b, .build-pick b { overflow-wrap: anywhere; } .build-row b:nth-child(2) { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .build-row small { grid-column: 1 / -1; color: var(--ink-2); font-size: .9375rem; }
+.build-pick { border-bottom: 1px solid var(--line); padding: 6px 0; } .build-pick > button:first-child { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; width: 100%; min-height: 56px; text-align: left; background: none; border: 0; padding: 6px 0; }
+.build-pick > button:first-child > span:nth-child(2) { display: grid; gap: 2px; flex: 1 1 9rem; min-width: 0; } .build-pick small { color: var(--ink-2); font-size: .9375rem; } .build-pick .btn-quiet { margin-left: 40px; }
+.build-on .tick { background: var(--main); border-color: var(--main); color: var(--on-main); font-weight: 600; } .build-pick .tick { flex: none; width: 1.75rem; height: 1.75rem; line-height: 1; }
+.gap .row { flex-wrap: wrap; } .gap .row-main { flex: 1 1 9.5rem; } .gap .row-end { margin-left: auto; } .gap .mana { display: none; }
+.gap .row-name b, .gap .row-sub > span { white-space: normal; overflow: visible; overflow-wrap: anywhere; display: block; -webkit-line-clamp: none; } .gap .keeps { color: var(--ink); }

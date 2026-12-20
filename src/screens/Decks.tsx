@@ -7,6 +7,7 @@ import { newId, save, useData } from '../store/store.ts';
 import type { Deck } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { Button, CardImage, Colors, Empty, Field, Select, Sheet } from '../ui/parts.tsx';
+import { BuildLink } from '../ui/build.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { go } from '../ui/router.ts';
 
@@ -69,7 +70,7 @@ export function DeckList() {
   return (
     <section>
       <h2>Decks</h2>
-      {decks.length ? <><div className="deck-list">{decks.map((d) => <DeckCardTile key={d.id} deck={d} />)}</div>
+      {decks.length ? <><BuildLink /><div className="deck-list">{decks.map((d) => <DeckCardTile key={d.id} deck={d} />)}</div>
           <div className="after-list"><Button icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button></div></>
         : <Empty title="No decks yet" action={<><Button kind="main" icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button></>}>Build a deck and the app checks it against the format’s rules and suggests cards, including ones you already own.</Empty>}
       {sheet && <NewDeckSheet onClose={() => setSheet(false)} />}

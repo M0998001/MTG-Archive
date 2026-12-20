@@ -23,6 +23,7 @@ export const replaceable = (db: CardDB, line: DeckCard) => { const c = db.card(l
 const THINGS = ['creature', 'planeswalker', 'artifact', 'enchantment', 'land', 'player'] as const;
 const less = (cards: DeckCard[], line: DeckCard, n: number) => cards.flatMap((c) => (lineKey(c) !== lineKey(line) ? c : c.qty > n ? { ...c, qty: c.qty - n } : []));
 
+const PLAIN = /^(?:creatures?|planeswalkers?|artifacts?|enchantments?|lands?|permanents?|players?|opponents?|battles?|nonland|or|and|and\/or|other|another|a|an|up|to|one|two|three)$/;
 interface Reach { can: Set<string>; /** The wording, if it's choosy about which ones. */ only?: string }
 /** What a card can be pointed at, read from "target …". Undefined if it targets nothing that can be read. */
 export function reach(c: Card): Reach | undefined {
@@ -34,12 +35,26 @@ export function reach(c: Card): Reach | undefined {
     for (const t of THINGS) if (new RegExp(`(?<!non)\\b${t}`).test(head)) can.add(t);
     if (/opponent/.test(head)) can.add('player');
     if (/permanent/.test(head)) for (const t of THINGS) if (t !== 'player' && !head.includes(`non${t}`)) can.add(t);
-    const choosy = / with /.test(words) || /\b(attacking|blocking|tapped|legendary)\b|\bnon(?!land|creature permanent)\w+/.test(head);
+    // Any word that isn't a kind of card narrows it, such as "nonblack", "tapped" or "multicolored".
+    const choosy = / with /.test(words) || head.split(/[\s,]+/).some((w) => w && !PLAIN.test(w));
     if (choosy) only ??= words.trim(); else open = true;
   }
   if (/\bany target\b/i.test(c.text)) { for (const t of ['creature', 'planeswalker', 'player']) can.add(t); open = true; }
   return can.size ? { can, ...(only && !open ? { only } : {}) } : undefined;
 }
+/** What removal does to what it hits, from gone for good down to put back in hand. */
+function blow(c: Card): { kind: 'gone' | 'damage' | 'hand' | 'choice'; damage?: number } | undefined {
+  const t = c.text, dmg = /deals (\d+) damage to/i.exec(t);
+  if (/\b(?:destroy|exile)s? (?:up to \w+ )?(?:another |other )?target/i.test(t)) return { kind: 'gone' };
+  if (dmg) return { kind: 'damage', damage: +dmg[1] };
+  if (/\b(?:each|target) (?:opponent|player)s? sacrifices?/i.test(t)) return { kind: 'choice' };
+  if (/\breturn (?:up to \w+ )?target [^.]*\bhand\b/i.test(t)) return { kind: 'hand' };
+}
+/** The kind of card a tutor looks for. Empty if it can be any card. */
+const seeks = (c: Card) => /search your library for (?:up to \w+ )?(?:an? )?([^.,]*?)\bcards?\b/i.exec(c.text)?.[1].trim();
+const extraCost = (c: Card) => /As an additional cost to cast [^,]+, ([^.]+)\./i.exec(c.text)?.[1];
+const KEYWORDS = ['Flying', 'Haste', 'Trample', 'Deathtouch', 'Lifelink', 'Menace', 'Vigilance', 'First strike', 'Double strike', 'Hexproof', 'Indestructible', 'Ward', 'Reach'];
+const BASICS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'];
 const onAnyTurn = (c: Card) => /\bInstant\b/.test(frontType(c)) || c.keywords.includes('Flash');
 const tapped = (c: Card) => /enters(?: the battlefield)? tapped(?:\.|$)/im.test(c.text);
 const and = (l: string[], w = 'and') => l.join(', ').replace(/, ([^,]*)$/, ` ${w} $1`);
@@ -79,13 +94,32 @@ export function replacements(db: CardDB, deck: List, line: DeckCard, need: numbe
       const of = (x: Card) => [...'12345'].filter((_, i) => x.produces & plan.identity & (1 << i)).length, had = of(old), has = of(c);
       if (has >= had && has) keeps.push(has > had ? 'Makes more of your colors' : 'Makes as many of your colors');
       if (has < had) { loses.push(has ? `Makes ${has} of your colors, not ${had}` : 'Makes none of your colors'); score -= had - has; }
+      const types = BASICS.filter((t) => subtypes(old.type).includes(t) && !subtypes(c.type).includes(t)).map((t) => a(t));
+      if (types.length) { loses.push(`Not ${and(types, 'or')}`); score -= 0.3; }
+      if (/Spend this mana only/i.test(c.text)) { loses.push('Some of its mana has limits on what it pays for'); score -= 0.8; }
+      if (/\{\d\}, \{T\}: Add (?:one|two|three|X) mana (?:of any|in any)/i.test(c.text) && !/(?:^|\n)\{T\}: Add (?:one mana of any|\{[WUBRG]\})/i.test(c.text)) { loses.push('Takes mana to make colors'); score -= 0.8; }
       if (tapped(c) && !tapped(old)) { loses.push('Enters tapped'); score -= 0.5; }
     } else {
-      const now = jobs.includes('removal') && hits ? reach(c) : undefined;
+      const now = jobs.includes('removal') && hits ? reach(c) : undefined, hit = jobs.includes('removal') ? blow(old) : undefined, does = hit && blow(c);
+      if (hit && does) {
+        if (does.kind === 'choice' && hit.kind !== 'choice') { loses.push('They choose what to give up'); score -= 1.2; }
+        else if (does.kind === 'hand' && hit.kind !== 'hand') { loses.push('Only returns it to hand'); score -= 1.2; }
+        else if (does.kind === 'damage' && hit.kind === 'gone') { loses.push(`Deals ${does.damage} damage instead`); score -= 0.6; }
+        else if (does.kind === 'damage' && hit.kind === 'damage' && does.damage! < hit.damage!) { loses.push(`Deals ${does.damage} damage, not ${hit.damage}`); score -= 0.5 * (hit.damage! - does.damage!); }
+      }
       if (now) {
         const cannot = [...hits!.can].filter((t) => !now.can.has(t));
         if (cannot.length) { loses.push(`Can’t hit ${and(cannot.map((t) => `${t}s`), 'or')}`); score -= 0.4 * cannot.length; }
         if (now.only && !hits!.only) { loses.push(`Only hits “${now.only}”`); score -= 0.6; }
+      }
+      const looks = jobs.includes('tutor') ? seeks(c) : undefined;
+      if (looks && seeks(old) === '') { loses.push(`Finds only ${a(looks)} card`); score -= 1; }
+      const cost = extraCost(c);
+      if (cost && !extraCost(old)) { loses.push(`You also have to ${cost}`); score -= 0.7; }
+      if (type && mainType(c) === 'Creature') {
+        const gone = KEYWORDS.filter((k) => old.keywords.includes(k) && !c.keywords.includes(k)), [op, ot, p, t] = [old.power, old.toughness, c.power, c.toughness].map(Number);
+        if (gone.length) { loses.push(`No ${and(gone.map((k) => k.toLowerCase()), 'or')}`); score -= 0.5 * gone.length; }
+        if (p + t < op + ot) { loses.push(`${c.power}/${c.toughness}, not ${old.power}/${old.toughness}`); score -= 0.3 * (op + ot - p - t); }
       }
       if (onAnyTurn(old) && !onAnyTurn(c)) { loses.push('Only on your own turn'); score -= 0.4; }
       if (lost.length) loses.push(`No ${and(lost.map((r) => ROLES[r].one), 'or')}`);

@@ -256,6 +256,8 @@ export function ranked(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Anal
     if (isExtra(card) || card.flags & CARD.funny ) continue;
     if (card.identity & ~a.identity) continue;
     if (!allowedInDeck(db, card, format)) continue;
+    // Command Tower and its like make nothing without a commander.
+    if (!rule.command && /commander['’]s color identity/i.test(card.text)) continue;
     if (copyLimit(card, rule) === Infinity && /Basic/.test(card.type)) continue;
     const owned = opts.owned.get(card.oid) ?? 0;
     // Another copy of something already in the deck is worth suggesting, up to the limit and what the user has.

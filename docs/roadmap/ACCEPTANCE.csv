@@ -9,13 +9,13 @@ ID,Phase,Check and expected outcome,Result,Evidence
 03-T1,Tags and physical picking,Tag one of three cards in pocket 6. Search finds one tagged and two untagged. Total owned stays three.,"Pass, automated","store.test.ts ""tagging one of three copies in a pocket""; e2e ""one copy of three can be tagged"""
 03-T2,Tags and physical picking,Rename the tag and binder. The Smart Binder still finds the same copy after backup and restore.,"Pass, automated","tags.test.ts ""saving a search keeps its tags by id""; e2e ""one copy of three can be tagged"""
 03-T3,Tags and physical picking,Combine two boxes with one name and a binder with both page sides. Pick order stays predictable. Unplaced cards stay visible.,"Pass, automated","tags.test.ts ""picks come in the order of the shelf""; e2e ""a pick list follows the shelf"""
-04-T1,Physical decks and loans,"Three owned, one loan, one deck reservation gives one free. A second deck takes it. Dismantling that deck restores one. Returning the loan restores two.",Unrun,
-04-T2,Physical decks and loans,Two devices claim one copy offline. No extra card appears. Both show the same conflict after syncing. Resolution survives retry.,Unrun,
-04-T3,Physical decks and loans,Archive a deck with a deleted home binder. Prompt for a destination. Never create a replacement copy.,Unrun,
-05-T1,What can I build?,"Show a complete legal 100-card list separately from an 86-card draft, even if every listed card is owned.",Unrun,
-05-T2,What can I build?,"Two lists each need the same single free copy. Each can pass independently. Together, one must be short.",Unrun,
-05-T3,What can I build?,"For a 60-card list, a fifth ordinary copy cannot appear as a legal swap. For Commander, exclude off-colour choices.",Unrun,
-05-T4,What can I build?,Opening a suggestion or comparing decks changes neither inventory nor reservations.,Unrun,
+04-T1,Physical decks and loans,"Three owned, one loan, one deck reservation gives one free. A second deck takes it. Dismantling that deck restores one. Returning the loan restores two.","Skipped by the owner","Phase 4 not built"
+04-T2,Physical decks and loans,Two devices claim one copy offline. No extra card appears. Both show the same conflict after syncing. Resolution survives retry.,"Skipped by the owner","Phase 4 not built"
+04-T3,Physical decks and loans,Archive a deck with a deleted home binder. Prompt for a destination. Never create a replacement copy.,"Skipped by the owner","Phase 4 not built"
+05-T1,What can I build?,"Show a complete legal 100-card list separately from an 86-card draft, even if every listed card is owned.","Pass, automated","build.test.ts ""a finished legal list and an unfinished one""; e2e ""what can I build"""
+05-T2,What can I build?,"Two lists each need the same single free copy. Each can pass independently. Together, one must be short.","Pass, automated","build.test.ts ""two decks that need the same copies""; e2e ""what can I build"""
+05-T3,What can I build?,"For a 60-card list, a fifth ordinary copy cannot appear as a legal swap. For Commander, exclude off-colour choices.","Pass, automated","build.test.ts ""no fifth copy""; real.mjs, replacements for known cards"
+05-T4,What can I build?,Opening a suggestion or comparing decks changes neither inventory nor reservations.,"Pass, automated","e2e ""what can I build"" compares everything stored before and after"
 06-T1,Private trade matching,Alice shares one foil. Bob can match it without sending his wishlist. A nonfoil does not satisfy a foil-only goal. No private fields appear in the response.,Unrun,
 06-T2,Private trade matching,Alice lends the copy. Refresh shows zero offered. Revoke the link between pages. The next page is denied.,Unrun,
 06-T3,Private trade matching,A missing server leaves file export and local comparison available. No control claims a link is live.,Unrun,

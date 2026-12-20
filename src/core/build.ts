@@ -83,7 +83,9 @@ export function standingText(db: CardDB, b: Build): string {
   if (b.standing === 'draft') return check.count ? `Still a draft. Needs ${many(rule.size - check.count, 'more card', 'more cards')} on the list` : 'An empty list';
   if (b.standing === 'check') return check.unknown ? `Check the rules yourself. The app doesn’t know ${many(check.unknown, 'card')} on this list` : `Check the rules yourself. The app has no ${rule.name} list`;
   if (b.standing === 'fix') return `${check.issues[0].text.replace(/\.$/, '')}${check.issues.length > 1 ? `, and ${many(check.issues.length - 1, 'more thing')} to fix` : ''}`;
-  return gaps ? `Needs ${gaps}` : 'Complete, and you own every card';
+  if (gaps) return `Needs ${gaps}`;
+  const swapped = b.swaps.reduce((n, s) => n + s.qty, 0), but = [swapped && `${swapped} in another printing`, b.assumed && `${many(b.assumed, 'basic land')} taken as given`].filter(Boolean) as string[];
+  return but.length ? `Complete, with ${and(but)}` : 'Complete, and you own every card';
 }
 /** Why a card is missing. */
 export function gapWhy(g: Gap): string {
