@@ -459,6 +459,10 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .result-tools .segmented { flex: 1 1 9rem; }
 .result-tools .btn { padding-inline: 13px; }
 .result-tools .icon-btn { border: 1px solid var(--line); background: var(--surface); }
+.boards { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.boards > div { display: grid; }
+.boards dt { color: var(--ink-2); font-size: .9375rem; }
+.boards dd { font-weight: 700; font-size: 1.25rem; }
 .tall-rows .cell .row { height: 5.75rem; }
 .row-why { color: var(--ink-2); font-weight: 600; }
 .row-sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

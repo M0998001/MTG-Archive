@@ -26,6 +26,7 @@ Use a spare device, or save a full backup first.
 | Only once syncing is set up: on two phones in airplane mode, correct the same stack to different numbers, then reconnect both | The app asks which number is right, and no cards vanish | |
 | Set the iPhone to dark mode, then to its largest text size | Covers, pockets and buttons stay readable and nothing runs off the side | |
 | Turn on larger text and VoiceOver. Find a printing, change the quantity, save a note | Everything can be reached, and the set and number are read out | |
+| In Import, choose As a deck and paste Island, About Face and Lightning Bolt on separate lines. Clear it, then paste a 75-card list with a blank line before the last 15 cards | Three cards, then 60 in the main deck and 15 in the sideboard, with a choice to keep them together | |
 | On a spare device, import 10,000 cards. Search, scroll and export | No reloads or stuck screens | |
 
 Once accounts are on, also try these with a throwaway account:

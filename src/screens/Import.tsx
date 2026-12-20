@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
+import { goalRule } from '../core/goals.ts';
 import { importAny, type ImportResult } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
 import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/restore.ts';
 import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
 import { addDeckCard, addEntries, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
-import { LANGS, type Binder, type DeckCard } from '../store/types.ts';
-import { binderLabel, routeKey, routes } from '../core/binders.ts';
+import { BOARD_NAME, BOARDS, LANGS, type Binder, type DeckCard, type Goal } from '../store/types.ts';
+import { binderLabel, nameKey, routeKey, routes } from '../core/binders.ts';
 import { layoutFor, onPage, placeText, wrongPlace } from '../core/places.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
 import { BinderSelect, FINISH_NAME } from '../ui/cards-ui.tsx';
@@ -31,8 +32,10 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
   const [both, setBoth] = useState<boolean>();
-  const plan = useMemo(() => (mode === 'replace' ? planReplace(data, b) : planMissing(data, b, newId, both)), [mode, data, b, both]);
+  const [live, setLive] = useState(false);
   const db = useDB();
+  const plan = useMemo(() => (mode === 'replace' ? planReplace(data, b) : planMissing(data, b, newId, both, { live, db })), [mode, data, b, both, live, db]);
+  const goals = plan.put.filter((x): x is Goal => x.kind === 'goal' && !data.goals.some((g) => g.id === x.id));
   const unsure = plan.unsure.length + plan.unsureDecks.length > 0, undecided = unsure && both === undefined;
   const nothing = !plan.put.length && !plan.remove.length;
   const restore = async () => {
@@ -58,10 +61,15 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
       {plan.lostDecks.length > 0 && <p className="problem">These decks will be removed: {plan.lostDecks.join(', ')}.</p>}
       {plan.newDecks.length > 0 && <p className="hint">Decks to bring back: {plan.newDecks.join(', ')}.</p>}
       {plan.lostGoals.length > 0 && <p className="problem">These goals will be removed: {plan.lostGoals.join(', ')}.</p>}
-      {plan.newGoals.length > 0 && <p className="hint">Goals to bring back: {plan.newGoals.join(', ')}.</p>}
+      {goals.length > 0 && <div className="hint"><p>Goals to bring back:</p><ul>{goals.slice(0, 100).map((g) => {
+        const twin = data.goals.find((x) => nameKey(x) === nameKey(g));
+        return <li key={g.id}><b>{g.name}</b>: {goalRule(db, g)}{twin && mode === 'missing' && <> You also have one called {twin.name} that counts differently, and it stays: {goalRule(db, twin)}</>}</li>;
+      })}</ul></div>}
       {plan.lostSearches.length > 0 && <p className="problem">These saved searches will be removed: {plan.lostSearches.join(', ')}.</p>}
       {plan.newSearches.length > 0 && <p className="hint">Saved searches to bring back: {plan.newSearches.join(', ')}.</p>}
       {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
+      {plan.moved.map((m) => <p key={m.to} className="hint">{m.searches.join(', ')} {m.searches.length === 1 ? 'was' : 'were'} made for {m.deck} as it was in the backup, which is now a separate deck, {m.to}. {m.searches.length === 1 ? 'It' : 'They'} will look in <b>{live ? m.deck : m.to}</b>.</p>)}
+      {plan.moved.length > 0 && <div className="action-row" role="group" aria-label="Which deck those searches look in"><button type="button" className="chip" aria-pressed={!live} onClick={() => setLive(false)}>The deck from the backup</button><button type="button" className="chip" aria-pressed={live} onClick={() => setLive(true)}>The deck as it is now</button></div>}
       {unsure && (
         <div className="filter-group">
           {plan.unsure.length > 0 && <details open><summary>{plural(plan.unsure.reduce((n, e) => n + e.qty, 0), 'card')} in the backup {plan.unsure.length === 1 && plan.unsure[0].qty === 1 ? 'is' : 'are'} a printing or finish you don’t have now</summary><p className="hint">You have as many copies of the card as you did then, so you may have corrected it since.</p>
@@ -92,7 +100,9 @@ export function Import({ mode: first }: { mode?: string }) {
   const [seen, setSeen] = useState<{ key: string; when?: number }>();
   const file = useRef<HTMLInputElement>(null);
   const [restored, damaged] = useMemo((): [ReadBackup | null, string] => { try { return [text ? readBackup(text) : null, '']; } catch (e) { return [null, (e as Error).message]; } }, [text]);
-  const result: ImportResult | null = useMemo(() => (text.trim() && !restored && !damaged ? importAny(db, text) : null), [text, restored, damaged, db]);
+  /** Whether the cards after a blank line are the sideboard, once the user has said. */
+  const [split, setSplit] = useState<boolean>();
+  const result: ImportResult | null = useMemo(() => (text.trim() && !restored && !damaged ? importAny(db, text, split) : null), [text, restored, damaged, db, split]);
   const [skipChanged, setSkipChanged] = useState<boolean>();
   const found = result?.rows.filter((r) => r.print) ?? [];
   // A deck doesn't record finish, language or condition, so only the printing matters there.
@@ -124,7 +134,7 @@ export function Import({ mode: first }: { mode?: string }) {
   }, [result, skipChanged, useFileBinders, mode, data.binders, data.entries]);
 
   const change = (t: string) => {
-    setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined); setShare(undefined);
+    setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined); setShare(undefined); setSplit(undefined);
     if (t.trim()) void fingerprint(t).then((key) => setSeen({ key, when: recent()[key] }));
   };
   /** Save, and only say so once it's really on the device. */
@@ -182,6 +192,7 @@ export function Import({ mode: first }: { mode?: string }) {
             <p className="hint">{copies ? `Read as a ${result.format}${result.format === 'card list' || result.format === 'spreadsheet' ? '' : ' export'}.${mode === 'collection' ? ` Your collection will go from ${have.toLocaleString()} to ${(have + copies).toLocaleString()} cards.` : ''}` : 'Check that each line has a card name, or that the file has a column called Name.'}</p>
             {mode === 'collection' && seen?.when && copies > 0 && <p className="problem" role="alert">You already imported this same list on {new Date(seen.when).toLocaleDateString()}. Importing it again adds every card a second time.</p>}
             {result.badQty.length > 0 && <details open><summary>{plural(result.badQty.length, 'line')} {result.badQty.length === 1 ? 'has' : 'have'} no usable quantity and will be skipped</summary><ul>{result.badQty.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}, quantity “{r.qty}”</li>)}</ul></details>}
+            {result.aside.length > 0 && <details><summary>{plural(result.aside.length, 'line')} {result.aside.length === 1 ? 'isn’t a card' : 'aren’t cards'} and will be skipped</summary><ul>{result.aside.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw} <small>({r.why})</small></li>)}</ul></details>}
             {lost.length > 0 && <details open><summary>{plural(lost.length, 'line')} didn’t match a card and will be skipped</summary><ul>{lost.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}{r.hint && <small> Did you mean {r.hint}?</small>}</li>)}</ul></details>}
             {changed.length > 0 && (
               <div className="filter-group"><details open><summary>{plural(changed.length, 'line')} {changed.length === 1 ? 'doesn’t' : 'don’t'} quite match. Choose what to do.</summary><ul>{changed.slice(0, 200).map((r) => <li key={`${r.line}-${r.said}`}>Line {r.line}: {r.said}<br />Read as: {r.qty} {r.print!.card.name}, {r.print!.set.name} #{r.print!.number}, {FINISH_NAME[r.finish].toLowerCase()}, {LANGS[r.lang] ?? r.lang}<br /><small>{r.changed![0].toUpperCase() + r.changed!.slice(1)}.</small></li>)}</ul></details>
@@ -203,6 +214,9 @@ export function Import({ mode: first }: { mode?: string }) {
             )}
             {copies > 0 && mode === 'deck' && (
               <>
+                <dl className="boards">{BOARDS.map((b) => [b, good.reduce((n, r) => ((r.board ?? 'main') === b ? n + r.qty : n), 0)] as const).filter(([b, n]) => n || b === 'main').map(([b, n]) => <div key={b}><dt>{BOARD_NAME[b]}</dt><dd>{n.toLocaleString()}</dd></div>)}</dl>
+                {result.split && <div className="filter-group"><p>{result.split.taken ? `The ${plural(result.split.copies, 'card')} after the last blank line, from line ${result.split.line} on, ${split === undefined ? 'look like' : 'are'} the sideboard.` : `There’s a blank line before line ${result.split.line}. Is what follows the sideboard?`}</p>
+                  <div className="action-row" role="group" aria-label="Cards after the blank line"><button type="button" className="chip" aria-pressed={!result.split.taken} onClick={() => setSplit(false)}>Keep them in the main deck</button><button type="button" className="chip" aria-pressed={result.split.taken} onClick={() => setSplit(true)}>Put {plural(result.split.copies, 'card')} in the sideboard</button></div></div>}
                 <Field label="Deck name">{(id) => <input id={id} value={deckName} placeholder={result.deckName ?? 'Imported deck'} onChange={(e) => setDeckName(e.target.value)} />}</Field>
                 <Button kind="main" wide disabled={busy || undecided} onClick={toDeck}>Create deck with {plural(copies, 'card')}</Button>
               </>

@@ -513,7 +513,9 @@ export interface Row {
   /** The copies behind this result, when the search looked through the user's own. */
   entries?: Entry[];
   /** Where it sits in the user's decks, when the search looked through those. */
-  inDecks?: { deck: Deck; board: Board; qty: number }[];
+  inDecks?: { deck: Deck; board: Board; qty: number; /** The deck names this printing, rather than leaving it open. */ picked: boolean }[];
+  /** The printing that matched, when the decks with this card use another one. */
+  match?: Printing;
 }
 
 /** Where to look: every card, the user's own copies, or their decks. */
@@ -584,7 +586,7 @@ export function searchStacks(q: Compiled, env: QueryEnv, entries: Entry[]): Row[
 export function searchDecks(q: Compiled, env: QueryEnv, opts: { printings?: boolean; deck?: string } = {}): Row[] {
   const printings = q.view.printings ?? opts.printings;
   q.view.each = !!printings;
-  const at = new Map<string, Row>();
+  const at = new Map<string, Row>(), prints = new Map<string, Set<Printing>>();
   for (const deck of env.decks ?? []) {
     if (opts.deck && deck.id !== opts.deck) continue;
     for (const x of deck.cards) {
@@ -592,14 +594,23 @@ export function searchDecks(q: Compiled, env: QueryEnv, opts: { printings?: bool
       if (!card) continue;
       const chosen = x.print ? env.db.printById(x.print) : undefined, print = chosen?.card === card ? chosen : env.db.defaultPrinting(card);
       const key = printings ? `${print.index}` : card.oid, row = at.get(key);
-      const line = { deck, board: x.board, qty: x.qty };
+      const line = { deck, board: x.board, qty: x.qty, picked: print === chosen };
       if (row) row.inDecks!.push(line); else at.set(key, { card, print, inDecks: [line] });
+      prints.set(card.oid, (prints.get(card.oid) ?? new Set()).add(print));
     }
   }
   const own = new Map<string, Entry[]>();
   for (const e of env.entries ?? []) { const l = own.get(e.oid); if (l) l.push(e); else own.set(e.oid, [e]); }
   return [...at.values()].flatMap((r) => {
-    if (!q.mine) return q.test(r.card, r.print) || (q.print && !printings && r.card.prints.some((i) => q.test(r.card, env.db.printing(i)))) ? [r] : [];
+    if (!q.mine) {
+      if (q.test(r.card, r.print)) return [r];
+      if (!q.print || printings) return [];
+      // Cards are found by any of their printings. One that a deck uses comes first, and otherwise the result says that it's another.
+      const used = [...prints.get(r.card.oid)!].find((p) => q.test(r.card, p));
+      if (used) return [{ ...r, print: used }];
+      const match = r.card.prints.map((i) => env.db.printing(i)).find((p) => q.test(r.card, p));
+      return match ? [{ ...r, match }] : [];
+    }
     const entries = (own.get(r.card.oid) ?? []).filter((e) => (!printings || e.print === r.print.id) && q.test(r.card, printOf(env.db, e) ?? r.print, e));
     return entries.length && enough(q, entries.reduce((n, e) => n + e.qty, 0)) ? [{ ...r, entries }] : [];
   });

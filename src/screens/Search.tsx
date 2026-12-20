@@ -103,6 +103,7 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
   const setPrintings = (printings: boolean) => change({ printings, text: rule.text.replace(/\s*\bunique:\w+/gi, '') });
 
   const total = rows.reduce((n, r) => n + copiesIn(r), 0);
+  const strays = rows.reduce((n, r) => (r.match ? n + 1 : n), 0);
   const counted = plural(rows.length, perPrint ? 'printing' : 'card');
   const heard = useDebounced(idle || read.stopped || slowText !== rule.text ? '' : rows.length ? `${counted} found` : 'No cards match', 700);
 
@@ -157,6 +158,7 @@ function Finder({ saved, first }: { saved?: Saved; first: Rule }) {
                   {!saved && <Button kind="main" onClick={() => setSheet('save')}>Save search</Button>}
                   <IconButton icon="share" label="Export or make a goal" onClick={() => setSheet('use')} />
                 </div>
+                {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
                 <Results rows={rows} layout={layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
               </section>
             ) : <NoResults rule={settled} read={read} env={env} scope={scope} conditions={groups} onChange={(r) => setRule(r)} onScope={() => setScope('all')} onClear={() => { setEvery(false); setRule({ ...NEW_RULE, scope: rule.scope }); }} />}
@@ -227,7 +229,7 @@ const SCOPE = { all: '', mine: 'My collection', decks: 'My decks' } as const;
 
 function SavedRow({ saved, env }: { saved: Saved; env: QueryEnv }) {
   const rule = readRule(saved.rule), paused = rule && openRule(rule, env).stopped;
-  return <button type="button" className="plain-row" onClick={() => go(`search/${saved.id}`)}><span>{saved.pinned && <span className="sr">Pinned. </span>}{saved.name}</span><small>{paused ? 'Paused' : saved.shelf ? 'Smart Binder' : rule ? SCOPE[rule.scope.in] : ''}</small><Icon name="chevron" size={18} /></button>;
+  return <button type="button" className="plain-row" onClick={() => go(`search/${saved.id}`)}><span>{saved.pinned && <span className="sr">Pinned. </span>}{saved.name}</span><small>{paused ? 'Paused' : saved.shelf ? 'Smart Binder' : rule ? env.decks?.find((d) => d.id === rule.scope.deck)?.name ?? SCOPE[rule.scope.in] : ''}</small><Icon name="chevron" size={18} /></button>;
 }
 
 export function Searches() {
@@ -277,11 +279,16 @@ function Results({ rows, layout, perPrint, scope, env, why, onOpen, onWhere, one
   const own = (r: Row) => (r.entries ? copiesIn(r) : (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)) ?? 0);
   const keyOf = (r: Row) => String(r.print.index);
   if (layout === 'grid') return <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} onClick={() => onOpen(r)} />} />;
+  const tall = !!why || rows.some((r) => r.match || (r.inDecks && perPrint));
   return (
-    <div className={why ? 'tall-rows' : undefined}>
-      <Virtual key={why ? 't' : 'l'} items={rows} keyOf={keyOf} rowHeight={(why ? 92 : 76) * remScale()} render={(r) => {
+    <div className={tall ? 'tall-rows' : undefined}>
+      <Virtual key={tall ? 't' : 'l'} items={rows} keyOf={keyOf} rowHeight={(tall ? 92 : 76) * remScale()} render={(r) => {
         const n = own(r), at = places(r, env), single = r.entries?.length === 1 ? entryLine(r.entries[0]) : '';
-        const line = r.inDecks ? <span className="row-where">{r.inDecks.map((x) => `${oneDeck ? '' : `${x.deck.name}: `}${BOARD_NAME[x.board]} ${x.qty}`).join(', ')}</span>
+        const picked = r.inDecks?.some((x) => x.picked);
+        const line = r.inDecks ? <>
+            {(r.match || perPrint) && (picked ? <PrintLine print={r.print} /> : <span>No printing picked</span>)}
+            {r.match && <span>Matches {r.match.set.code.toUpperCase()} #{r.match.number}</span>}
+            <span className="row-where">{r.inDecks.map((x) => `${oneDeck ? '' : `${x.deck.name}: `}${BOARD_NAME[x.board]} ${x.qty}`).join(', ')}</span></>
           : at.length ? <span className="print-line">{perPrint && <PrintLine print={r.print} />}<span className="row-where">{at.length > 1 ? `${at.length} locations` : at[0]}{single && `, ${single}`}</span></span>
           : <><PrintLine print={r.print} /></>;
         const kept = !at.length && !r.inDecks ? env.placeOf?.(r.card.oid, perPrint ? r.print.id : undefined) : undefined;
@@ -327,18 +334,26 @@ function NoResults({ rule, read, env, scope, conditions, onChange, onScope, onCl
     }
     return out.sort((a, b) => a.n - b.n).slice(0, 3);
   }, [rule, read, env]);
+  // Nothing in the decks is that printing, but the cards may be there as another one.
+  const loose = useMemo(() => {
+    const next = { ...rule, printings: false, text: rule.text.replace(/\s*\bunique:\w+/gi, '') };
+    if (scope !== 'decks' || same(next, rule)) return undefined;
+    const o = openRule(next, env), n = o.stopped || isBlank(next) ? 0 : searchIn(next.scope, o.compiled, env).length;
+    return n ? { n, rule: next } : undefined;
+  }, [rule, env, scope]);
   const data = getData();
   if (scope === 'mine' && !data.entries.length) return <Empty title="Nothing logged yet" action={<><Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button><Button onClick={onScope}>Search all cards</Button></>}>Your collection is empty, so there’s nothing to look through here.</Empty>;
   if (scope === 'decks' && !data.decks.length) return <Empty title="No decks yet" action={<><Button kind="main" icon="decks" onClick={() => go('decks')}>Go to decks</Button><Button onClick={onScope}>Search all cards</Button></>}>Build a deck, then search inside it here.</Empty>;
   const some = conditions.all.length + conditions.any.length + conditions.not.length > 0;
   return (
     <Empty title={scope === 'mine' ? 'No owned copies match' : scope === 'decks' ? 'Nothing in your decks matches' : 'No cards match'} action={<>
-      {scope !== 'all' && <Button kind="main" onClick={onScope}>Search all cards</Button>}
+      {loose && <Button kind="main" onClick={() => onChange(loose.rule)}>Show {plural(loose.n, 'card')} in other printings</Button>}
+      {scope !== 'all' && <Button kind={loose ? undefined : 'main'} onClick={onScope}>Search all cards</Button>}
       {easier.map((e) => <Button key={e.label} onClick={() => onChange(e.rule)}>Without “{e.label}”: {plural(e.n, 'card')}</Button>)}
       {near.map((m) => <Button key={m.card.oid} onClick={() => onChange({ ...rule, text: m.card.name })}>{m.card.name}</Button>)}
       <Button kind="quiet" onClick={onClear}>Clear everything</Button>
     </>}>
-      {near.length ? 'Did you mean one of these?' : easier.length ? 'One condition is ruling everything out.' : some ? 'Try taking out a condition.' : scope !== 'all' ? 'Your other filters stay as they are.' : 'Check the spelling.'}
+      {loose ? 'Your decks have the card, but not that printing of it.' : near.length ? 'Did you mean one of these?' : easier.length ? 'One condition is ruling everything out.' : some ? 'Try taking out a condition.' : scope !== 'all' ? 'Your other filters stay as they are.' : 'Check the spelling.'}
     </Empty>
   );
 }

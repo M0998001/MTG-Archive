@@ -77,6 +77,8 @@ export const CARDS: C[] = [
   { n: 'Sample Sundial', m: '{5}{U}', t: 'Sorcery', o: 'Take an extra turn after this one.', leg: 'eternal', rank: 20003, tags: ['extra-turn'], sets: ['usg 903'], r: 'rare' },
   { n: 'Sample Triumph', m: '{6}{W}', t: 'Enchantment', o: 'At the beginning of your upkeep, if you have 60 or more life, you win the game.', leg: 'eternal', rank: 20004, tags: ['alternate-win-condition'], sets: ['usg 904'], r: 'rare' },
   { n: 'Sample Sentry', m: '{1}{U}', t: 'Legendary Creature — Wall', o: 'Defender', pt: '0/4', leg: 'eternal', rank: 20005, sets: ['usg 905'], r: 'rare', k: ['Defender'] },
+  { n: 'About Face', m: '{R}', t: 'Instant', o: "Switch target creature's power and toughness until end of turn.", leg: 'eternal', rank: 20007, sets: ['usg 907'], r: 'common' },
+  { n: '1996 World Champion', m: '{W}{U}{B}{R}{G}', t: 'Legendary Creature', pt: '*/*', leg: 'none', rank: 20008, sets: ['usg 908'], r: 'mythic' },
   { n: 'Sample Relic', m: '{4}', t: 'Artifact', o: 'Whenever you cast a spell, scry 1.', leg: 'eternal', rank: 20006, sets: ['usg 906'], r: 'rare' },
   { n: 'Elf Warrior', t: 'Token Creature — Elf Warrior', pt: '1/1', ci: 'G', c: 'G', leg: 'none', sets: ['tfdn 12'], r: 'common', layout: 'token' },
 ];

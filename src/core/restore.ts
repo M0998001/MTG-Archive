@@ -2,10 +2,11 @@
 import { FINISHES } from './cards.ts';
 import { BOARDS, CONDITIONS, type Binder, type Clash, type Counted, type Deck, type DeckCard, type Entry, type Goal, type Item, type Saved } from '../store/types.ts';
 import { cleanPlace, placeText, POCKETS } from './places.ts';
-import { ASK, askedAbout, lineId, lineKey, openClashes, otherCount, PRINTING, same } from '../store/merge.ts';
+import { ASK, askedAbout, lineId, lineKey, noteParts, openClashes, otherCount, PRINTING, same } from '../store/merge.ts';
 import { binderLabel, nameKey, pairUp } from './binders.ts';
 import type { Backup } from './exporters.ts';
-import { readRule } from './rule.ts';
+import type { CardDB } from './cards.ts';
+import { moveDeck, readRule } from './rule.ts';
 
 type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[];
   /** In a backup: stacks that more copies were moved out of than they had, still waiting for an answer. */
@@ -106,7 +107,9 @@ export interface Plan { put: Item[]; remove: string[]; cards: [before: number, a
   /** Goals to bring back, and goals that would be removed. */
   newGoals: string[]; lostGoals: string[];
   /** The same for saved searches. */
-  newSearches: string[]; lostSearches: string[] }
+  newSearches: string[]; lostSearches: string[];
+  /** Decks that are here in a newer version, with the old one on a separate copy, and the searches coming back that look in them. */
+  moved: { deck: string; to: string; searches: string[] }[] }
 const total = (l: Entry[]) => l.reduce((n, e) => n + e.qty, 0);
 
 /** A count coming back from a backup replaces the one here, so it counts as a correction, and two devices restoring the same file agree. */
@@ -138,7 +141,7 @@ export function planReplace(now: Data, b: Data): Plan {
     put: putBack(now, b), remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
     newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), disputed: owing(b).reduce((n, e) => n - e.qty, 0), kept: 0, unsure: [], unsureDecks: [], notes: [],
     newGoals: (b.goals ?? []).filter((g) => !now.goals?.some((x) => x.id === g.id)).map((g) => g.name), lostGoals: goals.filter((g) => !keep.has(g.id)).map((g) => g.name),
-    newSearches: (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id)).map((s) => s.name), lostSearches: searches.filter((s) => !keep.has(s.id)).map((s) => s.name),
+    newSearches: (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id)).map((s) => s.name), lostSearches: searches.filter((s) => !keep.has(s.id)).map((s) => s.name), moved: [],
   };
 }
 
@@ -147,8 +150,10 @@ export function planReplace(now: Data, b: Data): Plan {
  * Every copy here answers for one copy in the backup: first its own stack, then one with the same details, then one that was only
  * moved or regraded. Copies in the backup with nothing left to answer for them come back.
  * @param addUnsure also bring back what may have been changed on purpose
+ * @param opts.live searches coming back look in a deck as it is now, rather than in the old version that comes back beside it
+ * @param opts.db for finding decks named in a search's own words
  */
-export function planMissing(now: Data, b: Data, newId: () => string, addUnsure = false): Plan {
+export function planMissing(now: Data, b: Data, newId: () => string, addUnsure = false, { live, db }: { live?: boolean; db?: CardDB } = {}): Plan {
   const put: Item[] = [];
   const used = new Set([...now.entries, ...(now.emptied ?? []), ...now.binders, ...now.decks, ...(now.goals ?? []), ...(now.searches ?? [])].map((x) => x.id));
   const binder = new Map<string, string>();
@@ -225,26 +230,42 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
   }
 
   const newDecks: string[] = [], unsureDecks: string[] = [], notes: string[] = [];
+  /** Where the old version of a deck is, when that isn't the deck itself. */
+  const copies: { deck: Deck; to: Deck; live: boolean }[] = [];
   for (const d of b.decks) {
     const alike = (x: Deck) => x.format === d.format && sameCards(x.cards, d.cards);
-    const mine = now.decks.find((x) => x.id === d.id), copy = now.decks.some((x) => x.name === `${d.name} (backup)` && alike(x) && (!d.notes || x.notes === d.notes));
-    const separate = () => { const back = { ...d, id: newId(), name: `${d.name} (backup)` }; put.push(back); newDecks.push(back.name); };
-    if (copy) continue;
+    const mine = now.decks.find((x) => x.id === d.id), copy = now.decks.find((x) => x.name === `${d.name} (backup)` && alike(x) && (!d.notes || x.notes === d.notes));
+    const separate = () => { const back = { ...d, id: newId(), name: `${d.name} (backup)` }; put.push(back); newDecks.push(back.name); copies.push({ deck: d, to: back, live: true }); };
+    if (copy) { if (copy.id !== d.id && !(mine && alike(mine))) copies.push({ deck: d, to: copy, live: !!mine }); continue; }
     if (!mine) { put.push(d); newDecks.push(d.name); continue; }
     if (!alike(mine)) { separate(); continue; }
-    if (!d.notes || d.notes === mine.notes || mine.notes?.includes(d.notes)) continue;
-    if (!mine.notes) { put.push({ ...mine, notes: d.notes }); notes.push(mine.name); continue; }
+    const here = noteParts(mine.notes);
+    if (noteParts(d.notes).every((p) => here.includes(p))) continue;
+    if (!here.length) { put.push({ ...mine, notes: d.notes }); notes.push(mine.name); continue; }
     unsureDecks.push(mine.name);
     if (addUnsure) separate();
   }
-  const alikeGoal = (x: Goal, y: Goal) => x.id === y.id || (x.name === y.name && x.set === y.set && same(x.list, y.list));
+  const alikeGoal = (x: Goal, y: Goal) => x.id === y.id || (x.name === y.name && x.set === y.set && same(x.list, y.list) && x.count === y.count && x.finish === y.finish && !x.variants === !y.variants);
   const goals = (b.goals ?? []).filter((g) => !now.goals?.some((x) => alikeGoal(x, g)));
-  const searches = (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id || (x.name === s.name && same(x.rule, s.rule))))
-    // A binder that was matched by name has another id here.
-    .map((s) => ({ ...s, rule: pointTo(s.rule, binder) }));
+  // A binder that was matched by name has another id here. A deck with a newer version here has its old one on a copy, and that's what the search was made for.
+  const moved = new Map<Deck, string[]>();
+  const searches = (b.searches ?? []).flatMap((s): Saved[] => {
+    let rule = pointTo(s.rule, binder);
+    const uses: Deck[] = [];
+    for (const c of copies) {
+      const to = moveDeck(rule, c.deck, c.to, db && { db, decks: b.decks, binders: b.binders });
+      if (same(to, rule)) continue;
+      if (c.live) uses.push(c.deck);
+      if (!live || !c.live) rule = to;
+    }
+    if (now.searches?.some((x) => x.id === s.id || (x.name === s.name && (same(x.rule, s.rule) || same(x.rule, rule))))) return [];
+    for (const d of uses) moved.set(d, [...(moved.get(d) ?? []), s.name]);
+    return [{ ...s, rule }];
+  });
   put.push(...goals, ...searches);
   const newBinders = put.filter((x) => x.kind === 'binder').length;
-  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], disputed, kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [] };
+  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], disputed, kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [],
+    moved: copies.flatMap((c) => (moved.has(c.deck) ? [{ deck: now.decks.find((x) => x.id === c.deck.id)!.name, to: c.to.name, searches: moved.get(c.deck)! }] : [])) };
 }
 /** The same rule with binder ids swapped for the ones in use here. */
 function pointTo(rule: Saved['rule'], ids: Map<string, string>): Saved['rule'] {

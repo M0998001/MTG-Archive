@@ -2,6 +2,7 @@
 // Run: node test/e2e.mjs [--shots dir] [--webkit] (needs psql and a local Postgres). WebKit is the engine Safari uses.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium, devices, webkit } from 'playwright';
 import { startMock } from './supabase-mock.mjs';
@@ -618,6 +619,33 @@ await step('opens and searches with no connection', async () => {
   await o.getByRole('navigation').waitFor(); await tab(o, 'Search');
   await o.getByRole('searchbox').fill('sol ring'); await o.locator('.count', { hasText: '1 card' }).waitFor();
   await ctx.close();
+});
+await step('a pasted deck keeps every line, shows its sections, and only splits where the user agrees', async () => {
+  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import?to=deck`); const box = q.getByLabel('Or paste a list'), board = (n) => q.locator('.boards div', { hasText: n }).locator('dd').textContent();
+  await box.fill('Island\nAbout Face\nLightning Bolt\n// sold the rest'); await q.getByRole('heading', { name: 'Found 3 cards' }).waitFor(); await q.getByText('1 line isn’t a card').waitFor(); assert.equal(await board('Main deck'), '3');
+  const twenty = ['Lightning Bolt', 'Counterspell', 'Serra Angel', 'Llanowar Elves', 'Elvish Mystic', 'Elvish Archdruid', 'Imperious Perfect', 'Elvish Visionary', 'Beast Whisperer', 'Harmonize', 'Cultivate', 'Beast Within', 'Putrefy', 'Damnation', 'Wrath of God', 'About Face', 'Goblin Grenade', 'Tarmogoyf', 'Fireball', 'Kitchen Finks'];
+  const list = (n, ...gaps) => twenty.map((c, i) => `${i < 15 ? n : 3} ${c}${gaps.includes(i + 1) ? '\n' : ''}`).join('\n');
+  await box.fill(list(3, 8)); await q.getByRole('heading', { name: 'Found 60 cards' }).waitFor(); assert.deepEqual([await board('Main deck'), await q.locator('.boards div').count()], ['60', 1]); assert.equal(await q.getByRole('group', { name: 'Cards after the blank line' }).count(), 0);
+  await box.fill(list(4, 8, 15)); await q.getByRole('heading', { name: 'Found 75 cards' }).waitFor(); assert.deepEqual([await board('Main deck'), await board('Sideboard')], ['60', '15']); await q.setViewportSize({ width: 390, height: 1500 }); await shot(q, '70-import-split');
+  await btn(q, 'Keep them in the main deck').click(); assert.equal(await board('Main deck'), '75'); await btn(q, 'Put 15 cards in the sideboard').click(); assert.equal(await board('Sideboard'), '15');
+  await q.getByLabel('Deck name').fill('Pasted'); await btn(q, 'Create deck with 75 cards').click(); await q.getByText('Pasted').first().waitFor(); await q.getByText('About Face').first().waitFor(); await q.context().close();
+});
+await step('a recovered search looks in the recovered deck, and a deck says which printing it uses', async () => {
+  const q = await phone(), uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; }, id = (n) => `00000000-0000-4000-8000-00000000000${n}`, bolt = { oid: uuid('Lightning Bolt'), print: uuid('Lightning Bolt/2xm 129 f'), name: 'Lightning Bolt', qty: 4, board: 'main' };
+  const none = { text: '', filters: {}, any: [], not: [], scope: { in: 'all' }, sort: 'name', desc: false, printings: false, v: 1 }, goal = { kind: 'goal', name: 'Alpha', set: 'lea', count: 'cards', variants: false, finish: 'any', added: 1 };
+  const file = (more) => JSON.stringify({ app: 'mtg-archive', version: 1, made: '2026-12-01T00:00:00Z', entries: [], binders: [], decks: [], goals: [], searches: [], ...more }), burn = { id: id(1), kind: 'deck', name: 'Burn', format: 'modern', added: 1, edited: 1, cards: [bolt] }, trade = { ...burn, id: id(2), name: 'Trade', notes: 'paid' };
+  const old = file({ decks: [burn, trade], goals: [{ ...goal, id: id(3) }, { ...goal, id: id(4), finish: 'foil' }], searches: [{ id: id(5), kind: 'search', name: 'Bolts', added: 1, rule: { ...none, text: 'lightning bolt', scope: { in: 'decks', deck: id(1) } } }] });
+  const now = file({ decks: [{ ...burn, cards: [{ oid: uuid('Island'), name: 'Island', qty: 4, board: 'main' }] }, { ...trade, notes: 'unpaid' }], goals: [{ ...goal, id: id(3) }] });
+  const paste = async (text) => { await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(text); };
+  await paste(now); await btn(q, 'Restore', { exact: true }).click(); await q.getByRole('heading', { name: 'My collection' }).waitFor();
+  await paste(old); await q.getByText('Bolts was made for Burn as it was in the backup', { exact: false }).waitFor(); await q.getByText('Only foils count.', { exact: false }).waitFor(); await q.getByText('These decks have different notes now: Trade', { exact: false }).waitFor();
+  await btn(q, 'The deck as it is now').click(); await q.locator('b', { hasText: /^Burn$/ }).waitFor(); await btn(q, 'The deck from the backup').click(); await q.locator('b', { hasText: 'Burn (backup)' }).waitFor();
+  await btn(q, 'Bring them back too').click(); await q.setViewportSize({ width: 390, height: 1700 }); await shot(q, '71-restore-choices'); await q.setViewportSize({ width: 390, height: 844 }); await btn(q, 'Restore', { exact: true }).click(); await q.getByRole('heading', { name: 'My collection' }).waitFor();
+  await paste(old); await btn(q, 'Nothing to restore').waitFor();
+  await q.goto(`http://localhost:${APP}/#/search/${id(5)}`); await q.locator('.results .row', { hasText: 'Lightning Bolt' }).waitFor(); assert.equal(await q.getByLabel('Deck', { exact: true }).locator('option:checked').textContent(), 'Burn (backup)');
+  await q.goto(`http://localhost:${APP}/#/search`); await btn(q, 'Bolts Burn (backup)').waitFor(); await btn(q, 'My decks', { exact: true }).click(); await q.getByRole('searchbox').fill('s:lea lightning'); await q.getByText('Matches LEA #161').waitFor(); await q.getByText('Double Masters #129').waitFor(); await q.locator('.toast').waitFor({ state: 'detached', timeout: 15000 }); await shot(q, '72-deck-printing');
+  await btn(q, 'Only printings I used').click(); await q.getByText('Your decks have the card, but not that printing of it.').waitFor(); await shot(q, '73-deck-printing-none'); await btn(q, 'Show 1 card in other printings').click(); await q.getByText('Matches LEA #161').waitFor();
+  await q.context().close();
 });
 await step('no page is wider than the phone', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.cover').first().waitFor();

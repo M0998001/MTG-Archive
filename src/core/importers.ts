@@ -33,7 +33,11 @@ export interface ImportRow {
 }
 export interface ImportResult { format: string; rows: ImportRow[]; deckName?: string;
   /** Lines with a card but no usable quantity. They are left out. */
-  badQty: { line: number; raw: string; qty: string }[] }
+  badQty: { line: number; raw: string; qty: string }[];
+  /** Lines that aren't cards and aren't headings, such as comments. They are left out. */
+  aside: { line: number; raw: string; why: string }[];
+  /** A blank line that could be where the sideboard starts. */
+  split?: { /** The first line after it. */ line: number; copies: number; /** Whether those cards were put in the sideboard. */ taken: boolean } }
 
 /** Whole copies only. "4x" is fine, "2.5" and "?" are not. */
 const readQty = (v: string): number | null => { const m = /^(\d{1,5})(?:\.0+)?\s*x?$/i.exec(v.trim()); return m ? +m[1] : null; };
@@ -182,13 +186,14 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
   const format = has('manabox id') || (has('binder type') && has('misprint')) ? 'ManaBox' : has('tradelist count') && has('edition') ? (has('collector number') ? 'Moxfield' : 'Deckbox')
     : has('folder name') ? 'Dragon Shield' : has('simple name') ? 'TCGplayer' : has('scryfall oracle id') ? 'Archidekt' : 'spreadsheet';
   const rows: ImportRow[] = [];
-  const badQty: ImportResult['badQty'] = [];
+  const badQty: ImportResult['badQty'] = [], aside: ImportResult['aside'] = [];
   const european = format === 'ManaBox' || format === 'Dragon Shield';
   table.slice(1).forEach((r, i) => {
     // Our own exports put ' before text that a spreadsheet might run as a formula. Take it off again.
     const get = (f: string) => (col[f] === undefined ? '' : (r[col[f]] ?? '').trim().replace(/^'(?=[=+@-])/, ''));
     const name = get('name');
-    if (!name && !get('scryfall')) return;
+    const before = rows.length + badQty.length, nothing = (why: string) => { if (rows.length + badQty.length === before && r.some((x) => x.trim())) aside.push({ line: i + 2, raw: r.filter((x) => x.trim()).join(', '), why }); };
+    if (!name && !get('scryfall')) { nothing('no card name'); return; }
     const read = readFinish(get('finish')), lang = readLang(get('lang')), condition = readCondition(get('condition'), european);
     // A column called Printing or Variant may hold all sorts of things, so only a foil column is expected to make sense.
     const oddFinish = read === null && !['printing', 'variant'].includes(head[col.finish]);
@@ -223,8 +228,9 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
     const foilQty = col.foilQty === undefined ? 0 : count('foilQty', 0);
     if (qty > 0) add(qty, read ?? 'nonfoil', false);
     if (foilQty > 0) add(foilQty, read === 'etched' ? 'etched' : 'foil', true);
+    nothing('a quantity of 0');
   });
-  return { format, rows, badQty };
+  return { format, rows, badQty, aside };
 }
 
 const SECTION: [RegExp, Board][] = [
@@ -234,41 +240,53 @@ const SECTION: [RegExp, Board][] = [
   [/^(maybe ?board|considering|maybe)$/i, 'maybe'],
 ];
 
-export function importText(db: CardDB, text: string): ImportResult {
+const headingOf = (line: string): Board | undefined => { const h = line.replace(/\s*\(\d+\)$/, '').replace(/:$/, ''); return SECTION.find(([re]) => re.test(h))?.[1]; };
+
+/**
+ * Read a list typed or exported as plain text. Every line that isn't blank ends up as a card, a heading, or something the user is shown.
+ * @param split whether cards after the last blank line are the sideboard, when the user has said
+ */
+export function importText(db: CardDB, text: string, split?: boolean): ImportResult {
   const rows: ImportRow[] = [];
-  const badQty: ImportResult['badQty'] = [];
+  const badQty: ImportResult['badQty'] = [], aside: ImportResult['aside'] = [];
   let board: Board = 'main';
   let deckName: string | undefined;
-  let explicit = false;
-  let blankAfterCards = false;
-  text.split(/\r?\n/).forEach((lineRaw, i) => {
-    let line = lineRaw.trim();
-    if (!line) { if (rows.length) blankAfterCards = true; return; }
-    if (/^name\s+/i.test(line) && !rows.length) { deckName = line.replace(/^name\s+/i, ''); return; }
-    if (/^(about|\/\/|#)/i.test(line)) {
-      line = line.replace(/^(\/\/|#+)\s*/, '');
-      if (!SECTION.some(([re]) => re.test(line.replace(/\s*\(\d+\)$/, '').replace(/:$/, '')))) return;
+  let explicit = false, underHeading = 0;
+  /** A blank line since the last card, and the cards that had one before them. */
+  let blank = false;
+  const gaps: number[] = [];
+  const lines = text.split(/\r?\n/).map((l) => l.trim()), mainAt = lines.findLastIndex((l) => headingOf(l.replace(/^(\/\/|#+)\s*/, '')) === 'main');
+  lines.forEach((lineRaw, i) => {
+    let line = lineRaw;
+    if (!line) { blank ||= rows.length > 0; return; }
+    if (/^about:?$/i.test(line)) return;
+    if (/^name\s+/i.test(line) && !rows.length && deckName === undefined && !db.byName(line)) { deckName = line.replace(/^name\s+/i, ''); return; }
+    const note = /^(\/\/|#+)\s*/.exec(line), sec = headingOf(note ? line.slice(note[0].length) : line);
+    if (sec) { board = sec; explicit = true; blank = false; underHeading = rows.length; return; }
+    if (note) { aside.push({ line: i + 1, raw: line, why: 'a comment' }); return; }
+    if (blank) {
+      // A command zone is only ever a card or two, so what follows it is the deck, unless the list says where that starts.
+      if (board === 'command' && rows.length > underHeading && mainAt < i) board = 'main';
+      gaps.push(rows.length); blank = false;
     }
-    const heading = line.replace(/\s*\(\d+\)$/, '').replace(/:$/, '');
-    const sec = SECTION.find(([re]) => re.test(heading));
-    if (sec) { board = sec[1]; explicit = true; blankAfterCards = false; return; }
     // "SB: 2 Duress" marks one sideboard card.
     let rowBoard = board;
     const sb = /^SB:\s*/i.exec(line);
-    if (sb) { rowBoard = 'side'; line = line.slice(sb[0].length); }
-    // MTGO exports separate the sideboard with just a blank line.
-    else if (!explicit && blankAfterCards && board === 'main' && rows.length >= 15) { board = rowBoard = 'side'; }
+    if (sb) { rowBoard = 'side'; explicit = true; line = line.slice(sb[0].length); }
 
     const m = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+[([]([A-Za-z0-9_]{2,6})[)\]](?:\s+([A-Za-z0-9★†-]+))?)?((?:\s+(?:\*[FE]\*|\^[^^]*\^|\[[^\]]*\]|#\S+|F))*)$/.exec(line);
-    if (!m) return;
+    if (!m) { rows.push({ line: i + 1, raw: lineRaw, said: lineRaw, qty: 1, print: undefined, match: 'none', finish: 'nonfoil', condition: 'NM', lang: 'en', board: rowBoard }); return; }
     const tail = m[5] ?? '';
     const finish: Finish = /\*E\*/.test(tail) ? 'etched' : /\*F\*|\sF\b/.test(tail) ? 'foil' : 'nonfoil';
     if (/\[[^\]]*commander/i.test(tail)) rowBoard = 'command';
     else if (/\[[^\]]*sideboard/i.test(tail)) rowBoard = 'side';
     else if (/\[[^\]]*maybeboard/i.test(tail)) rowBoard = 'maybe';
-    const qty = m[1] === undefined ? 1 : readQty(m[1]);
-    if (qty === null) { badQty.push({ line: i + 1, raw: line, qty: m[1] }); return; }
-    let found = findPrinting(db, { name: m[2], set: m[3], number: m[4], finish });
+    let qty = m[1] === undefined ? 1 : readQty(m[1]);
+    if (!qty) { badQty.push({ line: i + 1, raw: line, qty: m[1] }); return; }
+    // A few names start with a number, such as 1996 World Champion.
+    const name = m[1] && db.byName(`${m[1]} ${m[2]}`) ? `${m[1]} ${m[2]}` : m[2];
+    if (name !== m[2]) qty = 1;
+    let found = findPrinting(db, { name, set: m[3], number: m[4], finish });
     // "Name (SET)" might really be part of the name.
     if (!found.print && m[3]) { const again = findPrinting(db, { name: line.replace(/^\d+\s*x?\s+/, ''), finish }); if (again.print) found = again; }
     const real = realFinish(found.print, finish);
@@ -278,14 +296,25 @@ export function importText(db: CardDB, text: string): ImportResult {
       finish: real, condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard, ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
     });
   });
-  return { format: 'card list', rows: rows.filter((r) => r.qty > 0), deckName, badQty };
+  // Magic Online writes a whole deck, a blank line, then the sideboard. A blank line anywhere else may only be there to make the list easier to read.
+  const at = explicit ? undefined : gaps.at(-1), sum = (l: ImportRow[]) => l.reduce((n, r) => n + r.qty, 0);
+  let option: ImportResult['split'];
+  if (at !== undefined) {
+    const before = sum(rows.slice(0, at)), after = sum(rows.slice(at));
+    if (before >= 40 && before + after !== 100 && (after <= 15 || gaps.length === 1)) {
+      const taken = split ?? (before >= 60 && after <= 15);
+      option = { line: rows[at].line, copies: after, taken };
+      if (taken) for (const r of rows.slice(at)) if (r.board === 'main') r.board = 'side';
+    }
+  }
+  return { format: 'card list', rows, deckName, badQty, aside, ...(option ? { split: option } : {}) };
 }
 
-export function importAny(db: CardDB, text: string): ImportResult {
+export function importAny(db: CardDB, text: string, split?: boolean): ImportResult {
   text = text.replace(/^\ufeff/, '').replace(/^"?sep=.(?:")?\r?\n/i, '');
   const table = parseCsv(text);
   const head = (table[0] ?? []).map((h) => h.trim().toLowerCase());
   const known = (f: string) => COLUMNS[f].some((n) => head.includes(n));
   if (table.length > 1 && head.length > 1 && (known('name') || known('scryfall'))) return importCsv(db, table);
-  return importText(db, text);
+  return importText(db, text, split);
 }

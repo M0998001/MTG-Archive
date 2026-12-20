@@ -107,6 +107,8 @@ function mergeCards(base: DeckCard[], ours: DeckCard[], theirs: DeckCard[], ask:
   return { cards: [...out.values()], asked: [...asked].flatMap(([k, more]) => { const line = out.get(k); return line ? [question(line, line.qty + more, lineId(line))] : []; }) };
 }
 
+/** The separate notes in one that was put together from several. */
+export const noteParts = (x: unknown, between = '\n\n') => String(x ?? '').split(between).map((p) => p.trim()).filter(Boolean);
 export const PRINTING = ['print', 'oid', 'name', 'set', 'num'];
 /** A pocket only means something in its own binder, so the two always change together. */
 const WHERE = ['binder', 'place'];
@@ -119,8 +121,8 @@ const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(
  * notes, however alike they look. Anything either version says is kept, because words that come back are easier to fix than words that are lost.
  */
 function bothNotes(ours: unknown, theirs: unknown, between: string): string | undefined {
-  const parts = (x: unknown) => String(x ?? '').split(between).map((p) => p.trim()).filter(Boolean), mine = parts(ours);
-  return [...mine, ...parts(theirs).filter((p) => !mine.includes(p))].join(between) || undefined;
+  const mine = noteParts(ours, between);
+  return [...mine, ...noteParts(theirs, between).filter((p) => !mine.includes(p))].join(between) || undefined;
 }
 
 type Fits = (print: string, finish: string) => boolean | undefined;

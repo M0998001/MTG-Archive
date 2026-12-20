@@ -1,7 +1,7 @@
 // One search, however it was made: typed, built from filters, or saved and opened again. It always becomes the same query text.
 import { COLOR_NAME } from './cards.ts';
 import { formatName, RULES } from './formats.ts';
-import { interpret, without, type Reading } from './phrase.ts';
+import { interpret, simple, without, type Reading } from './phrase.ts';
 import { purpose, purposeName } from './purposes.ts';
 import { compileQuery, filterParts, NO_FILTERS, SORTS, TRAITS, type Compiled, type Filters, type QueryEnv, type Scope, type SortKey } from './query.ts';
 import type { Rule } from '../store/types.ts';
@@ -29,6 +29,25 @@ export function readRule(x: unknown): Rule | null {
 export function dropPart(r: Rule, p: { from: number; to: number }, read: 'phrase' | undefined = 'phrase'): Rule {
   const text = without(r.text, p), { as: _, ...rest } = r;
   return { ...rest, text, ...(text && read ? { as: read } : {}) };
+}
+
+const DECK_TERM = /(^|[\s(-])(deck|fits|commander)([:=])("([^"]*)"|[^\s()"]+)/gi;
+/**
+ * Point a rule that looks in one deck, or at what fits it, to another deck. Names are only followed when they're the whole name.
+ * @param env the decks the rule was written for, to find one named in plain words
+ */
+export function moveDeck(r: Rule, from: { id: string; name: string }, to: { id: string; name: string }, env?: Pick<QueryEnv, 'db' | 'decks' | 'binders'>): Rule {
+  const named = (s: string) => simple(s) === simple(from.name), name = to.name.replace(/"/g, '');
+  const term = (q: string) => q.replace(DECK_TERM, (all, lead, key, op, v, quoted) => { const s: string = quoted ?? v; return s.toLowerCase() === from.id ? `${lead}${key}${op}${to.id}` : named(s) ? `${lead}${key}${op}"${name}"` : all; });
+  let text = term(r.text);
+  const read = env && text === r.text ? interpret(text, env, r.as) : undefined;
+  if (read?.kind === 'phrase') for (const p of [...read.parts].sort((a, b) => b.from - a.from)) {
+    const word = p.query === `deck:${from.id}` ? 'in' : p.query === `fits:${from.id}` ? 'for' : undefined;
+    // Brackets would make it a search term.
+    if (word) text = `${text.slice(0, p.from)}${word} ${to.name.replace(/[^\p{L}\p{N}\p{M}'’]+/gu, ' ').trim()}${text.slice(p.to)}`;
+  }
+  const at = (v: string) => (v === from.id ? to.id : v), f = r.filters, scope = r.scope.deck === from.id ? { ...r.scope, deck: to.id } : r.scope;
+  return { ...r, text, any: r.any.map(term), not: r.not.map(term), filters: { ...f, deck: at(f.deck), fits: at(f.fits) }, scope };
 }
 
 export const isBlank = (r: Rule) => !r.text.trim() && !filterParts(r.filters).length && !r.any.length && !r.not.length;

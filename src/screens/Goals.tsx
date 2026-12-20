@@ -143,11 +143,11 @@ export function GoalSheet({ goal: given, start, onClose }: { goal?: Goal; start?
   const [count, setCount] = useState<Goal['count']>(first?.count ?? 'cards');
   const [variants, setVariants] = useState(first?.variants ?? false);
   const [finish, setFinish] = useState<Goal['finish']>(first?.finish ?? 'any');
-  const typed = useMemo(() => (text.trim() ? importAny(db, text).rows : []), [text, db]);
-  const items = list ?? typed.flatMap((r) => (r.print ? [refOf(r.print)] : []));
+  const typed = useMemo(() => { const r = text.trim() ? importAny(db, text) : undefined; return { rows: r?.rows ?? [], left: [...(r?.badQty ?? []), ...(r?.aside ?? [])] }; }, [text, db]);
+  const items = list ?? typed.rows.flatMap((r) => (r.print ? [refOf(r.print)] : []));
   const want = { ...(from === 'set' ? { set } : { list: items.slice(0, GOAL_LIMIT) }), count, variants, finish };
   const rows = useMemo(() => (from === 'set' ? set : items.length) ? goalRows(db, want, entries) : [], [db, entries, from, set, text, list, count, variants, finish]);
-  const lost = typed.filter((r) => !r.print);
+  const lost = [...typed.rows.filter((r) => !r.print).map((r) => ({ line: r.line, raw: r.raw, hint: r.hint })), ...typed.left.map((r) => ({ line: r.line, raw: r.raw, hint: undefined }))].sort((a, b) => a.line - b.line);
   const title = name.trim() || (from === 'set' ? db.set(set)?.name ?? '' : '');
   const submit = () => {
     const g: Goal = { id: goal?.id ?? newId(), kind: 'goal', name: title, ...want, ...(goal ? (goal.pinned ? { pinned: true } : {}) : { pinned: true }), added: goal?.added ?? Date.now() };

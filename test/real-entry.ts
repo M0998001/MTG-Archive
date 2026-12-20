@@ -2,6 +2,7 @@
 export { loadCards } from '../src/core/loader.ts';
 export { read } from '../src/scan/reader.ts';
 export { lookalikes } from '../src/scan/identify.ts';
+export { importAny } from '../src/core/importers.ts';
 export { compileQuery, searchCards } from '../src/core/query.ts';
 export { nameIndex } from '../src/core/names.ts';
 export { analyze, suggest } from '../src/core/suggest.ts';
