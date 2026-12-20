@@ -1,5 +1,5 @@
 // The search bar, filter sheet and result list, shared by Search, the collection, binders and shared collections.
-import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { COLOR_NAME, RARITIES } from '../core/cards.ts';
 import { closestFirst, comparator, filterParts, filtersToQuery, NO_FILTERS, searchStacks, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
 import { parentOf, PURPOSES } from '../core/purposes.ts';
@@ -14,6 +14,9 @@ import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '.
 import { useDB } from './app-context.ts';
 import { Conditions, conditionsOf, SearchField, UnknownWords } from './find.tsx';
 import { Button, Chip, Empty, Field, IconButton, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
+import { startDrag } from './move.tsx';
+import { useRoute } from './router.ts';
+import { useWide } from './wide.ts';
 import { CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
 
 const TYPE_CHOICES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle'];
@@ -178,13 +181,14 @@ export interface BrowseProps {
   placeholder: string;
   onOpen: (r: Row) => void;
   empty?: ReactNode;
-  selecting?: { ids: Set<string>; toggle: (id: string) => void; all: (ids: string[]) => void };
+  /** Lets stacks be selected. `ids` is null until selecting starts. */
+  pick?: { ids: Set<string> | null; set: (ids: Set<string>) => void };
   defaultSort?: SortKey;
   top?: ReactNode;
 }
 
 /** A list of stacks with its own search, for the collection, a binder or something shared. */
-export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting, defaultSort = 'name', top }: BrowseProps) {
+export function Browse({ id, env, entries, placeholder, onOpen, empty, pick, defaultSort = 'name', top }: BrowseProps) {
   const { db } = env;
   const [text, setText] = useKept(`${id}-text`, '');
   const [filters, setFilters] = useKept<Filters>(`${id}-filters`, NO_FILTERS);
@@ -208,7 +212,25 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
   const total = rows.reduce((n, r) => n + r.entry!.qty, 0);
   const near = !rows.length && read.reading.kind === 'name' ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];
   const keyOf = (r: Row) => r.entry!.id;
-  const click = (r: Row) => (selecting ? selecting.toggle(r.entry!.id) : onOpen(r));
+  const wide = useWide() > 0, seen = new URLSearchParams(useRoute().seen?.split('?')[1]).get('e'), selected = pick?.ids ?? undefined;
+  /** Where a range starts, and what was selected before it, so that a range can shrink again. */
+  const anchor = useRef<{ id: string; base: Set<string> }>(undefined);
+  const toggleOne = (r: Row) => { const t = new Set(selected); if (!t.delete(r.entry!.id)) t.add(r.entry!.id); anchor.current = { id: r.entry!.id, base: t }; pick!.set(t); };
+  const range = (to: number) => {
+    const from = anchor.current ? rows.findIndex((r) => r.entry!.id === anchor.current!.id) : -1;
+    if (from < 0) { toggleOne(rows[to]); return; }
+    pick!.set(new Set([...anchor.current!.base, ...rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((r) => r.entry!.id)]));
+  };
+  const click = (r: Row, e: MouseEvent) => {
+    if (pick && e.shiftKey) range(rows.indexOf(r));
+    else if (pick && (selected || e.metaKey || e.ctrlKey)) toggleOne(r);
+    else { anchor.current = { id: r.entry!.id, base: new Set() }; onOpen(r); }
+  };
+  const keys = wide && pick ? {
+    onStep: (to: number, from: number, shift: boolean) => { if (!shift) { anchor.current = { id: rows[to].entry!.id, base: new Set(selected) }; return; } anchor.current ??= { id: rows[from].entry!.id, base: new Set(selected) }; range(to); },
+    onSpace: (i: number) => toggleOne(rows[i]),
+    onDrag: (r: Row, e: DragEvent) => startDrag(e, selected?.has(r.entry!.id) ? rows.filter((x) => selected.has(x.entry!.id)) : [r]),
+  } : {};
   const change = (r: Rule) => { setText(r.text); setFilters(r.filters); };
 
   return (
@@ -223,12 +245,12 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, selecting
       {query.problems.map((p) => <p key={p} className="problem">{p}{read.stopped || query.empty ? '' : ' The rest of your search still ran.'}</p>)}
       {rows.length ? (
         <>
-          <p className="count">{plural(total, 'card')}{total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}{selecting && (() => { const every = rows.every((r) => selecting.ids.has(r.entry!.id)); return <button type="button" className="link" onClick={() => selecting.all(every ? [] : rows.map((r) => r.entry!.id))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>
+          <p className="count">{plural(total, 'card')}{total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}{selected && (() => { const every = rows.every((r) => selected.has(r.entry!.id)); return <button type="button" className="link" onClick={() => pick!.set(new Set(every ? [] : rows.map((r) => r.entry!.id)))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>
           {layout === 'grid'
-            ? <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selecting?.ids.has(r.entry!.id)} onClick={() => click(r)} />} />
-            : <Virtual key="l" items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
+            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
+            : <Virtual key="l" {...keys} items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
                 const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = [entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ');
-                return <CardRow card={r.card} print={r.print} selected={selecting?.ids.has(e.id)} onClick={() => click(r)}
+                return <CardRow card={r.card} print={r.print} selected={selected?.has(e.id)} open={seen === e.id} onClick={(ev) => click(r, ev)}
                   sub={<>{printOf(db, e) ? <PrintLine print={r.print} /> : <span className="check-me">Printing unknown</span>}{(where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>}</>}
                   end={<span className="qty">{e.qty}×</span>} />;
               }} />}

@@ -12,6 +12,7 @@ import { Icon } from '../ui/icons.tsx';
 import { useApp } from '../ui/app-context.ts';
 import { Button, Confirm, Field, Header, MenuItem, plural, say, Segmented, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { setWide, useMediaFits, wantsWide } from '../ui/wide.ts';
 import { backupRecord, checkBackup, saveBackup, type Checked } from '../ui/backup.ts';
 import { checkOffline, type Offline } from '../ui/offline.ts';
 import { keepReader, releaseReader, startReader } from '../scan/reader.ts';
@@ -91,6 +92,7 @@ export function Settings() {
   const cloud = useCloud();
   const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'remove'>('');
   const [checking, setChecking] = useState(false);
+  const [side, setSide] = useState(wantsWide), fits = useMediaFits();
   const installed = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const pending = pendingCount(), waiting = loadTray(cloud.ownerId).length;
@@ -138,6 +140,7 @@ export function Settings() {
           <section><h2>Account</h2><p>Accounts, syncing and share links aren’t set up for this copy of the app yet. Everything else works, and your cards are saved on this device. The README in the GitHub repository explains the setup.</p></section>
         )}
         <OfflineReady />
+        {fits && <section><h2>Layout</h2><label className="check"><input type="checkbox" checked={side} onChange={(e) => { setWide(e.target.checked); setSide(e.target.checked); }} /><span>Side by side<small>Binders and decks on the left, and the open card on the right. Turn it off for the same layout as a phone.</small></span></label></section>}
         <section>
           <h2>Card database</h2>
           <p>{meta.counts.cards.toLocaleString()} cards and {meta.counts.prints.toLocaleString()} paper printings, from {new Date(meta.updated).toLocaleDateString(undefined, { dateStyle: 'long' })}. Digital-only cards are left out.</p>

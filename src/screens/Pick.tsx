@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import { useWide } from '../ui/wide.ts';
 import { placeText } from '../core/places.ts';
 import { printOf } from '../core/resolve.ts';
 import { stops, type PickList } from '../core/picks.ts';
@@ -35,6 +37,14 @@ function Picking({ list }: { list: PickList }) {
     const o = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setDrawn((k) => k + STEP); }, { rootMargin: '1200px' });
     o.observe(end.current!); return () => o.disconnect();
   }, [drawn, total]);
+  const wide = useWide() > 0, [printing, setPrinting] = useState(false);
+  // Printing from the browser's own menu needs the whole list too, not only the part on screen.
+  useEffect(() => {
+    const ready = () => flushSync(() => setPrinting(true)), done = () => setPrinting(false);
+    addEventListener('beforeprint', ready); addEventListener('afterprint', done);
+    return () => { removeEventListener('beforeprint', ready); removeEventListener('afterprint', done); };
+  }, []);
+  useEffect(() => { if (!printing) return; const t = setTimeout(() => { if (wide && !matchMedia('print').matches) print(); }, 50); return () => clearTimeout(t); }, [printing]);
   let before = 0;
   const rows = at.flatMap((s) => s.rows), found = rows.filter((r) => r.pick.found), n = (l: typeof rows) => l.reduce((k, r) => k + Math.min(r.pick.qty, r.entry.qty), 0);
   const toggle = (id: string) => setPick({ ...list, picks: list.picks.map((p) => { if (p.id !== id) return p; const { found: was, ...rest } = p; return was ? rest : { ...rest, found: true }; }) });
@@ -43,7 +53,7 @@ function Picking({ list }: { list: PickList }) {
   const done = list.picks.filter((p) => p.found).reduce((k, p) => k + p.qty, 0), all = list.picks.reduce((k, p) => k + p.qty, 0);
   return (
     <>
-      <Header title="Pick list" sub={list.title} backTo="" actions={<IconButton icon="list" label="Copy the list as text" onClick={() => void copyText(text(), 'List copied')} />} />
+      <Header title="Pick list" sub={list.title} backTo="" actions={<>{wide && <IconButton icon="print" label="Print the list" onClick={() => setPrinting(true)} />}<IconButton icon="list" label="Copy the list as text" onClick={() => void copyText(text(), 'List copied')} /></>} />
       <main>
         <div className="pick-progress"><p role="status"><b>{progress(list)}</b></p><span className="bar-track"><span className="bar" style={{ width: `${all ? (done / all) * 100 : 0}%`, minWidth: 0 }} /></span></div>
         {at.map((s) => { const from = before; before += s.rows.length; return from >= drawn ? null : (
@@ -67,9 +77,29 @@ function Picking({ list }: { list: PickList }) {
           <div className="action-row"><Button disabled={!found.length} onClick={() => setMoving(true)}>Move the ticked cards</Button><Button kind="main" onClick={finish}>Finish</Button></div>
         </section>
       </main>
+      {printing && createPortal(<PaperList list={list} at={at} />, document.body)}
       {locating && <LocateSheet entry={locating} onClose={() => setLocating(undefined)} />}
       {moving && <MoveFound list={list} found={found.map((r) => ({ id: r.entry.id, copies: Math.min(r.pick.qty, r.entry.qty), from: r.entry.binder }))} total={n(found)} onClose={() => setMoving(false)} />}
     </>
+  );
+}
+
+/** The whole list for paper: no pictures, a box to tick, and the stops in the order of the shelf. */
+function PaperList({ list, at }: { list: PickList; at: ReturnType<typeof stops>['stops'] }) {
+  const db = useDB(), { tags } = useData();
+  return (
+    <div className="paper">
+      <h1>{list.title}</h1><p>{progress(list)}. {new Date().toLocaleDateString(undefined, { dateStyle: 'long' })}</p>
+      {at.map((s) => (
+        <table key={s.key}>
+          <thead><tr><th colSpan={4}>{s.title}{s.binder?.shelf && `, ${s.binder.shelf}`}</th></tr></thead>
+          <tbody>{s.rows.map(({ pick, entry: e }) => { const p = printOf(db, e); return (
+            <tr key={e.id}><td className="paper-box">{pick.found ? '☑' : '☐'}</td><td>{pick.qty}</td><td><b>{pick.name}</b> {[p && `${p.set.code.toUpperCase()} #${p.number}`, entryLine(e), ...tagNames(e, tags)].filter(Boolean).join(', ')}</td><td>{e.place ? placeText(e.place) : ''}</td></tr>
+          ); })}</tbody>
+        </table>
+      ))}
+      {list.short.length > 0 && <><h2>Not in your collection</h2><ul>{list.short.map((x) => <li key={x.name}>{x.qty} {x.name}</li>)}</ul></>}
+    </div>
   );
 }
 

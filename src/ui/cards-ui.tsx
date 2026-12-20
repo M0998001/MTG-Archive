@@ -1,5 +1,5 @@
 // Pieces that show cards in lists and let the user add or edit copies.
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { FINISH_BIT, FINISHES, frontType, type Card, type Finish, type Printing } from '../core/cards.ts';
 import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
@@ -24,10 +24,10 @@ export function PrintLine({ print }: { print: Printing }) {
   return <span className="print-line"><SetIcon set={print.set} rarity={print.rarity} /><span>{print.set.name} #{print.number}</span></span>;
 }
 
-export function CardRow({ card, print, onClick, sub, end, selected }: { card: Card; print: Printing; onClick: () => void; sub?: ReactNode; end?: ReactNode; selected?: boolean }) {
+export function CardRow({ card, print, onClick, sub, end, selected, open }: { card: Card; print: Printing; onClick: (e: MouseEvent) => void; sub?: ReactNode; end?: ReactNode; selected?: boolean; /** It's the card shown beside the page. */ open?: boolean }) {
   return (
-    <div className={cx('row', selected && 'row-on')}>
-      <button type="button" className="row-main" onClick={onClick} aria-pressed={selected}>
+    <div className={cx('row', selected && 'row-on', open && 'row-open')}>
+      <button type="button" className="row-main" onClick={onClick} aria-pressed={selected} aria-current={open || undefined}>
         <CardImage print={print} size="small" named />
         <span className="row-text">
           <span className="row-name"><b>{card.name}</b><Mana cost={card.mana} /></span>
@@ -43,9 +43,9 @@ export function entryLine(e: Entry): string {
   return [e.finish !== 'nonfoil' && FINISH_NAME[e.finish], e.condition !== 'NM' && CONDITION_NAME[e.condition], e.lang !== 'en' && (LANGS[e.lang] ?? e.lang)].filter(Boolean).join(', ');
 }
 
-export function CardTile({ row, onClick, count, selected, showSet, tags }: { /** Names of the copy's private tags. */ tags?: string; row: Row; onClick: () => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean }) {
+export function CardTile({ row, onClick, count, selected, showSet, tags, open }: { /** It's the card shown beside the page. */ open?: boolean; /** Names of the copy's private tags. */ tags?: string; row: Row; onClick: (e: MouseEvent) => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean }) {
   return (
-    <button type="button" className={cx('tile', selected && 'tile-on')} onClick={onClick} aria-pressed={selected} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}${tags ? `, tagged ${tags}` : ''}`}>
+    <button type="button" className={cx('tile', selected && 'tile-on', open && 'tile-open')} onClick={onClick} aria-pressed={selected} aria-current={open || undefined} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}${tags ? `, tagged ${tags}` : ''}`}>
       <CardImage print={row.print} size="normal" />
       <span className="tile-cap">
         {count ? <b>{count}×</b> : null}

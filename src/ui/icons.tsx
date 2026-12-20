@@ -21,6 +21,7 @@ const PATHS = {
   sort: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3',
   grid: 'M5 4.5h5v7H5zM14 4.5h5v7h-5zM5 14.5h5v5H5zM14 14.5h5v5h-5z',
   list: 'M4 6h16M4 12h16M4 18h16',
+  print: 'M7 8V3h10v5M7 17H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3M7 14h10v7H7z',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   flip: 'M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5',
   share: 'M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1',

@@ -16,7 +16,8 @@ import { CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
 import { Bars, Columns, Meter } from '../ui/charts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
-import { go } from '../ui/router.ts';
+import { go, useRoute } from '../ui/router.ts';
+import { useWide } from '../ui/wide.ts';
 import { useArt } from '../store/artwork.ts';
 import { ArtSheet, artLine, artOf } from '../ui/artwork.tsx';
 import { PickSheet } from '../ui/pick.tsx';
@@ -79,6 +80,7 @@ export function DeckPage({ id }: { id: string }) {
           <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
           <MenuItem icon="photo" detail={kept.includes(deck.id) ? artLine(artOf(db, art, deck)) : 'Keep its pictures for when there’s no connection'} onClick={() => setSheet('art')}>Artwork for offline</MenuItem>
+          {data.decks.length > 1 && <MenuItem icon="arrange" detail="See what two lists share and where they differ" onClick={() => go(`compare?a=${deck.id}`)}>Compare with another deck</MenuItem>}
           <MenuItem icon="list" detail="Cards in this deck that you don’t own" onClick={() => { const m = missing(); if (m.length) void copyText(m.join('\n'), `Copied ${plural(m.length, 'missing card')}`); else say('You own every card in this deck'); setSheet(''); }}>Copy missing cards</MenuItem>
           <MenuItem icon="decks" onClick={() => { const nid = newId(); save([{ ...deck, id: nid, name: `${deck.name} copy`, added: Date.now(), edited: Date.now() }]); setSheet(''); go(`deck/${nid}`, { replace: true }); say('Deck duplicated'); }}>Duplicate</MenuItem>
           <MenuItem icon="trash" danger onClick={() => setSheet('delete')}>Delete deck</MenuItem>
@@ -156,7 +158,9 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
   const [open, setOpen] = useState<string>();
   const groups = useMemo(() => groupDeck(resolve(db, deck)), [db, deck]);
   const lost = deck.cards.filter((c) => !db.card(c.oid));
-  const sel = deck.cards.find((c) => lineKey(c) === open);
+  const wide = useWide() > 0, at = new URLSearchParams(useRoute().seen?.split('?')[1]), seen = at.get('d') === deck.id ? at.get('l') : undefined;
+  const pick = (d: Resolved) => (wide ? go(lineLink(deck.id, d)) : setOpen(lineKey(d)));
+  const sel = wide ? undefined : deck.cards.find((c) => lineKey(c) === open);
   return (
     <>
       <QuickAdd deck={deck} />
@@ -178,20 +182,32 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
             {g.cards.map((d) => {
               const { exact, other } = has.lines.get(lineKey(d)) ?? { exact: 0, other: 0 }, have = exact + other;
               return layout === 'grid'
-                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} onClick={() => setOpen(lineKey(d))} />
-                : <CardRow key={lineKey(d)} card={d.card} print={printOf(db, d)} onClick={() => setOpen(lineKey(d))}
+                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} open={seen === lineKey(d)} onClick={() => pick(d)} />
+                : <CardRow key={lineKey(d)} card={d.card} print={printOf(db, d)} open={seen === lineKey(d)} onClick={() => pick(d)}
                     sub={d.board === 'maybe' ? <span>{frontType(d.card)}</span> : <span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />{other ? `Owned${exact ? `, ${other}` : ''} in another printing` : 'Owned'}</> : have ? `Own ${have} of ${d.qty}${other ? `, ${other} in another printing` : ''}` : 'Not owned'}</span>}
                     end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: countDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
             })}
           </div>
         </section>
       ))}
-      {sel && db.card(sel.oid) && <DeckCardSheet deck={deck} line={sel} missing={(() => { const l = has.lines.get(lineKey(sel)); return sel.qty - (l?.exact ?? 0) - (l?.other ?? 0); })()} onClose={() => setOpen(undefined)} onMove={setOpen} />}
+      {sel && db.card(sel.oid) && <DeckCardSheet deck={deck} line={sel} missing={missingOf(has, sel)} onClose={() => setOpen(undefined)} onMove={setOpen} />}
     </>
   );
 }
 
-function DeckCardSheet({ deck, line, missing, onClose, onMove }: { deck: Deck; line: DeckCard; /** Copies the user doesn't have. */ missing: number; onClose: () => void; onMove: (key: string) => void }) {
+const missingOf = (has: ReturnType<typeof allocate>, d: DeckCard) => { const l = has.lines.get(lineKey(d)); return d.qty - (l?.exact ?? 0) - (l?.other ?? 0); };
+/** The address of a deck's card shown beside the deck. */
+const lineLink = (deck: string, d: { oid: string; board: Board; print?: string }) => `card/${d.oid}?p=${d.print ?? ''}&d=${deck}&l=${encodeURIComponent(lineKey(d))}`;
+
+/** The same choices beside the page, for the line of the deck that's open there. */
+export function DeckLinePanel({ deckId, at }: { deckId: string; at: string }) {
+  const { decks, entries } = useData(), deck = decks.find((d) => d.id === deckId), line = deck?.cards.find((c) => lineKey(c) === at);
+  const has = useMemo(() => deck && allocate(deck.cards, entries), [deck, entries]);
+  if (!deck || !line || !has) return null;
+  return <section><h3>In {deck.name}</h3><div className="menu-panel"><DeckCardSheet key={at} beside deck={deck} line={line} missing={missingOf(has, line)} onClose={() => {}} onMove={() => {}} onLine={(l) => go(lineLink(deck.id, l))} /></div></section>;
+}
+
+function DeckCardSheet({ deck, line, missing, onClose, onMove, beside, onLine }: { deck: Deck; line: DeckCard; /** Copies the user doesn't have. */ missing: number; onClose: () => void; onMove: (key: string) => void; /** Shown next to the deck rather than over it. */ beside?: boolean; /** It's a different line now, on another board or with another printing. */ onLine?: (l: DeckCard) => void }) {
   const { oid, board, print } = line;
   const db = useDB();
   const [pick, setPick] = useState(false), [swap, setSwap] = useState(false);
@@ -200,32 +216,34 @@ function DeckCardSheet({ deck, line, missing, onClose, onMove }: { deck: Deck; l
   const [split, setSplit] = useState(line.qty);
   const moveTo = (to: Board) => {
     const undo = editDeck(deck.id, (d) => ({ ...d, cards: changeDeckLine(d.cards, line, line.qty, { board: to }) }));
-    say(`Moved to ${BOARD_NAME[to].toLowerCase()}`, 'Undo', undo); onClose();
+    say(`Moved to ${BOARD_NAME[to].toLowerCase()}`, 'Undo', undo); onLine?.({ ...line, board: to }); onClose();
   };
-  if (swap) return <ReplaceSheet deck={deck} line={line} need={missing} onClose={onClose} />;
-  return (
-    <Sheet title={card.name} onClose={onClose}>
+  if (swap && !beside) return <ReplaceSheet deck={deck} line={line} need={missing} onClose={onClose} />;
+  const body = (
+    <>
+      {swap && <ReplaceSheet deck={deck} line={line} need={missing} onClose={() => setSwap(false)} />}
       {pick ? (
         <>
           {line.qty > 1 && <div className="sheet-lead split"><span>How many to change</span><Stepper label="Copies to change" value={split} min={1} max={line.qty} onChange={setSplit} /></div>}
           <PrintPicker card={card} value={printOf(db, { print, card }).index} onPick={(p) => {
             const n = Math.min(split, line.qty);
             editDeck(deck.id, (d) => ({ ...d, cards: changeDeckLine(d.cards, line, n, { print: p.id }) }));
-            onMove(''); onClose();
+            setPick(false); onLine?.({ ...line, print: p.id }); onMove(''); onClose();
           }} />
         </>
       ) : (
         <>
           <div className="sheet-lead split"><span>Copies in {BOARD_NAME[board].toLowerCase()}</span><Stepper label="Copies" value={line.qty} min={1} onChange={set} /></div>
-          <MenuItem icon="search" onClick={() => go(`card/${oid}${line.print ? `?p=${line.print}` : ''}`)}>View card</MenuItem>
+          {!beside && <MenuItem icon="search" onClick={() => go(`card/${oid}${line.print ? `?p=${line.print}` : ''}`)}>View card</MenuItem>}
           {missing > 0 && replaceable(db, line) && <MenuItem icon="decks" detail={missing < line.qty ? `You’re missing ${missing} of ${line.qty}` : 'You don’t have it'} onClick={() => setSwap(true)}>Find a replacement</MenuItem>}
           {card.prints.length > 1 && <MenuItem icon="photo" detail={plural(card.prints.length, 'printing')} onClick={() => setPick(true)}>Choose the printing</MenuItem>}
           {BOARDS.filter((b) => b !== board && (b !== 'command' || (ruleFor(deck.format).command && (canBeCommander(card, deck.format) || deck.format === 'oathbreaker'))) && (b !== 'side' || ruleFor(deck.format).side > 0)).map((b) => <MenuItem key={b} icon="decks" onClick={() => moveTo(b)}>{b === 'command' ? 'Make this your commander' : `Move to ${BOARD_NAME[b].toLowerCase()}`}</MenuItem>)}
           <MenuItem icon="trash" danger onClick={() => { const undo = set(0); say(`Removed ${card.name}`, 'Undo', undo); onClose(); }}>Remove from deck</MenuItem>
         </>
       )}
-    </Sheet>
+    </>
   );
+  return beside ? body : <Sheet title={card.name} onClose={onClose}>{body}</Sheet>;
 }
 
 function SuggestTab({ deck }: { deck: Deck }) {

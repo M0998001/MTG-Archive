@@ -58,6 +58,21 @@ try {
   if (times.length < every.length) console.log(`Not timed, because the answer looked the same as the one before: ${every.filter(([, t]) => t >= 3000).map(([q]) => q).join(', ')}`);
   for (const [k, v] of Object.entries(took)) console.log(`${String(v).padStart(7)} ms  ${k}`);
   console.log(`Slowest searches: ${[...times].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([q, t]) => `${q} ${t}`).join(', ')}`);
+  // On a computer: pick 100 of the 10,000 with the mouse, move them once, and take it back.
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await p.close();
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } }), q = await desk.newPage(), b = (name, o) => q.getByRole('button', { name, ...o }); q.on('pageerror', (e) => errors.push(e.message)); q.setDefaultTimeout(60000); await desk.route(/scryfall\.io/, (r) => r.abort());
+  await q.goto(at('import')); await q.locator('input[type=file]').first().setInputFiles({ name: 'big.json', mimeType: 'application/json', buffer: Buffer.from(text) }); await b('Restore', { exact: true }).click(); await q.getByText('Backup restored').waitFor();
+  const kept = () => q.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const g = r.result.transaction('items').objectStore('items').getAll(); g.onsuccess = () => { r.result.close(); ok(Object.fromEntries(g.result.filter((x) => x.data?.kind === 'entry' && !x.deleted && x.data.qty > 0).map((x) => [x.data.id, [x.data.binder, x.data.qty, x.data.place ?? null]]))); }; }; }));
+  const before = await kept(); await q.goto(at('')); await b('All cards').click(); await q.locator('.page .tile').first().waitFor();
+  const cell = (i) => q.locator(`.page [data-i="${i}"] button`), into = all.binders.find((x) => all.binders.filter((y) => y.name === x.name).length === 1), reach = async (i) => { while (!(await cell(i).count())) { await q.mouse.move(600, 600); await q.mouse.wheel(0, 900); await q.waitForTimeout(60); } };
+  await b('Select', { exact: true }).click(); await cell(0).click(); await reach(99); const t0 = performance.now(); await cell(99).click({ modifiers: ['Shift'] }); await q.getByText(/Select all/).waitFor();
+  const picked = Number(/([\d,]+) cards? selected/.exec(await q.locator('.select-bar').innerText())[1].replace(/,/g, '')); await q.locator('.select-bar').getByRole('button', { name: 'Move', exact: true }).click(); await q.locator('.sheet').getByRole('button', { name: new RegExp(`^${into.name}(?!\\d)`) }).first().click(); await q.getByText(/^Moved /).waitFor(); const spent = Math.round(performance.now() - t0);
+  const after = await kept(), moved = Object.keys(before).filter((id) => after[id]?.[0] !== before[id][0] || !after[id]), sum = (o) => Object.values(o).reduce((n, e) => n + e[1], 0);
+  assert.equal(sum(after), sum(before), 'no card is lost or made'); assert.ok(moved.length <= 100 && moved.length > 80, `${moved.length} moved`); assert.ok(moved.every((id) => !after[id] || after[id][0] === into.id), 'all to the binder that was chosen'); const going = moved.reduce((n, id) => n + before[id][1], 0); assert.ok(going <= picked);
+  await b('Undo').click(); await q.waitForTimeout(800); assert.deepEqual(await kept(), before, 'undo puts every one back where it was');
+  console.log(`On a computer, ${moved.length} of the 100 picked stacks moved in ${spent} ms (the others were there already), and undo put each one back`);
+  // Where someone was in a long list survives the window changing size.
+  await reach(300); await cell(300).scrollIntoViewIfNeeded(); const there = await cell(300).getAttribute('aria-label'); await cell(300).focus(); for (const width of [390, 1000, 1440]) { await q.setViewportSize({ width, height: 844 }); await q.waitForTimeout(300); const box = await cell(300).boundingBox(); assert.ok(box && box.y > -300 && box.y < 844, `still in sight at ${width}: ${JSON.stringify(box)}`); assert.equal(await cell(300).getAttribute('aria-label'), there); }
   assert.deepEqual(errors, []);
 } catch (e) { code = 1; console.log(took); console.error(e.message.slice(0, 900)); await p.screenshot({ path: '/tmp/big-fail.png' }).catch(() => {}); }
 await browser.close(); server.kill(); process.exit(code);

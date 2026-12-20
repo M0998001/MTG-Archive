@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { COLOR_NAME, colorsOf, hasBack, imageUrl, PRINT, type Card, type Printing, type SetInfo } from '../core/cards.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { back } from './router.ts';
+import { back, closeCard } from './router.ts';
+import { Beside } from './wide.ts';
 import { getEpoch, saved } from '../store/store.ts';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -10,12 +12,14 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 // Page frame -------------------------------------------------------------------------------------------------
 
 export function Header({ title, sub, backTo, actions, children, brand }: { /** Show the app's name in place of the title, which then goes on the page itself. */ brand?: boolean; title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
+  // Beside another page it's a heading with a close button. The keyboard lands on it when a card is opened that way.
+  if (useContext(Beside)) return <div className="side-head"><h2 tabIndex={-1}>{title}</h2><IconButton icon="close" label="Close this card" onClick={closeCard} /></div>;
   return (
     <header className="header">
       <div className="header-row">
         {backTo !== undefined && <IconButton icon="back" label="Back" onClick={() => back(backTo)} />}
         <div className="header-text">
-          {brand ? <img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /> : <><h1>{title}</h1>{sub && <p>{sub}</p>}</>}
+          {brand ? <><img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /><span className="brand-title" aria-hidden="true">{title}</span></> : <><h1>{title}</h1>{sub && <p>{sub}</p>}</>}
         </div>
         <div className="header-actions">{actions}</div>
       </div>
@@ -23,6 +27,9 @@ export function Header({ title, sub, backTo, actions, children, brand }: { /** S
     </header>
   );
 }
+
+/** The body of a page that can also be shown beside another one, which already has the main part of the screen. */
+export const Main = ({ className, children }: { className?: string; children: ReactNode }) => <main className={className} role={useContext(Beside) ? 'group' : undefined}>{children}</main>;
 
 export function IconButton({ icon, label, onClick, active, badge, disabled }: { icon: IconName; label: string; onClick: () => void; active?: boolean; badge?: number; disabled?: boolean }) {
   return (
@@ -105,6 +112,8 @@ export function Stepper({ value, onChange, min = 0, max = 99999, label }: { valu
 
 export function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const closing = useRef(onClose);
+  closing.current = onClose;
   useEffect(() => {
     const d = ref.current!;
     d.showModal();
@@ -115,12 +124,17 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
     const lift = () => d.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - (vv?.height ?? innerHeight) - (vv?.offsetTop ?? 0)))}px`);
     vv?.addEventListener('resize', lift);
     vv?.addEventListener('scroll', lift);
+    // A card chosen here opens beside the page, so this is done.
+    const onOpened = () => closing.current();
+    addEventListener('card-opened', onOpened);
     return () => {
       vv?.removeEventListener('resize', lift);
       vv?.removeEventListener('scroll', lift);
+      removeEventListener('card-opened', onOpened);
       d.close(); if (!document.querySelector('dialog[open]')) root.classList.remove('locked'); };
   }, []);
-  return (
+  // Drawn outside the page, so it stays up when the window is made narrower and something else takes the page's place.
+  return createPortal(
     <dialog ref={ref} className="sheet" aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <div className="sheet-box">
         <div className="sheet-head">
@@ -130,7 +144,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
         <div className="sheet-body">{children}</div>
         {footer && <div className="sheet-foot">{footer}</div>}
       </div>
-    </dialog>
+    </dialog>, document.body
   );
 }
 
@@ -245,22 +259,41 @@ export const remScale = () => (parseFloat(getComputedStyle(document.documentElem
 
 // Long lists -------------------------------------------------------------------------------------------------
 
-/** Renders only the rows near the screen, so a list of 30,000 cards scrolls smoothly. */
-export function Virtual<T>({ items, rowHeight, minWidth, gap = 0, render, keyOf }: { items: T[]; rowHeight: number | ((colWidth: number) => number); minWidth?: number; gap?: number; render: (item: T, i: number) => ReactNode; keyOf: (item: T, i: number) => string }) {
+/** Renders only the rows near the screen, so a list of 30,000 cards scrolls smoothly. The arrow keys move between them. */
+export function Virtual<T>({ items, rowHeight, minWidth, gap = 0, render, keyOf, onStep, onSpace, onDrag }: { items: T[]; rowHeight: number | ((colWidth: number) => number); minWidth?: number; gap?: number; render: (item: T, i: number) => ReactNode; keyOf: (item: T, i: number) => string; /** The keyboard moved from one to another. */ onStep?: (to: number, from: number, shift: boolean) => void; /** Space was pressed on one. Without this it opens it, as Enter does. */ onSpace?: (i: number) => void; onDrag?: (item: T, e: DragEvent) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ width: 0, top: 0, from: 0, to: 12 });
   const cols = minWidth && view.width ? Math.max(2, Math.floor((view.width + gap) / (minWidth + gap))) : 1;
   const colWidth = (view.width - gap * (cols - 1)) / cols;
   const h = (typeof rowHeight === 'number' ? rowHeight : rowHeight(colWidth || 160)) + gap;
   const rows = Math.ceil(items.length / cols);
+  // When the width changes, so does which row a card is in. Keep looking at the same card: the one in use if it's in sight, or else the first one.
+  const seenWidth = useRef(0), spot = useRef<{ i: number; y: number; cols: number; h: number; scroll: number }>(undefined);
+  const look = (on?: Element) => {
+    const el = ref.current!, top = el.getBoundingClientRect().top, used = (on ?? el.querySelector('[aria-current="true"]') ?? document.activeElement)?.closest<HTMLElement>('.cell');
+    const y = (i: number) => top + Math.floor(i / cols) * h, at = used && el.contains(used) ? Number(used.dataset.i) : -1;
+    const i = at >= 0 && y(at) > 0 && y(at) < innerHeight ? at : top < 0 ? Math.ceil(-top / h) * cols : -1;
+    spot.current = { i, y: i < 0 ? 0 : y(i), cols, h, scroll: scrollY };
+  };
+  useLayoutEffect(() => {
+    const was = spot.current;
+    if (!view.width || !was || (was.cols === cols && was.h === h)) return;
+    if (was.i >= 0) scrollBy(0, ref.current!.getBoundingClientRect().top + Math.floor(was.i / cols) * h - Math.min(was.y, innerHeight / 2));
+    spot.current = { ...was, cols, h, scroll: scrollY };
+  }, [cols, h, view.width]);
   useLayoutEffect(() => {
     const el = ref.current!;
     let raf = 0;
     const measure = () => {
       raf = 0;
       const r = el.getBoundingClientRect();
+      // The page is out of sight behind an open card, and will be back as it was.
+      if (!r.width) return;
       const from = Math.max(0, Math.floor((-r.top - 600) / h));
       const to = Math.max(from + 4, Math.ceil((innerHeight - r.top + 600) / h));
+      // A new width is dealt with before the place is noted again.
+      if (r.width === seenWidth.current && scrollY !== spot.current?.scroll) look();
+      seenWidth.current = r.width;
       setView((v) => (v.from === from && v.to === to && v.width === r.width ? v : { width: r.width, top: r.top, from, to }));
     };
     const later = () => { raf ||= requestAnimationFrame(measure); };
@@ -272,10 +305,24 @@ export function Virtual<T>({ items, rowHeight, minWidth, gap = 0, render, keyOf 
   }, [h, rows]);
   const from = Math.min(view.from, Math.max(0, rows - 1));
   const shown = items.slice(from * cols, Math.min(rows, view.to) * cols);
+  /** Which one the keyboard is on, if it's on the card itself rather than a button at its end. */
+  const atOf = (e: { target: EventTarget }) => { const cell = (e.target as Element).closest<HTMLElement>('.cell'); return cell && cell.querySelector('button') === e.target ? Number(cell.dataset.i) : -1; };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const i = atOf(e);
+    if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === ' ' && onSpace) { e.preventDefault(); if (!e.repeat) onSpace(i); return; }
+    const by = e.key === 'ArrowDown' ? cols : e.key === 'ArrowUp' ? -cols : cols > 1 && e.key === 'ArrowRight' ? 1 : cols > 1 && e.key === 'ArrowLeft' ? -1 : 0, to = i + by;
+    if (!by) return;
+    e.preventDefault();
+    const next = ref.current!.querySelector<HTMLElement>(`[data-i="${to}"] button`);
+    if (to < 0 || to >= items.length || !next) return;
+    next.focus();
+    onStep?.(to, i, e.shiftKey);
+  };
   return (
-    <div ref={ref} className="virtual" style={{ height: Math.max(0, rows * h - gap) }}>
+    <div ref={ref} className="virtual" style={{ height: Math.max(0, rows * h - gap) }} onFocus={(e) => look(e.target as Element)} onPointerDown={(e) => look(e.target as Element)} onKeyDown={onKeyDown} onKeyUp={(e) => { if (e.key === ' ' && onSpace && atOf(e) >= 0) e.preventDefault(); }}>
       <div className="virtual-in" style={{ transform: `translateY(${from * h}px)`, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: h - gap, gap }}>
-        {view.width > 0 && shown.map((x, i) => <div key={keyOf(x, from * cols + i)} className="cell">{render(x, from * cols + i)}</div>)}
+        {view.width > 0 && shown.map((x, i) => <div key={keyOf(x, from * cols + i)} className="cell" data-i={from * cols + i} draggable={onDrag ? true : undefined} onDragStart={onDrag && ((e) => onDrag(x, e))}>{render(x, from * cols + i)}</div>)}
       </div>
     </div>
   );

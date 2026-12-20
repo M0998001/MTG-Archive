@@ -28,14 +28,47 @@ import { ArtworkPage } from './screens/Artwork.tsx';
 import { watchArt } from './store/artwork.ts';
 import { BuildPage } from './screens/Build.tsx';
 import { PickPage } from './screens/Pick.tsx';
+import { ComparePage } from './screens/Compare.tsx';
+import { FrameGuard, Rail, Side, SideEmpty, type Area } from './ui/frame.tsx';
+import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
 import { SharedPage } from './screens/SharedPage.tsx';
 
-const TABS: [string, string, IconName, string[]][] = [
-  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'build']],
+const TABS: Area[] = [
+  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'build', 'artwork', 'compare']],
   ['search', 'Search & add', 'search', ['search', 'searches', 'card', 'scan', 'import']],
   ['stats', 'Stats', 'stats', ['stats']],
 ];
+
+/** A card from its address, which is either the page's own or the one open beside the page. */
+function Card({ at }: { at: string }) {
+  const [path, query] = at.split('?'), q = new URLSearchParams(query), oid = path.split('/')[1] ?? '', get = (k: string) => q.get(k) || undefined, deck = get('d'), line = get('l');
+  return <CardPage key={`${oid}/${get('e') ?? ''}`} oid={oid} printId={get('p')} side={get('side')} to={get('to')} entry={get('e')} line={deck && line ? { deck, at: line } : undefined} />;
+}
+
+/** Pages made of cards keep the column for one free, so the page doesn't shift when a card is opened. */
+const CARDS = ['', 'binder', 'deck', 'decks', 'search', 'goal', 'shared'];
+/**
+ * The page, with the rail and the open card around it when there's room. The page always sits in the same spot, so making the window
+ * narrower or wider never loses what was being done in it.
+ */
+function Frame() {
+  const route = useRoute(), wide = useWide(), { epoch } = useData(), { seen } = route, at = route.path[0] ?? '';
+  const full = wide > 0, side = full && (!!seen || (wide > 1 && CARDS.includes(at)));
+  const fail = () => { giveUpWide(); say('The side-by-side layout ran into a problem, so it’s off for now'); };
+  return (
+    <div className={side ? 'frame has-side' : 'frame'}>
+      {full && <FrameGuard key="rail" onFail={fail}><Rail areas={TABS} /></FrameGuard>}
+      <div key="page" className={CARDS.includes(at) ? 'page page-cards' : 'page'} hidden={!full && !!seen}>{/* A new epoch means another account or none, so nothing open on screen may carry over. */}<Guard key={epoch} at={route.key}><Screen /></Guard></div>
+      {(side || seen) && (
+        <Side key="side" wide={full}>
+          <Beside.Provider value={full}><Guard key={epoch} at={seen ?? ''}>{seen ? <Card at={seen} /> : <FrameGuard onFail={fail}><SideEmpty /></FrameGuard>}</Guard></Beside.Provider>
+        </Side>
+      )}
+      {!full && <TabBar key="tabs" />}
+    </div>
+  );
+}
 
 function Screen() {
   const r = useRoute();
@@ -52,7 +85,8 @@ function Screen() {
     case 'goal': return <GoalPage key={b} id={b} />;
     case 'search': return <Search id={b || undefined} to={r.params.get('to') ?? undefined} />;
     case 'searches': return <Searches />;
-    case 'card': return <CardPage key={b} oid={b} printId={r.params.get('p') ?? undefined} side={r.params.get('side') ?? undefined} to={r.params.get('to') ?? undefined} />;
+    case 'card': return <Card at={r.key} />;
+    case 'compare': return <ComparePage a={r.params.get('a') ?? undefined} b={r.params.get('b') ?? undefined} />;
     case 'decks': return <Collection key="decks" decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
@@ -113,9 +147,8 @@ function App() {
   const [db, setDb] = useState<LoadedDB>();
   const [progress, setProgress] = useState(0);
   const [bad, setBad] = useState('');
-  const { ready, problem, epoch } = useData();
+  const { ready, problem } = useData();
   const { resetting } = useCloud();
-  const route = useRoute();
 
   const load = () => { setBad(''); loadCards((d, t) => setProgress(d / t)).then((d) => { setFits((print, finish) => { const p = d.db.printById(print); return p && !!(p.finishes & FINISH_BIT[finish as Finish]); }); setDb(d); }).catch((e) => setBad(e.message ?? String(e))); };
   useEffect(load, []);
@@ -148,9 +181,7 @@ function App() {
   }
   return (
     <AppContext.Provider value={db}>
-      {/* A new epoch means another account or none, so nothing open on screen may carry over. */}
-      <Guard key={epoch} at={route.key}><Screen /></Guard>
-      <TabBar />
+      <Frame />
       <Unsaved />
       <Toasts />
     </AppContext.Provider>

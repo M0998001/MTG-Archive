@@ -1,7 +1,7 @@
 import { tagNames } from '../core/tags.ts';
 import { PickSheet } from '../ui/pick.tsx';
 import { TagSheet } from '../ui/tags.tsx';
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { Card } from '../core/cards.ts';
 import { backNamed, suggestCards } from '../core/complete.ts';
 import { printingsCsv, printingsText } from '../core/exporters.ts';
@@ -25,7 +25,9 @@ import { Conditions, conditionsOf, Offers, SearchField, UnknownWords } from '../
 import { Icon, PurposeIcon } from '../ui/icons.tsx';
 import { LocateSheet } from '../ui/locate.tsx';
 import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, keepFor, MenuItem, plural, remScale, say, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from '../ui/parts.tsx';
-import { go } from '../ui/router.ts';
+import { startDrag } from '../ui/move.tsx';
+import { useWide } from '../ui/wide.ts';
+import { go, useRoute } from '../ui/router.ts';
 import { CoverPicker } from '../ui/shelf.tsx';
 import { GoalSheet } from './Goals.tsx';
 
@@ -304,12 +306,13 @@ function Narrow({ rule, read, onPick }: { rule: Rule; read: ReadRule; onPick: (f
 
 function Results({ dest, rows, layout, perPrint, scope, env, why, onOpen, onWhere, oneDeck }: { dest?: Dest; rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
   const own = (r: Row) => (r.entries ? copiesIn(r) : (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)) ?? 0);
-  const keyOf = (r: Row) => String(r.print.index), data = useData();
-  if (layout === 'grid') return <Virtual key="g" items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} onClick={() => onOpen(r)} />} />;
+  const keyOf = (r: Row) => String(r.print.index), data = useData(), wide = useWide() > 0, seen = useRoute().seen;
+  const isOpen = (r: Row) => !!seen?.startsWith(`card/${r.card.oid}`) && (!perPrint || seen.includes(`p=${r.print.id}`)), drag = wide ? { onDrag: (r: Row, e: DragEvent) => startDrag(e, [{ card: r.card, print: r.print }]) } : {};
+  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
   const tall = !!why || rows.some((r) => r.match || (r.inDecks && perPrint));
   return (
     <div className={tall ? 'tall-rows' : undefined}>
-      <Virtual key={tall ? 't' : 'l'} items={rows} keyOf={keyOf} rowHeight={(tall ? 92 : 76) * remScale()} render={(r) => {
+      <Virtual key={tall ? 't' : 'l'} {...drag} items={rows} keyOf={keyOf} rowHeight={(tall ? 92 : 76) * remScale()} render={(r) => {
         const n = own(r), at = places(r, env), single = r.entries?.length === 1 ? entryLine(r.entries[0]) : '';
         const picked = r.inDecks?.some((x) => x.picked);
         const line = r.inDecks ? <>
@@ -320,7 +323,7 @@ function Results({ dest, rows, layout, perPrint, scope, env, why, onOpen, onWher
           : <><PrintLine print={r.print} /></>;
         const kept = !at.length && !r.inDecks ? env.placeOf?.(r.card.oid, perPrint ? r.print.id : undefined) : undefined;
         return (
-          <CardRow card={r.card} print={r.print} onClick={() => onOpen(r)}
+          <CardRow card={r.card} print={r.print} open={isOpen(r)} onClick={() => onOpen(r)}
             sub={<>{line}{kept && <span className="row-where">{kept}</span>}{why && <span className="row-why">{why(r.card)}</span>}</>}
             end={dest ? (() => {
                 const have = countIn(dest, r.print, perPrint, data), name = r.card.name.split(' // ')[0], where = destName(dest, data);

@@ -37,6 +37,9 @@ Use a spare device, or save a full backup first.
 | Open **What can I build?**, pick two decks that share cards under All at once, and tap them in the other order | Whichever you tap first gets the shared cards, and nothing in your collection changes | |
 | In a deck's options, open **Artwork for offline** and save it. Turn on airplane mode, close the app fully, open it from the Home Screen, and look through that deck, turning a double-faced card over | Every picture shows. Log a card while offline, reconnect, and it's counted once | |
 | Start saving a deck's artwork, then close the app partway | What arrived is kept, and the button offers only the missing pictures | |
+| On a Mac or PC, open the same address in Safari, Chrome or Edge. Restore a backup from the phone, open a binder, hold Shift to select several cards, and drag them to another binder. Then undo | The card counts match the phone's. The cards move together and come back together | |
+| On an iPad, turn it from upright to sideways with a card open | The same card and the same place in the list, with nothing cut off | |
+| On a computer, open a pick list and choose the printer button | Every card is on paper, in shelf order, with a box to tick | |
 
 Once accounts are on, also try these with a throwaway account:
 

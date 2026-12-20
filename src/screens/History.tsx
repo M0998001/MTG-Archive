@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cardChanges, changeLines, changeTitle, deckAsItWas, deckVersions, deletions, type Keep } from '../core/changes.ts';
 import { ruleFor } from '../core/formats.ts';
-import { because, countAs, dropVersion, getData, historyGap, keepVersion, listOps, listVersions, reversal, save, takeBack, useData } from '../store/store.ts';
+import { because, countAs, dropVersion, getData, historyGap, keepVersion, listVersions, reversal, save, takeBack, useData } from '../store/store.ts';
+import { useOps } from '../store/ops.ts';
 import { DAYS, type Op, type Version } from '../store/history.ts';
 import { lineId } from '../store/merge.ts';
 import type { Deck } from '../store/types.ts';
@@ -17,12 +18,6 @@ function day(t: number) {
 const when = (t: number) => `${day(t)}, ${time(t)}`;
 /** The same, partway through a sentence. */
 const whenIn = (t: number) => when(t).replace(/^(Today|Yesterday)/, (d) => d.toLowerCase());
-/** Everything kept, read again whenever something changes. */
-function useOps() {
-  const data = useData(), [ops, setOps] = useState<Op[]>();
-  useEffect(() => { let on = true; const t = setTimeout(() => void listOps().then((l) => { if (on) setOps(l); }).catch(() => { if (on) setOps([]); }), ops ? 250 : 0); return () => { on = false; clearTimeout(t); }; }, [data]);
-  return ops;
-}
 /** How far back it goes, which can be less than it sets out to keep. */
 function Coverage({ ops }: { ops: Op[] }) {
   return <p className="hint">{ops.length ? `This goes back to ${whenIn(ops.at(-1)!.at)}. ` : ''}Changes are kept for {DAYS} days, or less if space runs short. They stay on this device and aren’t part of a backup, so save one of those too.{historyGap() && ' Some recent changes couldn’t be kept, because there was no room or there were too many at once.'}</p>;

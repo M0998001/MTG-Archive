@@ -2,17 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { collectionCsv, collectionText } from '../core/exporters.ts';
 import { printOf } from '../core/resolve.ts';
 import { pendingCount, useCloud } from '../store/cloud.ts';
-import { deleteBinder, moveEntries, removeEntries, save, stepEntry, useData } from '../store/store.ts';
+import { deleteBinder, removeEntries, save, useData } from '../store/store.ts';
 import type { Entry, Saved } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
 import { Browse } from '../ui/browse.tsx';
-import { BinderSheet, EditEntrySheet, FINISH_NAME, GoneSheet } from '../ui/cards-ui.tsx';
+import { BinderSheet, EditEntrySheet, FINISH_NAME } from '../ui/cards-ui.tsx';
 import { FINISH_BIT } from '../core/cards.ts';
 import { Decisions } from '../ui/decisions.tsx';
 import { Dividers } from '../ui/dividers.tsx';
 import { ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
-import { BinderPages, LocateSheet } from '../ui/locate.tsx';
-import { placeText } from '../core/places.ts';
+import { BinderPages } from '../ui/locate.tsx';
 import { AddCardsSheet } from '../ui/add.tsx';
 import { DeckList } from './Decks.tsx';
 import { GoalCard, GoalSheet } from './Goals.tsx';
@@ -22,11 +21,13 @@ import { Button, Confirm, copyText, cx, Empty, giveFile, Header, IconButton, kee
 import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
-import { tagNames } from '../core/tags.ts';
 import { usePick } from '../store/pick.ts';
 import { PickSheet, progress } from '../ui/pick.tsx';
 import { WorthALook } from '../ui/build.tsx';
 import { TagSheet } from '../ui/tags.tsx';
+import { EntryActions } from '../ui/entry.tsx';
+import { ListSheet, MoveSheet, useHeld } from '../ui/move.tsx';
+import { useWide } from '../ui/wide.ts';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const safeName = (s: string) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'cards';
@@ -103,7 +104,7 @@ export function Collection({ decks = false }: { decks?: boolean }) {
             <WorthALook />
             {value}
           </>
-        ) : <EntryBrowser id="collection" entries={data.entries} empty={welcome} env={env} binder={undefined} />}
+        ) : <EntryBrowser id="collection" entries={data.entries} empty={welcome} env={env} />}
       </main>
       {sheet === 'menu' && (
         <Sheet title="Your collection" onClose={() => setSheet('')}>
@@ -172,69 +173,47 @@ function BackupReminder({ total }: { total: number }) {
 }
 
 /** A browsable list of entries with select, move and remove. */
-function EntryBrowser({ id, entries, env, empty, binder }: { id: string; entries: Entry[]; env: ReturnType<typeof useEnv>; empty: React.ReactNode; binder: string | null | undefined }) {
+function EntryBrowser({ id, entries, env, empty }: { id: string; entries: Entry[]; env: ReturnType<typeof useEnv>; empty: React.ReactNode }) {
   const [editing, setEditing] = useState<Entry>();
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const [moving, setMoving] = useState(false);
-  const [use, setUse] = useState<'' | 'tag' | 'pick'>('');
-  const { binders } = useData();
+  const [use, setUse] = useState<'' | 'tag' | 'pick' | 'move' | 'list'>('');
+  const db = useDB(), wide = useWide() > 0, dragged = useHeld();
   const chosen = picked ? entries.filter((e) => picked.has(e.id)) : [];
   const n = chosen.reduce((k, e) => k + e.qty, 0);
-  const move = (to: string | null, name: string) => { const undo = moveEntries(chosen.map((e) => e.id), to); say(`Moved ${plural(n, 'card')} to ${name}`, 'Undo', undo); setMoving(false); setPicked(null); };
+  const remove = () => { const undo = removeEntries(chosen.map((e) => e.id)); say(`Removed ${plural(n, 'card')}`, 'Undo', undo); setPicked(null); };
+  const done = (d?: boolean) => { setUse(''); if (d) setPicked(null); };
+  // Escape stops selecting, unless it has something nearer to close.
+  useEffect(() => {
+    if (!picked || !wide) return;
+    const esc = (e: KeyboardEvent) => { if (e.key !== 'Escape' || dragged || document.querySelector('dialog[open]') || (e.target as Element).matches?.('input, textarea, select')) return; e.preventDefault(); setPicked(null); };
+    document.addEventListener('keydown', esc); return () => document.removeEventListener('keydown', esc);
+  }, [!picked, wide, !dragged]);
   return (
     <>
       <Browse id={id} env={env} entries={entries} placeholder="Search these cards" defaultSort="added" empty={empty}
-        onOpen={(r) => setEditing(r.entry)}
-        selecting={picked ? { ids: picked, toggle: (x) => setPicked((s) => { const t = new Set(s); if (!t.delete(x)) t.add(x); return t; }), all: (ids) => setPicked(new Set(ids)) } : undefined}
+        onOpen={(r) => (wide ? go(`card/${r.card.oid}?p=${r.print.id}&e=${r.entry!.id}`) : setEditing(r.entry))}
+        pick={{ ids: picked, set: setPicked }}
         top={entries.length > 0 && (
           <div className={cx('select-bar', picked && 'selecting')}>
             {picked ? (
               <>
-                <span>{n ? `${plural(n, 'card')} selected` : 'Tap cards to select them'}</span>
+                <span role="status">{n ? `${plural(n, 'card')} selected` : wide ? 'Pick cards to select them. Hold Shift for a range' : 'Tap cards to select them'}</span>
                 <Button kind="quiet" disabled={!n} onClick={() => setUse('tag')}>Tag</Button>
-                <Button kind="quiet" disabled={!n} onClick={() => setMoving(true)}>Move</Button>
+                <Button kind="quiet" disabled={!n} onClick={() => setUse('move')}>Move</Button>
+                {wide && <Button kind="quiet" disabled={!n} onClick={() => setUse('list')}>Add to deck</Button>}
                 <Button kind="quiet" disabled={!n} onClick={() => setUse('pick')}>Pick list</Button>
-                <Button kind="quiet" disabled={!n} onClick={() => { const undo = removeEntries(chosen.map((e) => e.id)); say(`Removed ${plural(n, 'card')}`, 'Undo', undo); setPicked(null); }}>Remove</Button>
+                <Button kind="quiet" disabled={!n} onClick={remove}>Remove</Button>
                 <Button kind="quiet" onClick={() => setPicked(null)}>Done</Button>
               </>
             ) : <Button kind="quiet" onClick={() => setPicked(new Set())}>Select</Button>}
           </div>
         )} />
       {editing && <EntryActions entry={editing} onClose={() => setEditing(undefined)} />}
-      {use === 'tag' && <TagSheet ids={chosen.map((e) => e.id)} onClose={(done) => { setUse(''); if (done) setPicked(null); }} />}
+      {use === 'tag' && <TagSheet ids={chosen.map((e) => e.id)} onClose={done} />}
       {use === 'pick' && <PickSheet title="your selection" from={chosen} onClose={() => setUse('')} />}
-      {moving && (
-        <Sheet title={`Move ${plural(n, 'card')}`} onClose={() => setMoving(false)}>
-          {binders.filter((b) => b.id !== binder).map((b) => <MenuItem key={b.id} icon="collection" onClick={() => move(b.id, b.name)}>{b.name}</MenuItem>)}
-          {binder !== null && <MenuItem icon="close" onClick={() => move(null, 'no binder')}>{NO_BINDER}</MenuItem>}
-        </Sheet>
-      )}
+      {use === 'move' && <MoveSheet cards={chosen} onClose={done} />}
+      {use === 'list' && <ListSheet held={chosen.flatMap((entry) => { const print = printOf(db, entry), card = print?.card ?? db.card(entry.oid); return card ? [{ card, print: print ?? db.defaultPrinting(card), entry }] : []; })} onClose={done} />}
     </>
-  );
-}
-
-function EntryActions({ entry: opened, onClose }: { entry: Entry; onClose: () => void }) {
-  const db = useDB();
-  const now = useData().entries.find((e) => e.id === opened.id), entry = now ?? opened;
-  const [edit, setEdit] = useState(false);
-  const [locate, setLocate] = useState(false);
-  const [tag, setTag] = useState(false);
-  const { tags } = useData();
-  const p = printOf(db, entry);
-  if (tag) return <TagSheet ids={[opened.id]} onClose={() => onClose()} />;
-  if (!now && !edit && !locate) return <GoneSheet entry={opened} onClose={onClose} />;
-  if (edit) return <EditEntrySheet entry={entry} onClose={onClose} />;
-  if (locate) return <LocateSheet entry={entry} onClose={onClose} />;
-  const step = (d: number) => { const r = stepEntry(entry.id, d); if (!r) return; say(r.qty ? `Now ${plural(r.qty, 'copy', 'copies')}` : 'Removed from your collection', 'Undo', r.undo); onClose(); };
-  return (
-    <Sheet title={p?.card.name ?? db.card(entry.oid)?.name ?? entry.name ?? 'Card'} onClose={onClose}>
-      <MenuItem icon="search" onClick={() => go(`card/${entry.oid}?p=${p?.id ?? ''}`)}>View card</MenuItem>
-      <MenuItem icon="pin" detail={entry.place ? placeText(entry.place) : 'Page and pocket, or a divider in a box'} onClick={() => setLocate(true)}>{entry.place ? 'Find or move it' : 'Choose its place'}</MenuItem>
-      <MenuItem icon="tag" detail={tagNames(entry, tags).join(', ') || 'Private labels, such as Signed or Available for trade'} onClick={() => setTag(true)}>Tags</MenuItem>
-      <MenuItem icon="edit" detail="Printing, finish, condition, language, binder, note" onClick={() => setEdit(true)}>Edit copies</MenuItem>
-      <MenuItem icon="plus" onClick={() => step(1)}>Add one copy</MenuItem>
-      <MenuItem icon="minus" danger={entry.qty === 1} onClick={() => step(-1)}>{entry.qty === 1 ? 'Remove from collection' : 'Remove one copy'}</MenuItem>
-    </Sheet>
   );
 }
 
@@ -246,7 +225,7 @@ export function BinderPage({ id }: { id: string }) {
   const entries = useMemo(() => data.entries.filter((e) => e.binder === key), [data.entries, key]);
   const [view, setView] = useKept<'cards' | 'pages'>(`view-${id}`, 'cards');
   const [, setText] = useKept(`binder-${id}-text`, '');
-  const [card, setCard] = useState<Entry>();
+  const [card, setCard] = useState<Entry>(), wide = useWide() > 0;
   const paged = !!binder && !binder.box;
   const [sheet, setSheet] = useState<'' | 'add' | 'menu' | 'edit' | 'export' | 'share' | 'pick' | 'delete' | 'deleteAll'>('');
   if (!binder && key) return <><Header title="Binder" backTo="" /><main><Empty title="This binder was deleted" action={<Button onClick={() => go('')}>Go to your collection</Button>} /></main></>;
@@ -259,7 +238,7 @@ export function BinderPage({ id }: { id: string }) {
         {paged && <Segmented label="View" value={view} onChange={setView} options={[['cards', 'Cards'], ['pages', 'Pages']]} />}
       </Header>
       <main>
-        {paged && view === 'pages' ? <BinderPages binder={binder} entries={entries} onCard={setCard} onUnplaced={() => { setText('-is:placed'); setView('cards'); }} /> : <EntryBrowser key={id} id={`binder-${id}`} entries={entries} env={env} binder={key} empty={
+        {paged && view === 'pages' ? <BinderPages binder={binder} entries={entries} onCard={(e) => (wide ? go(`card/${e.oid}?p=${e.print ?? ''}&e=${e.id}`) : setCard(e))} onUnplaced={() => { setText('-is:placed'); setView('cards'); }} /> : <EntryBrowser key={id} id={`binder-${id}`} entries={entries} env={env} empty={
           <Empty title="Nothing in this binder yet" action={<><Button kind="main" icon="scan" onClick={() => go(`scan?to=binder:${id}`)}>Scan into this binder</Button><Button icon="search" onClick={() => go(`search?to=binder:${id}`)}>Search by name</Button><Button icon="upload" onClick={() => go(`import?to=binder:${id}`)}>Import a list</Button></>}>Add new cards, or select cards in your collection and move them here.</Empty>
         } />}
         {card && <EntryActions entry={card} onClose={() => setCard(undefined)} />}
