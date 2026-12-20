@@ -673,6 +673,19 @@ await step('cards can be added by name, by camera or from a list, from the colle
   await q.evaluate(() => document.documentElement.style.setProperty('--top', '62px')); assert.ok((await q.locator('.header-row').boundingBox()).y >= 96); await shot(q, '86-under-clock');
   await q.context().close();
 });
+await step('cards meant for a deck or binder that was deleted wait for a new place', async () => {
+  const q = await phone(), uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
+  await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
+  await tab(q, 'Decks'); await btn(q, 'New deck').last().click(); await q.getByLabel('Name').fill('Burn'); await btn(q, 'Create deck').click(); await q.getByRole('heading', { name: 'Burn' }).first().waitFor(); const deck = q.url().split('deck/')[1];
+  // Logging was left on from an earlier deck, which is when these used to slip into the collection.
+  await q.evaluate(([deck, print]) => { localStorage.setItem('mtg-archive-pref-scan-log-deck', 'true'); localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([{ key: 'a', print, name: 'Lightning Bolt', qty: 2, finish: 'nonfoil', sure: true, picked: true, binder: null, deck }])); }, [deck, uuid('Lightning Bolt/2xm 129 f')]);
+  await btn(q, 'Deck options').click(); await btn(q, /^Delete/).click(); await btn(q, 'Delete deck').click(); await q.reload();
+  await q.goto(`http://localhost:${APP}/#/scan?to=deck:${deck}`); await q.getByText('has been deleted. Nothing here is added').waitFor(); await q.getByText('Choose a place, the last one was deleted').waitFor(); assert.ok(await btn(q, 'Add 0 cards').isDisabled()); await shot(q, '87-deleted-deck', true);
+  await q.getByLabel('Put them in').selectOption({ label: 'Binder: Trades' }); await btn(q, 'Add 2 cards').click(); await toast(q, 'Added 2 cards to Trades');
+  await q.goto(`http://localhost:${APP}/#/search?to=deck:${deck}`); await q.getByLabel('That deck was deleted. Where should cards go now?').waitFor(); await q.getByRole('searchbox').fill('sol ring'); assert.ok(await btn(q, 'Add Sol Ring to a deck that was deleted').isDisabled()); await q.getByLabel('That deck was deleted. Where should cards go now?').selectOption({ label: 'Binder: Trades' }); await btn(q, 'Add Sol Ring to Trades', { exact: true }).click(); await btn(q, 'Add Sol Ring to Trades, 1 there').waitFor();
+  await q.goto(`http://localhost:${APP}/#/import?to=deck:${deck}`); await q.getByLabel('Or paste a list').fill('1 Fireball'); await q.getByText('The deck you chose has been deleted').waitFor(); assert.ok(await btn(q, 'Create deck with 1 card').isDisabled()); await q.getByLabel('Put them in').selectOption({ label: 'A new deck' }); await btn(q, 'Create deck with 1 card').click(); await q.getByText('Fireball').first().waitFor();
+  await nav(q, 'Collection'); await q.getByText('4 cards, 1 binder, 1 deck').waitFor(); await q.context().close();
+});
 await step('no page is wider than the phone', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.cover').first().waitFor();
   // With the largest text the app allows, and on the narrowest iPhone.

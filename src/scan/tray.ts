@@ -45,6 +45,15 @@ export function moveTray(from: string | null, to: string | null) {
 // Another tab changed a tray.
 if (typeof window !== 'undefined') addEventListener('storage', (e) => { if (e.key?.startsWith(OLD_KEY)) { open.delete(e.key); for (const f of listeners) f(); } });
 
+/** Where a scan is going. 'gone' means it was meant for a binder or deck that has been deleted, so the user has to say where it goes now. */
+export type Goes = { deck: string } | { binder: string | null } | 'gone';
+/** @param rest where scans go that were made before each kept its own place */
+export function goesTo(s: Pick<Scanned, 'deck' | 'binder'>, here: { binders: { id: string }[]; decks: { id: string }[] }, rest: string | null = null): Goes {
+  if (s.deck) return here.decks.some((d) => d.id === s.deck) ? { deck: s.deck } : 'gone';
+  const binder = s.binder === undefined ? rest : s.binder;
+  return !binder || here.binders.some((b) => b.id === binder) ? { binder: binder || null } : 'gone';
+}
+
 /** A card needs a look before it's added if its set is in doubt, or another printing looks the same. */
 export const needsLook = (s: Scanned, twins: number) => !s.picked && (!s.sure || twins > 0);
 

@@ -10,27 +10,28 @@ import { MenuItem, Select, Sheet } from './parts.tsx';
 import { go } from './router.ts';
 
 /** Where cards are going: the collection with no binder, one binder, or one deck. */
-export type Dest = { in: 'collection' } | { in: 'binder' | 'deck'; id: string };
+export type Dest = { in: 'collection' } | { in: 'binder' | 'deck'; id: string; /** It was deleted since, so nothing can be added until another place is chosen. */ gone?: true };
 type Lists = { binders: Binder[]; decks: Deck[] };
 const COLLECTION: Dest = { in: 'collection' };
 
 export const destText = (d: Dest) => (d.in === 'collection' ? 'collection' : `${d.in}:${d.id}`);
-/** Read a destination from an address. One that was deleted since becomes the collection. */
+/** Read a destination from an address. One that was deleted since is still the one that was asked for, never somewhere else. */
 export function readDest(text: string | undefined, { binders, decks }: Lists): Dest | undefined {
   const m = /^(binder|deck):(.+)$/.exec(text ?? '');
   if (!m) return text === 'collection' ? COLLECTION : undefined;
-  return (m[1] === 'deck' ? decks : binders).some((x) => x.id === m[2]) ? { in: m[1] as 'binder' | 'deck', id: m[2] } : COLLECTION;
+  return (m[1] === 'deck' ? decks : binders).some((x) => x.id === m[2]) ? { in: m[1] as 'binder' | 'deck', id: m[2] } : { in: m[1] as 'binder' | 'deck', id: m[2], gone: true };
 }
-export const destName = (d: Dest, { binders, decks }: Lists) => (d.in === 'collection' ? 'your collection' : (d.in === 'deck' ? decks : binders).find((x) => x.id === d.id)?.name ?? 'your collection');
+export const destName = (d: Dest, { binders, decks }: Lists) => (d.in === 'collection' ? 'your collection' : d.gone ? `a ${d.in} that was deleted` : (d.in === 'deck' ? decks : binders).find((x) => x.id === d.id)?.name ?? 'your collection');
 
 /** Where a newly added card belongs: the command zone if the deck still needs a commander and this card can be one. */
 export function homeFor(deck: Deck, card: Card): Board {
   return ruleFor(deck.format).command === 'commander' && !deck.cards.length && canBeCommander(card, deck.format) ? 'command' : 'main';
 }
 
-/** Add one copy. @param named the user chose this very printing, rather than only the card */
+/** Add one copy. Does nothing for a place that was deleted. @param named the user chose this very printing, rather than only the card */
 export function addOne(d: Dest, print: Printing, named: boolean): () => void {
   const { card } = print;
+  if (d.in !== 'collection' && d.gone) return () => {};
   if (d.in === 'deck') return editDeck(d.id, (x) => ({ ...x, cards: addDeckCard(x.cards, { oid: card.oid, name: card.name, board: homeFor(x, card), qty: 1, ...(named ? { print: print.id } : {}) }) }));
   return addEntries([{ ...refOf(print), qty: 1, finish: realFinish(print, 'nonfoil'), condition: 'NM', lang: print.lang, binder: d.in === 'binder' ? d.id : null }]);
 }
@@ -40,10 +41,12 @@ export function countIn(d: Dest, print: Printing, named: boolean, { entries, dec
   return entries.reduce((n, e) => (e.oid === print.card.oid && (!named || e.print === print.id) && (d.in === 'collection' || e.binder === d.id) ? n + e.qty : n), 0);
 }
 
-export function DestSelect({ value, onChange, label }: { value: Dest; onChange: (d: Dest) => void; label: string }) {
+/** @param lost nothing is chosen yet */
+export function DestSelect({ value, onChange, label, lost = false }: { value: Dest; onChange: (d: Dest) => void; label: string; lost?: boolean }) {
   const data = useData(), names = binderLabels(data.binders);
-  return <Select label={label} value={destText(value)} onChange={(t) => onChange(readDest(t, data) ?? COLLECTION)}
-    options={[['collection', 'My collection'], ...data.binders.map((b) => [`binder:${b.id}`, `Binder: ${names.get(b.id) ?? b.name}`] as const), ...data.decks.map((d) => [`deck:${d.id}`, `Deck: ${d.name}`] as const)]} />;
+  const gone = value.in !== 'collection' && value.gone;
+  return <Select label={gone ? `That ${value.in} was deleted. Where should cards go now?` : label} value={gone || lost ? '' : destText(value)} onChange={(t) => { const d = readDest(t, data); if (d) onChange(d); }}
+    options={[...(gone || lost ? [['', 'Choose a place'] as const] : []), ['collection', 'My collection'], ...data.binders.map((b) => [`binder:${b.id}`, `Binder: ${names.get(b.id) ?? b.name}`] as const), ...data.decks.map((d) => [`deck:${d.id}`, `Deck: ${d.name}`] as const)]} />;
 }
 
 /** The ways to add cards, opened from wherever the cards should go. */

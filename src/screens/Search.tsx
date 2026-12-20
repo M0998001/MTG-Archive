@@ -143,7 +143,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
             <IconButton icon="filter" label="Filters" badge={filterParts(rule.filters).length + rule.any.length + rule.not.length} onClick={() => setSheet('filter')} />
             <IconButton icon="scan" label="Scan cards" onClick={() => go(`scan${dest ? `?to=${destText(dest)}` : ''}`)} />
           </SearchField>
-          {dest ? <div className="adding"><DestSelect label="Adding to" value={dest} onChange={addTo} /><Button onClick={() => (dest.in === 'collection' ? addTo(undefined) : go(`${dest.in}/${dest.id}`, { replace: true }))}>Done</Button></div> : <Segmented label="Where to look" value={scope} onChange={setScope} options={[['all', 'All cards'], ['mine', 'My collection'], ['decks', 'My decks']]} />}
+          {dest ? <div className="adding"><DestSelect label="Adding to" value={dest} onChange={addTo} /><Button onClick={() => (dest.in === 'collection' || dest.gone ? addTo(undefined) : go(`${dest.in}/${dest.id}`, { replace: true }))}>Done</Button></div> : <Segmented label="Where to look" value={scope} onChange={setScope} options={[['all', 'All cards'], ['mine', 'My collection'], ['decks', 'My decks']]} />}
         </div>
         {!dest && scope === 'decks' && data.decks.length > 0 && <Select label="Deck" value={rule.scope.deck && data.decks.some((d) => d.id === rule.scope.deck) ? rule.scope.deck : ''} onChange={(deck) => change({ scope: { in: 'decks', ...(deck ? { deck } : {}) } })} options={[['', 'All my decks'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
         <p className="sr" role="status">{heard}</p>
@@ -167,7 +167,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
                   <IconButton icon="share" label="Export or make a goal" onClick={() => setSheet('use')} />
                 </div>
                 {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
-                {dest && <p className="hint">{perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Printings or open the card.' : 'Add logs the printing shown. For another one, tap Printings or open the card.'}</p>}
+                {dest && <p className="hint">{dest.in !== 'collection' && dest.gone ? 'Choose where cards should go before adding any.' : perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Printings or open the card.' : 'Add logs the printing shown. For another one, tap Printings or open the card.'}</p>}
                 <Results dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
               </section>
             ) : <NoResults rule={settled} read={read} env={env} scope={scope} conditions={groups} onChange={(r) => setRule(r)} onScope={() => setScope('all')} onClear={() => { setEvery(false); setRule({ ...NEW_RULE, scope: rule.scope }); }} />}
@@ -311,7 +311,7 @@ function Results({ dest, rows, layout, perPrint, scope, env, why, onOpen, onWher
             sub={<>{line}{kept && <span className="row-where">{kept}</span>}{why && <span className="row-why">{why(r.card)}</span>}</>}
             end={dest ? (() => {
                 const have = countIn(dest, r.print, perPrint, data), name = r.card.name.split(' // ')[0], where = destName(dest, data);
-                return <Button icon="plus" label={`Add ${name}${perPrint ? `, ${r.print.set.name} ${r.print.number},` : ''} to ${where}${have ? `, ${have} there` : ''}`} onClick={() => { const undo = addOne(dest, r.print, perPrint); say(`Added ${name}`, 'Undo', undo); }}>{have ? `${have} in` : 'Add'}</Button>;
+                return <Button icon="plus" disabled={dest.in !== 'collection' && dest.gone} label={`Add ${name}${perPrint ? `, ${r.print.set.name} ${r.print.number},` : ''} to ${where}${have ? `, ${have} there` : ''}`} onClick={() => { const undo = addOne(dest, r.print, perPrint); say(`Added ${name}`, 'Undo', undo); }}>{have ? `${have} in` : 'Add'}</Button>;
               })() : at.length > 1 ? <button type="button" className="where-btn" aria-label={`${plural(n, 'copy', 'copies')} of ${r.card.name} in ${at.length} locations. Show them.`} onClick={() => onWhere(r)}><span className="qty">{n}×</span><Icon name="pin" size={18} /></button>
               : scope === 'decks' ? <span className={n ? 'own-note' : 'own-note muted'}>{n ? `Own ${n}` : 'Not owned'}</span>
               : n ? <span className="qty"><span aria-hidden="true">{n}×</span><span className="sr">{plural(n, 'copy', 'copies')} owned</span></span> : null} />

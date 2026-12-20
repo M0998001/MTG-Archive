@@ -152,7 +152,9 @@ export function Import({ to: asked }: { to?: string }) {
     go(to, { replace: true });
     say(message, 'Undo', () => { undo(); if (key) remember(key); });
   };
-  const undecided = unsure || (placing.full.length > 0 && share === undefined);
+  /** The binder or deck these were meant for was deleted, so there's nowhere to put them until the user says. */
+  const gone = mode === 'deck' ? !!into && !target : !!binder && !data.binders.some((b) => b.id === binder);
+  const undecided = gone || unsure || (placing.full.length > 0 && share === undefined);
   const toCollection = () => {
     const ids = new Map(named.flatMap((n) => (n.to ? [[n.key, n.to.id] as const] : [])));
     const fresh: Binder[] = [];
@@ -219,7 +221,8 @@ export function Import({ to: asked }: { to?: string }) {
                 {placing.wrong.length > 0 && <details open><summary>{plural(placing.wrong.length, 'location')} {placing.wrong.length === 1 ? 'doesn’t' : 'don’t'} fit the binder here. Those cards go in without one.</summary><ul>{placing.wrong.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
                 {placing.full.length > 0 && <div className="filter-group"><details open><summary>{plural(placing.full.length, 'pocket')} in the file already {placing.full.length === 1 ? 'holds' : 'hold'} another card. Choose what to do.</summary><ul>{placing.full.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}</ul></details>
                   <div className="action-row" role="group" aria-label="Pockets that already hold a card"><button type="button" className="chip" aria-pressed={share === true} onClick={() => setShare(true)}>Share those pockets</button><button type="button" className="chip" aria-pressed={share === false} onClick={() => setShare(false)}>Leave the location off</button></div></div>}
-                <BinderSelect value={binder} onChange={setBinder} />
+                {gone && <div className="notice" role="alert"><p>The binder you chose has been deleted. Choose where these cards go.</p><Button onClick={() => setBinder(null)}>No binder</Button></div>}
+                {(!gone || data.binders.length > 0) && <BinderSelect value={binder} onChange={setBinder} />}
                 <Button kind="main" wide disabled={busy || undecided} onClick={toCollection}>{seen?.when ? `Import ${plural(copies, 'card')} again` : `Import ${plural(copies, 'card')}`}</Button>
               </>
             )}
@@ -228,8 +231,9 @@ export function Import({ to: asked }: { to?: string }) {
                 <dl className="boards">{BOARDS.map((b) => [b, good.reduce((n, r) => ((r.board ?? 'main') === b ? n + r.qty : n), 0)] as const).filter(([b, n]) => n || b === 'main').map(([b, n]) => <div key={b}><dt>{BOARD_NAME[b]}</dt><dd>{n.toLocaleString()}</dd></div>)}</dl>
                 {result.split && <div className="filter-group"><p>{result.split.taken ? `The ${plural(result.split.copies, 'card')} after the last blank line, from line ${result.split.line} on, ${split === undefined ? 'look like' : 'are'} the sideboard.` : `There’s a blank line before line ${result.split.line}. Is what follows the sideboard?`}</p>
                   <div className="action-row" role="group" aria-label="Cards after the blank line"><button type="button" className="chip" aria-pressed={!result.split.taken} onClick={() => setSplit(false)}>Keep them in the main deck</button><button type="button" className="chip" aria-pressed={result.split.taken} onClick={() => setSplit(true)}>Put {plural(result.split.copies, 'card')} in the sideboard</button></div></div>}
-                {data.decks.length > 0 && <Select label="Put them in" value={target ? into : ''} onChange={setInto} options={[['', 'A new deck'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
-                {!target && <Field label="Deck name">{(id) => <input id={id} value={deckName} placeholder={result.deckName ?? 'Imported deck'} onChange={(e) => setDeckName(e.target.value)} />}</Field>}
+                {gone && <p className="problem" role="alert">The deck you chose has been deleted. Choose where these cards go.</p>}
+                {(gone || data.decks.length > 0) && <Select label="Put them in" value={target ? into : gone ? 'gone' : ''} onChange={setInto} options={[...(gone ? [['gone', 'Choose a place'] as const] : []), ['', 'A new deck'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
+                {!target && !gone && <Field label="Deck name">{(id) => <input id={id} value={deckName} placeholder={result.deckName ?? 'Imported deck'} onChange={(e) => setDeckName(e.target.value)} />}</Field>}
                 <Button kind="main" wide disabled={busy || undecided} onClick={toDeck}>{target ? `Add ${plural(copies, 'card')} to ${target.name}` : `Create deck with ${plural(copies, 'card')}`}</Button>
               </>
             )}

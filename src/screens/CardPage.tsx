@@ -55,7 +55,7 @@ export function CardPage({ oid, printId, side, to }: { oid: string; printId?: st
           {hasBack(print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}
         </div>
         <div className="action-row">
-          {dest && dest.in === 'deck' && <Button kind="main" wide icon="plus" onClick={() => { const undo = addOne(dest, print, true); say(`Added to ${destName(dest, data)}`, 'Undo', undo); }}>Add this printing to {destName(dest, data)}</Button>}
+          {dest && dest.in === 'deck' && !dest.gone && <Button kind="main" wide icon="plus" onClick={() => { const undo = addOne(dest, print, true); say(`Added to ${destName(dest, data)}`, 'Undo', undo); }}>Add this printing to {destName(dest, data)}</Button>}
           <Button kind={dest?.in === 'deck' ? 'plain' : 'main'} icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
           <Button icon="decks" onClick={() => setSheet('deck')}>Add to deck</Button>
         </div>
@@ -87,7 +87,7 @@ export function CardPage({ oid, printId, side, to }: { oid: string; printId?: st
         {card.prints.length > 1 && <section><h2>{plural(card.prints.length, 'printing')}</h2><PrintPicker card={card} value={print.index} onPick={(p) => { setBack(false); go(`card/${oid}?p=${p.id}${to ? `&to=${to}` : ''}`, { replace: true }); }} /></section>}
         <p className="hint"><a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer">Rulings on Scryfall</a> <button type="button" className="link card-prices" onClick={() => go(`value?card=${oid}`)}>Prices</button></p>
       </main>
-      {sheet === 'add' && <AddSheet print={print} binder={dest?.in === 'binder' ? dest.id : undefined} onClose={() => setSheet('')} />}
+      {sheet === 'add' && <AddSheet print={print} binder={dest?.in === 'binder' && !dest.gone ? dest.id : undefined} onClose={() => setSheet('')} />}
       {sheet === 'deck' && <AddToDeckSheet print={print} onClose={() => setSheet('')} onNew={() => setSheet('newdeck')} />}
       {sheet === 'newdeck' && <NewDeckSheet first={print} onClose={() => setSheet('')} />}
       {locating && <LocateSheet entry={locating} onClose={() => setLocating(undefined)} />}

@@ -8,7 +8,7 @@ import { blindSpots, bracketFloor, LISTED, paceScore, powerOf, practice } from '
 import { ageText, deckPrice, money, Prices, usualFinish, valueOf } from '../src/core/prices.ts';
 import { resolve } from '../src/core/formats.ts';
 import { printOf } from '../src/core/resolve.ts';
-import { addScan, sendScans, splitScan, type Scanned } from '../src/scan/tray.ts';
+import { addScan, goesTo, sendScans, splitScan, type Scanned } from '../src/scan/tray.ts';
 import type { DeckCard, Entry } from '../src/store/types.ts';
 import { product, sampleCombos, sampleParts, samplePrices, uuid } from './sample.ts';
 
@@ -136,4 +136,10 @@ test('cards scanned for a deck stay apart from ones for a binder, until they are
   const s = { print: 'p', finish: 'nonfoil' as const, sure: true, binder: null }, of = (t: Scanned[]) => t.map((x) => [x.qty, x.binder, x.deck]);
   const t = addScan(addScan(addScan([], { ...s, deck: 'd' }, '1'), { ...s, deck: 'd' }, '2'), s, '3'); assert.deepEqual(of(t), [[1, null, undefined], [2, null, 'd']]);
   assert.deepEqual(of(sendScans(t, new Set(['1']), ['b'], () => 'n')), [[1, null, undefined], [2, 'b', undefined]]); assert.deepEqual(of(splitScan(t, '1', [{ binder: 'b', qty: 1 }, { binder: 'c', qty: 1 }], () => 'n')), [[1, null, undefined], [1, 'b', undefined], [1, 'c', undefined]]);
+});
+
+test('a scan meant for a deleted binder or deck never goes somewhere else by itself', () => {
+  const here = { binders: [{ id: 'b' }], decks: [{ id: 'd' }] };
+  assert.deepEqual([goesTo({ deck: 'd', binder: null }, here), goesTo({ deck: 'x', binder: null }, here), goesTo({ deck: 'x', binder: 'b' }, here)], [{ deck: 'd' }, 'gone', 'gone']);
+  assert.deepEqual([goesTo({ binder: 'b' }, here), goesTo({ binder: 'x' }, here), goesTo({ binder: null }, here), goesTo({}, here, 'b'), goesTo({}, here)], [{ binder: 'b' }, 'gone', { binder: null }, { binder: 'b' }, { binder: null }]);
 });
