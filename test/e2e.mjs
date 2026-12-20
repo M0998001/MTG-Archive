@@ -726,7 +726,7 @@ await step('the same list can be compared, so only what’s missing is added', a
   const paste = async (t) => { await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(t); };
   await paste(csv(3)); await btn(q, 'Import 4 cards').click(); await q.locator('.cover').waitFor();
   await paste(csv(3)); await q.getByText('You already imported this same list').waitFor(); await btn(q, 'Add what’s missing').click(); assert.ok(await btn(q, 'Nothing to add').isDisabled());
-  await paste(''); await paste(csv(5)); await btn(q, 'Add 2 cards', { exact: true }).waitFor(); await shot(q, '99-compare', true); await btn(q, 'Add 2 cards', { exact: true }).click(); await q.getByText('6 cards, 1 binder').waitFor();
+  await paste(''); await paste(csv(5)); await btn(q, 'Add what’s missing').click(); await btn(q, 'Add 2 cards', { exact: true }).waitFor(); await shot(q, '99-compare', true); await btn(q, 'Add 2 cards', { exact: true }).click(); await q.getByText('6 cards, 1 binder').waitFor();
   await paste(csv(5).replace(/NM/, 'LP')); await btn(q, 'Add what’s missing').click(); await q.getByText('5 cards are here, but logged differently').waitFor(); await shot(q, '99-compare-near', true); await btn(q, 'They’re the same cards').click(); await btn(q, 'Nothing to add').waitFor(); await btn(q, 'They’re extra, add them').click(); await btn(q, 'Add 5 cards').waitFor(); await q.context().close();
 });
 await step('no page is wider than the phone', async () => {
