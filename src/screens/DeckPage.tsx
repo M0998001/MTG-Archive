@@ -68,6 +68,7 @@ export function DeckPage({ id }: { id: string }) {
         <Sheet title={deck.name} onClose={() => setSheet('')}>
           <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="edit" onClick={() => setSheet('edit')}>Name, format and notes</MenuItem>
+          <MenuItem icon="history" detail="See earlier versions and go back to one" onClick={() => go(`history?deck=${deck.id}`)}>History</MenuItem>
           <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
           <MenuItem icon="list" detail="Cards in this deck that you don’t own" onClick={() => { const m = missing(); if (m.length) void copyText(m.join('\n'), `Copied ${plural(m.length, 'missing card')}`); else say('You own every card in this deck'); setSheet(''); }}>Copy missing cards</MenuItem>

@@ -233,6 +233,14 @@ code { font: 0.875rem/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywher
 .divider-none .divider-tab { background: var(--sunk); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .divider-none .divider-body { border-top-color: var(--line); }
 .after-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.safety { display: grid; gap: 10px; }
+.safety > div { display: grid; gap: 2px; }
+.safety dt { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.safety dd { padding-left: 24px; color: var(--ink-2); font-size: .9375rem; }
+.history-item h2 { margin: 18px 0 8px; } .history-item:first-of-type h2 { margin-top: 0; }
+.loose span:first-child:has(small) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; } .loose small { color: var(--ink-2); font-weight: 400; font-size: .9375rem; }
+.change-lines { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.then-now { display: grid; gap: 6px; } .then-now > div { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: 8px; } .then-now dt { color: var(--ink-2); } .then-now dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .adding .field { grid-template-columns: minmax(0, 1fr); overflow: hidden; margin: -4px; padding: 4px; }
 .adding { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 

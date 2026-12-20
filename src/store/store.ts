@@ -1,6 +1,7 @@
 // The user's data. Kept in memory for speed, saved to the device on every change, and synced when signed in.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
+import { MOST_OP, OP, opKey, RECEIPT, tooOld, VERSION, type Op, type Step, type Version, type Why } from './history.ts';
 import { askedAbout, finishFits, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
 import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved } from './types.ts';
 
@@ -111,6 +112,7 @@ export async function loadStore() {
     ready = true;
     if (missed) void catchUp();
     problem = undefined;
+    void trim().catch(() => {});
   } catch { problem = 'load'; }
   publish();
 }
@@ -155,7 +157,7 @@ export async function catchUp(): Promise<void> {
   if (!got) return;
   // This tab cleared the store itself in the meantime, so what was read is already out of date.
   if (at !== epoch || then !== mark) return catchUp();
-  if (got.mark !== mark) { mark = got.mark; items.clear(); onDevice.clear(); unsaved.clear(); epoch++; }
+  if (got.mark !== mark) { mark = got.mark; items.clear(); onDevice.clear(); unsaved.clear(); tick = last = null; notes.clear(); receipts.clear(); epoch++; }
   for (const s of got.rows) takeIn(s);
   publish();
 }
@@ -166,11 +168,13 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 /** Ids whose newest version isn't safely on this device. */
 const unsaved = new Set<string>();
 let writing: Promise<void> = Promise.resolve();
+let writes = 0;
 
 function write(ids: string[]): Promise<void> {
   const at = epoch;
   for (const id of ids) unsaved.add(id);
   writing = writing.then(async () => {
+    closeTick();
     for (let attempt = 0; ; attempt++) {
       if (at !== epoch) return;
       // Include anything that failed earlier, and always the newest version.
@@ -179,14 +183,20 @@ function write(ids: string[]): Promise<void> {
       try {
         // Each item is read and written in one step. If another tab changed it since, both changes are kept.
         const from = new Map<string, Stored>();
+        // What changed goes into the history in the same step, so one is never there without the other. If that's what doesn't fit, the cards matter more.
+        if (attempt && notes.size) { notes = new Map(); last = null; gap = true; }
+        const writtenNotes = [...notes], writtenReceipts = [...receipts];
         const wrote = await idb.update<Stored>(batch, mark, (id, now) => {
           const mine = items.get(id)!, was = onDevice.get(id);
           from.set(id, mine);
           return { ...(now && now.n !== was?.n ? combine(was, mine, now) : mine), n: (now?.n ?? 0) + 1 };
-        });
+        }, [...writtenNotes, ...writtenReceipts]);
         if (at !== epoch) return;
         // Another tab signed out or switched accounts, so these cards are no longer this device's to keep.
         if (!wrote) { await catchUp(); return; }
+        for (const [k, v] of writtenNotes) if (notes.get(k) === v) notes.delete(k);
+        for (const [k] of writtenReceipts) receipts.delete(k);
+        if (++writes % 40 === 0) void trim().catch(() => {});
         let news = false;
         for (const s of wrote) {
           const used = from.get(s.id)!, mine = items.get(s.id)!, plain = s.modified === used.modified && same(s.data, used.data);
@@ -244,49 +254,122 @@ function changed(id: string, kind: Kind, d: Item | null): Stored {
  * Save items, and return a function that takes back just this change.
  * If the item has changed again since, such as from another phone, that newer change is kept.
  */
-export function save(list: Item[], removeIds: string[] = []): () => void {
-  const at = epoch;
-  const steps: { id: string; kind: Kind; before: Item | null; after: Item | null }[] = [];
+export function save(list: Item[], removeIds: string[] = [], quiet = false): () => void {
+  const steps: Step[] = [];
   for (const d of list) steps.push({ id: d.id, kind: d.kind, before: live(items.get(d.id)), after: d });
   for (const id of removeIds) { const old = items.get(id); if (live(old)) steps.push({ id, kind: old!.kind, before: live(old), after: null }); }
+  return apply(steps, quiet);
+}
+
+function apply(steps: Step[], quiet = false): () => void {
+  const at = epoch;
+  if (!quiet) record(steps);
   void commit(steps.map((s) => changed(s.id, s.kind, s.after)));
   let used = false;
   return () => {
     if (used || at !== epoch) return;
     used = true;
-    const back = steps.map((s) => {
-      const now = live(items.get(s.id));
-      let next = merge(s.after, s.before, now, false);
-      // Copies that have moved on since can't be taken back from here.
-      const least = Math.min(0, s.before?.kind === 'entry' ? s.before.qty : 0, now?.kind === 'entry' ? now.qty : 0);
-      if (next?.kind === 'entry' && next.qty < least) next = now || least ? { ...next, qty: least } : null;
-      return { s, now, next };
-    });
-    // Taking back a move returns only the copies that are still where it put them. Any others were removed or moved since, and stay that way.
-    const n = (d: Item | null) => (d?.kind === 'entry' ? d.qty : 0);
-    let extra = back.reduce((k, x) => k + n(x.next) - n(x.now) - n(x.s.before) + n(x.s.after), 0);
-    for (const x of back) {
-      const k = Math.min(extra, n(x.next) - n(x.now));
-      if (k <= 0) continue;
-      extra -= k;
-      x.next = n(x.next) - k > 0 || x.now ? { ...x.next as Entry, qty: n(x.next) - k } : null;
-    }
-    // Copies going back where they came from have moved, and any others were taken out. Saying which lets two people undo at once.
-    const real = (d: Item | null) => (d?.kind === 'entry' ? d.qty + (d.gave?.length ?? 0) - (d.got?.length ?? 0) : 0);
-    let returned = back.reduce((k, x) => k + Math.max(0, real(x.next) - real(x.now)), 0);
-    for (const x of back) {
-      const less = real(x.now) - real(x.next);
-      if (less <= 0 || x.now?.kind !== 'entry' || (x.next && !same((x.next as Entry).counted, x.now.counted))) continue;
-      const moved = Math.min(returned, less), cut = less - moved;
-      returned -= moved;
-      if (!x.next && !moved) continue;
-      x.next = { ...(x.next ?? { ...x.now, qty: 0 }) as Entry, ...(moved ? { out: (x.now.out ?? 0) + moved } : {}), ...(cut ? { cut: (x.now.cut ?? 0) + cut } : {}) };
-    }
-    // What has left a stack stays on its record, even if the move is taken back or turns out to be too late to take back.
-    for (const x of back) if (x.next?.kind === 'entry' && x.now?.kind === 'entry') for (const k of ['out', 'cut'] as const) if ((x.now[k] ?? 0) > (x.next[k] ?? 0)) x.next = { ...x.next, [k]: x.now[k] };
-    void commit(back.flatMap(({ s, now, next }) => (same(next, now) ? [] : [changed(s.id, s.kind, next)])));
+    because('undo', () => apply(reversal(steps)));
   };
 }
+
+/** What taking a change back would do now: only that change, with anything done to the same things since kept. */
+export function reversal(steps: Step[]): Step[] {
+  const back = steps.map((s) => {
+    const now = live(items.get(s.id));
+    let next = merge(s.after, s.before, now, false);
+    // Copies that have moved on since can't be taken back from here.
+    const least = Math.min(0, s.before?.kind === 'entry' ? s.before.qty : 0, now?.kind === 'entry' ? now.qty : 0);
+    if (next?.kind === 'entry' && next.qty < least) next = now || least ? { ...next, qty: least } : null;
+    return { s, now, next };
+  });
+  // Taking back a move returns only the copies that are still where it put them. Any others were removed or moved since, and stay that way.
+  const n = (d: Item | null) => (d?.kind === 'entry' ? d.qty : 0);
+  let extra = back.reduce((k, x) => k + n(x.next) - n(x.now) - n(x.s.before) + n(x.s.after), 0);
+  for (const x of back) {
+    const k = Math.min(extra, n(x.next) - n(x.now));
+    if (k <= 0) continue;
+    extra -= k;
+    x.next = n(x.next) - k > 0 || x.now ? { ...x.next as Entry, qty: n(x.next) - k } : null;
+  }
+  // Copies going back where they came from have moved, and any others were taken out. Saying which lets two people undo at once.
+  const real = (d: Item | null) => (d?.kind === 'entry' ? d.qty + (d.gave?.length ?? 0) - (d.got?.length ?? 0) : 0);
+  let returned = back.reduce((k, x) => k + Math.max(0, real(x.next) - real(x.now)), 0);
+  for (const x of back) {
+    const less = real(x.now) - real(x.next);
+    if (less <= 0 || x.now?.kind !== 'entry' || (x.next && !same((x.next as Entry).counted, x.now.counted))) continue;
+    const moved = Math.min(returned, less), cut = less - moved;
+    returned -= moved;
+    if (!x.next && !moved) continue;
+    x.next = { ...(x.next ?? { ...x.now, qty: 0 }) as Entry, ...(moved ? { out: (x.now.out ?? 0) + moved } : {}), ...(cut ? { cut: (x.now.cut ?? 0) + cut } : {}) };
+  }
+  // What has left a stack stays on its record, even if the move is taken back or turns out to be too late to take back.
+  for (const x of back) if (x.next?.kind === 'entry' && x.now?.kind === 'entry') for (const k of ['out', 'cut'] as const) if ((x.now[k] ?? 0) > (x.next[k] ?? 0)) x.next = { ...x.next, [k]: x.now[k] };
+  return back.flatMap(({ s, now, next }) => (same(next, now) ? [] : [{ id: s.id, kind: s.kind, before: now, after: next }]));
+}
+
+// History ----------------------------------------------------------------------------------------------------------
+
+let tick: Op | null = null, last: { op: Op; key: string } | null = null, why: Why | undefined;
+/** History, and receipts for scans, waiting to be written together with the items they are about. Null takes one out. */
+let notes = new Map<string, Op | null>();
+const receipts = new Map<string, Record<string, number>>();
+/** Say what the changes made by `f` are for, as it can't be seen from the changes themselves. */
+export function because<T>(reason: Why, f: () => T): T {
+  const was = why;
+  why = reason;
+  try { return f(); } finally { why = was; }
+}
+/** Everything changed in one go, such as a scan going to a deck and a binder, is one entry in the history. */
+function record(steps: Step[]) {
+  if (!steps.length) return;
+  if (!tick) { tick = { id: newId(), at: stamp(), steps: [], ...(why ? { why } : {}) }; queueMicrotask(closeTick); }
+  for (const s of steps) {
+    const had = tick.steps.find((x) => x.id === s.id);
+    if (had) had.after = s.after; else tick.steps.push({ ...s });
+  }
+}
+function closeTick() {
+  if (!tick) return;
+  let op: Op = { ...tick, steps: tick.steps.filter((s) => !same(s.before, s.after)) };
+  tick = null;
+  if (!op.steps.length) return;
+  // A run of small edits to one thing, such as tapping + on a deck's cards, reads as one change.
+  const [s] = op.steps, [p] = last?.op.steps ?? [];
+  if (last && !op.why && !last.op.why && op.steps.length === 1 && last.op.steps.length === 1 && p.id === s.id && op.at - last.op.at < 120_000 && p.before && p.after && s.before && s.after && same(p.after, s.before)) {
+    notes.set(last.key, null);
+    op = { ...last.op, at: op.at, steps: [{ ...p, after: s.after }] };
+  }
+  const size = JSON.stringify(op).length, key = opKey(op, size);
+  if (size > MOST_OP) { gap = true; last = null; return; }
+  last = { op, key };
+  notes.set(key, op);
+}
+/** Some changes couldn't be kept in the history, because this device was short of space or there were too many at once. */
+let gap = false;
+export const historyGap = () => gap;
+
+/** Every change kept, newest first. */
+export async function listOps(): Promise<Op[]> {
+  await saved().catch(() => {});
+  return (await idb.range<Op>('meta', OP)).reverse();
+}
+/** Take back something from the history as a new change, which can itself be taken back. */
+export const takeBack = (op: Op): (() => void) => because('restore', () => apply(reversal(op.steps)));
+async function trim() {
+  const old = tooOld((await idb.rangeKeys('meta', OP)), Date.now());
+  if (old.length) await idb.del('meta', old);
+}
+
+const versionKey = (v: Version) => `${VERSION}${v.deck.id}:${String(v.at).padStart(14, '0')}`;
+export const listVersions = (deck: string) => idb.range<Version>('meta', `${VERSION}${deck}:`);
+export const keepVersion = (deck: Deck, name: string): Promise<unknown> => { const v: Version = { name, at: Date.now(), deck }; return idb.set('meta', versionKey(v), v); };
+export const dropVersion = (v: Version): Promise<unknown> => idb.del('meta', [versionKey(v)]);
+
+/** Note that these scans are being added, so that if the app closes before they leave the tray they aren't added twice. */
+export function withReceipt(id: string, scans: Record<string, number>) { receipts.set(`${RECEIPT}${id}`, scans); }
+export const listReceipts = () => idb.range<Record<string, number>>('meta', RECEIPT);
+export async function dropReceipts(id?: string) { await idb.del('meta', id ? [`${RECEIPT}${id}`] : await idb.rangeKeys('meta', RECEIPT)); }
 
 export const newId = (): string => crypto.randomUUID();
 
@@ -521,6 +604,8 @@ export function addDeckCard(cards: DeckCard[], line: Line & { qty: number }): De
 
 export class Stale extends Error {}
 
+/** How many things have changed on this device since a moment, however they changed. */
+export const changedSince = (t: number) => [...items.values()].filter((s) => s.modified > t).length;
 export const pendingItems = () => [...items.values()].filter((s) => s.dirty);
 let device = '';
 /** This device's name for itself within an account. A new one is made each time an account is added. */
@@ -596,6 +681,7 @@ export async function clearStore(alsoMeta: string[] = []) {
   items.clear();
   onDevice.clear();
   unsaved.clear();
+  tick = last = null; notes.clear(); receipts.clear(); gap = false;
   if (problem === 'save') problem = undefined;
   publish();
   // Anything saved from now on waits for this, so it lands in the emptied store.

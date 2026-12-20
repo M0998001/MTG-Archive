@@ -3,7 +3,9 @@ import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset
 import { readBackup, type ReadBackup } from '../core/restore.ts';
 import { listSafety, type SafetyCopy } from '../store/safety.ts';
 import { storeCards, updateCards } from '../core/loader.ts';
-import { useData } from '../store/store.ts';
+import { changedSince, useData } from '../store/store.ts';
+import { protection } from '../core/protection.ts';
+import { Icon } from '../ui/icons.tsx';
 import { useApp } from '../ui/app-context.ts';
 import { Button, Confirm, Field, Header, MenuItem, plural, say, Segmented, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
@@ -93,7 +95,8 @@ export function Settings() {
   const [restoring, setRestoring] = useState<ReadBackup>();
   const [kept, setKept] = useState<boolean>();
   useEffect(() => { setRestoring(undefined); void listSafety(cloud.ownerId ?? null).then(setSafety); void navigator.storage?.persisted?.().then(setKept).catch(() => {}); }, [data.epoch, cloud.ownerId]);
-  const { made: last, checked: verified } = backupRecord();
+  const { made, checked } = backupRecord();
+  const safe = protection({ problem: data.problem, full: data.full, configured: cloud.configured, signedIn: !!cloud.session, sync: cloud.sync, error: cloud.error, pending, lastSync: cloud.lastSync, lastTry: cloud.lastTry, made, checked, since: checked ? changedSince(checked) : 0 }, ago);
   const check = useRef<HTMLInputElement>(null);
   const [checkedFile, setCheckedFile] = useState<Checked>();
   const status = { off: '', idle: `Synced ${ago(cloud.lastSync)}`, syncing: 'Syncing', waiting: `${plural(pending, 'change')} still to send`, offline: 'Offline. Changes are saved here and will sync later.', error: cloud.error ?? 'Couldn’t sync' }[cloud.sync];
@@ -102,6 +105,19 @@ export function Settings() {
       <Header title="Settings" backTo="" />
       <main className="settings">
         {!installed && ios && <section className="panel"><h2>Put it on your Home Screen</h2><p>In Safari, tap the Share button, then Add to Home Screen. It opens full screen, works offline, and iOS is less likely to clear your cards.</p></section>}
+        <section>
+          <h2>Keeping your cards safe</h2>
+          <dl className="safety">{([['On this device', safe.here], ['In your account', safe.account], ['In a backup file', safe.file]] as const).map(([name, l]) => l && <div key={name}><dt><Icon name={l.ok ? 'check' : 'warn'} size={18} />{name}</dt><dd>{l.text}</dd></div>)}</dl>
+          {kept === false && !cloud.session && <p className="hint">iOS may clear this device’s copy if space runs low or the app goes unused, so keep a backup file somewhere else.</p>}
+          <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
+          <MenuItem icon="check" detail="Opens the file and compares it with this device. Nothing is changed." onClick={() => check.current!.click()}>Check a saved backup</MenuItem>
+          <input ref={check} type="file" accept=".json,application/json" aria-label="Backup file to check" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCheckedFile(checkBackup(await f.text())); }} />
+          {checkedFile && <p className={checkedFile.ok ? 'ok' : 'problem'} role="status">{checkedFile.text}</p>}
+          {checkedFile?.lists.map((l) => <details key={l.title} open={checkedFile.lists.length === 1 || l.items.length <= 5}><summary>{l.title}: {l.items.length.toLocaleString()}</summary><ul>{l.items.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}{l.items.length > 100 && <li>and {(l.items.length - 100).toLocaleString()} more</li>}</ul></details>)}
+          <MenuItem icon="upload" detail="Shows what will change first. You can also bring in a list from another app." onClick={() => go('import')}>Restore a backup or import</MenuItem>
+          <MenuItem icon="history" detail="Take back a change, or bring back something you deleted" onClick={() => go('history')}>History</MenuItem>
+          {safety.map((c) => <MenuItem key={c.made} icon="collection" detail={`${plural(c.cards, 'card')}, ${new Date(c.made).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`} onClick={() => setRestoring(readBackup(c.text) ?? undefined)}>{c.why}</MenuItem>)}
+        </section>
         {cloud.resetting ? <NewPassword email={cloud.resetting} /> : cloud.session ? (
           <section>
             <h2>Account</h2>
@@ -116,17 +132,6 @@ export function Settings() {
         ) : (
           <section><h2>Account</h2><p>Accounts, syncing and share links aren’t set up for this copy of the app yet. Everything else works, and your cards are saved on this device. The README in the GitHub repository explains the setup.</p></section>
         )}
-        <section>
-          <h2>Your data</h2>
-          <p className="hint">{cloud.session ? 'Saved on this device and in your account.' : 'Saved only on this device.'} {last ? `Last backup file made ${ago(last)}.` : 'No backup yet.'}{verified ? ` Last checked ${ago(verified)}.` : ''}{kept === false && !cloud.session && ' iOS may clear it if space runs low or the app goes unused, so keep a backup.'}</p>
-          <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
-          <MenuItem icon="check" detail="Opens the file and compares it with this device. Nothing is changed." onClick={() => check.current!.click()}>Check a saved backup</MenuItem>
-          <input ref={check} type="file" accept=".json,application/json" aria-label="Backup file to check" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCheckedFile(checkBackup(await f.text())); }} />
-          {checkedFile && <p className={checkedFile.ok ? 'ok' : 'problem'} role="status">{checkedFile.text}</p>}
-          {checkedFile?.lists.map((l) => <details key={l.title} open={checkedFile.lists.length === 1 || l.items.length <= 5}><summary>{l.title}: {l.items.length.toLocaleString()}</summary><ul>{l.items.slice(0, 100).map((x, i) => <li key={i}>{x}</li>)}{l.items.length > 100 && <li>and {(l.items.length - 100).toLocaleString()} more</li>}</ul></details>)}
-          <MenuItem icon="upload" detail="Restore a backup, or bring in a list from another app" onClick={() => go('import')}>Import</MenuItem>
-          {safety.map((c) => <MenuItem key={c.made} icon="collection" detail={`${plural(c.cards, 'card')}, ${new Date(c.made).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`} onClick={() => setRestoring(readBackup(c.text) ?? undefined)}>{c.why}</MenuItem>)}
-        </section>
         <OfflineReady />
         <section>
           <h2>Card database</h2>

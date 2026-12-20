@@ -12,13 +12,15 @@ Object.assign(idb, {
   get: async (s: keyof typeof disk, k: string) => disk[s].get(k), load: async () => structuredClone({ rows: [...disk.items.values()], mark: disk.meta.get('store') }),
   set: async (s: keyof typeof disk, k: string, v: unknown) => { disk[s].set(k, v); },
   // Like a real transaction: reads and writes together, and only if nobody has cleared the store.
-  update: async (ids: string[], token: unknown, f: (id: string, cur: any) => any) => {
+  range: async (s: keyof typeof disk, p: string) => structuredClone([...disk[s]].filter(([k]) => k.startsWith(p)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => v)), rangeKeys: async (s: keyof typeof disk, p: string) => [...disk[s].keys()].filter((k) => k.startsWith(p)).sort(),
+  update: async (ids: string[], token: unknown, f: (id: string, cur: any) => any, also: [string, unknown][] = []) => {
     await new Promise((r) => setTimeout(r, 1));
     if (failWrites > 0) { failWrites--; throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); }
     if (disk.meta.get('store') !== token) return null;
+    for (const [k, v] of also) if (v === null) disk.meta.delete(k); else disk.meta.set(k, structuredClone(v));
     return ids.map((id) => { const next = f(id, structuredClone(disk.items.get(id))); disk.items.set(id, structuredClone(next)); return next; });
   },
-  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of also) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
+  clearItems: async (also: string[] = []) => { disk.items.clear(); for (const k of also) disk.meta.delete(k); for (const k of [...disk.meta.keys()]) if (/^[jvr]:/.test(k)) disk.meta.delete(k); const t = crypto.randomUUID(); disk.meta.set('store', t); return t; },
   del: async (s: keyof typeof disk, ks: string[]) => { for (const k of ks) disk[s].delete(k); }, clear: async (s: keyof typeof disk) => { disk[s].clear(); },
 });
 const kept = new Map<string, string>();
@@ -1014,4 +1016,89 @@ test('a backup missing one of two identical questions is not an exact match', as
   // The same for two stacks with the same question, against one stack of two.
   const c = [{ field: 'condition', other: { condition: 'HP' } }], e = (id: string, qty: number): any => ({ ...E(qty), id: uuid(id), kind: 'entry', added: 1, clash: c }), of = (...entries: any[]) => ({ entries, binders: [], decks: [] });
   assert.equal(compareBackup(of(e('1', 1), e('2', 1)), of(e('1', 2))).exact, false); assert.equal(compareBackup(of(e('1', 1), e('2', 1)), of(e('2', 1), e('1', 1))).exact, true);
+});
+
+// History ------------------------------------------------------------------------------------------------------------
+
+const { changeLines, changeTitle, cardChanges, deckAsItWas, deckVersions, deletions } = await import('../src/core/changes.ts');
+const { DAYS, MOST_OP, tooOld } = await import('../src/store/history.ts');
+const named = () => ({ db, binders: S.getData().binders }), line1 = (n: string, qty: number, more = {}) => ({ oid: db.byName(n)!.oid, name: n, qty, board: 'main' as const, ...more });
+const aDeck = (id: string, cards: any[], more = {}): Deck => ({ id, kind: 'deck', name: id, format: 'modern', cards, added: 1, edited: 1, ...more });
+const tickOver = () => new Promise((r) => setTimeout(r, 5));
+
+test('what is done in one go is one entry in the history, and survives closing the app', async () => {
+  S.save([{ id: 'trades', kind: 'binder', name: 'Trades', color: 'teal', order: 0, added: 1 }, aDeck('Burn', [])]); await tickOver();
+  S.because('scan', () => { S.editDeck('Burn', (d) => ({ ...d, cards: S.addDeckCard(d.cards, line1('Lightning Bolt', 2)) })); S.addEntries([E(2, { binder: 'trades' })]); }); await tickOver();
+  S.deleteBinder('trades', false); await S.saved();
+  const T = await tab(), ops = await T.listOps(); // a new start reads it from the disk
+  assert.deepEqual(ops.map((o) => changeTitle(o, named())), ['Moved 2 Lightning Bolt, deleted binder Trades', 'Scan: added 2 Lightning Bolt to a deleted binder, changed deck Burn', 'Made binder Trades, made deck Burn']);
+  assert.deepEqual(deletions(ops, (id) => T.getData().binders.some((b) => b.id === id)).map((d) => d.gone.map((g: any) => g.name)), [['Trades']], 'cards that only moved were not deleted');
+  T.takeBack(ops[0]); await T.saved(); assert.deepEqual([T.getData().binders.length, T.getData().entries[0].binder, T.getData().entries[0].qty], [1, 'trades', 2]);
+  const again = await T.listOps(); assert.equal(again.length, 4); T.takeBack(again[0]); await T.saved(); assert.deepEqual([T.getData().binders.length, T.getData().entries[0].binder, T.getData().entries[0].qty], [0, null, 2], 'and that can be taken back as well');
+});
+test('taking back an old change keeps what was done since', async () => {
+  S.save([aDeck('Elves', [line1('Llanowar Elves', 4), line1('Elvish Mystic', 4)], { notes: 'v1' })]); await tickOver();
+  S.because('import', () => S.editDeck('Elves', (d) => ({ ...d, cards: S.setDeckCard(d.cards, line1('Elvish Mystic', 0)) }))); await tickOver();
+  S.because('import', () => S.editDeck('Elves', (d) => ({ ...d, notes: 'today', cards: S.addDeckCard(d.cards, line1('Forest', 3)) }))); await tickOver();
+  const ops = await S.listOps(), removed = ops[1]; assert.deepEqual(changeLines(S.reversal(removed.steps), named()), ['Elves: +4 Elvish Mystic']);
+  const undo = S.takeBack(removed), now = () => { const d = S.getData().decks[0]; return [d.notes, d.cards.map((c) => `${c.qty} ${c.name}`).sort()]; };
+  assert.deepEqual(now(), ['today', ['3 Forest', '4 Elvish Mystic', '4 Llanowar Elves']]); undo(); assert.deepEqual(now(), ['today', ['3 Forest', '4 Llanowar Elves']]);
+});
+test('a deck can go back to how it was, with its notes as the user chooses', async () => {
+  S.save([aDeck('Elves', [line1('Llanowar Elves', 4), line1('Elvish Mystic', 1)], { notes: 'paid' })]); await tickOver();
+  S.because('import', () => S.editDeck('Elves', (d) => ({ ...d, cards: S.setDeckCard(S.setDeckCard(d.cards, line1('Elvish Mystic', 0)), line1('Llanowar Elves', 5)) }))); await tickOver();
+  S.because('import', () => S.editDeck('Elves', (d) => ({ ...d, notes: 'unpaid' }))); await tickOver();
+  const v = deckVersions(await S.listOps(), 'Elves'); assert.deepEqual(v.map((x) => [x.deck.cards.length, x.deck.notes]), [[1, 'unpaid'], [1, 'paid'], [2, 'paid']]);
+  const now = S.getData().decks[0], then = v[2].deck; assert.deepEqual(cardChanges(now.cards, then.cards, named()).map((c) => [c.name, c.by]), [['Elvish Mystic', 1], ['Llanowar Elves', -1]]);
+  const { lineId } = await import('../src/store/merge.ts'), keep = (notes: any) => deckAsItWas(now, then, { name: 'now', format: 'now', notes }, S.countAs, lineId);
+  assert.deepEqual([keep('now').notes, keep('then').notes, keep('both').notes], ['unpaid', 'paid', 'unpaid\n\npaid']);
+  const undo = S.because('restore', () => S.save([keep('now')])); await S.saved(); const T = await tab(), d = T.getData().decks[0]; assert.deepEqual([d.notes, d.cards.map((c) => c.qty).sort()], ['unpaid', [1, 4]]);
+  undo(); await S.saved(); const back = S.getData().decks[0]; assert.deepEqual([back.notes, back.cards.map((c) => c.qty)], ['unpaid', [5]]);
+  // Named, and still there after the deck is deleted.
+  await S.keepVersion(then, 'Friday'); S.save([], ['Elves']); await S.saved(); const [kept1] = await S.listVersions('Elves'); assert.equal(kept1.name, 'Friday'); S.save([deckAsItWas(undefined, kept1.deck, { name: 'then', format: 'then', notes: 'then' }, S.countAs, lineId)]); assert.equal(S.getData().decks[0].cards.length, 2);
+});
+test('small edits in a row read as one, and another account never sees them', async () => {
+  S.save([aDeck('Elves', [line1('Forest', 1)])]); await S.saved();
+  for (let i = 2; i < 8; i++) { S.editDeck('Elves', (d) => ({ ...d, cards: S.setDeckCard(d.cards, line1('Forest', i)) })); await tickOver(); }
+  const ops = await S.listOps(); assert.deepEqual([ops.length, changeLines(ops[0].steps, named())], [2, ['Elves: +6 Forest']]);
+  await C.signIn('al', 'x', 'add'); await C.sync(); assert.equal((await S.listOps()).length, 2); assert.ok(!JSON.stringify([...table('al').values()]).includes('"steps"'), 'and none of it is sent');
+  await C.signOut(); assert.deepEqual([await S.listOps(), [...disk.meta.keys()].filter((k) => /^[jvr]:/.test(k))], [[], []]);
+});
+test('when there is no room the cards come first, and nothing is half written', async () => {
+  S.addEntries([E(1)]); await S.saved(); failWrites = 1; S.addEntries([E(1, { finish: 'foil' })]); await S.saved();
+  assert.deepEqual([total(), S.historyGap(), (await S.listOps()).length], [2, true, 1], 'the change was saved without its history, and the app says so');
+  failWrites = 2; S.addEntries([E(1, { lang: 'ja' })]); await assert.rejects(S.saved()); const before = [...disk.items.values()].length; assert.deepEqual([before, (await S.listOps()).length], [2, 1]);
+  assert.equal(JSON.parse(backup(S.getData().entries, [], [])).entries.length, 3, 'and it can still be exported'); await S.retrySave(); await S.saved(); assert.equal(disk.items.size, 3);
+  const day = 86_400_000, key = (ago: number, size: number) => `j:${String(100 * day - ago * day).padStart(14, '0')}:${size}:x`;
+  assert.deepEqual(tooOld([key(DAYS + 1, 1), key(5, 1), key(0, 1)], 100 * day), [key(DAYS + 1, 1)]); assert.deepEqual(tooOld([key(3, 50), key(2, 50), key(1, 50)], 100 * day, 100), [key(3, 50)]); assert.ok(MOST_OP > 1e6);
+});
+test('taking back any change, and taking that back, never makes or loses a card', async () => {
+  let r = Number(process.env.SEED ?? 41); const rnd = (n: number) => (r = (r * 16807) % 2147483647) % n;
+  for (let round = 0; round < 60; round++) {
+    await C.forget(); await S.saved(); S.save(['a', 'b'].map((id, i) => ({ id, kind: 'binder' as const, name: id, color: 'teal', order: i, added: 1 }))); await tickOver();
+    const net = (ops: any[]) => ops.reduce((n, o) => n + o.steps.reduce((k: number, s: any) => k + (s.after?.qty ?? 0) - (s.before?.qty ?? 0), 0), 0);
+    for (let k = 0; k < 14; k++) {
+      const all = S.getData().entries, e = all[rnd(Math.max(1, all.length))], a = rnd(6);
+      if (a < 2 || !e) S.addEntries([E(1 + rnd(3), { binder: ['a', 'b', null][rnd(3)], finish: rnd(2) ? 'foil' : 'nonfoil' })]);
+      else if (a === 2) S.moveEntries([e.id], ['a', 'b', null][rnd(3)]); else if (a === 3) S.stepEntry(e.id, rnd(2) ? 1 : -1); else if (a === 4) S.placeEntry(e, 'one', ['a', 'b'][rnd(2)]); else S.removeEntries([e.id]);
+      await Promise.resolve();
+    }
+    await S.saved(); const had = total(), ops = await S.listOps(); assert.equal(net(ops.filter((o) => o.steps.every((s) => s.kind === 'entry'))), had, `the history adds up, round ${round}`);
+    const op = ops[rnd(ops.length)], plan = S.reversal(op.steps), by = plan.reduce((n, s) => n + ((s.after as any)?.qty ?? 0) - ((s.before as any)?.qty ?? 0), 0);
+    S.takeBack(op); const then = total(); assert.ok(S.getData().entries.every((e) => e.qty > 0) && !S.getData().emptied.some((e) => e.qty < 0), `round ${round}`); assert.equal(then, had + by, `the preview was right, round ${round}`);
+    const first = op.steps.reduce((n, s) => n + ((s.before as any)?.qty ?? 0) - ((s.after as any)?.qty ?? 0), 0); assert.ok(Math.abs(by) <= Math.abs(first), `no more than it changed, round ${round}: ${by} of ${first}`);
+    await S.saved(); const [latest] = await S.listOps(); if (plan.length) { S.takeBack(latest); assert.equal(total(), had, `and back again, round ${round}`); }
+  }
+});
+test('scans that were added just before the app closed are known to have been', async () => {
+  S.withReceipt('x', { k1: 2 }); S.addEntries([E(2)]); await S.saved(); assert.deepEqual(await S.listReceipts(), [{ k1: 2 }]); await S.dropReceipts('x'); assert.deepEqual(await S.listReceipts(), []);
+  S.withReceipt('y', { k2: 1 }); failWrites = 2; S.addEntries([E(1)]); await assert.rejects(S.saved()); assert.deepEqual(await S.listReceipts(), [], 'never without the cards'); await S.retrySave(); assert.deepEqual(await S.listReceipts(), [{ k2: 1 }]);
+});
+test('signed in is not the same as saved in the account', async () => {
+  const { protection } = await import('../src/core/protection.ts');
+  await C.signIn('al', 'x'); S.addEntries([E(1)]); await C.sync(); cloud.offline = true; S.addEntries([E(1, { finish: 'foil' })]); await C.sync();
+  const c = () => ({ ...S.getData(), configured: true, signedIn: true, sync: C.getCloud().sync, pending: C.pendingCount(), lastSync: C.getCloud().lastSync, lastTry: C.getCloud().lastTry, since: 1 }) as any, p = () => protection(c(), () => 'just now');
+  assert.deepEqual([p().short, p().here.ok, p().account!.ok], ['Saved here, sync pending', true, false]); assert.match(p().account!.text, /1 change still to send/); assert.ok(C.getCloud().lastTry! >= C.getCloud().lastSync!);
+  cloud.offline = false; await C.sync(); assert.deepEqual([p().short, p().account!.ok], ['Saved here, and in your account', true]);
+  assert.equal(protection({ ...c(), checked: 5, since: 0 }, () => 'x').file.ok, true); assert.equal(protection({ ...c(), checked: 5, since: 2 }, () => 'x').file.ok, false); assert.equal(protection({ ...c(), made: 5 }, () => 'x').file.ok, false);
 });

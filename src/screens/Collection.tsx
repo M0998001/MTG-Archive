@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collectionCsv, collectionText } from '../core/exporters.ts';
 import { printOf } from '../core/resolve.ts';
-import { useCloud } from '../store/cloud.ts';
+import { pendingCount, useCloud } from '../store/cloud.ts';
 import { deleteBinder, moveEntries, removeEntries, save, stepEntry, useData } from '../store/store.ts';
 import type { Entry, Saved } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
@@ -47,6 +47,7 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
 /** @param decks open on the decks */
 export function Collection({ decks = false }: { decks?: boolean }) {
   const data = useData();
+  const cloud = useCloud();
   const env = useEnv();
   const [kept, setKept] = useKept<'binders' | 'decks' | 'all'>('collection-tab', 'binders');
   const tab = decks ? 'decks' : kept;
@@ -70,7 +71,7 @@ export function Collection({ decks = false }: { decks?: boolean }) {
       <main>
         {used ? (
           <>
-            <div className="page-title"><h1>My collection</h1><p>{plural(total, 'card')}{data.binders.length > 0 && `, ${plural(data.binders.length, 'binder')}`}{data.decks.length > 0 && `, ${plural(data.decks.length, 'deck')}`}</p></div>
+            <div className="page-title"><h1>My collection</h1><p>{plural(total, 'card')}{data.binders.length > 0 && `, ${plural(data.binders.length, 'binder')}`}{data.decks.length > 0 && `, ${plural(data.decks.length, 'deck')}`}</p>{cloud.session && pendingCount() > 0 && <p className="hint">Saved here, sync pending</p>}</div>
             <Button kind="main" wide icon="plus" onClick={() => setSheet('add')}>Add cards</Button>
             <Segmented label="View" value={tab} onChange={setTab} options={[['binders', 'Binders'], ['decks', 'Decks'], ['all', 'All cards']]} />
           </>
@@ -151,10 +152,10 @@ function LostCards({ entries }: { entries: Entry[] }) {
 const FORTNIGHT = 14 * 864e5;
 /** Without an account this device holds the only copy, so ask for a backup now and then. */
 function BackupReminder({ total }: { total: number }) {
-  const { session } = useCloud();
+  const { session, lastSync } = useCloud();
   const [hidden, setHidden] = useKept('backup-hidden', false);
   const last = backupRecord().made;
-  if (session || hidden || total < 25 || (last && Date.now() - last < FORTNIGHT)) return null;
+  if ((session && lastSync) || hidden || total < 25 || (last && Date.now() - last < FORTNIGHT)) return null;
   return (
     <div className="notice"><p>{last ? `You last made a backup on ${new Date(last).toLocaleDateString()}.` : 'These cards are only on this device.'} Save a backup somewhere safe, such as iCloud Drive.</p>
       <div className="action-row"><Button kind="main" onClick={() => void saveBackup().then(() => setHidden(true))}>Save backup</Button><Button onClick={() => setHidden(true)}>Not now</Button></div></div>

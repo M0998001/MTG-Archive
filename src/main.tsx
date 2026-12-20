@@ -21,12 +21,13 @@ import { Scan } from './screens/Scan.tsx';
 import { Stats } from './screens/Stats.tsx';
 import { Settings } from './screens/Settings.tsx';
 import { GoalPage, Goals } from './screens/Goals.tsx';
+import { DeckHistory, History } from './screens/History.tsx';
 import { Value } from './screens/Value.tsx';
 import { Import } from './screens/Import.tsx';
 import { SharedPage } from './screens/SharedPage.tsx';
 
 const TABS: [string, string, IconName, string[]][] = [
-  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'goals', 'goal', 'value']],
+  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value']],
   ['search', 'Search & add', 'search', ['search', 'searches', 'card', 'scan', 'import']],
   ['stats', 'Stats', 'stats', ['stats']],
 ];
@@ -48,6 +49,7 @@ function Screen() {
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
+    case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;
     case 'import': return <Import to={r.params.get('to') ?? undefined} />;
     case 'shared': return <SharedPage key={b} token={b} />;
     default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
@@ -95,7 +97,7 @@ function addNames(db: CardDB) {
   const d = getData();
   const out: Item[] = d.entries.flatMap((e) => { const p = e.name ? undefined : printOf(db, e); return p ? [{ ...e, ...refOf(p) }] : []; });
   for (const k of d.decks) if (k.cards.some((c) => !c.name && db.card(c.oid))) out.push({ ...k, cards: k.cards.map((c) => (c.name ? c : { ...c, name: db.card(c.oid)?.name })) });
-  if (out.length) save(out);
+  if (out.length) save(out, [], true);
 }
 
 function App() {

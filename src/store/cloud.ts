@@ -17,7 +17,9 @@ export interface CloudState {
   sync: SyncState;
   error?: string;
   notice?: string;
+  /** The last time everything went through, and the last time it was tried. */
   lastSync?: number;
+  lastTry?: number;
   /** The user followed a password reset link and must choose a new password for this address. */
   resetting?: string;
   /** Whose cards are on this device, even while signed out because the session ran out. */
@@ -221,7 +223,7 @@ export async function forget() {
   callOff();
   clearTimeout(timer);
   keep(null);
-  set({ sync: 'off', error: undefined, lastSync: undefined, owner: undefined, ownerId: undefined });
+  set({ sync: 'off', error: undefined, lastSync: undefined, lastTry: undefined, owner: undefined, ownerId: undefined });
   clearTray(owner?.id ?? null);
   forgetRecent(owner?.id ?? null);
   // The cards and the note of whose they were go together, so another tab never sees one without the other.
@@ -286,7 +288,7 @@ async function push(at: number) {
 }
 async function syncOnce() {
   const at = getEpoch();
-  set({ sync: 'syncing' });
+  set({ sync: 'syncing', lastTry: Date.now() });
   try {
     await retrySave();
     await pull(at);

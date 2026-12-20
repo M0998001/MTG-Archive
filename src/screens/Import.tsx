@@ -5,7 +5,7 @@ import { refOf } from '../core/resolve.ts';
 import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/restore.ts';
 import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
-import { addDeckCard, addEntries, editDeck, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
+import { addDeckCard, addEntries, because, editDeck, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
 import { BOARD_NAME, BOARDS, LANGS, type Binder, type DeckCard, type Goal } from '../store/types.ts';
 import { binderLabel, nameKey, routeKey, routes } from '../core/binders.ts';
 import { layoutFor, onPage, placeText, wrongPlace } from '../core/places.ts';
@@ -43,7 +43,7 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
     setBusy(true); setBad('');
     try {
       if (has) await keepSafety('Before restoring a backup', data, getCloud().ownerId ?? null);
-      const undo = save(plan.put, plan.remove);
+      const undo = because('replace', () => save(plan.put, plan.remove));
       try { await saved(); } catch (e) { undo(); throw e; }
       onDone();
       say('Backup restored', 'Undo', undo);
@@ -163,25 +163,25 @@ export function Import({ to: asked }: { to?: string }) {
         ...layoutFor(good.flatMap((r) => (r.binder && routeKey(r) === key && r.place ? [r.place] : [])), good.find((r) => r.binder && routeKey(r) === key && r.layout)?.layout) };
       fresh.push(b); ids.set(key, b.id);
     }
-    const undoBinders = save(fresh), made = new Map(fresh.map((b) => [b.id, b]));
+    const undoBinders = because('import', () => save(fresh)), made = new Map(fresh.map((b) => [b.id, b]));
     const placeOf = (r: ImportResult['rows'][number], id: string | undefined) => (r.place && id && !placing.drop.has(r) && !(placing.taken.has(r) && !share) && !(made.get(id) && wrongPlace(made.get(id)!, r.place)) ? { place: r.place } : {});
-    const undo = addEntries(good.map((r): NewEntry => { const id = useFileBinders && r.binder ? ids.get(routeKey(r)) : undefined; return {
+    const undo = because('import', () => addEntries(good.map((r): NewEntry => { const id = useFileBinders && r.binder ? ids.get(routeKey(r)) : undefined; return {
       ...refOf(r.print!), qty: r.qty, finish: r.finish, condition: r.condition, lang: r.lang,
       binder: id ?? binder, ...placeOf(r, id), ...(r.note ? { note: r.note.slice(0, 200) } : {}),
-    }; }));
+    }; })));
     void finish(() => { undo(); undoBinders(); }, '', `Imported ${plural(copies, 'card')}`);
   };
   const toDeck = () => {
     let cards: DeckCard[] = [];
     for (const r of good) cards = addDeckCard(cards, { oid: r.print!.card.oid, name: r.print!.card.name, board: r.board ?? 'main', qty: r.qty, ...(r.match === 'exact' ? { print: r.print!.id } : {}) });
     if (target) {
-      const undo = editDeck(target.id, (d) => ({ ...d, cards: cards.reduce((l, c) => addDeckCard(l, c), d.cards) }));
+      const undo = because('import', () => editDeck(target.id, (d) => ({ ...d, cards: cards.reduce((l, c) => addDeckCard(l, c), d.cards) })));
       void finish(undo, `deck/${target.id}`, `Added ${plural(copies, 'card')} to ${target.name}`);
       return;
     }
     const size = cards.filter((c) => c.board !== 'maybe' && c.board !== 'side').reduce((n, c) => n + c.qty, 0);
     const id = newId();
-    const undo = save([{ id, kind: 'deck', name: deckName.trim() || result?.deckName || 'Imported deck', format: cards.some((c) => c.board === 'command') || size >= 95 ? 'commander' : 'casual', cards, added: Date.now(), edited: Date.now() }]);
+    const undo = because('import', () => save([{ id, kind: 'deck', name: deckName.trim() || result?.deckName || 'Imported deck', format: cards.some((c) => c.board === 'command') || size >= 95 ? 'commander' : 'casual', cards, added: Date.now(), edited: Date.now() }]));
     void finish(undo, `deck/${id}`, `Imported ${plural(copies, 'card')}`);
   };
 

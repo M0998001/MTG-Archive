@@ -1,5 +1,8 @@
 // A thin promise layer over IndexedDB.
+import { OP, RECEIPT, VERSION } from './history.ts';
+
 const NAME = 'mtg-archive';
+const startingWith = (s: string) => IDBKeyRange.bound(s, `${s}\uffff`);
 export type StoreName = 'items' | 'meta' | 'files';
 
 let opening: Promise<IDBDatabase> | undefined;
@@ -65,16 +68,18 @@ export const idb = {
     return { rows: rows.result, mark: mark.result };
   },
   /**
-   * Read some items and write what `next` makes of them, as one step no other tab can get in between.
+   * Read some items and write what `next` makes of them, as one step no other tab can get in between. `alsoMeta` is written in that step too.
    * @returns what was written, or null if another tab has cleared the store since `mark`.
    */
-  update: async <T>(ids: string[], mark: unknown, next: (id: string, current: T | undefined) => T): Promise<T[] | null> => {
+  update: async <T>(ids: string[], mark: unknown, next: (id: string, current: T | undefined) => T, alsoMeta: [string, unknown][] = []): Promise<T[] | null> => {
     const out: T[] = [];
     let cleared = false;
     await both((i, m, fail) => {
       const check = m.get('store');
       check.onsuccess = () => {
         if (check.result !== mark) { cleared = true; return; }
+        // Null takes a setting out.
+        for (const [k, v] of alsoMeta) if (v === null) m.delete(k); else m.put(v, k);
         for (const id of ids) {
           const r = i.get(id);
           r.onsuccess = () => { try { const v = next(id, r.result as T | undefined); out.push(v); i.put(v); } catch (e) { fail(e); } };
@@ -83,12 +88,15 @@ export const idb = {
     }, 'readwrite');
     return cleared ? null : out;
   },
-  /** Remove every item, and these settings with them. @returns the store's new mark. */
+  /** Remove every item, and these settings and the items' history with them. @returns the store's new mark. */
   clearItems: async (alsoMeta: string[] = []): Promise<string> => {
     const mark = crypto.randomUUID();
-    await both((i, m) => { i.clear(); for (const k of alsoMeta) m.delete(k); m.put(mark, 'store'); }, 'readwrite');
+    await both((i, m) => { i.clear(); for (const k of alsoMeta) m.delete(k); for (const p of [OP, VERSION, RECEIPT]) m.delete(startingWith(p)); m.put(mark, 'store'); }, 'readwrite');
     return mark;
   },
+  /** Everything kept under keys that start this way, in order of key. */
+  range: <T>(s: StoreName, start: string) => run<T[]>(s, 'readonly', (o) => o.getAll(startingWith(start)) as IDBRequest<T[]>),
+  rangeKeys: (s: StoreName, start: string) => run<IDBValidKey[]>(s, 'readonly', (o) => o.getAllKeys(startingWith(start))) as Promise<string[]>,
   set: (s: StoreName, key: string, value: unknown) => run<unknown>(s, 'readwrite', (o) => { o.put(value, key); }),
   del: (s: StoreName, keys: string[]) => run<unknown>(s, 'readwrite', (o) => { for (const k of keys) o.delete(k); }),
   clear: (s: StoreName) => run<unknown>(s, 'readwrite', (o) => { o.clear(); }),
