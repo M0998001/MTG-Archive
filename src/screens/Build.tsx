@@ -39,7 +39,7 @@ function Alone({ rules }: { rules: Rules }) {
   const sorted = [...list].sort(byCloseness), shown = list.find((b) => b.deck.id === open), ready = list.filter((b) => b.standing === 'ready').length;
   return (
     <>
-      <p role="status">{ready ? `Your cards can make ${ready === list.length && ready > 1 ? `all ${ready} decks` : `${ready} of ${plural(list.length, 'deck')}`}, one at a time.` : `None of your ${plural(list.length, 'deck')} can be built yet.`}</p>
+      <p role="status">{list.length === 1 ? (ready ? 'Your cards can make this deck.' : 'This deck can’t be built yet.') : ready ? `Your cards can make ${ready === list.length ? `all ${ready} decks` : `${ready} of ${plural(list.length, 'deck')}`}, one at a time.` : `None of your ${plural(list.length, 'deck')} can be built yet.`}</p>
       {(Object.keys(TITLE) as Standing[]).map((s) => { const l = sorted.filter((b) => b.standing === s); return l.length > 0 && <section key={s}><h2>{TITLE[s]}</h2><div className="plain-list">{l.map((b) => <Row key={b.deck.id} b={b} text={standingText(db, b)} onClick={() => setOpen(b.deck.id)} />)}</div></section>; })}
       {shown && <GapsSheet build={shown} onClose={() => setOpen(undefined)} />}
     </>
