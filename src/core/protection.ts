@@ -2,7 +2,7 @@
 export interface Facts {
   /** Changes that aren't safely on this device. */
   problem?: 'load' | 'save'; full?: boolean;
-  configured: boolean; signedIn: boolean; sync: 'off' | 'idle' | 'syncing' | 'waiting' | 'offline' | 'error'; error?: string;
+  configured: boolean; signedIn: boolean; sync: 'off' | 'idle' | 'syncing' | 'waiting' | 'offline' | 'error';
   /** Changes the account hasn't confirmed. */
   pending: number;
   lastSync?: number; lastTry?: number;
@@ -21,7 +21,7 @@ export function protection(f: Facts, ago: (t: number) => string): Protection {
   const was = f.lastSync ? `The last complete sync was ${ago(f.lastSync)}.` : 'Nothing has synced yet.', tried = f.lastTry && f.lastTry > (f.lastSync ?? 0) ? ` Last tried ${ago(f.lastTry)}.` : '';
   const left = f.pending ? `${many(f.pending, 'change')} still to send. ` : '';
   const account: Line | null = !f.configured || !f.signedIn ? null
-    : f.sync === 'error' ? { ok: false, text: `${f.error ?? 'Couldn’t sync.'} ${left}${was}${tried}` }
+    : f.sync === 'error' ? { ok: false, text: `The last sync didn’t go through. ${left}${was}${tried}` }
     : f.sync === 'offline' ? { ok: !f.pending, text: `Offline. ${left}${was}${tried}` }
     : f.pending ? { ok: false, text: `${left}${was}${tried}` }
     : f.lastSync ? { ok: true, text: `Everything here is in your account. ${was}` } : { ok: false, text: `${was}${tried}` };

@@ -79,7 +79,7 @@ export const idb = {
       check.onsuccess = () => {
         if (check.result !== mark) { cleared = true; return; }
         // Null takes a setting out.
-        for (const [k, v] of alsoMeta) if (v === null) m.delete(k); else m.put(v, k);
+        try { for (const [k, v] of alsoMeta) if (v === null) m.delete(k); else m.put(v, k); } catch (e) { fail(e); return; }
         for (const id of ids) {
           const r = i.get(id);
           r.onsuccess = () => { try { const v = next(id, r.result as T | undefined); out.push(v); i.put(v); } catch (e) { fail(e); } };

@@ -6,7 +6,9 @@ import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/r
 import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
 import { addDeckCard, addEntries, because, editDeck, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
-import { BOARD_NAME, BOARDS, LANGS, type Binder, type DeckCard, type Goal } from '../store/types.ts';
+import { compareRows, toAdd, type Compared } from '../core/compare.ts';
+import type { Finish } from '../core/cards.ts';
+import { BOARD_NAME, BOARDS, CONDITION_NAME, LANGS, type Condition, type Binder, type DeckCard, type Goal } from '../store/types.ts';
 import { binderLabel, nameKey, routeKey, routes } from '../core/binders.ts';
 import { layoutFor, onPage, placeText, wrongPlace } from '../core/places.ts';
 import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
@@ -87,6 +89,23 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
   );
 }
 
+/** What a list has that isn't here, and what could be the same cards logged differently. */
+function Comparison({ c, adding, same, onSame, binders, anywhere }: { c: Compared; adding: number; same?: boolean; onSame: (v: boolean) => void; binders: Binder[]; anywhere: boolean }) {
+  const db = useDB(), near = c.near.reduce((n, x) => n + x.qty, 0), more = c.more.reduce((n, x) => n + x.qty, 0);
+  const spot = (id: string | null) => binders.find((b) => b.id === id)?.name ?? 'no binder', what = (e: { print: string; name?: string; finish: Finish; condition: Condition; lang: string }) => { const p = db.printById(e.print); return `${p?.card.name.split(' // ')[0] ?? e.name ?? 'Unknown card'}${p ? `, ${p.set.name} #${p.number}` : ''}`; };
+  /** Only what differs, so the eye doesn't have to compare two lists. */
+  const unlike = ({ entry: e, row: r }: Compared['near'][number]) => { const d = ([[FINISH_NAME[e.finish], FINISH_NAME[r.finish]], [CONDITION_NAME[e.condition], CONDITION_NAME[r.condition]], [LANGS[e.lang] ?? e.lang, LANGS[r.lang] ?? r.lang]] as const).filter(([a, b]) => a !== b); return `Here it’s logged as ${d.map(([a]) => a).join(', ')}. The file says ${d.map(([, b]) => b).join(', ')}`; };
+  return (
+    <div className="filter-group">
+      <dl className="boards"><div><dt>Already here</dt><dd>{(c.here + (same ? near : 0)).toLocaleString()}</dd></div><div><dt>To add</dt><dd>{(near && same === undefined ? c.add.reduce((n, r) => n + r.qty, 0) : adding).toLocaleString()}</dd></div>{near > 0 && same === undefined && <div><dt>Not sure</dt><dd>{near.toLocaleString()}</dd></div>}</dl>
+      <p className="hint">{anywhere ? 'The list doesn’t say which binder cards are in, so a copy in any binder counts as here.' : 'A card counts as here if the same printing, finish, condition and language is in the same binder.'} Nothing is ever taken away.</p>
+      {near > 0 && <><details open><summary>{plural(near, 'card')} {near === 1 ? 'is' : 'are'} here, but logged differently</summary><ul>{c.near.slice(0, 100).map((n, i) => <li key={i}>{n.qty} {what(n.entry)}<br /><small>{n.why === 'binder' ? `Here it’s in ${spot(n.entry.binder)}` : unlike(n)}.</small></li>)}</ul></details>
+        <div className="action-row" role="group" aria-label="Cards logged differently"><button type="button" className="chip" aria-pressed={same === true} onClick={() => onSame(true)}>They’re the same cards</button><button type="button" className="chip" aria-pressed={same === false} onClick={() => onSame(false)}>They’re extra, add them</button></div></>}
+      {more > 0 && <details><summary>You have {plural(more, 'copy', 'copies')} more than the list says</summary><p className="hint">These stay as they are.</p><ul>{c.more.slice(0, 100).map((m) => <li key={m.entry.id}>{m.qty} {what(m.entry)}, {spot(m.entry.binder)}</li>)}</ul></details>}
+    </div>
+  );
+}
+
 /** @param to where the cards should go: "deck" for a new one, or a binder or deck that's already here */
 export function Import({ to: asked }: { to?: string }) {
   const db = useDB();
@@ -114,16 +133,21 @@ export function Import({ to: asked }: { to?: string }) {
   // A deck doesn't record finish, language or condition, so only the printing matters there.
   const odd = (r: ImportResult['rows'][number]) => !!r.changed && (mode === 'collection' || !!r.otherPrint);
   const changed = found.filter(odd);
-  const good = skipChanged ? found.filter((r) => !odd(r)) : found;
+  const base = skipChanged ? found.filter((r) => !odd(r)) : found;
   /** Rows that don't quite match what the file says need a decision before anything is added. */
   const unsure = changed.length > 0 && skipChanged === undefined;
   const lost = result?.rows.filter((r) => !r.print) ?? [];
-  const guessed = good.filter((r) => r.match === 'guess');
-  const copies = good.reduce((n, r) => n + r.qty, 0);
   const have = data.entries.reduce((n, e) => n + e.qty, 0);
   /** Where each binder in the file will end up here, decided once and shown before anything is added. */
-  const route = useMemo(() => routes(good, data.binders), [result, skipChanged, data.binders]);
+  const route = useMemo(() => routes(base, data.binders), [result, skipChanged, data.binders]);
   const named = [...route.values()], to = (r: ImportResult['rows'][number]) => (r.binder ? route.get(routeKey(r)) : undefined);
+  /** Add every card in the file, or only the ones that aren't here yet. */
+  const [way, setWay] = useState<'add' | 'compare'>('add');
+  const [nearSame, setNearSame] = useState<boolean>();
+  const compared = useMemo(() => (way === 'compare' && mode === 'collection' ? compareRows(base, data.entries, { anywhere: !named.length, loose: result?.format === 'card list', where: (r) => (useFileBinders && r.binder ? to(r)?.to?.id : binder) }) : null), [way, mode, result, skipChanged, data.entries, route, useFileBinders, binder]);
+  const good = useMemo(() => (compared ? toAdd(compared, nearSame !== false) : base), [compared, nearSame, result, skipChanged]);
+  const guessed = good.filter((r) => r.match === 'guess');
+  const copies = good.reduce((n, r) => n + r.qty, 0), inFile = base.reduce((n, r) => n + r.qty, 0);
   /** Locations from the file that can't be used as they are, and pockets that already hold something else. */
   const [share, setShare] = useState<boolean>();
   const placing = useMemo(() => {
@@ -137,10 +161,10 @@ export function Import({ to: asked }: { to?: string }) {
       if (others.length) { full.push(`${what} already holds ${others.map((e) => `${e.qty} ${e.name ?? db.card(e.oid)?.name ?? 'card'}`).join(' and ')}`); taken.add(r); }
     }
     return { wrong, full, drop, taken };
-  }, [result, skipChanged, useFileBinders, mode, data.binders, data.entries]);
+  }, [good, useFileBinders, mode, data.binders, data.entries]);
 
   const change = (t: string) => {
-    setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined); setShare(undefined); setSplit(undefined);
+    setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined); setShare(undefined); setSplit(undefined); setNearSame(undefined);
     if (t.trim()) void fingerprint(t).then((key) => setSeen({ key, when: recent()[key] }));
   };
   /** Save, and only say so once it's really on the device. */
@@ -154,11 +178,11 @@ export function Import({ to: asked }: { to?: string }) {
   };
   /** The binder or deck these were meant for was deleted, so there's nowhere to put them until the user says. */
   const gone = mode === 'deck' ? !!into && !target : !!binder && !data.binders.some((b) => b.id === binder);
-  const undecided = gone || unsure || (placing.full.length > 0 && share === undefined);
+  const undecided = gone || unsure || (!!compared?.near.length && nearSame === undefined) || (placing.full.length > 0 && share === undefined);
   const toCollection = () => {
     const ids = new Map(named.flatMap((n) => (n.to ? [[n.key, n.to.id] as const] : [])));
     const fresh: Binder[] = [];
-    if (useFileBinders) for (const { key, name: n } of named) if (!ids.has(key)) {
+    if (useFileBinders) for (const { key, name: n } of named) if (!ids.has(key) && good.some((r) => r.binder && routeKey(r) === key)) {
       const b: Binder = { id: newId(), kind: 'binder', name: n.slice(0, 60), color: BINDER_COLORS[(data.binders.length + fresh.length) % BINDER_COLORS.length][0], order: data.binders.length + fresh.length, added: Date.now(),
         ...layoutFor(good.flatMap((r) => (r.binder && routeKey(r) === key && r.place ? [r.place] : [])), good.find((r) => r.binder && routeKey(r) === key && r.layout)?.layout) };
       fresh.push(b); ids.set(key, b.id);
@@ -201,9 +225,11 @@ export function Import({ to: asked }: { to?: string }) {
         {restored && <RestorePanel backup={restored} onDone={() => go('', { replace: true })} />}
         {result && (
           <section className="panel">
-            <h2>{copies ? `Found ${plural(copies, 'card')}` : 'No cards found'}</h2>
-            <p className="hint">{copies ? `Read as a ${result.format}${result.format === 'card list' || result.format === 'spreadsheet' ? '' : ' export'}.${mode === 'collection' ? ` Your collection will go from ${have.toLocaleString()} to ${(have + copies).toLocaleString()} cards.` : ''}` : 'Check that each line has a card name, or that the file has a column called Name.'}</p>
-            {mode === 'collection' && seen?.when && copies > 0 && <p className="problem" role="alert">You already imported this same list on {new Date(seen.when).toLocaleDateString()}. Importing it again adds every card a second time.</p>}
+            <h2>{inFile ? `Found ${plural(inFile, 'card')}` : 'No cards found'}</h2>
+            <p className="hint">{inFile ? `Read as a ${result.format}${result.format === 'card list' || result.format === 'spreadsheet' ? '' : ' export'}.${mode === 'collection' ? (copies && !(compared?.near.length && nearSame === undefined) ? ` Your collection will go from ${have.toLocaleString()} to ${(have + copies).toLocaleString()} cards.` : ` Your collection has ${plural(have, 'card')}.`) : ''}` : 'Check that each line has a card name, or that the file has a column called Name.'}</p>
+            {mode === 'collection' && inFile > 0 && data.entries.length > 0 && <Segmented label="What to do with the list" value={way} onChange={(w) => { setWay(w); setNearSame(undefined); setShare(undefined); }} options={[['add', 'Add all of it'], ['compare', 'Add what’s missing']]} />}
+            {mode === 'collection' && way === 'add' && seen?.when && inFile > 0 && <p className="problem" role="alert">You already imported this same list on {new Date(seen.when).toLocaleDateString()}. Adding all of it again adds every card a second time. “Add what’s missing” compares it with your cards first.</p>}
+            {compared && <Comparison c={compared} adding={copies} same={nearSame} onSame={setNearSame} binders={data.binders} anywhere={!named.length} />}
             {result.badQty.length > 0 && <details open><summary>{plural(result.badQty.length, 'line')} {result.badQty.length === 1 ? 'has' : 'have'} no usable quantity and will be skipped</summary><ul>{result.badQty.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}, quantity “{r.qty}”</li>)}</ul></details>}
             {result.aside.length > 0 && <details><summary>{plural(result.aside.length, 'line')} {result.aside.length === 1 ? 'isn’t a card' : 'aren’t cards'} and will be skipped</summary><ul>{result.aside.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw} <small>({r.why})</small></li>)}</ul></details>}
             {lost.length > 0 && <details open><summary>{plural(lost.length, 'line')} didn’t match a card and will be skipped</summary><ul>{lost.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}{r.hint && <small> Did you mean {r.hint}?</small>}</li>)}</ul></details>}
@@ -214,7 +240,7 @@ export function Import({ to: asked }: { to?: string }) {
             )}
             {guessed.length > 0 && <details><summary>{plural(guessed.length, 'line')} didn’t say which printing</summary><p className="hint">{mode === 'deck' ? 'These will use the usual printing.' : 'These get the newest regular printing. You can change it later.'}</p><ul>{guessed.slice(0, 100).map((r) => <li key={`${r.line}-${r.finish}`}>{r.print!.card.name}, {r.print!.set.name}</li>)}</ul></details>}
             {bad && <p className="problem" role="alert">{bad}</p>}
-            {copies > 0 && mode === 'collection' && (
+            {inFile > 0 && mode === 'collection' && (
               <>
                 {named.length > 0 && <label className="check"><input type="checkbox" checked={useFileBinders} onChange={(e) => setUseFileBinders(e.target.checked)} /><span>Use the {plural(named.length, 'binder')} named in the file</span></label>}
                 {useFileBinders && named.length > 0 && <details open={named.some((n) => n.unclear)}><summary>Where the cards will go</summary><ul className="routes">{named.slice(0, 100).map((n) => { const k = good.reduce((m, r) => (to(r) === n ? m + r.qty : m), 0); return <li key={n.key}><b>{n.name}</b>: {plural(k, 'card')}, {n.to ? `into your binder ${binderLabel(n.to, data.binders)}` : 'into a new binder'}{n.unclear && <small className="check-me"> You have more than one binder with this name, and the file doesn’t say which, so these get their own.</small>}</li>; })}</ul></details>}
@@ -223,7 +249,7 @@ export function Import({ to: asked }: { to?: string }) {
                   <div className="action-row" role="group" aria-label="Pockets that already hold a card"><button type="button" className="chip" aria-pressed={share === true} onClick={() => setShare(true)}>Share those pockets</button><button type="button" className="chip" aria-pressed={share === false} onClick={() => setShare(false)}>Leave the location off</button></div></div>}
                 {gone && <div className="notice" role="alert"><p>The binder you chose has been deleted. Choose where these cards go.</p><Button onClick={() => setBinder(null)}>No binder</Button></div>}
                 {(!gone || data.binders.length > 0) && <BinderSelect value={binder} onChange={setBinder} />}
-                <Button kind="main" wide disabled={busy || undecided} onClick={toCollection}>{seen?.when ? `Import ${plural(copies, 'card')} again` : `Import ${plural(copies, 'card')}`}</Button>
+                <Button kind="main" wide disabled={busy || undecided || !copies} onClick={toCollection}>{compared ? (copies ? `Add ${plural(copies, 'card')}` : 'Nothing to add') : seen?.when ? `Import ${plural(copies, 'card')} again` : `Import ${plural(copies, 'card')}`}</Button>
               </>
             )}
             {copies > 0 && mode === 'deck' && (

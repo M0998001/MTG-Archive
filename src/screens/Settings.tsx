@@ -96,7 +96,7 @@ export function Settings() {
   const [kept, setKept] = useState<boolean>();
   useEffect(() => { setRestoring(undefined); void listSafety(cloud.ownerId ?? null).then(setSafety); void navigator.storage?.persisted?.().then(setKept).catch(() => {}); }, [data.epoch, cloud.ownerId]);
   const { made, checked } = backupRecord();
-  const safe = protection({ problem: data.problem, full: data.full, configured: cloud.configured, signedIn: !!cloud.session, sync: cloud.sync, error: cloud.error, pending, lastSync: cloud.lastSync, lastTry: cloud.lastTry, made, checked, since: checked ? changedSince(checked) : 0 }, ago);
+  const safe = protection({ problem: data.problem, full: data.full, configured: cloud.configured, signedIn: !!cloud.session, sync: cloud.sync, pending, lastSync: cloud.lastSync, lastTry: cloud.lastTry, made, checked, since: checked ? changedSince(checked) : 0 }, ago);
   const check = useRef<HTMLInputElement>(null);
   const [checkedFile, setCheckedFile] = useState<Checked>();
   const status = { off: '', idle: `Synced ${ago(cloud.lastSync)}`, syncing: 'Syncing', waiting: `${plural(pending, 'change')} still to send`, offline: 'Offline. Changes are saved here and will sync later.', error: cloud.error ?? 'Couldn’t sync' }[cloud.sync];

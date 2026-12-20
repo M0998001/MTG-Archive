@@ -368,6 +368,8 @@ export const dropVersion = (v: Version): Promise<unknown> => idb.del('meta', [ve
 
 /** Note that these scans are being added, so that if the app closes before they leave the tray they aren't added twice. */
 export function withReceipt(id: string, scans: Record<string, number>) { receipts.set(`${RECEIPT}${id}`, scans); }
+/** The cards weren't added after all. */
+export const noReceipt = (id: string) => { receipts.delete(`${RECEIPT}${id}`); };
 export const listReceipts = () => idb.range<Record<string, number>>('meta', RECEIPT);
 export async function dropReceipts(id?: string) { await idb.del('meta', id ? [`${RECEIPT}${id}`] : await idb.rangeKeys('meta', RECEIPT)); }
 

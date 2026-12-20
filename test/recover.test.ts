@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { backup, deckText } from '../src/core/exporters.ts';
 import { importAny } from '../src/core/importers.ts';
+import { compareRows, toAdd } from '../src/core/compare.ts';
 import { NO_FILTERS, searchIn, type Row } from '../src/core/query.ts';
 import { compareBackup, planMissing, readBackup } from '../src/core/restore.ts';
 import { NEW_RULE, openRule, type Rule } from '../src/core/rule.ts';
@@ -143,4 +144,26 @@ test('a set filter says when the deck uses another printing', () => {
   assert.deepEqual(at('s:lea', a, b), [['lea', undefined]], 'another deck has that very printing');
   assert.deepEqual(run({ ...ALL, decks: [open] }, { text: 's:lea', scope: { in: 'decks' } })[0].inDecks!.map((x) => x.picked), [false]);
   assert.deepEqual(at('lightning bolt', a), [['2xm', undefined]]);
+});
+
+// Comparing a list with what's here ------------------------------------------------------------------------------------
+
+const held = (id: string, name: string, qty: number, more: Partial<Entry> = {}): Entry => { const p = db.printBySetNumber('2xm', '129')!; const q = name === 'Lightning Bolt' ? p : db.defaultPrinting(card(name)); return { id, kind: 'entry', print: q.id, oid: q.card.oid, qty, finish: 'nonfoil', condition: 'NM', lang: 'en', binder: null, added: 1, ...more }; };
+const compare = (text: string, entries: Entry[], where: (r: any) => string | null | undefined = (r) => r.binder ?? null) => { const r = importAny(db, text), rows = r.rows.filter((x) => x.print); return compareRows(rows, entries, { where, anywhere: !rows.some((x) => x.binder), loose: r.format === 'card list' }); };
+const sum = (l: { qty: number }[]) => l.reduce((n, x) => n + x.qty, 0);
+test('comparing the same file twice adds its cards once', () => {
+  const csv = 'Name,Set code,Collector number,Quantity,Binder\nLightning Bolt,2xm,129,2,Trades\nLightning Bolt,2xm,129,2,Trades', first = compare(csv, [held('a', 'Lightning Bolt', 3, { binder: 'Trades' })]);
+  assert.deepEqual([first.here, sum(first.add), first.near.length, first.more.length], [3, 1, 0, 0], 'repeated rows are added up first');
+  const second = compare(csv, [held('a', 'Lightning Bolt', 4, { binder: 'Trades' })]); assert.deepEqual([second.here, sum(second.add)], [4, 0]);
+  const third = compare(csv, [held('a', 'Lightning Bolt', 6, { binder: 'Trades' })]); assert.deepEqual([sum(third.add), sum(third.more)], [0, 2], 'and more here than in the file is only mentioned');
+  assert.equal(sum(compare(csv, [held('a', 'Lightning Bolt', 4, { binder: 'Trades', finish: 'foil' })]).near), 4, 'a foil may or may not be the same card');
+});
+test('cards that could be the same are asked about, not guessed', () => {
+  const csv = 'Name,Set code,Collector number,Quantity,Condition,Binder\nLightning Bolt,2xm,129,2,NM,Trades', c = compare(csv, [held('a', 'Lightning Bolt', 1, { binder: 'Trades', condition: 'LP' }), held('b', 'Lightning Bolt', 1, { binder: 'Box' })]);
+  assert.deepEqual([c.here, sum(c.add), c.near.map((n) => [n.entry.id, n.why])], [0, 0, [['a', 'details'], ['b', 'binder']]]); assert.deepEqual([sum(toAdd(c, true)), sum(toAdd(c, false))], [0, 2]);
+  // A plain list says neither condition nor binder, so those aren't held against it.
+  assert.deepEqual([compare('2 Lightning Bolt (2XM) 129', [held('a', 'Lightning Bolt', 1, { condition: 'LP', binder: 'Trades' }), held('b', 'Lightning Bolt', 1)])].map((x) => [x.here, sum(x.add), x.near.length]), [[2, 0, 0]]);
+  // Nor a printing, when it doesn't name one. One copy here is never counted for two lines.
+  const both = compare('1 Lightning Bolt (2XM) 129\n1 Lightning Bolt', [held('a', 'Lightning Bolt', 1)]); assert.deepEqual([both.here, sum(both.add)], [1, 1]);
+  assert.deepEqual(compare('Name,Set code,Collector number,Quantity,Binder\nLightning Bolt,2xm,129,1,New one', [held('a', 'Lightning Bolt', 1, { binder: 'Trades' })], () => undefined).near.map((n) => n.why), ['binder']);
 });

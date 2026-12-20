@@ -663,7 +663,7 @@ await step('cards can be added by name, by camera or from a list, from the colle
   await q.locator('.results .row-main', { hasText: 'Lightning Bolt' }).first().click(); await btn(q, 'Add this printing to Burn').click(); await toast(q, 'Added to Burn'); const print = new URLSearchParams(q.url().split('?')[1]).get('p'); await btn(q, 'Back').click(); await btn(q, 'Add Lightning Bolt to Burn, 2 there').waitFor(); const there = q.url();
   await btn(q, 'Done').click(); await q.getByText(/^Modern, 2/).waitFor(); await q.goto(there); await btn(q, 'Add Lightning Bolt to Burn, 2 there').waitFor();
   await q.evaluate((print) => { const deck = decodeURIComponent(location.hash).match(/deck:([\w-]+)/)[1]; localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([{ key: 'a', print, name: 'Lightning Bolt', qty: 2, finish: 'nonfoil', sure: true, picked: true, binder: null, deck }])); }, print);
-  const here = q.url().replace('#/search', '#/scan'); await q.goto(here); await q.reload(); await q.getByText('Deck: Burn').first().waitFor(); await q.getByText(/Also log the deck/).waitFor(); await shot(q, '84-scan-deck', true);
+  const here = q.url().replace('#/search', '#/scan'); await q.goto(here); await q.reload(); await q.getByText('Deck: Burn').first().waitFor(); await q.getByText(/Also log these in my/).waitFor(); await shot(q, '84-scan-deck', true);
   await btn(q, 'Add 2 cards').click(); await toast(q, 'Added 2 cards to Burn'); await q.evaluate(() => { location.hash = '#/'; }); await q.getByText('3 cards, 1 binder, 1 deck').waitFor(); await tab(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Burn' }).getByText('4 of 60 cards').waitFor(); await shot(q, '85-decks', true);
   await q.locator('.deck-tile').click(); await btn(q, 'Add cards').click(); await btn(q, /^Import a list/).click(); await q.getByLabel('Or paste a list').fill('3 Fireball\n\nSideboard\n2 Counterspell'); await btn(q, 'Add 5 cards to Burn').click(); await q.getByText('Modern, 7 cards, 2 in sideboard').or(q.getByText('Modern, 7 of 60 cards, 2 in sideboard')).waitFor();
   // Back in the collection, the section left open is still the one showing, and the old address for decks works.
@@ -703,6 +703,31 @@ await step('yesterday’s changes can be taken back, and a deck can go back to a
   await nav(q, 'Collection'); await btn(q, 'Binders', { exact: true }).click(); await q.locator('.cover', { hasText: 'Trades' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Delete/).click(); await shot(q, '95-delete-binder'); await btn(q, /^Delete the binder and its cards/).click(); await q.getByRole('dialog').last().getByRole('button', { name: /Delete/ }).last().click(); await toast(q, 'Deleted Trades');
   await q.goto(`http://localhost:${APP}/#/history`); await btn(q, 'Recently deleted').click(); await btn(q, /Trades/).first().waitFor(); await shot(q, '96-deleted', true); await btn(q, /Trades/).first().click(); await btn(q, 'Take this back').click(); await q.getByText('Nothing deleted').waitFor(); await nav(q, 'Collection'); await q.locator('.cover', { hasText: 'Trades' }).getByText('4 cards').waitFor();
   await q.context().close();
+});
+await step('a scan says what it will change, keeps what isn’t certain, and is never added twice', async () => {
+  const q = await phone(), uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; }, bolt = uuid('Lightning Bolt/2xm 129 f');
+  const tray = (rows) => q.evaluate((rows) => localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify(rows)), rows), row = (key, qty, more = {}) => ({ key, print: bolt, name: 'Lightning Bolt', qty, finish: 'nonfoil', sure: true, picked: true, binder: null, ...more });
+  await q.goto(`http://localhost:${APP}/#/decks`); await btn(q, 'New deck').last().click(); await q.getByLabel('Name').fill('Burn'); await btn(q, 'Create deck').click(); await q.waitForURL(/#\/deck\//); const deck = q.url().split('deck/')[1];
+  // 48 scanned, two of them in doubt.
+  await tray([row('a', 46), row('b', 2, { sure: false, picked: false })]); await q.reload(); await q.goto(`http://localhost:${APP}/#/scan`); await q.getByText('Adds 46 cards to your collection.').waitFor(); await btn(q, 'Add 46 confirmed').click(); await toast(q, 'Added 46 cards'); await q.reload(); await btn(q, 'Check 2 cards').waitFor(); await btn(q, 'Clear').click();
+  // For a deck, then for a deck and the collection. Undo takes both back.
+  await tray([row('c', 1, { deck })]); await q.reload(); await q.getByText('Adds 1 card to the deck Burn. Your collection stays the same.').waitFor(); await q.getByRole('checkbox').check(); await q.getByText('Adds 1 card to your collection and 1 card to the deck Burn.').waitFor(); await shot(q, '97-net-effect', true);
+  await btn(q, 'Add 1 card').click(); await toast(q, 'Added 1 card to Burn'); await btn(q, 'Undo').click(); await btn(q, 'Add 1 card').waitFor(); await q.getByRole('checkbox').uncheck(); await btn(q, 'Add 1 card').click(); await q.getByText('Cards appear here as they’re read').waitFor();
+  // The app closes after the cards are added, and before they leave the tray.
+  await tray([row('d', 3)]); await q.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const t = r.result.transaction('meta', 'readwrite'); t.objectStore('meta').put({ d: 2 }, 'r:x'); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+  await q.reload(); await toast(q, '2 cards had already been added when the app closed'); await btn(q, 'Add 1 card').waitFor(); await q.reload(); await btn(q, 'Add 1 card').waitFor();
+  // No room to write the tray down.
+  await q.evaluate(() => { const real = Storage.prototype.setItem; window.room = () => { Storage.prototype.setItem = real; }; Storage.prototype.setItem = function (k, v) { if (k.includes('scan-tray')) throw new DOMException('full', 'QuotaExceededError'); real.call(this, k, v); }; });
+  await btn(q, 'One more').click(); await q.getByText('These scans are only in memory').waitFor(); await shot(q, '98-only-in-memory', true); await q.evaluate(() => window.room()); await btn(q, 'Try saving again').click(); await q.getByText('These scans are only in memory').waitFor({ state: 'detached' }); await btn(q, 'Clear').click();
+  await nav(q, 'Collection'); await q.getByText('46 cards, 1 deck').waitFor(); await tab(q, 'Decks'); await q.locator('.deck-tile').getByText(/^1 (of \d+ )?card/).waitFor(); await q.context().close();
+});
+await step('the same list can be compared, so only what’s missing is added', async () => {
+  const q = await phone(), csv = (n) => `Name,Set code,Collector number,Quantity,Condition,Binder\nLightning Bolt,2xm,129,${n},NM,Trades\nSol Ring,lea,269,1,NM,Trades`;
+  const paste = async (t) => { await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(t); };
+  await paste(csv(3)); await btn(q, 'Import 4 cards').click(); await q.locator('.cover').waitFor();
+  await paste(csv(3)); await q.getByText('You already imported this same list').waitFor(); await btn(q, 'Add what’s missing').click(); assert.ok(await btn(q, 'Nothing to add').isDisabled());
+  await paste(''); await paste(csv(5)); await btn(q, 'Add 2 cards', { exact: true }).waitFor(); await shot(q, '99-compare', true); await btn(q, 'Add 2 cards', { exact: true }).click(); await q.getByText('6 cards, 1 binder').waitFor();
+  await paste(csv(5).replace(/NM/, 'LP')); await btn(q, 'Add what’s missing').click(); await q.getByText('5 cards are here, but logged differently').waitFor(); await shot(q, '99-compare-near', true); await btn(q, 'They’re the same cards').click(); await btn(q, 'Nothing to add').waitFor(); await btn(q, 'They’re extra, add them').click(); await btn(q, 'Add 5 cards').waitFor(); await q.context().close();
 });
 await step('no page is wider than the phone', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.cover').first().waitFor();

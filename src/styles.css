@@ -233,6 +233,8 @@ code { font: 0.875rem/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywher
 .divider-none .divider-tab { background: var(--sunk); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .divider-none .divider-body { border-top-color: var(--line); }
 .after-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+
+.net { font-weight: 600; }
 .safety { display: grid; gap: 10px; }
 .safety > div { display: grid; gap: 2px; }
 .safety dt { display: flex; align-items: center; gap: 6px; font-weight: 600; }

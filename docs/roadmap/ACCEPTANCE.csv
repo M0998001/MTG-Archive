@@ -1,0 +1,27 @@
+ID,Phase,Check and expected outcome,Result,Evidence
+01-T1,Recovery and sync,Disconnect after signing in. Edit a deck. Show “Saved here · Sync pending” until acknowledged.,"Pass, simulated cloud","store.test.ts ""signed in is not the same as saved in the account"". Not run against a real Supabase project"
+01-T2,Recovery and sync,Restore yesterday’s deck after editing a note today. Keep or explicitly resolve the note. Reload and undo the restore.,"Pass, automated","e2e ""yesterday’s changes can be taken back""; store.test.ts ""a deck can go back to how it was"""
+01-T3,Recovery and sync,"Fill storage mid-write. Report failure, preserve the previous state and allow export. Another account cannot see the journal.","Pass, automated","store.test.ts ""when there is no room the cards come first"" and ""another account never sees them"""
+02-T1,Safer scans and imports,Scan 48 copies. Commit 46 and leave two uncertain. Close and reopen. Only the two remain pending.,"Pass, automated","e2e ""a scan says what it will change"". Real camera not tried"
+02-T2,Safer scans and imports,Delete the destination deck elsewhere. Accepting the tray creates zero inventory until reassigned.,"Pass, automated","e2e ""cards meant for a deck or binder that was deleted"""
+02-T3,Safer scans and imports,"For a deck-only scan, deck +1 and owned +0. With logging on, both +1. Undo reverses both once.","Pass, automated","e2e ""a scan says what it will change"""
+02-T4,Safer scans and imports,Compare the same four-copy file twice. The second proposed addition is zero. Keep explicit additive import available.,"Pass, automated","recover.test.ts ""comparing the same file twice""; e2e ""the same list can be compared"""
+03-T1,Tags and physical picking,Tag one of three cards in pocket 6. Search finds one tagged and two untagged. Total owned stays three.,Unrun,
+03-T2,Tags and physical picking,Rename the tag and binder. The Smart Binder still finds the same copy after backup and restore.,Unrun,
+03-T3,Tags and physical picking,Combine two boxes with one name and a binder with both page sides. Pick order stays predictable. Unplaced cards stay visible.,Unrun,
+04-T1,Physical decks and loans,"Three owned, one loan, one deck reservation gives one free. A second deck takes it. Dismantling that deck restores one. Returning the loan restores two.",Unrun,
+04-T2,Physical decks and loans,Two devices claim one copy offline. No extra card appears. Both show the same conflict after syncing. Resolution survives retry.,Unrun,
+04-T3,Physical decks and loans,Archive a deck with a deleted home binder. Prompt for a destination. Never create a replacement copy.,Unrun,
+05-T1,What can I build?,"Show a complete legal 100-card list separately from an 86-card draft, even if every listed card is owned.",Unrun,
+05-T2,What can I build?,"Two lists each need the same single free copy. Each can pass independently. Together, one must be short.",Unrun,
+05-T3,What can I build?,"For a 60-card list, a fifth ordinary copy cannot appear as a legal swap. For Commander, exclude off-colour choices.",Unrun,
+05-T4,What can I build?,Opening a suggestion or comparing decks changes neither inventory nor reservations.,Unrun,
+06-T1,Private trade matching,Alice shares one foil. Bob can match it without sending his wishlist. A nonfoil does not satisfy a foil-only goal. No private fields appear in the response.,Unrun,
+06-T2,Private trade matching,Alice lends the copy. Refresh shows zero offered. Revoke the link between pages. The next page is denied.,Unrun,
+06-T3,Private trade matching,A missing server leaves file export and local comparison available. No control claims a link is live.,Unrun,
+07-T1,Offline decks and scale,Interrupt at 94 of 100 unique images. Restart. Only six need retry. Clear one cache entry and verify the indicator drops.,Unrun,
+07-T2,Offline decks and scale,"Launch from the Home Screen in airplane mode. Open a double-faced card, add one copy and reconnect. Count increases once.",Unrun,
+07-T3,Offline decks and scale,Proposed target after warm-up is under 300 ms for the 95th percentile of 30 ordinary searches on the recorded device. Compare with baseline before promising it.,Unrun,
+08-T1,Desktop companion,"Verify 800, 1024, 1120 and 1440 px, 200% zoom and keyboard-only operation. Narrow back to 390 px without losing a pending choice.",Unrun,
+08-T2,Desktop companion,"Select 100 of 10,000 rows, move them once and undo. Totals, homes and selection agree on both devices after sync.",Unrun,
+08-T3,Desktop companion,Test Safari and a Chromium browser on desktop plus the iPhone Home Screen. Capture matching card and deck totals.,Unrun,

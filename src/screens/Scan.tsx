@@ -3,17 +3,17 @@ import { FINISH_BIT, type CardDB, type Finish, type Printing } from '../core/car
 import { getCloud, useCloud } from '../store/cloud.ts';
 import { realFinish } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
-import { addDeckCard, addEntries, editDeck, getData, getEpoch, saved, useData, type Snapshot } from '../store/store.ts';
-import { CONDITION_NAME, type Condition } from '../store/types.ts';
+import { addDeckCard, addEntries, because, dropReceipts, editDeck, getData, getEpoch, listReceipts, noReceipt, saved, useData, withReceipt, type Snapshot } from '../store/store.ts';
+import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Deck } from '../store/types.ts';
 import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
 import { lookalikes } from '../scan/identify.ts';
-import { addScan, goesTo, loadTray, needsLook, returnScans, saveTray, sendScans, splitScan, subscribeTray, takeScans, type Scanned } from '../scan/tray.ts';
+import { addScan, effect, goesTo, loadTray, needsLook, returnScans, saveTray, sendScans, splitScan, subscribeTray, takeReceipts, takeScans, trayUnsafe, type Scanned } from '../scan/tray.ts';
 import { DestSelect, homeFor, readDest } from '../ui/add.tsx';
 import { NO_BINDER, useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
 import { BinderSheet, CardRow, CopyFields, FINISH_NAME, PrintLine, PrintPicker, type CopyDetails } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, CardImage, cx, Empty, Header, SetIcon, IconButton, MenuItem, plural, say, Select, Sheet, Stepper, usePref } from '../ui/parts.tsx';
+import { Button, CardImage, cx, Empty, Header, SetIcon, IconButton, MenuItem, plural, say, Select, Sheet, Stepper } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
 type Camera = 'starting' | 'on' | 'denied' | 'none';
@@ -65,8 +65,11 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
   const [deck, setDeck] = useState(first?.in === 'deck' ? first.id : '');
   const deckRef = useRef(deck);
   deckRef.current = deck;
-  /** Cards scanned for a deck may be logged already, so they only join the collection when asked to. */
-  const [log, setLog] = usePref<boolean>('scan-log-deck', false);
+  /** Cards scanned for a deck may be logged already, so they only join the collection when asked to. Asked again each time, never remembered. */
+  const [log, setLog] = useState(false);
+  const logRef = useRef(log);
+  logRef.current = log;
+  const unsafe = useSyncExternalStore(subscribeTray, () => trayUnsafe(owner));
   const copyRef = useRef(copy);
   copyRef.current = copy;
   /** Scans being sent to other binders: the ones ticked so far, and whether their binders are being chosen. */
@@ -79,7 +82,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
   const found = useCallback((print: Printing, sure: boolean) => {
     const finish = realFinish(print, copyRef.current.finish);
     const key = crypto.randomUUID();
-    const s = { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, ...(deckRef.current ? { deck: deckRef.current } : {}), ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) };
+    const s = { print: print.id, finish, sure, name: print.card.name, binder: copyRef.current.binder, condition: copyRef.current.condition, lang: copyRef.current.lang, ...(deckRef.current ? { deck: deckRef.current, ...(logRef.current ? { log: true } : {}) } : {}), ...(lockRef.current === print.set.code ? { only: lockRef.current } : {}) };
     const doubt = needsLook({ ...s, key, qty: 1 }, twinsOf(db, { ...s, key, qty: 1 }, print).length);
     setTray((t) => addScan(t, s, key, doubt));
     setLast(print);
@@ -87,6 +90,19 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     setFlash((n) => n + 1);
     setStatus(`${print.card.name.split(' // ')[0]}, ${print.set.name}`);
   }, [setTray, db]);
+
+  // If the app closed after cards were added but before they left the tray, take them out now rather than adding them twice.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    void listReceipts().then(async (l) => {
+      if (!l.length) return;
+      const had = loadTray(owner).reduce((n, s) => n + s.qty, 0);
+      setTray((t) => takeReceipts(t, l));
+      const n = had - loadTray(owner).reduce((k, s) => k + s.qty, 0);
+      if (n) say(`${plural(n, 'card')} had already been added when the app closed, so ${n === 1 ? 'it has' : 'they have'} left the tray`);
+      if (!trayUnsafe(owner)) await dropReceipts();
+    }).catch(() => {}).finally(() => setSettled(true));
+  }, []);
 
   // Camera -----------------------------------------------------------------------------------------------------
   useEffect(() => {
@@ -222,27 +238,34 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     const before = tray.filter((s) => goes(s, getData()) !== 'gone' && db.printById(s.print) && (guesses || !doubtful.includes(s))), n = before.reduce((k, s) => k + s.qty, 0);
     if (!n) return;
     setBusy(true);
+    const receipt = crypto.randomUUID();
+    withReceipt(receipt, Object.fromEntries(before.map((s) => [s.key, s.qty])));
+    const undo = because('scan', () => {
     const undos = [...new Set(before.flatMap((s) => deckOf(s)?.id ?? []))].map((id) => editDeck(id, (d) => ({ ...d, cards: before.filter((s) => s.deck === id).reduce((l, s) => { const p = db.printById(s.print)!; return addDeckCard(l, { oid: p.card.oid, name: p.card.name, board: homeFor({ ...d, cards: l }, p.card), qty: s.qty, print: p.id }); }, d.cards) })));
-    undos.push(addEntries(before.filter((s) => log || !deckOf(s)).flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: copy.condition, lang: p.lang !== 'en' ? p.lang : copy.lang, binder: binderOf(s) }] : []; })));
-    const undo = () => { for (const u of undos) u(); };
+    undos.push(addEntries(before.filter((s) => s.log || !deckOf(s)).flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: s.condition ?? copy.condition, lang: p.lang !== 'en' ? p.lang : s.lang ?? copy.lang, binder: binderOf(s) }] : []; })));
+    return () => { for (const u of undos) u(); };
+    });
     // Only let go of the scans once the cards are really on the device.
-    try { await saved(); } catch (e) { undo(); setBusy(false); say((e as Error).message); return; }
+    try { await saved(); } catch (e) { noReceipt(receipt); undo(); void dropReceipts(receipt).catch(() => {}); setBusy(false); say((e as Error).message); return; }
     setTray((t) => takeScans(t, before));
+    const cleared = trayUnsafe(owner) ? Promise.resolve() : dropReceipts(receipt).catch(() => {});
     setLast(undefined);
     setBusy(false);
     const went = [...new Set(before.map(placeName))].filter((x) => x !== NO_BINDER);
-    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); setTray((t) => returnScans(t, before)); });
+    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); void cleared.then(() => dropReceipts(receipt)).catch(() => {}); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));
-  const groups = [...placed.reduce((m, s) => { const d = deckOf(s), b = binderOf(s), k = d ? `deck:${d.id}` : b ?? '', g = m.get(k); if (g) g.list.push(s); else m.set(k, { name: d ? `Deck: ${d.name}` : binderName(b), list: [s] }); return m; }, new Map<string, { name: string; list: Scanned[] }>())];
-  const forDeck = tray.some(deckOf), here = decks.find((d) => d.id === deck);
+  const groups = [...placed.reduce((m, s) => { const d = deckOf(s), b = binderOf(s), k = d ? `deck:${d.id}:${s.log ? 'log' : ''}` : b ?? '', g = m.get(k); if (g) g.list.push(s); else m.set(k, { name: d ? `Deck: ${d.name}` : binderName(b), deck: d, list: [s] }); return m; }, new Map<string, { name: string; deck?: Deck; list: Scanned[] }>())];
+  const sure = placed.filter((s) => db.printById(s.print) && !doubtful.includes(s)), does = effect(sure, goes);
+  const doesText = [...(does.owned || !does.decks.size ? [`${plural(does.owned, 'card')} to your collection`] : []), ...[...does.decks].map(([id, n]) => `${plural(n, 'card')} to the deck ${decks.find((d) => d.id === id)?.name}`)].join(' and ');
+  const here = decks.find((d) => d.id === deck);
   const row = (s: Scanned) => {
               const p = db.printById(s.print);
               if (!p) return <div key={s.key} className="row lost-row"><span><b>{s.qty} {s.name ?? 'Unknown card'}</b><br /><span className="check-me">Its printing isn’t in the database any more. Remove it and scan or search again.</span></span><Button label={`Remove ${s.name ?? 'unknown card'}`} onClick={() => setTray((t) => t.filter((x) => x.key !== s.key))}>Remove</Button></div>;
               const twins = s.picked ? [] : [...new Set(twinsOf(db, s, p).map((x) => x.set.name))];
               return <CardRow key={s.key} card={p.card} print={p} selected={picked && !placing ? picked.has(s.key) : undefined} onClick={() => (picked ? setPicked((old) => { const n = new Set(old); if (!n.delete(s.key)) n.add(s.key); return n; }) : setEditing(s.key))}
-                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check edition', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
+                sub={<><PrintLine print={p} /><span className={s.sure ? '' : 'check-me'}>{[!s.sure && 'Check edition', s.finish !== 'nonfoil' && FINISH_NAME[s.finish], s.condition && s.condition !== copy.condition && CONDITION_NAME[s.condition], s.lang && s.lang !== copy.lang && LANGS[s.lang], owned.get(p.card.oid) && `own ${owned.get(p.card.oid)}`].filter(Boolean).join(', ')}</span>{twins.length > 0 && <span>Looks the same as {twins.slice(0, 2).join(' and ')}{twins.length > 2 ? ` and ${twins.length - 2} more` : ''}</span>}</>}
                 end={picked ? undefined : <Stepper label={`Copies of ${p.card.name}`} value={s.qty} onChange={(qty) => setTray((t) => (qty ? t.map((x) => (x.key === s.key ? { ...x, qty } : x)) : t.filter((x) => x.key !== s.key)))} />} />;
   };
   const where = [lock && db.set(lock)?.name, here ? `Deck: ${here.name}` : deck || (copy.binder && !binders.some((b) => b.id === copy.binder)) ? 'Choose a place, the last one was deleted' : copy.binder ? binders.find((b) => b.id === copy.binder)?.name : 'No binder', ...(here && !log ? [] : [FINISH_NAME[copy.finish], CONDITION_NAME[copy.condition as Condition]])].filter(Boolean).join(', ');
@@ -268,6 +291,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
       </div>
       <main className="tray">
         <button type="button" className="tray-where" onClick={() => { if (deck && !here) setDeck(''); if (copy.binder && !binders.some((b) => b.id === copy.binder)) setCopy({ ...copy, binder: null }); setDetails(true); }}><span>New scans go to</span><b>{where}</b><Icon name="edit" size={18} /></button>
+        {unsafe && <div className="notice notice-bad" role="alert"><p><b>These scans are only in memory.</b> This device is out of space, so keep this screen open until you’ve added them.</p><Button onClick={() => setTray((t) => [...t])}>Try saving again</Button></div>}
         {tray.length ? (
           <>
             <div className="select-bar">
@@ -277,29 +301,30 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
             {homeless.length > 0 && (
               <section className="tray-group">
                 <div className="notice" role="alert"><p>The {homeless.every((s) => s.deck) ? 'deck' : homeless.some((s) => s.deck) ? 'binder or deck' : 'binder'} {plural(homeless.reduce((n, s) => n + s.qty, 0), 'card')} {homeless.reduce((n, s) => n + s.qty, 0) === 1 ? 'was' : 'were'} scanned for has been deleted. Nothing here is added until you choose another place.</p>
-                  <DestSelect label="Put them in" lost value={{ in: 'collection' }} onChange={(d) => { const keys = new Set(homeless.map((s) => s.key)); setTray((t) => t.map((s) => (keys.has(s.key) ? { ...s, deck: d.in === 'deck' ? d.id : undefined, binder: d.in === 'binder' ? d.id : null } : s))); }} /></div>
+                  <DestSelect label="Put them in" lost value={{ in: 'collection' }} onChange={(d) => { const keys = new Set(homeless.map((s) => s.key)); setTray((t) => t.map((s) => (keys.has(s.key) ? { ...s, deck: d.in === 'deck' ? d.id : undefined, log: undefined, binder: d.in === 'binder' ? d.id : null } : s))); }} /></div>
                 {homeless.map(row)}
               </section>
             )}
-            {groups.map(([k, { name, list }]) => (
+            {groups.map(([k, { name, deck: forDeck, list }]) => (
               <section key={k} className="tray-group">
-                {(groups.length > 1 || homeless.length > 0 || (forDeck && !here)) && <h2>{name} <small>{plural(list.reduce((n, s) => n + s.qty, 0), 'card')}</small></h2>}
+                {(groups.length > 1 || homeless.length > 0 || forDeck) && <h2>{name} <small>{plural(list.reduce((n, s) => n + s.qty, 0), 'card')}</small></h2>}
+                {forDeck && <label className="check"><input type="checkbox" checked={!!list[0].log} onChange={(e) => { const on = e.target.checked, keys = new Set(list.map((s) => s.key)); setLog(on); setTray((t) => t.map((s) => (keys.has(s.key) ? { ...s, log: on || undefined } : s))); }} /><span>Also log these in my collection. Leave this off if they’re already logged.</span></label>}
                 {list.map(row)}
               </section>
             ))}
             {unsure > 0 && (
               <div className="notice"><p>{plural(unsure, 'card')} could be another printing. {unsure === 1 ? 'It isn’t' : 'They aren’t'} added until you’ve checked.</p>
-                <div className="action-row"><Button onClick={() => setReviewing(true)}>Check {unsure === 1 ? 'it' : 'them'}</Button><Button disabled={busy} onClick={() => void commit(true)}>Add all {known} as shown</Button></div></div>
+                <div className="action-row"><Button onClick={() => setReviewing(true)}>Check {unsure === 1 ? 'it' : 'them'}</Button><Button disabled={busy || !settled} onClick={() => void commit(true)}>Add all {known} as shown</Button></div></div>
             )}
-            {forDeck && <label className="check"><input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /><span>Also log the deck’s cards in my collection. Leave this off if they’re already logged.</span></label>}
+            {sure.length > 0 && <p className="net" role="status">Adds {doesText}.{does.decks.size > 0 && !does.owned && ' Your collection stays the same.'}</p>}
             <div className="tray-foot"><Button onClick={() => { const before = tray; setTray([]); setLast(undefined); say('Cleared', 'Undo', () => setTray((t) => returnScans(t, before))); }}>Clear</Button>{unsure > 0 && unsure === known
               ? <Button kind="main" wide onClick={() => setReviewing(true)}>Check {plural(unsure, 'card')}</Button>
-              : <Button kind="main" wide disabled={busy || !known} onClick={() => void commit()}>{busy ? 'Saving' : unsure ? `Add ${known - unsure} confirmed` : `Add ${plural(known, 'card')}`}</Button>}</div>
+              : <Button kind="main" wide disabled={busy || !settled || !known} onClick={() => void commit()}>{busy ? 'Saving' : unsure ? `Add ${known - unsure} confirmed` : `Add ${plural(known, 'card')}`}</Button>}</div>
           </>
         ) : <p className="hint">Cards appear here as they’re read. Nothing joins your collection until you tap Add. English cards read best. <button type="button" className="link" onClick={() => go(`search?to=${here ? `deck:${here.id}` : copy.binder ? `binder:${copy.binder}` : 'collection'}`, { replace: true })}>Search by name</button> for anything that won’t scan.</p>}
       </main>
       {placing && picked && <PlaceSheet scans={tray.filter((s) => picked.has(s.key))} binderOf={binderOf} onClose={() => setPlacing(false)} onDone={(f) => { setTray(f); setPlacing(false); setPicked(null); setEditing(undefined); }} />}
-      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}>{decks.length > 0 && <Select label="Scan for" value={here ? deck : ''} onChange={setDeck} options={[['', 'My collection'], ...decks.map((d) => [d.id, `Deck: ${d.name}`] as const)]} />}<p className="hint">{here ? `Cards go in ${here.name}. The details below only matter if you log them in your collection too.` : 'The binder and finish apply from the next card on, so you can switch binders partway through a stack. The rest applies to every card here.'}</p><CopyFields value={copy} onChange={setCopy} />{tray.some((s) => deckOf(s)?.id !== here?.id || (!here && binderOf(s) !== copy.binder)) && <Button onClick={() => { setTray((t) => t.map((s) => ({ ...s, binder: copy.binder, deck: here?.id }))); say(`Cards already scanned go to ${here?.name ?? binderName(copy.binder)} too`); }}>Move the cards already scanned there too</Button>}<SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
+      {details && <Sheet title="Scanned cards" onClose={() => setDetails(false)} footer={<Button kind="main" wide onClick={() => setDetails(false)}>Done</Button>}>{decks.length > 0 && <Select label="Scan for" value={here ? deck : ''} onChange={setDeck} options={[['', 'My collection'], ...decks.map((d) => [d.id, `Deck: ${d.name}`] as const)]} />}<p className="hint">{here ? `Cards go in ${here.name}. The details below only matter if you log them in your collection too.` : 'These apply from the next card on, so you can change them partway through a stack.'}</p><CopyFields value={copy} onChange={setCopy} />{tray.some((s) => (s.condition ?? copy.condition) !== copy.condition || (s.lang ?? copy.lang) !== copy.lang) && <Button onClick={() => { setTray((t) => t.map((s) => ({ ...s, condition: copy.condition, lang: copy.lang }))); say('The cards already scanned now have this condition and language'); }}>Use this condition and language for the cards already scanned</Button>}{tray.some((s) => deckOf(s)?.id !== here?.id || (!here && binderOf(s) !== copy.binder)) && <Button onClick={() => { setTray((t) => t.map((s) => ({ ...s, binder: copy.binder, deck: here?.id, log: here && log ? true : undefined }))); say(`Cards already scanned go to ${here?.name ?? binderName(copy.binder)} too`); }}>Move the cards already scanned there too</Button>}<SetPicker label="Only this set" value={lock ? [lock] : []} onChange={(v) => setLock(v[v.length - 1] ?? '')} /><p className="hint">Scanning a box from one set? Choose it here and every card is matched to that set.</p></Sheet>}
       {reviewing && doubtful.length > 0 && <Review key={doubtful[0].key} scan={doubtful[0]} left={doubtful.length} onClose={() => setReviewing(false)} onPick={(p) => {
         const s = doubtful[0];
         setTray((t) => t.map((x) => (x.key === s.key ? { ...x, print: p.id, name: p.card.name, sure: true, picked: true, finish: realFinish(p, x.finish) } : x)));
@@ -317,6 +342,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
           )}
           <PrintPicker card={p.card} value={p.index} onPick={(x) => change({ print: x.id, sure: true, picked: true, finish: realFinish(x, edit.finish) })} />
           <div className="chips">{(Object.keys(FINISH_BIT) as Finish[]).filter((f) => p.finishes & FINISH_BIT[f]).map((f) => <button type="button" key={f} className="chip" aria-pressed={edit.finish === f} onClick={() => change({ finish: f })}>{FINISH_NAME[f]}</button>)}</div>
+          {(!edit.deck || edit.log) && <div className="fields-2"><Select label="Condition" value={edit.condition ?? copy.condition} onChange={(condition) => change({ condition })} options={CONDITIONS.map((c) => [c, CONDITION_NAME[c]])} /><Select label="Language" value={edit.lang ?? copy.lang} onChange={(lang) => change({ lang })} options={Object.entries(LANGS)} /></div>}
         </Sheet>
       ); })()}
     </div>
