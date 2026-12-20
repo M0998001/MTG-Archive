@@ -237,17 +237,17 @@ await step('filters can match all, match any and leave out', async () => {
   await btn(p, /^Filters/).click(); await p.getByLabel('Legal in').selectOption('commander'); await p.getByLabel('Mana value, at most').fill('3');
   await btn(p, 'Match any').click(); for (const n of ['Tokens', 'Mana ramp', 'Card draw']) await p.locator('.sheet').getByRole('button', { name: n, exact: true }).click(); await btn(p, /^Match any \(3\)/).waitFor();
   await btn(p, 'Leave out').click(); await p.locator('.sheet').getByRole('button', { name: 'Land', exact: true }).click(); await p.getByLabel('Any other search term').fill('c:g'); await btn(p, 'Add condition').click(); await shot(p, '46-groups'); await btn(p, /^Show \d+ cards?$/).click();
-  const got = await p.locator('.results .row-name b').allInnerTexts(); assert.deepEqual(got, ['Arcane Signet', 'Night’s Whisper'.replace('’', "'"), 'Sol Ring']); await shot(p, '47-groups-results');
+  const got = await p.locator('.results .row-name b').allInnerTexts(); assert.deepEqual(got, ['Arcane Signet', 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Night’s Whisper'.replace('’', "'"), 'Sol Ring']); await shot(p, '47-groups-results');
 });
 await step('a search can be saved, found again, shown as a Smart Binder and deleted, and no card changes', async () => {
   const cards = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(JSON.stringify(q.result.filter((x) => x.kind !== 'search').map((x) => [x.id, x.data]))); }; }; }));
   const before = await cards();
   await btn(p, 'Save search').click(); await p.getByLabel('Name', { exact: true }).fill('Cheap helpers'); await p.getByLabel(/Smart Binder/).check(); await btn(p, /Ember/).click(); await shot(p, '48-save'); await btn(p, 'Save', { exact: true }).click(); await toast(p, 'Smart Binder saved');
-  await p.getByRole('heading', { name: 'Cheap helpers' }).waitFor(); await p.locator('.count', { hasText: '3 cards' }).waitFor(); await p.waitForTimeout(300);
-  await p.reload(); await p.locator('.count', { hasText: '3 cards' }).waitFor();
-  await tab(p, 'Collection'); await btn(p, 'Binders').click(); const cover = p.locator('.cover-smart', { hasText: 'Cheap helpers' }); await cover.getByText('3 cards right now').waitFor(); await shot(p, '49-smart', true); await cover.click();
+  await p.getByRole('heading', { name: 'Cheap helpers' }).waitFor(); await p.locator('.count', { hasText: '4 cards' }).waitFor(); await p.waitForTimeout(300);
+  await p.reload(); await p.locator('.count', { hasText: '4 cards' }).waitFor();
+  await tab(p, 'Collection'); await btn(p, 'Binders').click(); const cover = p.locator('.cover-smart', { hasText: 'Cheap helpers' }); await cover.getByText('4 cards right now').waitFor(); await shot(p, '49-smart', true); await cover.click();
   await p.getByText('What it looks for').click(); await btn(p, 'Remove left-out filter Land').click(); await btn(p, 'Save changes').click(); await toast(p, 'Search updated'); await btn(p, 'Undo').click(); await p.waitForTimeout(300);
-  await btn(p, 'Back').click(); await cover.getByText('3 cards right now').waitFor();
+  await btn(p, 'Back').click(); await cover.getByText('4 cards right now').waitFor();
   await tab(p, 'Search'); await btn(p, 'Clear search').or(p.getByRole('searchbox')).first().waitFor(); await p.locator('.plain-row', { hasText: 'Cheap helpers' }).or(p.locator('.conditions')).first().waitFor();
   await p.goto(`http://localhost:${APP}/#/searches`); await p.locator('.plain-row', { hasText: 'Cheap helpers' }).click(); await btn(p, 'Search options').click(); await btn(p, /Delete Smart Binder/).click(); await btn(p, 'Delete Smart Binder').last().click(); await toast(p, 'Deleted Cheap helpers');
   assert.equal(await p.locator('.cover-smart').count(), 0); await p.waitForTimeout(300); assert.equal(await cards(), before);
@@ -445,7 +445,7 @@ await step('two tabs filing, editing and adding at once keep the right number of
   assert.deepEqual(await saved('Harmonize'), [[1, 2], [2, 0]]);
   // 2. Both tabs file one of the two left, at the same moment.
   for (const x of both) await place(x); await pick(p, 5); await pick(t, 6); await atOnce('Save this place'); await p.waitForTimeout(500);
-  assert.deepEqual(await saved('Harmonize'), [[1, 2], [1, 5], [1, 6]]); await p.reload(); await t.reload(); await p.getByText('Trades · Page 20 · Pocket 6').waitFor(); assert.equal(await p.locator('.card-page .row').count(), 3); assert.equal(await t.locator('.card-page .row').count(), 3);
+  assert.deepEqual(await saved('Harmonize'), [[1, 2], [1, 5], [1, 6]]); await p.reload(); await t.reload(); await p.getByText('Trades · Page 20 · Pocket 6').waitFor(); for (const x of both) await x.waitForFunction(() => document.querySelectorAll('.card-page .row').length === 3);
   // 3. Copies removed in one tab while the other has them open.
   const row = (x, n) => x.locator('.card-page .row', { hasText: `Pocket ${n}` }).locator('.row-main').click();
   await row(p, 5); await sheet(p).getByLabel('Condition').selectOption('LP'); await sheet(p).getByLabel('Note').fill('from Sam'); await row(t, 5); await btn(t, 'Remove', { exact: true }).click(); await toast(t, 'Removed');
@@ -715,6 +715,8 @@ await step('yesterday’s changes can be taken back, and a deck can go back to a
   // After closing the app: the restore is itself in the history, and so is everything else.
   await q.goto(`http://localhost:${APP}/#/history`); await btn(q, /^Restore: changed deck Elves/).waitFor(); await btn(q, /^Import: added 4 cards to Trades, made binder Trades/).waitFor(); await shot(q, '93-history', true);
   await btn(q, /^Restore: changed deck Elves/).click(); await q.getByRole('heading', { name: 'Taking it back now' }).waitFor(); await shot(q, '94-take-back'); await btn(q, 'Take this back').click(); await toast(q, 'Change taken back');
+  // Opened again, it says it was taken back, and offers only to bring it back.
+  await q.goto(`http://localhost:${APP}/#/history`); await btn(q, /^Restore: changed deck Elves.*Taken back/).click(); await q.getByRole('heading', { name: 'Already taken back' }).waitFor(); assert.equal(await btn(q, 'Take this back').count(), 0); await shot(q, '94b-already'); await btn(q, 'Close').last().click();
   // A deleted binder comes back with its cards in it.
   await nav(q, 'Collection'); await btn(q, 'Binders', { exact: true }).click(); await q.locator('.cover', { hasText: 'Trades' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Delete/).click(); await shot(q, '95-delete-binder'); await btn(q, /^Delete the binder and its cards/).click(); await q.getByRole('dialog').last().getByRole('button', { name: /Delete/ }).last().click(); await toast(q, 'Deleted Trades');
   await q.goto(`http://localhost:${APP}/#/history`); await btn(q, 'Recently deleted').click(); await btn(q, /Trades/).first().waitFor(); await shot(q, '96-deleted', true); await btn(q, /Trades/).first().click(); await btn(q, 'Take this back').click(); await q.getByText('Nothing deleted').waitFor(); await nav(q, 'Collection'); await q.locator('.cover', { hasText: 'Trades' }).getByText('4 cards').waitFor();

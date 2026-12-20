@@ -1,7 +1,8 @@
 // The user's data. Kept in memory for speed, saved to the device on every change, and synced when signed in.
 import { useSyncExternalStore } from 'react';
 import { idb } from './idb.ts';
-import { MOST_OP, OP, opKey, RECEIPT, tooOld, VERSION, type Op, type Step, type Version, type Why } from './history.ts';
+import { cancelled, MOST_OP, OP, opKey, RECEIPT, takenBack, tooOld, VERSION, type Op, type Step, type Version, type Why } from './history.ts';
+export { takenBack } from './history.ts';
 import { askedAbout, finishFits, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
 import { cleanTags, TAG_LENGTH, tagKey } from '../core/tags.ts';
 import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved, Tag } from './types.ts';
@@ -25,6 +26,8 @@ export interface Stored {
   seq?: number;
   /** How many times this has been written on this device, so a tab can tell whether another has written it since. */
   n?: number;
+  /** When its content last changed on this device, whoever changed it. `modified` is when it was edited, which for a change from another device can be long before it got here. */
+  got?: number;
 }
 export interface Remote { id: string; kind: Kind; data: Item | null; deleted: boolean; modified: number; rev: number;
   /** For each device, the number of its last version that this one includes. */
@@ -135,6 +138,7 @@ tabs?.addEventListener('message', (e: MessageEvent<TabMessage>) => {
 let missed = false;
 /** Another tab wrote this. Combine it with anything not saved here yet. */
 function takeIn(s: Stored) {
+  lastGot = Math.max(lastGot, gotOf(s));
   const was = onDevice.get(s.id);
   if (was && (s.n ?? 0) <= (was.n ?? 0)) return;
   const mine = items.get(s.id);
@@ -148,7 +152,7 @@ function combine(was: Stored | undefined, mine: Stored, other: Stored): Stored {
   // Whichever tab has heard from the cloud most recently knows where syncing stands.
   const ahead = (a: Stored, b: Stored) => (a.rev ?? 0) - (b.rev ?? 0) || (a.seq ?? 0) - (b.seq ?? 0) || +a.dirty - +b.dirty;
   const sync = ahead(mine, other) > 0 ? mine : other;
-  const both = { ...sync, data, deleted: data === null, modified: Math.max(stamp(), mine.modified + 1, other.modified + 1) };
+  const both = { ...sync, data, deleted: data === null, modified: Math.max(stamp(), mine.modified + 1, other.modified + 1), got: same(data, live(mine)) || same(data, live(other)) ? Math.max(gotOf(mine), gotOf(other)) : landed() };
   if (same(data, live(sync))) return { ...both, modified: sync.modified };
   return sync.dirty ? both : { ...both, dirty: true, base: live(sync) };
 }
@@ -234,14 +238,22 @@ export const retrySave = () => write([]);
 
 function commit(changes: Stored[], fromCloud = false): Promise<void> {
   if (!changes.length) return Promise.resolve();
-  for (const c of changes) items.set(c.id, c);
+  for (const c of changes) {
+    const old = items.get(c.id);
+    c.got = !old || old.deleted !== c.deleted || !same(old.data, c.data) ? landed() : old.got;
+    items.set(c.id, c);
+  }
   const done = write(changes.map((c) => c.id));
   publish();
   if (!fromCloud) onLocalChange();
   return done;
 }
 
-let lastStamp = 0;
+let lastStamp = 0, lastGot = 0;
+const landed = () => (lastGot = Math.max(Date.now(), lastGot + 1));
+const gotOf = (s: Stored) => s.got ?? s.modified;
+/** Where this device's cards are up to. Anything that arrives or changes afterwards, from here or anywhere else, is after it. */
+export const generation = () => lastGot;
 /** Always increases, so two edits in the same millisecond still have an order. */
 const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1));
 
@@ -268,12 +280,15 @@ export function save(list: Item[], removeIds: string[] = [], quiet = false): () 
 function apply(steps: Step[], quiet = false): () => void {
   const at = epoch;
   if (!quiet) record(steps);
+  const mine = quiet ? undefined : tick?.id;
   void commit(steps.map((s) => changed(s.id, s.kind, s.after)));
   let used = false;
   return () => {
     if (used || at !== epoch) return;
     used = true;
-    because('undo', () => apply(reversal(steps)));
+    // Say which change this takes back, so the history doesn't offer to take it back a second time.
+    const was = mine ? entryOf.get(mine) : undefined;
+    linked(was && { id: was.id, ...(was.whole ? {} : { part: true as const }) }, () => because('undo', () => apply(reversal(steps))));
   };
 }
 
@@ -315,6 +330,12 @@ export function reversal(steps: Step[]): Step[] {
 // History ----------------------------------------------------------------------------------------------------------
 
 let tick: Op | null = null, last: { op: Op; key: string } | null = null, why: Why | undefined;
+/** The change being taken back, while that happens. */
+let undoing: { id: string; part?: true } | undefined;
+const linked = <T>(to: typeof undoing, f: () => T): T => { const was = undoing; undoing = to; try { return f(); } finally { undoing = was; } };
+/** How many separate saves went into the change being gathered, and for each one gathered, the entry in the history it ended up in and whether it was all of it. */
+let calls = 0;
+const entryOf = new Map<string, { id: string; whole: boolean }>();
 /** History, and receipts for scans, waiting to be written together with the items they are about. Null takes one out. */
 let notes = new Map<string, Op | null>();
 const receipts = new Map<string, Record<string, number>>();
@@ -327,7 +348,8 @@ export function because<T>(reason: Why, f: () => T): T {
 /** Everything changed in one go, such as a scan going to a deck and a binder, is one entry in the history. */
 function record(steps: Step[]) {
   if (!steps.length) return;
-  if (!tick) { tick = { id: newId(), at: stamp(), steps: [], ...(why ? { why } : {}) }; queueMicrotask(closeTick); }
+  if (!tick) { tick = { id: newId(), at: stamp(), steps: [], ...(why ? { why } : {}), ...(undoing ? { undoes: undoing.id, ...(undoing.part ? { part: true as const } : {}) } : {}) }; calls = 0; queueMicrotask(closeTick); }
+  calls++;
   for (const s of steps) {
     const had = tick.steps.find((x) => x.id === s.id);
     if (had) had.after = s.after; else tick.steps.push({ ...s });
@@ -336,6 +358,7 @@ function record(steps: Step[]) {
 function closeTick() {
   if (!tick) return;
   let op: Op = { ...tick, steps: tick.steps.filter((s) => !same(s.before, s.after)) };
+  const gathered = tick.id, whole = calls === 1;
   tick = null;
   if (!op.steps.length) return;
   // A run of small edits to one thing, such as tapping + on a deck's cards, reads as one change.
@@ -344,6 +367,9 @@ function closeTick() {
     notes.set(last.key, null);
     op = { ...last.op, at: op.at, steps: [{ ...p, after: s.after }] };
   }
+  // Undo from the message straight after a change takes back all of it, unless it was one of several joined into one entry.
+  entryOf.set(gathered, { id: op.id, whole: whole && op.id === gathered });
+  if (entryOf.size > 200) entryOf.delete(entryOf.keys().next().value!);
   const size = JSON.stringify(op).length, key = opKey(op, size);
   if (size > MOST_OP) { gap = true; last = null; return; }
   last = { op, key };
@@ -358,8 +384,29 @@ export async function listOps(): Promise<Op[]> {
   await saved().catch(() => {});
   return (await idb.range<Op>('meta', OP)).reverse();
 }
-/** Take back something from the history as a new change, which can itself be taken back. */
-export const takeBack = (op: Op): (() => void) => because('restore', () => apply(reversal(op.steps)));
+/**
+ * What of a change is still in effect: none of it if it was taken back, or what's left after part of it was undone straight away.
+ * @param ops the whole history, newest first
+ */
+export function stillDone(op: Op, ops: Op[]): Step[] {
+  if (takenBack(op, ops)) return [];
+  const gone = cancelled(ops), parts = ops.filter((o) => o.undoes === op.id && o.part && !gone.has(o.id)).sort((a, b) => a.at - b.at);
+  return op.steps.map((s) => {
+    let after = s.after;
+    for (const p of parts) for (const x of p.steps) if (x.id === s.id && same(x.before, after)) after = x.after;
+    return { ...s, after };
+  }).filter((s) => !same(s.before, s.after));
+}
+/**
+ * Take back something from the history as a new change, which can itself be taken back. The history is read again first, so a change
+ * already taken back, here or in another tab, isn't taken back twice.
+ * @returns how to undo it, or null if there was nothing left to take back
+ */
+export async function takeBack(op: Op): Promise<(() => void) | null> {
+  const plan = reversal(stillDone(op, await listOps()));
+  if (!plan.length) return null;
+  return linked({ id: op.id }, () => because('restore', () => apply(plan)));
+}
 async function trim() {
   const old = tooOld((await idb.rangeKeys('meta', OP)), Date.now());
   if (old.length) await idb.del('meta', old);
@@ -658,7 +705,8 @@ export function addDeckCard(cards: DeckCard[], line: Line & { qty: number }): De
 export class Stale extends Error {}
 
 /** How many things have changed on this device since a moment, however they changed. */
-export const changedSince = (t: number) => [...items.values()].filter((s) => s.modified > t).length;
+/** How many things changed here since a generation, or since a moment for a record from before generations. */
+export const changedSince = (t: number) => [...items.values()].filter((s) => gotOf(s) > t).length;
 export const pendingItems = () => [...items.values()].filter((s) => s.dirty);
 let device = '';
 /** This device's name for itself within an account. A new one is made each time an account is added. */

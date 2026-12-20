@@ -11,7 +11,7 @@ const SETS: Record<string, [string, string, string]> = {
   lea: ['Limited Edition Alpha', 'core', '1993-08-05'], leb: ['Limited Edition Beta', 'core', '1993-10-04'], ice: ['Ice Age', 'expansion', '1995-06-03'], usg: ["Urza's Saga", 'expansion', '1998-10-12'],
   m10: ['Magic 2010', 'core', '2009-07-17'], m21: ['Core Set 2021', 'core', '2020-07-03'], cmr: ['Commander Legends', 'draft_innovation', '2020-11-20'], '2xm': ['Double Masters', 'masters', '2020-08-07'],
   mh3: ['Modern Horizons 3', 'draft_innovation', '2024-06-14'], fdn: ['Foundations', 'core', '2024-11-15'], znr: ['Zendikar Rising', 'expansion', '2020-09-25'], lcc: ['The Lost Caverns of Ixalan Commander', 'commander', '2023-11-17'],
-  eld: ['Throne of Eldraine', 'expansion', '2019-10-04'], isd: ['Innistrad', 'expansion', '2011-09-30'], tfdn: ['Foundations Tokens', 'token', '2024-11-15'], pal: ['Arena Promos', 'promo', '2001-01-01'], vma: ['Vintage Masters', 'masters', '2014-06-16'],
+  eld: ['Throne of Eldraine', 'expansion', '2019-10-04'], isd: ['Innistrad', 'expansion', '2011-09-30'], tfdn: ['Foundations Tokens', 'token', '2024-11-15'], pal: ['Arena Promos', 'promo', '2001-01-01'], vma: ['Vintage Masters', 'masters', '2014-06-16'], neo: ['Kamigawa: Neon Dynasty', 'expansion', '2022-02-18'],
 };
 // Which formats each kind of card is legal in, by position in FORMATS.
 const L: Record<string, string> = {
@@ -83,6 +83,9 @@ export const CARDS: C[] = [
   { n: '1996 World Champion', m: '{W}{U}{B}{R}{G}', t: 'Legendary Creature', pt: '*/*', leg: 'none', rank: 20008, sets: ['usg 908'], r: 'mythic' },
   { n: 'Sample Relic', m: '{4}', t: 'Artifact', o: 'Whenever you cast a spell, scry 1.', leg: 'eternal', rank: 20006, sets: ['usg 906'], r: 'rare' },
   { n: 'Elf Warrior', t: 'Token Creature — Elf Warrior', pt: '1/1', ci: 'G', c: 'G', leg: 'none', sets: ['tfdn 12'], r: 'common', layout: 'token' },
+  // Last, so the cards above keep their places, which the practice games are seeded from.
+  { n: 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', t: 'Enchantment — Saga // Enchantment Creature — Goblin Shaman', ci: 'R', leg: 'eternal', sets: ['neo 141 back'], r: 'rare', layout: 'transform', m: '{2}{R}',
+    faces: [{ name: 'Fable of the Mirror-Breaker', mana_cost: '{2}{R}', type_line: 'Enchantment — Saga', oracle_text: '(As this Saga enters and after your draw step, add a lore counter.)', colors: ['R'] }, { name: 'Reflection of Kiki-Jiki', mana_cost: '', type_line: 'Enchantment Creature — Goblin Shaman', oracle_text: '{1}, {T}: Create a token that is a copy of another target nonlegendary creature you control.', power: '2', toughness: '2', colors: ['R'] }] },
 ];
 
 /** A made-up TCGplayer product number for a printing. */

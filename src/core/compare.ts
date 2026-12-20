@@ -29,13 +29,16 @@ export function compareRows(rows: ImportRow[], entries: Entry[], { where, anywhe
   const take = (r: ImportRow, e: Entry) => { const n = Math.min(need.get(r)!, left.get(e.id)!); if (n > 0) { need.set(r, need.get(r)! - n); left.set(e.id, left.get(e.id)! - n); } return n; };
   const inPlace = (r: ImportRow, e: Entry) => anywhere || e.binder === where(r);
   const alike = (r: ImportRow, e: Entry) => r.finish === e.finish && (loose || (r.condition === e.condition && r.lang === e.lang));
+  // A row that doesn't name its printing is compared on the details it does give. A bare name is happy with any copy.
+  const fits = (r: ImportRow, e: Entry) => (r.given ?? []).every((k) => (loose && k !== 'finish') || r[k] === e[k]);
   const exact = rows.filter((r) => r.match === 'exact'), guessed = rows.filter((r) => r.match !== 'exact');
   // The same pocket first, so the copy that's missing is the one whose place is empty.
   for (const spot of [true, false]) for (const r of exact) for (const e of byPrint.get(r.print!.id) ?? []) if (inPlace(r, e) && alike(r, e) && same(r.place, e.place) === spot) here += take(r, e);
-  // A row that doesn't say which printing can only be compared by card.
-  for (const r of guessed) for (const e of byCard.get(r.print!.card.oid) ?? []) if (inPlace(r, e)) here += take(r, e);
+  // A row that doesn't say which printing can only be compared by card, and by what it says about finish, condition and language.
+  for (const r of guessed) for (const e of byCard.get(r.print!.card.oid) ?? []) if (inPlace(r, e) && fits(r, e)) here += take(r, e);
   for (const r of rows) for (const why of ['details', 'binder'] as const) for (const e of (r.match === 'exact' ? byPrint.get(r.print!.id) : byCard.get(r.print!.card.oid)) ?? []) {
-    if (why === 'details' ? !inPlace(r, e) || alike(r, e) : inPlace(r, e) || (r.match === 'exact' && !alike(r, e))) continue;
+    const fine = r.match === 'exact' ? alike(r, e) : fits(r, e);
+    if (why === 'details' ? !inPlace(r, e) || fine : inPlace(r, e) || !fine) continue;
     const n = take(r, e);
     if (n) near.push({ row: r, qty: n, entry: e, why });
   }

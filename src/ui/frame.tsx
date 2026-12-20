@@ -29,7 +29,7 @@ function Place({ to, at, name, count, color, drop }: { to: string; at: string; n
 
 /** Every binder, Smart Binder and deck. */
 function Places() {
-  const { binders, decks, searches, entries } = useData(), at = useRoute().path.join('/'), held = useHeld();
+  const { binders, decks, searches, entries } = useData(), db = useDB(), at = useRoute().path.join('/'), held = useHeld();
   const count = useMemo(() => { const m = new Map<string | null, number>(); for (const e of entries) m.set(e.binder, (m.get(e.binder) ?? 0) + e.qty); return m; }, [entries]);
   const smart = searches.filter((s) => s.shelf), loose = count.get(null) ?? 0;
   const mine = held?.every((h) => h.entry) ? held.map((h) => h.entry!) : undefined;
@@ -43,7 +43,7 @@ function Places() {
       </nav>
       {smart.length > 0 && <nav aria-label="Smart Binders"><h2>Smart Binders</h2>{smart.map((s) => <Place key={s.id} to={`search/${s.id}`} at={at} name={s.name} />)}</nav>}
       <nav aria-label="Decks"><h2>Decks</h2>
-        {decks.map((d) => <Place key={d.id} to={`deck/${d.id}`} at={at} name={d.name} count={d.cards.reduce((n, c) => (c.board === 'maybe' ? n : n + c.qty), 0)} drop={held ? { says: 'Add to list', run: () => addToList(d, dropHeld()) } : undefined} />)}
+        {decks.map((d) => <Place key={d.id} to={`deck/${d.id}`} at={at} name={d.name} count={d.cards.reduce((n, c) => (c.board === 'maybe' ? n : n + c.qty), 0)} drop={held ? { says: 'Add to list', run: () => addToList(db, d, dropHeld()) } : undefined} />)}
         {!decks.length && <p>None yet</p>}
       </nav>
     </>

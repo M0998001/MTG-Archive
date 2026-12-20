@@ -120,7 +120,9 @@ export interface Plan { put: Item[]; remove: string[]; cards: [before: number, a
   /** And for tags. */
   newTags: string[]; lostTags: string[];
   /** Decks that are here in a newer version, with the old one on a separate copy, and the searches coming back that look in them. */
-  moved: { deck: string; to: string; searches: string[] }[] }
+  moved: { deck: string; to: string; searches: string[] }[];
+  /** Tagged copies that will lose their tags, because the backup is from before tags and they can't be matched to a stack in it. */
+  untagged?: number }
 const total = (l: Entry[]) => l.reduce((n, e) => n + e.qty, 0);
 
 /** A count coming back from a backup replaces the one here, so it counts as a correction, and two devices restoring the same file agree. */
@@ -144,8 +146,32 @@ function putBack(now: Data, b: Data): Item[] {
   }), ...(b.goals ?? []), ...(b.searches ?? []), ...(b.tags ?? [])];
 }
 
+/**
+ * A backup from before tags knows nothing of a tag put on some of a stack's copies, which split them off into a stack of their own.
+ * Where the backup has a stack with exactly the same details, the tagged copies keep their own stack and tags, out of the copies the
+ * backup has. The rest are counted, so the preview can say so.
+ */
+function keepTagged(now: Data, b: Data): { b: Data; untagged: number } {
+  if (b.tags) return { b, untagged: 0 };
+  const inFile = new Set(b.entries.map((e) => e.id)), left = new Map(b.entries.map((e) => [e.id, e.qty]));
+  const key = (e: Entry) => JSON.stringify([e.print, e.finish, e.condition, e.lang, e.binder, e.place ?? null, e.note ?? '']);
+  const byKey = new Map<string, Entry[]>(); for (const e of b.entries) { const k = key(e); byKey.set(k, [...byKey.get(k) ?? [], e]); }
+  let untagged = 0;
+  const kept: Entry[] = [];
+  for (const e of now.entries) {
+    if (!e.tags?.length || inFile.has(e.id)) continue;
+    let need = e.qty;
+    for (const x of byKey.get(key(e)) ?? []) { const n = Math.min(need, left.get(x.id)!); left.set(x.id, left.get(x.id)! - n); need -= n; }
+    if (need < e.qty) kept.push({ ...e, qty: e.qty - need });
+    untagged += need;
+  }
+  const entries = [...b.entries.flatMap((e) => (left.get(e.id)! > 0 ? [{ ...e, qty: left.get(e.id)! }] : [])), ...kept];
+  return { b: { ...b, entries }, untagged };
+}
+
 /** Make everything match the backup. */
-export function planReplace(now: Data, b: Data): Plan {
+export function planReplace(now: Data, file: Data): Plan {
+  const { b, untagged } = keepTagged(now, file);
   const keep = new Set([...b.entries, ...owing(b), ...b.binders, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? []), ...(b.tags ?? [])].map((x) => x.id));
   // A backup from before goals or saved searches existed says nothing about them, so they stay.
   const goals = b.goals ? now.goals ?? [] : [];
@@ -156,7 +182,7 @@ export function planReplace(now: Data, b: Data): Plan {
     newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), disputed: owing(b).reduce((n, e) => n - e.qty, 0), kept: 0, unsure: [], unsureDecks: [], notes: [],
     newGoals: (b.goals ?? []).filter((g) => !now.goals?.some((x) => x.id === g.id)).map((g) => g.name), lostGoals: goals.filter((g) => !keep.has(g.id)).map((g) => g.name),
     newSearches: (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id)).map((s) => s.name), lostSearches: searches.filter((s) => !keep.has(s.id)).map((s) => s.name),
-    newTags: (b.tags ?? []).filter((t) => !now.tags?.some((x) => x.id === t.id)).map((t) => t.name), lostTags: tags.filter((t) => !keep.has(t.id)).map((t) => t.name), moved: [],
+    newTags: (b.tags ?? []).filter((t) => !now.tags?.some((x) => x.id === t.id)).map((t) => t.name), lostTags: tags.filter((t) => !keep.has(t.id)).map((t) => t.name), moved: [], untagged,
   };
 }
 

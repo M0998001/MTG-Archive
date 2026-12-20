@@ -30,9 +30,9 @@ export const allocate = (cards: DeckCard[], entries: Entry[]): Allocation => fil
 /**
  * Fill a deck from a pool, taking what it uses out of the pool.
  * @param strict a line that names a printing accepts no other
- * @param wanted printings that other lists name, to leave alone while there's another to take
+ * @param wanted for each printing, how many copies lists still to come name. A line happy with any printing takes spare copies first.
  */
-export function fill(cards: DeckCard[], free: Pool, { strict = false, wanted }: { strict?: boolean; wanted?: Set<string> } = {}): Allocation {
+export function fill(cards: DeckCard[], free: Pool, { strict = false, wanted }: { strict?: boolean; wanted?: Map<string, number> } = {}): Allocation {
   const lines = new Map(cards.map((c) => [lineKey(c), { exact: 0, other: 0 }]));
   const playing = ORDER.flatMap((b) => cards.filter((c) => c.board === b));
   const take = (oid: string, print: string, n: number) => {
@@ -46,8 +46,11 @@ export function fill(cards: DeckCard[], free: Pool, { strict = false, wanted }: 
   const missing = new Map<string, number>();
   for (const c of playing) {
     const l = lines.get(lineKey(c))!;
-    const prints = strict && c.print ? [] : [...free.get(c.oid)?.keys() ?? []].sort((a, b) => +!!wanted?.has(a) - +!!wanted?.has(b));
-    for (const print of prints) if (l.exact + l.other < c.qty) l.other += take(c.oid, print, c.qty - l.exact - l.other);
+    const m = free.get(c.oid), spare = (p: string) => (m?.get(p) ?? 0) - (wanted?.get(p) ?? 0);
+    // The most spare first, and the order of the printings as a tie-break, so the answer doesn't depend on the order cards were logged in.
+    const prints = strict && c.print ? [] : [...m?.keys() ?? []].sort((a, b) => spare(b) - spare(a) || (a < b ? -1 : 1));
+    // First only copies nobody else has asked for. Then, if that wasn't enough, the list that comes first gets them.
+    for (const pass of [true, false]) for (const print of prints) if (l.exact + l.other < c.qty) l.other += take(c.oid, print, Math.min(c.qty - l.exact - l.other, pass ? Math.max(0, spare(print)) : Infinity));
     // A line that doesn't name a printing is happy with any.
     if (!c.print) { l.exact += l.other; l.other = 0; }
     const got = l.exact + l.other;

@@ -2,10 +2,11 @@
 import { backup } from '../core/exporters.ts';
 import { compareBackup, readBackup } from '../core/restore.ts';
 import { getCloud } from '../store/cloud.ts';
-import { getData } from '../store/store.ts';
+import { generation, getData } from '../store/store.ts';
 import { giveFile, plural } from './parts.tsx';
 
-interface Record { made?: number; checked?: number }
+/** `gen` is where this device's cards were up to when the file was checked, so anything arriving later, even an older edit, counts as since. */
+interface Record { made?: number; checked?: number; gen?: number }
 const key = () => `mtg-archive-backup-${getCloud().ownerId ?? 'device'}`;
 export const backupRecord = (): Record => {
   try { return JSON.parse(localStorage.getItem(key()) ?? '{}'); } catch { return {}; }
@@ -34,7 +35,7 @@ export function checkBackup(text: string): Checked {
     return `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
   };
   const r = compareBackup(d, b);
-  if (r.exact) { note({ checked: Date.now() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, locations, notes, tags and questions you haven’t answered.`, lists: [] }; }
+  if (r.exact) { note({ checked: Date.now(), gen: generation() }); return { ok: true, text: `Exact match. All ${say(file)} in that file are the same as on this device, including printings, locations, notes, tags and questions you haven’t answered.`, lists: [] }; }
   const sameTotals = file.every((n, i) => n === here[i]);
   return {
     ok: false,

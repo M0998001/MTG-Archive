@@ -2,11 +2,12 @@
 import { useSyncExternalStore } from 'react';
 import { binderLabel } from '../core/binders.ts';
 import { formatName } from '../core/formats.ts';
+import type { CardDB } from '../core/cards.ts';
 import { forList, moveNote, type Held } from '../core/moves.ts';
 import { addDeckCard, editDeck, moveEntries, useData } from '../store/store.ts';
 import type { Binder, Deck, Entry } from '../store/types.ts';
 import { homeFor } from './add.tsx';
-import { NO_BINDER } from './app-context.ts';
+import { NO_BINDER, useDB } from './app-context.ts';
 import { MenuItem, plural, say, Sheet } from './parts.tsx';
 
 const sum = (l: Entry[]) => l.reduce((n, e) => n + e.qty, 0);
@@ -19,11 +20,13 @@ export function moveTo(cards: Entry[], to: string | null, binders: Binder[]) {
   say(`Moved ${plural(moving, 'card')} to ${name}`, 'Undo', undo);
 }
 
-export function addToList(deck: Deck, held: Held[]) {
-  const add = forList(deck, held), n = add.reduce((k, a) => k + a.qty, 0), left = held.reduce((k, h) => k + (h.entry?.qty ?? 1), 0) - n;
-  if (!n) { say(`${deck.name} already has as many as it can`); return; }
+/** Why cards were left out, for a short message: "2 Black Lotus, restricted to one copy in Vintage". */
+export const leftText = (left: ReturnType<typeof forList>['left']) => left.slice(0, 2).map((l) => `${l.qty} ${l.name}, ${l.why}`).join('; ') + (left.length > 2 ? `; and ${plural(left.length - 2, 'more card')}` : '');
+export function addToList(db: CardDB, deck: Deck, held: Held[]) {
+  const { add, left } = forList(deck, held, db), n = add.reduce((k, a) => k + a.qty, 0);
+  if (!n) { say(`Nothing added to ${deck.name}. Left out ${leftText(left)}`); return; }
   const undo = editDeck(deck.id, (d) => ({ ...d, cards: add.reduce((cards, { card, print, qty }) => addDeckCard(cards, { oid: card.oid, name: card.name, print: print.id, board: homeFor({ ...d, cards }, card), qty }), d.cards) }));
-  say(`Added ${plural(n, 'card')} to the list for ${deck.name}${left ? `. ${left.toLocaleString()} more than it can have ${left === 1 ? 'was' : 'were'} left out` : ''}`, 'Undo', undo);
+  say(`Added ${plural(n, 'card')} to the list for ${deck.name}${left.length ? `. Left out ${leftText(left)}` : ''}`, 'Undo', undo);
 }
 
 export function MoveSheet({ cards, onClose }: { cards: Entry[]; onClose: (done?: boolean) => void }) {
@@ -39,12 +42,12 @@ export function MoveSheet({ cards, onClose }: { cards: Entry[]; onClose: (done?:
 }
 
 export function ListSheet({ held, onClose }: { held: Held[]; onClose: (done?: boolean) => void }) {
-  const { decks } = useData();
+  const { decks } = useData(), db = useDB();
   return (
     <Sheet title="Add to a deck’s list" onClose={() => onClose()}>
       <p className="hint">This only writes the cards on the list. Your copies stay where they are, and other decks can still count on them.</p>
       {!decks.length && <p>You haven’t made a deck yet.</p>}
-      {decks.map((d) => { const n = forList(d, held).reduce((k, a) => k + a.qty, 0); return <MenuItem key={d.id} icon="decks" detail={`${formatName(d.format)}. ${n ? `Adds ${plural(n, 'card')}` : 'It already has as many as it can'}`} onClick={() => { addToList(d, held); onClose(true); }}>{d.name}</MenuItem>; })}
+      {decks.map((d) => { const { add, left } = forList(d, held, db), n = add.reduce((k, a) => k + a.qty, 0); return <MenuItem key={d.id} icon="decks" detail={`${formatName(d.format)}. ${n ? `Adds ${plural(n, 'card')}` : 'Adds nothing'}${left.length ? `. Leaves out ${leftText(left)}` : ''}`} onClick={() => { addToList(db, d, held); onClose(true); }}>{d.name}</MenuItem>; })}
     </Sheet>
   );
 }

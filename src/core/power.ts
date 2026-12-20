@@ -164,7 +164,8 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
   const inCombo = new Set(combos.flatMap((c) => c.cards));
   const turns: number[] = [], mana = new Array(8).fill(0), leadTurns: number[] = [];
   let byCombo = 0, kept = 0, stuck = 0, finished = 0;
-  let seed = 17; for (const f of deck) seed = (seed * 31 + f.card.index) | 0;
+  // Seeded from the cards' own ids, so the same deck gets the same games after each weekly card update too.
+  let seed = 17; for (const f of deck) seed = (seed * 31 + parseInt(f.card.oid.slice(0, 8), 16)) | 0;
   const rnd = dice(seed);
   for (let g = 0; g < games; g++) {
     let lib: Fact[] = [], hand: Fact[] = [];

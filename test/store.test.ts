@@ -1035,15 +1035,15 @@ test('what is done in one go is one entry in the history, and survives closing t
   const T = await tab(), ops = await T.listOps(); // a new start reads it from the disk
   assert.deepEqual(ops.map((o) => changeTitle(o, named())), ['Moved 2 Lightning Bolt, deleted binder Trades', 'Scan: added 2 Lightning Bolt to a deleted binder, changed deck Burn', 'Made binder Trades, made deck Burn']);
   assert.deepEqual(deletions(ops, (id) => T.getData().binders.some((b) => b.id === id)).map((d) => d.gone.map((g: any) => g.name)), [['Trades']], 'cards that only moved were not deleted');
-  T.takeBack(ops[0]); await T.saved(); assert.deepEqual([T.getData().binders.length, T.getData().entries[0].binder, T.getData().entries[0].qty], [1, 'trades', 2]);
-  const again = await T.listOps(); assert.equal(again.length, 4); T.takeBack(again[0]); await T.saved(); assert.deepEqual([T.getData().binders.length, T.getData().entries[0].binder, T.getData().entries[0].qty], [0, null, 2], 'and that can be taken back as well');
+  await T.takeBack(ops[0]); await T.saved(); assert.deepEqual([T.getData().binders.length, T.getData().entries[0].binder, T.getData().entries[0].qty], [1, 'trades', 2]);
+  const again = await T.listOps(); assert.equal(again.length, 4); await T.takeBack(again[0]); await T.saved(); assert.deepEqual([T.getData().binders.length, T.getData().entries[0].binder, T.getData().entries[0].qty], [0, null, 2], 'and that can be taken back as well');
 });
 test('taking back an old change keeps what was done since', async () => {
   S.save([aDeck('Elves', [line1('Llanowar Elves', 4), line1('Elvish Mystic', 4)], { notes: 'v1' })]); await tickOver();
   S.because('import', () => S.editDeck('Elves', (d) => ({ ...d, cards: S.setDeckCard(d.cards, line1('Elvish Mystic', 0)) }))); await tickOver();
   S.because('import', () => S.editDeck('Elves', (d) => ({ ...d, notes: 'today', cards: S.addDeckCard(d.cards, line1('Forest', 3)) }))); await tickOver();
   const ops = await S.listOps(), removed = ops[1]; assert.deepEqual(changeLines(S.reversal(removed.steps), named()), ['Elves: +4 Elvish Mystic']);
-  const undo = S.takeBack(removed), now = () => { const d = S.getData().decks[0]; return [d.notes, d.cards.map((c) => `${c.qty} ${c.name}`).sort()]; };
+  const undo = (await S.takeBack(removed))!, now = () => { const d = S.getData().decks[0]; return [d.notes, d.cards.map((c) => `${c.qty} ${c.name}`).sort()]; };
   assert.deepEqual(now(), ['today', ['3 Forest', '4 Elvish Mystic', '4 Llanowar Elves']]); undo(); assert.deepEqual(now(), ['today', ['3 Forest', '4 Llanowar Elves']]);
 });
 test('a deck can go back to how it was, with its notes as the user chooses', async () => {
@@ -1087,9 +1087,9 @@ test('taking back any change, and taking that back, never makes or loses a card'
     }
     await S.saved(); const had = total(), ops = await S.listOps(); assert.equal(net(ops.filter((o) => o.steps.every((s) => s.kind === 'entry'))), had, `the history adds up, round ${round}`);
     const op = ops[rnd(ops.length)], plan = S.reversal(op.steps), by = plan.reduce((n, s) => n + ((s.after as any)?.qty ?? 0) - ((s.before as any)?.qty ?? 0), 0);
-    S.takeBack(op); const then = total(); assert.ok(S.getData().entries.every((e) => e.qty > 0) && !S.getData().emptied.some((e) => e.qty < 0), `round ${round}`); assert.equal(then, had + by, `the preview was right, round ${round}`);
+    await S.takeBack(op); const then = total(); assert.ok(S.getData().entries.every((e) => e.qty > 0) && !S.getData().emptied.some((e) => e.qty < 0), `round ${round}`); assert.equal(then, had + by, `the preview was right, round ${round}`);
     const first = op.steps.reduce((n, s) => n + ((s.before as any)?.qty ?? 0) - ((s.after as any)?.qty ?? 0), 0); assert.ok(Math.abs(by) <= Math.abs(first), `no more than it changed, round ${round}: ${by} of ${first}`);
-    await S.saved(); const [latest] = await S.listOps(); if (plan.length) { S.takeBack(latest); assert.equal(total(), had, `and back again, round ${round}`); }
+    await S.saved(); const [latest] = await S.listOps(); if (plan.length) { await S.takeBack(latest); assert.equal(total(), had, `and back again, round ${round}`); }
   }
 });
 test('scans that were added just before the app closed are known to have been', async () => {

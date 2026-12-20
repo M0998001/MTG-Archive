@@ -26,6 +26,8 @@ export interface ImportRow {
   hint?: string;
   /** Anything read differently from what the file said. */
   changed?: string;
+  /** Which details the file itself gave. The others are only what's usual, so they can't tell two copies apart. */
+  given?: ('finish' | 'condition' | 'lang')[];
   /** Set when it's the printing itself that's in doubt, not only the finish, language or condition. */
   otherPrint?: boolean;
   /** What the file said about the card, for comparing. */
@@ -211,6 +213,7 @@ function importCsv(db: CardDB, table: string[][]): ImportResult {
       rows.push({
         line: i + 2, raw, qty, print: found.print, match: found.match, hint: found.hint, finish: real,
         condition: condition ?? 'NM', lang: lang || (found.print?.lang ?? 'en'),
+        given: [...(foils || get('finish') ? ['finish' as const] : []), ...(get('condition') ? ['condition' as const] : []), ...(get('lang') ? ['lang' as const] : [])],
         binder: get('binder') || undefined, note: get('note') || undefined, ...(place && get('binder') ? { place } : {}), ...(get('layout') ? { layout: get('layout') } : {}), ...(get('binder') && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(get('binderId')) ? { binderId: get('binderId').toLowerCase() } : {}), said: `${said}${foils ? ', foil' : ''}`,
         ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
       });
@@ -294,7 +297,7 @@ export function importText(db: CardDB, text: string, split?: boolean): ImportRes
     const notes = [found.conflict, found.print && real !== finish && noSuchFinish(finish, real)].filter(Boolean);
     rows.push({
       line: i + 1, raw: line, said: line, qty, print: found.print, match: found.match, hint: found.hint,
-      finish: real, condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard, ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
+      finish: real, condition: 'NM', lang: found.print?.lang ?? 'en', board: rowBoard, given: /\*[FE]\*|\sF\b/.test(tail) ? ['finish'] : [], ...(notes.length ? { changed: notes.join('; ') } : {}), ...(found.conflict ? { otherPrint: true } : {}),
     });
   });
   // Magic Online writes a whole deck, a blank line, then the sideboard. A blank line anywhere else may only be there to make the list easier to read.

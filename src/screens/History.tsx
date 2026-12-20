@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cardChanges, changeLines, changeTitle, deckAsItWas, deckVersions, deletions, type Keep } from '../core/changes.ts';
 import { ruleFor } from '../core/formats.ts';
-import { because, countAs, dropVersion, getData, historyGap, keepVersion, listVersions, reversal, save, takeBack, useData } from '../store/store.ts';
+import { because, countAs, dropVersion, getData, historyGap, keepVersion, listVersions, reversal, save, stillDone, takeBack, takenBack, useData } from '../store/store.ts';
 import { useOps } from '../store/ops.ts';
-import { DAYS, type Op, type Version } from '../store/history.ts';
+import { cancelled, DAYS, type Op, type Version } from '../store/history.ts';
 import { lineId } from '../store/merge.ts';
 import type { Deck } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
@@ -30,7 +30,7 @@ export function History() {
   const [open, setOpen] = useState<Op>();
   const [most, setMost] = useState(60);
   const gone = useMemo(() => { const here = new Set([...data.entries, ...data.binders, ...data.decks, ...data.goals, ...data.searches, ...data.tags].map((x) => x.id)); return new Map(deletions(ops ?? [], (id) => here.has(id)).map((d) => [d.op, d.gone])); }, [ops, data]);
-  const list = (ops ?? []).filter((o) => tab === 'all' || gone.has(o)), shown = list.slice(0, most);
+  const list = (ops ?? []).filter((o) => tab === 'all' || gone.has(o)), shown = list.slice(0, most), back = useMemo(() => cancelled(ops ?? []), [ops]);
   return (
     <>
       <Header title="History" backTo="settings" />
@@ -42,30 +42,33 @@ export function History() {
           return (
             <div key={o.id} className="history-item">
               {(!i || day(shown[i - 1].at) !== day(o.at)) && <h2>{day(o.at)}</h2>}
-              <button type="button" className="loose" onClick={() => setOpen(o)}><span><b>{changeTitle(o, names)}</b><small>{time(o.at)}{lines.length > 1 || tab === 'deleted' || o.steps.some((s) => s.kind === 'deck' && s.before && s.after) ? `. ${lines.slice(0, 2).join('; ')}${lines.length > 2 ? ` and ${lines.length - 2} more` : ''}` : ''}</small></span><Icon name="chevron" size={18} /></button>
+              <button type="button" className="loose" onClick={() => setOpen(o)}><span><b>{changeTitle(o, names)}</b><small>{time(o.at)}{back.has(o.id) ? '. Taken back' : ''}{lines.length > 1 || tab === 'deleted' || o.steps.some((s) => s.kind === 'deck' && s.before && s.after) ? `. ${lines.slice(0, 2).join('; ')}${lines.length > 2 ? ` and ${lines.length - 2} more` : ''}` : ''}</small></span><Icon name="chevron" size={18} /></button>
             </div>
           );
         })}
         {list.length > most && <Button onClick={() => setMost(most + 100)}>Show older changes</Button>}
         {ops && <Coverage ops={ops} />}
       </main>
-      {open && <TakeBack op={open} onClose={() => setOpen(undefined)} />}
+      {open && ops && <TakeBack op={open} ops={ops} onClose={() => setOpen(undefined)} />}
     </>
   );
 }
 
 /** What a change did, what taking it back would do now, and the button that does it. */
-function TakeBack({ op, onClose }: { op: Op; onClose: () => void }) {
+function TakeBack({ op, ops, onClose }: { op: Op; ops: Op[]; onClose: () => void }) {
   const db = useDB(), data = useData(), names = { db, binders: data.binders, tags: data.tags };
-  const did = changeLines(op.steps, names), plan = useMemo(() => reversal(op.steps), [op, data]), will = changeLines(plan, names);
-  const simple = changeLines(op.steps.map((s) => ({ ...s, before: s.after, after: s.before })), names);
+  const by = takenBack(op, ops), left = useMemo(() => stillDone(op, ops), [op, ops]);
+  const did = changeLines(op.steps, names), plan = useMemo(() => reversal(left), [left, data]), will = changeLines(plan, names);
+  const simple = changeLines(left.map((s) => ({ ...s, before: s.after, after: s.before })), names);
   const asBefore = [...simple].sort().join('\n') === [...will].sort().join('\n');
+  const run = async (o: Op, done: string) => { const undo = await takeBack(o); if (undo) say(done, 'Undo', undo); else say('That was already taken back'); onClose(); };
   return (
-    <Sheet title={changeTitle(op, names)} onClose={onClose} footer={<Button kind="main" wide disabled={!will.length} onClick={() => { const undo = takeBack(op); say('Change taken back', 'Undo', undo); onClose(); }}>Take this back</Button>}>
+    <Sheet title={changeTitle(op, names)} onClose={onClose} footer={by ? <Button kind="main" wide onClick={() => void run(by, 'Change brought back')}>Bring it back</Button> : <Button kind="main" wide disabled={!will.length} onClick={() => void run(op, 'Change taken back')}>Take this back</Button>}>
       <p className="hint">{when(op.at)}</p>
       <h3>What changed</h3><Lines lines={did} />
+      {by ? <><h3>Already taken back</h3><p>This was taken back {whenIn(by.at)}, so taking it back again would change nothing. Bringing it back undoes that.</p></> : <>
       <h3>Taking it back now</h3>
-      {will.length ? <><Lines lines={will} />{!asBefore && <p className="hint">Some of these cards have changed since. Those later changes stay, so this isn’t an exact return to how it was.</p>}</> : <p>There’s nothing left to take back. What it changed has been changed again since.</p>}
+      {will.length ? <><Lines lines={will} />{!asBefore && <p className="hint">Some of these cards have changed since. Those later changes stay, so this isn’t an exact return to how it was.</p>}</> : <p>There’s nothing left to take back. What it changed has been changed again since.</p>}</>}
     </Sheet>
   );
 }

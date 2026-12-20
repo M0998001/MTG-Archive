@@ -192,7 +192,9 @@ function isTest(v: string, env: QueryEnv, view: View): Node | null {
     case 'vanilla': return cardNode((c) => typeOf(c).includes('creature') && c.text === '');
     case 'dfc': case 'transform': case 'mdfc':
       return cardNode((c) => (v === 'dfc' ? ['transform', 'modal_dfc', 'meld', 'double_faced_token'].includes(c.layout) : v === 'mdfc' ? c.layout === 'modal_dfc' : c.layout === 'transform'));
-    case 'split': case 'adventure': case 'saga': case 'flip': case 'meld': case 'leveler':
+    // A Saga is a card type, so a Saga on either face counts, as it does for t:saga.
+    case 'saga': return cardNode((c) => /\bsaga\b/.test(typeOf(c)));
+    case 'split': case 'adventure': case 'flip': case 'meld': case 'leveler':
       return cardNode((c) => c.layout === v);
     case 'multicolor': case 'multicolour': return cardNode((c) => bitCount(c.colors) > 1);
     case 'colorless': return cardNode((c) => c.colors === 0);

@@ -1,6 +1,6 @@
 // What a deck is missing, and what could be played instead.
 import { useMemo, useState } from 'react';
-import { builds, byCloseness, gapText, gapWhy, type Build, type Gap } from '../core/build.ts';
+import { missingList, builds, byCloseness, gapText, gapWhy, type Build, type Gap } from '../core/build.ts';
 import { goalRows } from '../core/goals.ts';
 import { NEW_RULE } from '../core/rule.ts';
 import { ruleFor } from '../core/formats.ts';
@@ -28,10 +28,10 @@ export function useBuilds({ strict, basics }: Rules): Build[] {
 }
 
 const short = (b: Build) => b.gaps.reduce((n, g) => n + g.need, 0);
-export const missingText = (b: Build) => b.gaps.map((g) => `${g.need} ${g.name}`).join('\n');
 
 /** @param free copies of each card this deck may use, when other decks are being built too */
-export function GapsSheet({ build: b, together, free, onClose }: { build: Build; together?: boolean; free?: Map<string, number>; onClose: () => void }) {
+/** @param exact only the printings the list names will do, so the copied list names them too */
+export function GapsSheet({ build: b, together, free, exact = false, onClose }: { build: Build; together?: boolean; free?: Map<string, number>; exact?: boolean; onClose: () => void }) {
   const db = useDB();
   const [swap, setSwap] = useState<Gap>();
   const [pick, setPick] = useState(false);
@@ -51,7 +51,7 @@ export function GapsSheet({ build: b, together, free, onClose }: { build: Build;
         })}</section>}
       {b.swaps.length > 0 && <section><h3>In another printing</h3><p className="hint">These count because the rules don’t care about the printing.</p><ul className="change-lines">{b.swaps.map((s) => <li key={lineKey(s.line)}>{s.qty} {s.name}</li>)}</ul></section>}
       <div>
-        {b.gaps.length > 0 && <MenuItem icon="list" detail={gapText(db, b.gaps)} onClick={() => void copyText(missingText(b), `Copied ${plural(short(b), 'missing card')}`)}>Copy the missing cards</MenuItem>}
+        {b.gaps.length > 0 && <MenuItem icon="list" detail={gapText(db, b.gaps)} onClick={() => void copyText(missingList(db, [b], exact), `Copied ${plural(short(b), 'missing card')}`)}>Copy the missing cards</MenuItem>}
         {b.have - b.assumed > 0 && !together && <MenuItem icon="pin" detail="Where your copies are, in the order of your shelf" onClick={() => setPick(true)}>Pick list</MenuItem>}
       </div>
     </Sheet>

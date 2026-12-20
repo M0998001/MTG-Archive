@@ -6,7 +6,19 @@ export type Why = 'scan' | 'import' | 'undo' | 'restore' | 'replace';
 /** One thing before and after a change. Null means it wasn't there. */
 export interface Step { id: string; kind: Kind; before: Item | null; after: Item | null }
 /** Everything that one action changed. */
-export interface Op { id: string; at: number; why?: Why; steps: Step[] }
+export interface Op { id: string; at: number; why?: Why; steps: Step[];
+  /** The change this one takes back. With `part`, it took back only some of it, such as the last of a run of taps on +. */
+  undoes?: string; part?: true }
+
+/** Changes that a later change, still in effect, took back whole. Newest first, so taking back a take-back brings the original back. */
+export function cancelled(ops: Op[]): Set<string> {
+  const out = new Set<string>();
+  for (const o of [...ops].sort((a, b) => b.at - a.at)) if (o.undoes && !o.part && !out.has(o.id)) out.add(o.undoes);
+  return out;
+}
+/** The change, still in effect, that took this one back. */
+export const takenBack = (op: Op, ops: Op[]): Op | undefined => { const gone = cancelled(ops); return gone.has(op.id) ? ops.filter((o) => o.undoes === op.id && !o.part && !gone.has(o.id)).sort((a, b) => b.at - a.at)[0] : undefined; };
+
 /** A deck as it was when the user gave that moment a name. */
 export interface Version { name: string; at: number; deck: Deck }
 

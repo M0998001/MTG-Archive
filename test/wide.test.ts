@@ -18,7 +18,7 @@ test('a move says where cards come from, what loses its place, and what is there
 
 test('putting copies on a deck’s list stops at what the format allows', () => {
   const card = (oid: string, type = 'Artifact', text = '') => ({ oid, name: oid, type, text }) as never, held = (oid: string, qty: number, print = oid, type?: string, text?: string) => ({ card: card(oid, type, text), print: { id: print } as never, entry: entry(oid, qty, null) });
-  const n = (d: Deck, h: ReturnType<typeof held>[]) => forList(d, h).map((x) => [x.print.id, x.qty]);
+  const n = (d: Deck, h: ReturnType<typeof held>[]) => forList(d, h).add.map((x) => [x.print.id, x.qty]);
   assert.deepEqual(n(deck('commander', []), [held('ring', 3), held('forest', 20, 'f', 'Basic Land — Forest')]), [['ring', 1], ['f', 20]]);
   assert.deepEqual(n(deck('commander', [line('ring', 1)]), [held('ring', 3)]), [], 'one is on the list already');
   assert.deepEqual(n(deck('modern', [line('bolt', 1), line('bolt', 2, 'side')]), [held('bolt', 4)]), [['bolt', 1]], 'the sideboard counts');

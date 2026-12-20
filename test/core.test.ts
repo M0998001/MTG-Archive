@@ -53,7 +53,7 @@ test('card searches', () => {
   assert.deepEqual(find('is:commander c:m id:esper'), ['Tymna the Weaver']);
   assert.deepEqual(find('m:{G/W}'), ['Kitchen Finks']);
   assert.deepEqual(find('m>=uu'), ['Counterspell', 'Jace, the Mind Sculptor']);
-  assert.deepEqual(find('is:dfc'), ['Delver of Secrets // Insectile Aberration', 'Sample Beast // Sample Roar', 'Sample Scholar // Sample, the Awakened']);
+  assert.deepEqual(find('is:dfc'), ['Delver of Secrets // Insectile Aberration', 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Sample Beast // Sample Roar', 'Sample Scholar // Sample, the Awakened']);
   assert.deepEqual(find('tou>pow t:wizard'), ['Thrasios, Triton Hero']);
   assert.deepEqual(find('c:c t:artifact mv=0'), ['Black Lotus']);
 });

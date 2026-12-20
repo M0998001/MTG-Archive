@@ -1,6 +1,6 @@
 // What moving some cards, or putting them on a deck's list, would do. Said beforehand.
-import type { Card, Printing } from './cards.ts';
-import { copyLimit, ruleFor } from './formats.ts';
+import type { Card, CardDB, Printing } from './cards.ts';
+import { copyLimit, RULES, ruleFor } from './formats.ts';
 import type { Binder, Deck, Entry } from '../store/types.ts';
 import { binderLabel } from './binders.ts';
 
@@ -17,15 +17,29 @@ export function moveNote(cards: Entry[], binders: Binder[], none: string, to?: s
 /** A card, with the copies it stands for if it's one of the user's own. */
 export interface Held { card: Card; print: Printing; entry?: Entry }
 
-/** How many of each would go on the list: as many as were picked, up to what the format allows in one deck. */
-export function forList(deck: Deck, held: Held[]): { card: Card; print: Printing; qty: number }[] {
-  const out = new Map<string, { card: Card; print: Printing; qty: number }>(), rule = ruleFor(deck.format), had = new Map<string, number>();
+/**
+ * How many of each would go on the list: as many as were picked, up to what the format allows across the main deck and sideboard,
+ * including restricted and banned cards when the format is one the app checks. Cards are only left out here: they can still be added by
+ * hand, for testing ideas.
+ */
+export function forList(deck: Deck, held: Held[], db?: CardDB): { add: { card: Card; print: Printing; qty: number }[]; left: { name: string; qty: number; why: string }[] } {
+  const out = new Map<string, { card: Card; print: Printing; qty: number }>(), rule = ruleFor(deck.format), had = new Map<string, number>(), left = new Map<string, { name: string; qty: number; why: string }>();
   for (const c of deck.cards) if (c.board !== 'maybe') had.set(c.oid, (had.get(c.oid) ?? 0) + c.qty);
+  const limit = (c: Card): [number, string] => {
+    const l = db && RULES[deck.format] ? db.legality(c, deck.format) : 'legal';
+    if (l === 'banned') return [0, `banned in ${rule.name}`];
+    if (l === 'not_legal') return [0, `not legal in ${rule.name}`];
+    // In Pauper Commander, restricted means it can only be the commander, and there's one of those.
+    if (l === 'restricted') return [1, deck.format === 'paupercommander' ? 'only allowed as the commander' : `restricted to one copy in ${rule.name}`];
+    const n = copyLimit(c, rule);
+    return [n, n === 1 ? `one copy at most in ${rule.name}` : `${n} copies at most in ${rule.name}`];
+  };
   for (const h of held) {
-    const key = h.print.id, want = h.entry?.qty ?? 1, room = copyLimit(h.card, rule) - (had.get(h.card.oid) ?? 0), qty = Math.max(0, Math.min(want, room));
+    const [most, why] = limit(h.card), want = h.entry?.qty ?? 1, qty = Math.max(0, Math.min(want, most - (had.get(h.card.oid) ?? 0)));
+    if (want > qty) { const name = h.card.name.split(' // ')[0], x = left.get(h.card.oid); left.set(h.card.oid, { name, qty: (x?.qty ?? 0) + want - qty, why }); }
     if (!qty) continue;
     had.set(h.card.oid, (had.get(h.card.oid) ?? 0) + qty);
-    const at = out.get(key); if (at) at.qty += qty; else out.set(key, { card: h.card, print: h.print, qty });
+    const at = out.get(h.print.id); if (at) at.qty += qty; else out.set(h.print.id, { card: h.card, print: h.print, qty });
   }
-  return [...out.values()];
+  return { add: [...out.values()], left: [...left.values()] };
 }

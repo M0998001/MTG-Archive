@@ -46,10 +46,14 @@ export interface BuildOptions {
 export function builds(db: CardDB, decks: Deck[], entries: Entry[], { together = false, strict = false, basics = false }: BuildOptions = {}): Build[] {
   const owned = new Map<string, number>();
   for (const e of entries) owned.set(e.oid, (owned.get(e.oid) ?? 0) + e.qty);
-  const pool = together ? poolOf(entries) : undefined, wanted = together ? new Set(decks.flatMap((d) => d.cards.flatMap((c) => (c.board !== 'maybe' && c.print) || []))) : undefined;
+  const pool = together ? poolOf(entries) : undefined, named = (d: Deck) => d.cards.filter((c) => c.board !== 'maybe' && c.print);
+  // Copies of each printing that lists further down still name. Each list takes its own off before it's filled.
+  const wanted = together ? new Map<string, number>() : undefined;
+  if (wanted) for (const d of decks) for (const c of named(d)) wanted.set(c.print!, (wanted.get(c.print!) ?? 0) + c.qty);
   const used = new Map<string, { deck: string; qty: number }[]>();
   return decks.map((deck) => {
     const cards = deck.cards, free = pool ?? poolOf(entries, new Set(cards.map((c) => c.oid)));
+    if (wanted) for (const c of named(deck)) wanted.set(c.print!, wanted.get(c.print!)! - c.qty);
     const a = fill(cards, free, { strict, wanted }), check = checkDeck(db, cards, deck.format), rule = ruleFor(deck.format);
     const nameOf = (c: DeckCard) => (db.card(c.oid)?.name ?? c.name ?? 'Unknown card').split(' // ')[0];
     const gaps: Gap[] = [], swaps: Build['swaps'] = [], took = new Map<string, number>();
@@ -98,3 +102,17 @@ export function gapWhy(g: Gap): string {
 export const ORDER: Standing[] = ['ready', 'short', 'fix', 'check', 'draft'];
 const short = (b: Build) => b.gaps.reduce((n, g) => n + g.need, 0);
 export const byCloseness = (a: Build, b: Build) => ORDER.indexOf(a.standing) - ORDER.indexOf(b.standing) || short(a) - short(b) || a.deck.name.localeCompare(b.deck.name);
+
+/**
+ * What's missing across the lists, ready to paste or import. When only the named printing will do, each is given by set and number in the
+ * form a deck list uses, and a line that takes any printing stays on its own.
+ */
+export function missingList(db: CardDB, list: Build[], exact: boolean): string {
+  const m = new Map<string, { name: string; n: number; print?: string }>();
+  for (const b of list) for (const g of b.gaps) {
+    const p = exact && g.line.print ? db.printById(g.line.print) : undefined, key = p ? `${g.line.oid}/${p.id}` : g.line.oid;
+    const name = (db.card(g.line.oid)?.name ?? g.name), had = m.get(key);
+    m.set(key, { name, n: (had?.n ?? 0) + g.need, ...(p ? { print: `(${p.set.code.toUpperCase()}) ${p.number}` } : {}) });
+  }
+  return [...m.values()].map((x) => `${x.n} ${x.name}${x.print ? ` ${x.print}` : ''}`).join('\n');
+}

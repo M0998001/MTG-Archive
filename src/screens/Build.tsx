@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { builds, byCloseness, standingText, type Build, type Standing } from '../core/build.ts';
+import { builds, byCloseness, missingList, standingText, type Build, type Standing } from '../core/build.ts';
 import { formatName } from '../core/formats.ts';
 import { useData } from '../store/store.ts';
 import { useDB } from '../ui/app-context.ts';
-import { GapsSheet, missingText, useBuildRules, useBuilds, type Rules } from '../ui/build.tsx';
+import { GapsSheet, useBuildRules, useBuilds, type Rules } from '../ui/build.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, copyText, cx, Empty, Header, plural, Segmented, useKept } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
@@ -41,7 +41,7 @@ function Alone({ rules }: { rules: Rules }) {
     <>
       <p role="status">{list.length === 1 ? (ready ? 'Your cards can make this deck.' : 'This deck can’t be built yet.') : ready ? `Your cards can make ${ready === list.length ? `all ${ready} decks` : `${ready} of ${plural(list.length, 'deck')}`}, one at a time.` : `None of your ${plural(list.length, 'deck')} can be built yet.`}</p>
       {(Object.keys(TITLE) as Standing[]).map((s) => { const l = sorted.filter((b) => b.standing === s); return l.length > 0 && <section key={s}><h2>{TITLE[s]}</h2><div className="plain-list">{l.map((b) => <Row key={b.deck.id} b={b} text={standingText(db, b)} onClick={() => setOpen(b.deck.id)} />)}</div></section>; })}
-      {shown && <GapsSheet build={shown} onClose={() => setOpen(undefined)} />}
+      {shown && <GapsSheet build={shown} exact={rules.strict} onClose={() => setOpen(undefined)} />}
     </>
   );
 }
@@ -89,15 +89,8 @@ function Together({ rules: { strict, basics } }: { rules: Rules }) {
           </div>
         );
       })}</div>
-      {missing > 0 && chosen.length > 1 && <div className="after-list"><Button icon="list" onClick={() => void copyText(total(list), `Copied ${plural(missing, 'missing card')}`)}>Copy the missing cards</Button></div>}
-      {shown && <GapsSheet build={shown} together={chosen.length > 1} free={free} onClose={() => setOpen(undefined)} />}
+      {missing > 0 && chosen.length > 1 && <div className="after-list"><Button icon="list" onClick={() => void copyText(missingList(db, list, strict), `Copied ${plural(missing, 'missing card')}`)}>Copy the missing cards</Button></div>}
+      {shown && <GapsSheet build={shown} together={chosen.length > 1} free={free} exact={strict} onClose={() => setOpen(undefined)} />}
     </>
   );
-}
-/** Everything short across the decks, a card at a time. */
-function total(list: Build[]): string {
-  if (list.length === 1) return missingText(list[0]);
-  const m = new Map<string, { name: string; n: number }>();
-  for (const b of list) for (const g of b.gaps) m.set(g.line.oid, { name: g.name, n: (m.get(g.line.oid)?.n ?? 0) + g.need });
-  return [...m.values()].map((x) => `${x.n} ${x.name}`).join('\n');
 }

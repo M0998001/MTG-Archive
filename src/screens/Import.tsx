@@ -39,7 +39,9 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
   const db = useDB();
   const plan = useMemo(() => (mode === 'replace' ? planReplace(data, b) : planMissing(data, b, newId, both, { live, db })), [mode, data, b, both, live, db]);
   const goals = plan.put.filter((x): x is Goal => x.kind === 'goal' && !data.goals.some((g) => g.id === x.id));
-  const unsure = plan.unsure.length + plan.unsureDecks.length > 0, undecided = unsure && both === undefined;
+  // Tags this backup can't put back, because it's from before tags. Restoring is still fine, once the user has seen that.
+  const [untagOk, setUntagOk] = useState(false), untagged = mode === 'replace' ? plan.untagged ?? 0 : 0;
+  const unsure = plan.unsure.length + plan.unsureDecks.length > 0, undecided = (unsure && both === undefined) || (untagged > 0 && !untagOk);
   const nothing = !plan.put.length && !plan.remove.length;
   const restore = async () => {
     setBusy(true); setBad('');
@@ -70,6 +72,8 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
       })}</ul></div>}
       {plan.lostSearches.length > 0 && <p className="problem">These saved searches will be removed: {plan.lostSearches.join(', ')}.</p>}
       {plan.newSearches.length > 0 && <p className="hint">Saved searches to bring back: {plan.newSearches.join(', ')}.</p>}
+      {untagged > 0 && <div className="notice"><p>{plural(untagged, 'tagged copy', 'tagged copies')} will lose {untagged === 1 ? 'its tags' : 'their tags'}. This backup is from before tags, and {untagged === 1 ? 'that copy doesn’t' : 'those copies don’t'} match a stack in it. The tags themselves stay, and a copy of everything now is kept first.</p>
+        <label className="check"><input type="checkbox" checked={untagOk} onChange={(e) => setUntagOk(e.target.checked)} /><span>Restore anyway</span></label></div>}
       {plan.lostTags.length > 0 && <p className="problem">These tags will be removed: {plan.lostTags.join(', ')}.</p>}
       {plan.newTags.length > 0 && <p className="hint">Tags to bring back: {plan.newTags.join(', ')}.</p>}
       {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
@@ -96,7 +100,7 @@ function Comparison({ c, adding, same, onSame, binders, anywhere }: { c: Compare
   const db = useDB(), near = c.near.reduce((n, x) => n + x.qty, 0), more = c.more.reduce((n, x) => n + x.qty, 0);
   const spot = (id: string | null) => binders.find((b) => b.id === id)?.name ?? 'no binder', what = (e: { print: string; name?: string; finish: Finish; condition: Condition; lang: string }) => { const p = db.printById(e.print); return `${p?.card.name.split(' // ')[0] ?? e.name ?? 'Unknown card'}${p ? `, ${p.set.name} #${p.number}` : ''}`; };
   /** Only what differs, so the eye doesn't have to compare two lists. */
-  const unlike = ({ entry: e, row: r }: Compared['near'][number]) => { const d = ([[FINISH_NAME[e.finish], FINISH_NAME[r.finish]], [CONDITION_NAME[e.condition], CONDITION_NAME[r.condition]], [LANGS[e.lang] ?? e.lang, LANGS[r.lang] ?? r.lang]] as const).filter(([a, b]) => a !== b); return `Here it’s logged as ${d.map(([a]) => a).join(', ')}. The file says ${d.map(([, b]) => b).join(', ')}`; };
+  const unlike = ({ entry: e, row: r }: Compared['near'][number]) => { const d = ([['finish', FINISH_NAME[e.finish], FINISH_NAME[r.finish]], ['condition', CONDITION_NAME[e.condition], CONDITION_NAME[r.condition]], ['lang', LANGS[e.lang] ?? e.lang, LANGS[r.lang] ?? r.lang]] as const).filter(([k, a, b]) => a !== b && (r.match === 'exact' || !!r.given?.includes(k))).map(([, a, b]) => [a, b] as const); return `Here it’s logged as ${d.map(([a]) => a).join(', ')}. The file says ${d.map(([, b]) => b).join(', ')}`; };
   return (
     <div className="filter-group">
       <dl className="boards"><div><dt>Already here</dt><dd>{(c.here + (same ? near : 0)).toLocaleString()}</dd></div><div><dt>To add</dt><dd>{(near && same === undefined ? c.add.reduce((n, r) => n + r.qty, 0) : adding).toLocaleString()}</dd></div>{near > 0 && same === undefined && <div><dt>Not sure</dt><dd>{near.toLocaleString()}</dd></div>}</dl>
