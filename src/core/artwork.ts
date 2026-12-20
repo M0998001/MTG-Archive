@@ -14,6 +14,6 @@ export function picturesFor(db: CardDB, cards: DeckCard[]): Pictures {
   }
   return { urls: [...urls], none: none.size };
 }
-/** About how big a picture is, until there are some here to go by. */
-export const USUAL = 95_000;
+/** About how big a picture is, until there are some here to go by. Measured in test/real.mjs. */
+export const USUAL = 80_000;
 export const megabytes = (n: number) => (n < 1e6 ? 'less than 1 MB' : `${n < 9.5e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') : Math.round(n / 1e6)} MB`);

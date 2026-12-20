@@ -19,9 +19,9 @@ ID,Phase,Check and expected outcome,Result,Evidence
 06-T1,Private trade matching,Alice shares one foil. Bob can match it without sending his wishlist. A nonfoil does not satisfy a foil-only goal. No private fields appear in the response.,Unrun,
 06-T2,Private trade matching,Alice lends the copy. Refresh shows zero offered. Revoke the link between pages. The next page is denied.,Unrun,
 06-T3,Private trade matching,A missing server leaves file export and local comparison available. No control claims a link is live.,Unrun,
-07-T1,Offline decks and scale,Interrupt at 94 of 100 unique images. Restart. Only six need retry. Clear one cache entry and verify the indicator drops.,Unrun,
-07-T2,Offline decks and scale,"Launch from the Home Screen in airplane mode. Open a double-faced card, add one copy and reconnect. Count increases once.",Unrun,
-07-T3,Offline decks and scale,Proposed target after warm-up is under 300 ms for the 95th percentile of 30 ordinary searches on the recorded device. Compare with baseline before promising it.,Unrun,
+07-T1,Offline decks and scale,Interrupt at 94 of 100 unique images. Restart. Only six need retry. Clear one cache entry and verify the indicator drops.,"Pass, automated","store.test.ts ""artwork that was interrupted""; e2e ""a deck’s artwork can be saved"""
+07-T2,Offline decks and scale,"Launch from the Home Screen in airplane mode. Open a double-faced card, add one copy and reconnect. Count increases once.","Pass, automated in Chrome","e2e ""opens and searches with no connection"". Not yet from an iPhone Home Screen"
+07-T3,Offline decks and scale,Proposed target after warm-up is under 300 ms for the 95th percentile of 30 ordinary searches on the recorded device. Compare with baseline before promising it.,"Measured, not on an iPhone","test/big.mjs, 20 December 2026: 260 ms with the full card database and 10,000 stacks, Chrome slowed to a quarter"
 08-T1,Desktop companion,"Verify 800, 1024, 1120 and 1440 px, 200% zoom and keyboard-only operation. Narrow back to 390 px without losing a pending choice.",Unrun,
 08-T2,Desktop companion,"Select 100 of 10,000 rows, move them once and undo. Totals, homes and selection agree on both devices after sync.",Unrun,
 08-T3,Desktop companion,Test Safari and a Chromium browser on desktop plus the iPhone Home Screen. Capture matching card and deck totals.,Unrun,
