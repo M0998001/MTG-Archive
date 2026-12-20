@@ -731,6 +731,12 @@ await step('the same list can be compared, so only what’s missing is added', a
   await paste(''); await paste(csv(5)); await btn(q, 'Add what’s missing').click(); await btn(q, 'Add 2 cards', { exact: true }).waitFor(); await shot(q, '99-compare', true); await btn(q, 'Add 2 cards', { exact: true }).click(); await q.getByText('6 cards, 1 binder').waitFor();
   await paste(csv(5).replace(/NM/, 'LP')); await btn(q, 'Add what’s missing').click(); await q.getByText('5 cards are here, but logged differently').waitFor(); await shot(q, '99-compare-near', true); await btn(q, 'They’re the same cards').click(); await btn(q, 'Nothing to add').waitFor(); await btn(q, 'They’re extra, add them').click(); await btn(q, 'Add 5 cards').waitFor(); await q.context().close();
 });
+await step('a card reader that can’t be downloaded says so, and can be tried again', async () => {
+  for (const part of ['**/lang/**', '**/worker.min.js', '**/tesseract.min.js']) {
+    const q = await phone(); await q.route(part, (r) => r.abort()); await q.goto(`http://localhost:${APP}/#/scan`); const picture = { name: 'card.png', mimeType: 'image/png', buffer: await q.screenshot() };
+    await q.locator('input[type=file]').setInputFiles(picture); await q.getByText('The card reader could not be loaded').first().waitFor({ timeout: 20000 }); await q.context().close();
+  }
+});
 await step('no page is wider than the phone', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.cover').first().waitFor();
   // With the largest text the app allows, and on the narrowest iPhone.

@@ -38,6 +38,9 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
   const photo = useRef<HTMLInputElement>(null);
   const [camera, setCamera] = useState<Camera>('starting');
   const [ready, setReady] = useState(false);
+  /** The text reader couldn't be downloaded, so nothing can be read until it's tried again. */
+  const [noReader, setNoReader] = useState(false);
+  const startAgain = useRef<() => void>(() => {});
   const [status, setStatus] = useState('');
   const [flash, setFlash] = useState(0);
   const [torch, setTorch] = useState<boolean | null>(null);
@@ -139,7 +142,9 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     const wake = () => { if (document.visibilityState === 'visible') { since = Date.now(); if (track.current?.readyState === 'ended') void open(); else void video.current?.play().catch(() => setStalled(true)); } };
     document.addEventListener('visibilitychange', wake);
     keepReader();
-    startReader().then(() => { if (!stopped) setReady(true); }).catch((e) => setStatus(e.message));
+    const start = () => { setNoReader(false); setStatus(''); startReader().then(() => { if (!stopped) setReady(true); }).catch((e) => { if (!stopped) { setStatus(e.message); setNoReader(true); } }); };
+    startAgain.current = start;
+    start();
     return () => { stopped = true; clearInterval(watch); document.removeEventListener('visibilitychange', wake); track.current?.stop(); track.current = null; releaseReader(); };
   }, []);
 
@@ -284,7 +289,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
           <>
             <div className="guide" style={{ aspectRatio: String(CARD_RATIO) }}><span className="guide-name" />{flash > 0 && <span key={flash} className="guide-hit" />}</div>
             {stalled ? <div className="scan-restart"><p>The camera stopped.</p><Button kind="main" onClick={() => reopen.current()}>Restart camera</Button></div> : (
-              <div className="scan-status"><p role="status">{reading ? `Reading ${plural(reading, 'photo')}` : status || (ready ? 'Line the card up with the frame' : 'Getting the card reader ready')}</p>{last && <button type="button" onClick={() => found(last, true)} aria-label={`Add another ${last.card.name}`}>+1 same card</button>}{outside && <button type="button" onClick={() => found(outside, false)} aria-label={`Add ${outside.card.name} anyway`}>Add anyway</button>}</div>
+              <div className="scan-status"><p role="status">{reading ? `Reading ${plural(reading, 'photo')}` : status || (ready ? 'Line the card up with the frame' : 'Getting the card reader ready')}</p>{noReader && <button type="button" onClick={() => startAgain.current()}>Try again</button>}{last && <button type="button" onClick={() => found(last, true)} aria-label={`Add another ${last.card.name}`}>+1 same card</button>}{outside && <button type="button" onClick={() => found(outside, false)} aria-label={`Add ${outside.card.name} anyway`}>Add anyway</button>}</div>
             )}
           </>
         )}

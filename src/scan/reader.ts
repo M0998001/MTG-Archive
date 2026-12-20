@@ -6,6 +6,7 @@ import { cleanText, fingerprint, liftText, PRINT_H, PRINT_W, sharpness, similari
 interface Worker { recognize(img: unknown, opts?: unknown): Promise<{ data: { text: string; confidence: number } }>; setParameters(p: Record<string, string>): Promise<unknown>; terminate(): Promise<unknown> }
 
 declare const __READER__: string;
+const NOT_LOADED = 'The card reader could not be loaded. Check your connection, then try again.';
 let workers: Promise<{ name: Worker; small: Worker }> | undefined;
 
 /** The text reader is about 5 MB, so it is only loaded when the scanner first opens. It runs entirely on the phone. */
@@ -17,13 +18,14 @@ export function startReader(): Promise<{ name: Worker; small: Worker }> {
         const s = document.createElement('script');
         s.src = `${base}tesseract.min.js`;
         s.onload = () => resolve();
-        s.onerror = () => reject(new Error('The card reader could not be loaded. Check your connection and try again.'));
+        s.onerror = () => reject(new Error(NOT_LOADED));
         document.head.append(s);
       });
     }
     const T = (window as any).Tesseract;
     const make = async (params: Record<string, string>): Promise<Worker> => {
-      const w = await T.createWorker('eng', 1, { workerPath: `${base}worker.min.js`, corePath: `${base}core`, langPath: `${base}lang`, workerBlobURL: false });
+      // If its language file can't be fetched, the library neither finishes nor fails. It only tells this handler.
+      const w = await new Promise<Worker>((resolve, reject) => { const failed = () => reject(new Error(NOT_LOADED)); T.createWorker('eng', 1, { workerPath: `${base}worker.min.js`, corePath: `${base}core`, langPath: `${base}lang`, workerBlobURL: false, errorHandler: failed }).then(resolve, failed); });
       await w.setParameters(params);
       return w;
     };
