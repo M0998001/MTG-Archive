@@ -83,7 +83,11 @@ register('body',[tymna,kraum,'Sakura-Tribe Elder'].join('|'));
 register('destroy',"Pongify|Rapid Hybridization|Beast Within|Generous Gift|Assassin's Trophy");
 register('act','Blasphemous Act');
 register('noncreature',"Swan Song|An Offer You Can't Refuse|Fierce Guardianship");
-register('counter','Mana Drain');
+register('counter','Mana Drain|Arcane Denial');
+register('body','Esper Sentinel');
+register('enchantment','Mystic Remora');
+register('deluge','Toxic Deluge');
+register('exile','Deadly Rollick');
 register('enchantment','Rhystic Study|Smothering Tithe|Phyrexian Arena');
 
 const shocks = new Set('Blood Crypt|Breeding Pool|Godless Shrine|Hallowed Fountain|Overgrown Tomb|Sacred Foundry|Steam Vents|Stomping Ground|Temple Garden|Watery Grave'.split('|'));

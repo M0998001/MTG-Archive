@@ -34,7 +34,7 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     library.push(...hand.splice(hand.indexOf(bottom), 1));
   }
   return { index, id: letter(index), stats, library, hand, graveyard:[] as Piece[], exile:[] as Piece[], command: seat.command.map(c => ({ ...c })), tax: new Map<Piece, number>(),
-    leaders:seat.command.slice(), spellsThisTurn:0, bank:0, connected:false, poison:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
+    leaders:seat.command.slice(), noncreatureCast:false, spellsThisTurn:0, bank:0, connected:false, poison:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
     taken: new Map<Piece, number>(), out: false };
 }
 function has(u:Unit,k:string):boolean {
@@ -260,7 +260,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
     }
   }
-  function payTax(p:Player,n:number) {
+  function payTax(p:Player,n:number,reason='') {
     const pool=available(p);
     // Keep enough mana for a follow-up play on our own turn.
     const usable=pool.reduce((a,s)=>a+(s.spent||!s.colors?0:s.amount),0);
@@ -268,7 +268,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const plan=payment(pool,[],n);
     if(!plan) return false;
     spend(p,pool,plan);
-    log(p.id+' pays '+n+' mana.');
+    log(p.id+' pays '+n+' mana'+reason+'.');
     return true;
   }
   function landfall(p:Player) {
@@ -492,6 +492,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // Opposite +1/+1 and -1/-1 counters cancel, so one signed count is sufficient.
     let changed=0;
     for(const q of alive()) {
+      if(q!==p) for(const card of q.enchantments) {
+        const age=ages.get(card);
+        if(age) { ages.set(card,age+1); changed++; }
+      }
       if(q!==p && q.poison>0) { addPoison(p,q,1); changed++; }
       if(q===p) for(const w of q.walkers) { w.loyalty++; changed++; }
       for(const u of q.board) {
@@ -708,12 +712,54 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return false;
   }
+  const ages=new WeakMap<Piece,number>();
+  const denials:{caster:Player; target:Player}[]=[];
+  function upkeep(p:Player) {
+    for(const {caster,target} of denials.splice(0)) {
+      if(caster.out) continue;
+      if(!target.out) draw(target,Math.min(2,target.library.length));
+      draw(caster,1);
+      log(caster.id+' resolves Arcane Denial draws at the next upkeep.');
+    }
+    if(p.out) return;
+    for(const card of p.enchantments.slice()) {
+      if(card.name!=='Mystic Remora') continue;
+      const age=(ages.get(card)??0)+1;
+      ages.set(card,age);
+      const pool=available(p);
+      const plan=payment(pool,[],age);
+      // Keep the engine early, then preserve mana for rebuilding the board.
+      if(plan && (age<=2 || pool.filter(s=>!s.spent && s.colors).length>=age+2)) {
+        spend(p,pool,plan);
+        log(p.id+' pays '+age+' for Mystic Remora upkeep.');
+      } else {
+        p.enchantments.splice(p.enchantments.indexOf(card),1);
+        leave(p,card);
+        p.stats.sacrifices++;
+        log(p.id+' sacrifices Mystic Remora at upkeep '+age+'.');
+      }
+    }
+  }
+  function taxDraw(caster:Player,owner:Player,name:string,n:number) {
+    if(!n || owner.out || !owner.library.length || caster.out) return;
+    if(!payTax(caster,n,' to prevent a draw from '+name)) {
+      draw(owner,1);
+      log(owner.id+' draws with '+name+' because '+caster.id+' did not pay '+n+'.');
+    }
+  }
   function trigger(q: Player,spell: Piece) {
+    const noncreature=spell.kind!=='body';
+    const first=noncreature && !q.noncreatureCast;
+    if(noncreature) q.noncreatureCast=true;
     if(++q.spellsThisTurn===2) for(const other of rivals(q)) if(count(other,kraum)) {
       draw(other,1);
       log(other.id+' draws with Kraum on '+q.id+'’s second spell.');
     }
     for(const other of rivals(q)) {
+      if(first) for(const u of other.board) if(u.card.name==='Esper Sentinel')
+        taxDraw(q,other,u.card.name,power(other,u));
+      if(noncreature) for(const card of other.enchantments) if(card.name==='Mystic Remora')
+        taxDraw(q,other,card.name,4);
       if(controls(other,'Rhystic Study') && other.library.length && !payTax(q,1)) {
         draw(other,1);
         log(other.id+' draws with Rhystic Study.');
@@ -752,7 +798,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const body=stack[stack.length-1].card.kind==='body';
         const sources=available(q);
         const top=stack[stack.length-1].card;
-        const pay=(x:Piece)=>x.name==='Fierce Guardianship' && q.board.some(u=>u.card.cmd)
+        const pay=(x:Piece)=>freeResponse(q,x)
           ? payment(sources,[],0) : payment(sources,x.needs,x.cost);
         const response=q.hand.find(x=>x.instant && (x.kind==='counter'||x.kind===(body?'creatureCounter':'noncreature'))
           && (x.name!=='Swan Song' || top.spell || top.enchantment) && pay(x));
@@ -780,14 +826,18 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         stopped.owner.treasures+=2;
         stopped.owner.stats.tokens+=2;
       }
+      if(answer.card.name==='Arcane Denial') denials.push({caster:answer.owner,target:stopped.owner});
       if(answer.card.name==='Mana Drain') answer.owner.bank+=stopped.card.cost;
       log(answer.owner.id+' counters '+stopped.owner.id+'’s '+stopped.card.name+' with '+answer.card.name+'.');
     }
     return stack.length>0;
   }
+  function freeResponse(p:Player,c:Piece) {
+    return (c.name==='Deadly Rollick' || c.name==='Fierce Guardianship') && p.board.some(u=>u.card.cmd);
+  }
   function react(p:Player,c:Piece,rival?:Player) {
     const pool=available(p);
-    const plan=payment(pool,c.needs,c.cost);
+    const plan=freeResponse(p,c)?payment(pool,[],0):payment(pool,c.needs,c.cost);
     if(!plan || !p.hand.includes(c) || !c.instant) return false;
     p.hand.splice(p.hand.indexOf(c),1);
     spend(p,pool,plan);
@@ -850,7 +900,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(c.name+' fails to remove '+u.card.name+'.');
       return;
     }
-    if(c.kind==='exile') q.life+=power(q,u);
+    if(c.name==='Swords to Plowshares') q.life+=power(q,u);
     if(c.kind==='destroy'||c.kind==='duel') casualties(destroyed([{p:q,u}]));
     else remove(q,u,c.kind==='bounce'?'hand':'exile');
     if(c.kind==='path') findBasics(q,1);
@@ -869,6 +919,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(!options.length) return;
     const usable=pool.map(s=>p.floating.includes(s)?{...s,spent:true}:s);
     for(const c of options.sort((a,b)=>a.cost-b.cost)) {
+      if(freeResponse(p,c)) continue;
       const plan=payment(usable,c.needs,c.cost);
       if(plan) return pool.map((s,i)=>plan.used.includes(i)?{...s,spent:true}:s);
     }
@@ -897,6 +948,22 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return !p.out && !overflow && p.board.some(u=>u.card===body.card) &&
       rivals(p).reduce((total,q)=>total+q.life,0)<life;
   }
+  // Choose the smallest lethal toughness threshold with the best net board swing.
+  function delugeCost(p:Player,life:number) {
+    const changes=new Map<number,number>();
+    for(const q of alive()) for(const u of q.board) {
+      const x=tough(q,u);
+      if(x>=life || x<=0) continue;
+      const value=power(q,u)+1+(u.card.cmd?3:0);
+      changes.set(x,(changes.get(x)??0)+(p===q?-value:value));
+    }
+    let sum=0,best=2,choice=0;
+    for(const x of [...changes.keys()].sort((a,b)=>a-b)) {
+      sum+=changes.get(x)!;
+      if(sum-x/2>best) { best=sum-x/2; choice=x; }
+    }
+    return choice;
+  }
   // A pilot sees its own cards and public boards. Only the responding seat examines its hand.
   function cast(p: Player,forced?:Piece):boolean {
     const pool=available(p);
@@ -906,7 +973,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       (gisa || (x.name==='Gravecrawler' && tribe(p,'Zombie')>0)));
     const choices=(forced?zombies.filter(c=>c===forced):p.command.concat(p.hand,zombies)).map(c=>{
       const reduction=c.kind==='act'?alive().reduce((n,q)=>n+q.board.length,0):(c.kind==='equipment'||c.kind==='aura')?count(p,'Danitha Capashen, Paragon'):c.subtypes.includes('Goblin') ? count(p,'Goblin Warchief') : 0;
-      const cost=Math.max(c.needs.length,c.cost+(p.tax.get(c)??0)-reduction);
+      const free=freeResponse(p,c);
+      const cost=free?0:Math.max(c.needs.length,c.cost+(p.tax.get(c)??0)-reduction);
       let value=cost+(c.cmd?3:0);
       if(removalKinds.includes(c.kind)) value=permanentTarget(p,c.kind)?8:-1;
       if(c.kind==='aura') value=auraTarget(p)?9:-1;
@@ -950,7 +1018,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(black<0) value=-1;
         else budget=pool.map((t,j)=>black===j?{...t,spent:true}:t);
       }
-      return {c,cost,value,held:budget!==pool,plan:value>=0 ? payment(budget,c.needs,cost) : undefined};
+      const plan=value>=0 ? payment(budget,free?[]:c.needs,cost) : undefined;
+      const x=c.kind==='deluge' && plan?delugeCost(p,p.life-(plan.life??0)):0;
+      if(c.kind==='deluge') value=x?20:-1;
+      return {c,cost,value,x,held:budget!==pool,plan:value>=0?plan:undefined};
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
@@ -987,6 +1058,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const ancestry=c.kind==='body' && plan.used.some(i=>pool[i].card?.name==='Path of Ancestry') &&
       p.leaders.some(leader=>leader.subtypes.some(t=>c.subtypes.includes(t)));
     spend(p,pool,plan);
+    if(choice.x) {
+      p.life-=choice.x;
+      log(p.id+' pays '+choice.x+' life for Toxic Deluge.');
+    }
     if(ancestry && p.library.length) {
       if(p.lands>=5 && p.library[0].kind==='land') p.library.push(p.library.shift()!);
       log(p.id+' scries with Path of Ancestry.');
@@ -1098,7 +1173,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         break;
       case 'equipment': p.loose.push(c); break;
       case 'ring': case 'rock': source(p,c,rivals(p).length); break;
-      case 'enchantment': p.enchantments.push(c); break;
+      case 'enchantment': if(c.name==='Mystic Remora') ages.delete(c); p.enchantments.push(c); break;
       case 'ritual': p.floating.push({colors:4,amount:3,spent:false}); break;
       case 'typedRamp':
         note=' · '+findBasics(p,c.name==='Skyshroud Claim'?2:1,false,c.name==='Farseek'?15:16,c.name==='Farseek');
@@ -1128,6 +1203,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         note=' · '+n+' damage to '+q.id;
         drain(q,n,c.name); break;
       }
+      case 'deluge':
+        for(const q of alive()) for(const u of q.board) {
+          u.boost-=choice.x;
+          u.defense-=choice.x;
+        }
+        casualties();
+        note=' · −'+choice.x+'/−'+choice.x;
+        break;
       case 'act': case 'wipe':
         for(const q of rivals(p)) {
           const threatened=q.board.filter(u=>!has(u,'indestructible')).sort((a,b)=>
@@ -1197,7 +1280,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const lethal=(u:Unit)=>!attackingWalker && (q.poison+poisonRisk(u)>=poisonLimit ||
       (u.card.cmd && (q.taken.get(u.card)??0)+danger(u)>=21));
     const pool=available(q);
-    const answers=q.hand.filter(c=>c.instant && removal.includes(c.kind) && payment(pool,c.needs,c.cost))
+    const answers=q.hand.filter(c=>c.instant && removal.includes(c.kind) && (freeResponse(q,c) || payment(pool,c.needs,c.cost)))
       .sort((a,b)=>a.cost-b.cost);
     if(answers.length) {
       const threats=attack.slice().sort((a,b)=>Number(lethal(b))-Number(lethal(a)) || danger(b)-danger(a));
@@ -1379,7 +1462,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function playTurns() {
     log('Opening hands kept. ' + letter(starter) + ' starts.');
     for (let turn = 0; turn < limit * all.length && alive().length > 1; turn++) {
-      for(const q of all) { q.spellsThisTurn=0; q.connected=false; }
+      for(const q of all) { q.noncreatureCast=false; q.spellsThisTurn=0; q.connected=false; }
       // Expire effects even if a player was eliminated during their own main phase.
       for(const q of alive()) for(const u of q.board) {
         u.damage=u.boost=u.defense=0;
@@ -1393,6 +1476,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for (const u of p.board) u.sick = u.tapped = u.usedZombieCast = false;
       for(const s of p.sources) s.spent=false;
       for(const w of p.walkers) w.activated=false;
+      for(const q of all) q.floating=[];
+      upkeep(p);
+      if(p.out || alive().length<2) continue;
       if(count(p,'Felidar Sovereign') && p.life>=40) win(p,'Felidar Sovereign');
       if(controls(p,'Test of Endurance') && p.life>=50) win(p,'Test of Endurance');
       if(controls(p,'Phyrexian Arena')) {

@@ -904,3 +904,77 @@ test('A tapped Path of Ancestry scries for a shared commander type, not an unrel
     assert.equal(game.frames.some(f=>f.event.includes('scries with Path')),type==='Knight');
   }
 });
+
+const sentinel={...fixture('Esper Sentinel','{W}',1,'Artifact Creature — Human Soldier'),p:1,t:1};
+const remora=fixture('Mystic Remora','{U}',1);
+const petal=fixture('Lotus Petal','{0}',0,'Artifact');
+test('Sentinel counts the first noncreature separately for each rival, using current power',()=>{
+  const a=opening(0,{...sentinel,p:3});
+  const rivals=[1,2].map(i=>opening(i,undefined,oneWhite(),petal,petal));
+  const g=simulate([a,...rivals],42,0,true,1);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('draws with Esper Sentinel')).map(f=>f.event),[
+    'A draws with Esper Sentinel because B did not pay 3.',
+    'A draws with Esper Sentinel because C did not pay 3.'
+  ]);
+  assert.equal(g.stats[1].spells,3);
+  assert.equal(simulate([a,opening(1,oneWhite())],42,0,true,1).stats[0].draws,0);
+});
+test('Sentinel resets on every turn even after a player casts multiple spells',()=>{
+  const a=opening(0,undefined,petal,sentinel);
+  const b=opening(1,undefined,petal,fixture('Glorious Anthem','{2}{W}',3));
+  const g=simulate([a,b],42,0,true,2);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('draws with Esper Sentinel')).map(f=>f.round),[1,2]);
+});
+test('Remora sees every noncreature, charges cumulative upkeep and goes to the graveyard',()=>{
+  const a=coloredOpening(0,dual,undefined,remora);
+  const g=simulate([a,opening(1,oneWhite(),petal,petal)],42,0,true,4);
+  assert.equal(g.frames.filter(f=>f.event.includes('draws with Mystic Remora')).length,2);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('for Mystic Remora upkeep')).map(f=>f.round),[2,3]);
+  const lost=g.frames.find(f=>f.event.includes('sacrifices Mystic Remora'))!;
+  assert.equal(lost.round,4);
+  assert.ok(lost.table[0].graveyard.includes('Mystic Remora'));
+  assert.equal(lost.table[0].board.includes('Mystic Remora'),false);
+});
+test('Arcane Denial waits for the next player upkeep and rewards both players',()=>{
+  const a=opening(0,undefined,fixture('Glorious Anthem','{1}{W}',2));
+  const b=opening(1,undefined,quick('Arcane Denial'));
+  const g=simulate([a,b,blank],42,0,true,2);
+  const stopped=g.frames.find(f=>f.event.includes('with Arcane Denial'))!;
+  const later=g.frames.find(f=>f.event.includes('resolves Arcane Denial draws'))!;
+  assert.equal(later.active,1);
+  assert.deepEqual([0,1].map(i=>later.table[i].hand-stopped.table[i].hand),[2,1]);
+});
+test('Deadly Rollick requires a commander in play to exile for free and gives no life',()=>{
+  for(const cmd of [undefined,oneWhite()]) {
+    const a=opening(0,undefined,{...oneWhite(),p:8});
+    const b=opening(1,cmd,fixture('Deadly Rollick','{3}{B}',4,'Instant'));
+    const g=simulate([a,b],42,0,true,1);
+    assert.equal(g.frames.some(f=>f.table[0].exile.includes('Test knight')),!!cmd);
+    assert.equal(g.frames.at(-1)!.table[0].life,40);
+  }
+});
+test('Toxic Deluge pays life before countermagic and bypasses indestructible when it resolves',()=>{
+  for(const counter of [false,true]) {
+    const a=coloredOpening(0,dual,undefined,fixture('Toxic Deluge','{2}{B}',3,'Sorcery'));
+    const body={...oneWhite(),p:6,t:3,text:'indestructible|defender'};
+    const b=opening(1,body,...(counter?[quick('Counterspell')]:[]));
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(g.frames.find(f=>f.event.includes('pays 3 life for Toxic Deluge'))!.table[0].life,37);
+    assert.equal(g.stats[1].deaths,counter?0:1);
+  }
+});
+test('A rival can spend spare mana to deny a Sentinel draw on a counterspell',()=>{
+  const a=opening(0,sentinel,fixture('Glorious Anthem','{3}{W}',4));
+  const b=opening(1,undefined,quick('Counterspell'));
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(g.frames.some(f=>f.event.includes('pays 1 mana to prevent a draw from Esper Sentinel')));
+  assert.equal(g.frames.some(f=>f.event.includes('draws with Esper Sentinel')),false);
+});
+test('Casting a creature first does not use up the Sentinel trigger',()=>{
+  const a=opening(0,sentinel);
+  const b=opening(1,oneWhite(),fixture('Glorious Anthem','{0}',0));
+  const g=simulate([a,b],42,0,true,1);
+  const first=g.frames.findIndex(f=>f.event.includes('B casts Test knight'));
+  assert.ok(first>=0);
+  assert.ok(g.frames.findIndex(f=>f.event.includes('draws with Esper Sentinel'))>first);
+});
