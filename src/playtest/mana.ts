@@ -2,8 +2,8 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
-export type Payment = { alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
+export type Source = { oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Payment = { chosen?:Record<number,number>; alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
 }
@@ -47,6 +47,20 @@ function direct(sources: Source[], pips: number[], total: number): Payment | und
 // A Signet needs one real input. Enumerate activation paths without mutating the
 // caller's pool. Track each colored output separately, including leftover mana.
 export function payment(sources:Source[],pips:number[],total:number):Payment|undefined {
+  // Choose one color for the entire activation, including unspent mana.
+  const lotus=sources.findIndex(s=>s.oneColor && !s.spent);
+  if(lotus>=0) {
+    let best:Payment|undefined;
+    for(const colors of [1,2,4,8,16]) {
+      const pool=sources.slice();
+      pool[lotus]={...pool[lotus],colors,oneColor:false};
+      const plan=payment(pool,pips,total);
+      if(!plan || (best && (best.life??0)<=(plan.life??0))) continue;
+      best={...plan,chosen:{...plan.chosen,[lotus]:colors}};
+      if(!best.life) break;
+    }
+    return best;
+  }
   // A two-mana land can instead tap for one granted color. Never offer both
   // activations in the same pool. Keep indices stable for spending and Signets.
   const index=sources.findIndex(s=>!s.spent && s.alternative);

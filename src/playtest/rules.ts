@@ -1,3 +1,4 @@
+import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
 import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
@@ -170,6 +171,21 @@ export function rules(c: Card) {
   }
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
+  if(c.layout==='normal' && type==='Land' && c.name==='War Room') { kind='land'; colors=32; }
+  if(normal && type==='Artifact') {
+    if(c.name==='Chrome Mox' || c.name==='Mox Diamond') { kind='rock'; colors=c.name==='Mox Diamond'?31:0; }
+    if(medallions.has(c.name) || c.name===ashnod || c.name===bauble) kind='engine';
+    if(tripleMana.has(c.name) || c.name==='Hedron Archive' || c.name==='Worn Powerstone') {
+      kind='rock'; colors=c.name==='Gilded Lotus'?31:32;
+      if(c.name==='Worn Powerstone') entry='tapped';
+    }
+    if(raw!==rest && (fixed(tap) || any)) { kind='rock'; entry='tapped'; }
+  }
+  if(normal && type==='Legendary Artifact' && ['Mox Amber','Mox Opal'].includes(c.name)) {
+    kind='rock'; colors=0;
+  }
+  if(normal && type==='Enchantment' && ['Guardian Project','Impact Tremors'].includes(c.name)) kind='enchantment';
+  if(normal && (type==='Instant' || type==='Sorcery') && ['Cabal Ritual','Culling the Weak','Seething Song','Mana Geyser','Rite of Flame'].includes(c.name)) kind='ritual';
   if(normal && type==='Artifact' && c.name==='Chromatic Lantern') { kind='rock'; colors=31; }
   if(normal && type==='Enchantment' && c.name==="Garruk's Uprising") kind='enchantment';
   if(normal && type==='Sorcery' && c.name==='Feed the Swarm') kind='feed';
@@ -179,6 +195,12 @@ export function rules(c: Card) {
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
   const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);
   if (body && (drawOnEntry || !text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
+  if(body && [artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+    'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
+    kind='body';
+    // Triggered and sacrifice mana are not ordinary tap abilities.
+    colors=c.name==='Ornithopter of Paradise'?31:0;
+  }
   if (normal && type === 'Artifact' && raw === rest && (fixed(tap) || any)) kind = 'rock';
   if (normal && /^(Instant|Sorcery)$/.test(type)) {
     if (text === 'return target creature card from your graveyard to your hand.') kind = 'returnBody';

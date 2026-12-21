@@ -1821,3 +1821,287 @@ test('Dispute can sacrifice a tapped mana rock but cannot reuse a Lotus Petal co
   assert.equal(bad.stats[0].spells,1);
   assert.equal(bad.stats[0].sacrifices,0);
 });
+
+import {discounted, ritualMana, medallions} from '../src/playtest/economy.ts';
+const relic=(name:string,cost:number,legendary=false)=>fixture(name,'{'+cost+'}',cost,legendary?'Legendary Artifact':'Artifact');
+const witness=(name:string,cost=1,type='Creature — Human',text='')=>
+  fixture(name,cost===1?'{W}':'{'+(cost-1)+'}{W}',cost,type,text);
+const vault=relic('Mana Vault',1);
+const opal=relic('Mox Opal',0,true);
+const amber=relic('Mox Amber',0,true);
+const dynamo=relic('Thran Dynamo',4);
+const drakeTarget=testBody('Big play',5,[]);
+const resolveTurn=(game:ReturnType<typeof simulate>,name:string)=>game.frames.find(f=>f.event.includes('A casts '+name))?.round;
+test('Engine handlers require the right layout and type, and triggered mana is not a tap ability',()=>{
+  assert.equal(fixture('Lotus Cobra','{1}{G}',2,'Creature — Snake','Landfall — Add one mana of any color.',31).colors,0);
+  assert.equal(witness('Ornithopter of Paradise',2,'Artifact Creature — Thopter','Flying').colors,31);
+  assert.ok(fixture('Mana Vault','{1}',1,'Enchantment').proxy);
+  assert.ok(fixture('Mox Amber','{0}',0,'Artifact').proxy);
+  assert.ok(fixture('Other rock','{2}',2,'Artifact','This artifact enters tapped. {T}: Add {R}. Draw a card.').proxy);
+  assert.ok(piece({...cards[0],layout:'transform',name:'Thran Dynamo',mana:'{4}',type:'Artifact'}).proxy);
+});
+test('Gilded Lotus cannot split colors, and excess mana keeps the chosen color',()=>{
+  const source={oneColor:true,colors:31,amount:3,spent:false};
+  assert.equal(payment([source],[2,4],2),undefined);
+  assert.equal(payment([source],[32],1),undefined);
+  assert.deepEqual(payment([source],[8,8],2)?.chosen,{0:8});
+  const lotus=relic('Gilded Lotus',5);
+  const a=opening(0,undefined,lotus,testBody('Double red',2,[8,8]),testBody('Third red',1,[8]));
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(resolveTurn(g,'Double red'),5);
+  assert.equal(resolveTurn(g,'Third red'),5);
+});
+test('Dynamo produces three true colorless, while Worn Powerstone and diamonds enter tapped',()=>{
+  for(const [rock,needs,turn] of [
+    [dynamo,[32,32,32],4],[relic('Worn Powerstone',3),[32,32],4],
+    [fixture('Fire Diamond','{2}',2,'Artifact','This artifact enters tapped.\n{T}: Add {R}.'),[8],3],
+  ] as const) {
+    const g=simulate([opening(0,undefined,rock,testBody('Precise',needs.length,[...needs])),blank],42,0,true,turn);
+    assert.equal(resolveTurn(g,'Precise'),turn);
+  }
+});
+test('A spent Mana Vault deals draw-step damage until four other mana pay its upkeep',()=>{
+  const a=opening(0,undefined,vault,testBody('First',3,[32,32,32]));
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(resolveTurn(g,'First'),1);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('takes 1 damage from Mana Vault')).map(f=>f.round),[2,3,4]);
+  assert.equal(g.frames.find(f=>f.event.includes('pays 4 to untap Mana Vault'))?.round,5);
+  assert.equal(g.frames.at(-1)!.table[0].life,37);
+});
+test('Monoliths stay tapped and recharge only at their individual costs',()=>{
+  for(const [name,mv,charge] of [['Grim Monolith',2,4],['Basalt Monolith',3,3]] as const) {
+    const a=opening(0,undefined,relic(name,mv),testBody('First',3,[32,32,32]),testBody('Second',3,[32,32,32]));
+    const g=simulate([a,blank],42,0,true,5);
+    assert.equal(resolveTurn(g,'First'),mv);
+    assert.ok(g.frames.some(f=>f.event.includes('pays '+charge+' to untap '+name)));
+    assert.equal(resolveTurn(g,'Second'),5);
+  }
+});
+test('Mox Amber uses printed legend colors, not identity, and follows a removed commander',()=>{
+  const body={...witness('Legend'),legendary:true,printedColors:8,p:0,text:'defender'};
+  const a=opening(0,body,amber,testBody('Red',1,[8]),testBody('Blue',1,[2]));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Red'),1);
+  assert.equal(resolveTurn(g,'Blue'),undefined);
+  const b=opening(1,undefined,{...quick('Swords to Plowshares'),instant:false});
+  const after=simulate([drawAt(opening(0,body,amber),7,testBody('Red',1,[8])),b],42,0,true,2);
+  assert.equal(resolveTurn(after,'Red'),undefined);
+});
+test('Metalcraft counts the Opal itself and shuts off immediately after artifact removal',()=>{
+  const a=drawAt(opening(0,undefined,opal,item('Bonesplitter',1),item('Skullclamp',1)),8,testBody('Red',1,[8]));
+  assert.equal(resolveTurn(simulate([a,blank],42,0,true,3),'Red'),3);
+  const answer=fixture('Shatter','{1}{W}',2,'Instant','Destroy target artifact.');
+  const g=simulate([a,opening(1,undefined,answer)],42,0,true,3);
+  assert.equal(resolveTurn(g,'Red'),undefined);
+  assert.equal(g.frames.at(-1)!.table[0].graveyard.length,1);
+});
+test('All five Medallions reduce matching spells only and never remove required pips',()=>{
+  for(const [name,color] of medallions) {
+    const p={artifacts:[relic(name,2)],board:[],walkers:[],sources:[],treasures:0,loose:[]};
+    assert.equal(p.artifacts[0].kind,'engine');
+    assert.equal(discounted(p,{...drakeTarget,printedColors:color}),4);
+    assert.equal(discounted(p,{...drakeTarget,printedColors:31^color}),5);
+    assert.equal(discounted(p,{...drakeTarget,printedColors:color,cost:2,needs:[color,color]}),2);
+  }
+  const a=opening(0,undefined,relic('Pearl Medallion',2),{...drakeTarget,cost:4,printedColors:1});
+  assert.equal(resolveTurn(simulate([a,blank],42,0,true,3),'Big play'),3);
+});
+test('Artifact cost reduction applies to rocks and stays off unrelated spells',()=>{
+  for(const name of ['Etherium Sculptor','Foundry Inspector']) {
+    const a=opening(0,undefined,witness(name,2,'Artifact Creature — Artificer'),dynamo);
+    assert.equal(resolveTurn(simulate([a,blank],42,0,true,3),dynamo.name),3);
+  }
+});
+test('Wayfarer’s Bauble sacrifices for a tapped basic, then triggers landfall once',()=>{
+  const a=opening(0,undefined,relic("Wayfarer's Bauble",1),witness('Tireless Provisioner'));
+  const g=simulate([a,blank],42,0,true,3);
+  const f=g.frames.find(x=>x.event.includes("sacrifices Wayfarer's Bauble"))!;
+  assert.equal(f.table[0].lands,4);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].tokens,2);
+});
+test('War Room needs three separate mana, taps, and charges life for commander identity',()=>{
+  for(const [identity,life] of [[0,40],[5,38],[31,35]]) {
+    const a=position({...opening(0,undefined),identity},0,3,fixture('War Room','',0,'Land'));
+    const g=simulate([a,blank],42,0,true,4);
+    assert.equal(g.frames.find(f=>f.event.includes('draw with War Room'))?.round,4);
+    assert.equal(g.frames.at(-1)!.table[0].life,life);
+    assert.equal(g.stats[0].draws,4);
+  }
+});
+
+const goblinMaker=witness('Goblin Instigator',1,'Creature — Goblin Rogue');
+const deathFuel=witness('Doomed Dissenter');
+const plunder=witness('Pitiless Plunderer');
+const opportunistCard=witness('Morbid Opportunist');
+const watcher=witness('Welcoming Vampire',1,'Creature — Vampire','Flying');
+const wrath=fixture('Wrath of God','{2}{W}{W}',4,'Sorcery');
+test('Plunderer sees each other friendly death including a token, Opportunist sees the whole wipe once',()=>{
+  const a=opening(0,undefined,plunder,opportunistCard,goblinMaker);
+  const b=opening(1,undefined,wrath);
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.stats[0].deaths,4);
+  assert.equal(g.frames.filter(f=>f.event.includes('draws with Morbid Opportunist')).length,1);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('3 × Treasure'));
+  assert.equal(g.stats[0].tokens,4);
+});
+test('Welcoming Vampire draws once per turn for other small creatures, including tokens',()=>{
+  const a=opening(0,undefined,watcher,goblinMaker,oneWhite());
+  drawAt(a,9,quick('Raise the Alarm'));
+  const g=simulate([a,blank],42,0,true,3);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('draws with Welcoming Vampire')).map(f=>f.round),[2,3]);
+  assert.equal(g.stats[0].tokens,3);
+});
+test('Guardian Project skips tokens, duplicate names in play and creatures already in the graveyard',()=>{
+  const project=fixture('Guardian Project','{W}',1);
+  const a=opening(0,undefined,project,goblinMaker,goblinMaker);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.frames.filter(f=>f.event.includes('draws with Guardian Project')).length,1);
+  const b=opening(0,undefined,project,deathFuel,quick('Village Rites'));
+  drawAt(b,11,deathFuel);
+  const second=simulate([b,blank],42,0,true,3);
+  assert.ok(second.frames.at(-1)!.table[0].graveyard.includes(deathFuel.name));
+  assert.equal(second.frames.filter(f=>f.event.includes('draws with Guardian Project')).length,1);
+  assert.equal(second.frames.filter(f=>f.event.includes('casts Doomed Dissenter')).length,2);
+});
+test('Storm-Kiln Artist and Archmage Emeritus trigger before a counter, with power following Treasures',()=>{
+  const a=opening(0,undefined,witness('Storm-Kiln Artist'),witness('Archmage Emeritus'),quick('Opt'));
+  const b=opening(1,undefined,quick('Negate'));
+  const g=simulate([a,b],42,0,true,2);
+  const frame=g.frames.find(f=>f.event.includes('counters A’s Opt'))!;
+  assert.ok(frame.table[0].board.includes('1 × Treasure'));
+  assert.equal(frame.table[0].power,5);
+  assert.equal(g.stats[0].draws,2);
+});
+test('Impact Tremors counts creature tokens and respects player protection in a four-seat replay',()=>{
+  const a=opening(0,undefined,fixture('Impact Tremors','{W}',1),goblinMaker);
+  const seats=[a,opening(1,undefined,earlyRing),blank,blank];
+  const before=structuredClone(seats);
+  const g=simulate(seats,42,0,true,2);
+  const events=g.frames.filter(f=>f.event.includes('triggers Impact Tremors'));
+  assert.equal(events.length,2);
+  assert.deepEqual(events[1].table.map(t=>t.life),[40,40,38,38]);
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,2));
+  assert.deepEqual(seats,before);
+});
+test('Lotus Cobra uses landfall for one missing color without tapping or duplicating a mana source',()=>{
+  const a=opening(0,undefined,witness('Lotus Cobra'),testBody('Third',3,[8]));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Third'),2);
+  assert.equal(g.frames.filter(f=>f.event.includes('red mana with Lotus Cobra')).length,1);
+});
+test('Ashnod’s Altar spends a spare creature to supply two colorless, never a colored pip',()=>{
+  for(const required of [32,8]) {
+    const a=opening(0,undefined,relic("Ashnod's Altar",1),deathFuel,testBody('Payoff',3,[required]));
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.stats[0].sacrifices,Number(required===32));
+    assert.equal(resolveTurn(g,'Payoff'),required===32?2:undefined);
+    if(required===32) assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Zombie'));
+  }
+});
+test('Skirk Prospector sacrifices a Goblin token for red and Viscera Seer scries after a death',()=>{
+  const pros=witness('Skirk Prospector',1,'Creature — Goblin');
+  const a=opening(0,undefined,pros,goblinMaker,testBody('Payoff',2,[8]));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.ok(g.frames.some(f=>f.event.includes('sacrifices Goblin for Skirk Prospector')));
+  assert.equal(resolveTurn(g,'Payoff'),2);
+  const b=opening(0,undefined,witness('Viscera Seer'),deathFuel);
+  const s=simulate([b,blank],42,0,true,2);
+  assert.ok(s.frames.find(f=>f.event.includes('scries with Viscera Seer'))!.table[0].board.includes('1 × Zombie'));
+  assert.equal(s.stats[0].spells,2);
+});
+test('Ritual amounts use the pre-resolution graveyard, all graveyards for Rite and only opposing tapped lands for Geyser',()=>{
+  assert.equal(ritualMana('Cabal Ritual',6,0,0).amount,3);
+  assert.equal(ritualMana('Cabal Ritual',7,0,0).amount,5);
+  assert.equal(ritualMana('Rite of Flame',0,2,0).amount,4);
+  const geyser=fixture('Mana Geyser','{3}{R}{R}',5,'Sorcery');
+  const a=coloredOpening(0,redLand,undefined,geyser,testBody('Six',6,[8,8]));
+  const b=opening(1,undefined,testBody('Four',4,[]));
+  const c=opening(2,undefined,testBody('Four more',4,[]));
+  const g=simulate([a,b,c],42,0,true,5);
+  assert.ok(g.frames.some(f=>f.event.includes('Mana Geyser · adds 8 red mana')));
+  assert.equal(resolveTurn(g,'Six'),5);
+});
+test('Seething Song and Cabal Ritual pay for real follow-up spells without increasing the land count',()=>{
+  for(const [spell,land,color,amount] of [
+    [fixture('Seething Song','{2}{R}',3,'Instant'),redLand,8,5],
+    [fixture('Cabal Ritual','{1}{B}',2,'Instant'),dual,4,3],
+    [fixture('Rite of Flame','{R}',1,'Sorcery'),redLand,8,2]
+  ] as const) {
+    const a=coloredOpening(0,land,undefined,spell,testBody('Payoff',amount,[color]));
+    const g=simulate([a,blank],42,0,true,spell.cost);
+    assert.equal(resolveTurn(g,'Payoff'),spell.cost,spell.name);
+    assert.equal(g.frames.at(-1)!.table[0].lands,spell.cost);
+  }
+});
+test('Culling the Weak needs a creature, and its sacrifice remains paid through Negate',()=>{
+  const cull=fixture('Culling the Weak','{B}',1,'Instant');
+  const a=coloredOpening(0,{...plainsLand,colors:5},undefined,deathFuel,cull,testBody('Payoff',5,[4]));
+  for(const stopped of [false,true]) {
+    const g=simulate([a,stopped?opening(1,undefined,quick('Negate')):blank],42,0,true,2);
+    assert.equal(g.stats[0].sacrifices,1);
+    assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(deathFuel.name));
+    assert.equal(resolveTurn(g,'Payoff'),stopped?undefined:2);
+  }
+  const noBody=coloredOpening(0,dual,undefined,cull,drakeTarget);
+  assert.equal(simulate([noBody,blank],42,0,true,2).stats[0].spells,0);
+});
+test('Replays preserve mana rock tap states across later untaps',()=>{
+  const g=simulate([opening(0,undefined,dynamo,testBody('Payoff',3,[32,32,32])),blank],42,0,true,5);
+  assert.ok(g.frames.find(f=>f.event.includes('casts Payoff'))!.table[0].board.includes('Thran Dynamo · tapped'));
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('Thran Dynamo · untapped'));
+});
+test('Hedron Archive trades for two draws with two other mana and an almost empty hand',()=>{
+  const a=opening(0,undefined,{...relic('Hedron Archive',4),cost:1},oneWhite(),oneWhite());
+  for(let i=7;i<=11;i++) drawAt(a,i,oneWhite());
+  const g=simulate([a,blank],42,0,true,6);
+  const f=g.frames.find(f=>f.event.includes('sacrifices Hedron Archive'));
+  assert.ok(f?.table[0].graveyard.includes('Hedron Archive'));
+  assert.equal(g.stats[0].draws,7);
+});
+test('A ritual is saved when its output cannot cover the required colors',()=>{
+  const a=coloredOpening(0,redLand,undefined,fixture('Seething Song','{2}{R}',3,'Instant'),testBody('Blue',5,[2]));
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].spells,0);
+});
+test('A Sapphire Medallion discounts a response while keeping its blue cost',()=>{
+  const a=drawAt(opening(0,undefined),9,quick('Lightning Bolt'));
+  const b=coloredOpening(1,dual,undefined,relic('Sapphire Medallion',2),
+    {...fixture('Negate','{3}{U}',4,'Instant'),printedColors:2});
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(g.frames.some(f=>f.event.includes('counters A’s Lightning Bolt')));
+  assert.equal(g.frames.at(-1)!.table[1].life,40);
+});
+test('Chrome Mox exiles a colored nonartifact and produces only its printed colors',()=>{
+  const chrome=relic('Chrome Mox',0);
+  const imprint={...giant,printedColors:12,colors:0};
+  for(const color of [2,4,8]) {
+    const a=opening(0,undefined,chrome,imprint,testBody('Second',2,[color]));
+    const g=simulate([a,blank],42,0,true,1);
+    assert.deepEqual(g.frames.at(-1)!.table[0].exile,['Giant']);
+    assert.equal(resolveTurn(g,'Second'),color===2?undefined:1);
+    assert.equal(chrome.colors,0);
+  }
+  const bad=opening(0,undefined,chrome,{...dynamo,printedColors:8},{...giant,printedColors:0});
+  bad.library=bad.library.map(c=>c.kind==='land'?{...c,printedColors:8}:c);
+  assert.equal(simulate([bad,blank],42,0,true,1).stats[0].spells,0);
+});
+test('Mox Diamond discards a land only on entry and fixes the missing color immediately',()=>{
+  const diamond=relic('Mox Diamond',0);
+  const a=opening(0,undefined,diamond,testBody('Second',2,[8]));
+  const g=simulate([a,blank],42,0,true,1);
+  assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,['Plains']);
+  assert.equal(resolveTurn(g,'Second'),1);
+  const noLand=drawAt(opening(0,undefined),10,diamond);
+  for(let i=7;i<10;i++) drawAt(noLand,i,{...giant,cost:20});
+  assert.equal(simulate([noLand,blank],42,0,true,5).stats[0].spells,0);
+});
+test('A countered Mox does not discard or exile anything',()=>{
+  for(const name of ['Mox Diamond','Chrome Mox']) {
+    const a=drawAt(opening(0,undefined,giant),7,relic(name,0));
+    const g=simulate([a,opening(1,undefined,quick('Negate'))],42,0,true,2);
+    assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,[name]);
+    assert.deepEqual(g.frames.at(-1)!.table[0].exile,[]);
+  }
+});

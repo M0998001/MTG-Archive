@@ -134,3 +134,17 @@ Wheel of Fortune and Windfall discard all hands first. Each player then draws in
 Big Score, Unexpected Windfall and Thrill of Possibility require a discard up front. Demand Answers can sacrifice an artifact instead. Deadly Dispute needs an artifact or creature. Mana planning excludes consumed Treasures and Lotus Petal from the available sacrifices. A counterspell leaves paid costs in place and prevents both the draw and any new Treasures.
 
 The real-card job lists gaps for ranks 101 through 500 in addition to the top 100. Check the ranked lists and the four reference decks separately when evaluating future changes.
+
+## Mana rocks, discounts and rituals
+
+Replay boards show mana rocks and whether they are tapped. Mana Vault skips the normal untap, tries to pay four in upkeep and deals one damage if it remains tapped at the draw step. Pilots spend spare mana near the end of their main phase to recharge Basalt Monolith or Grim Monolith. Thran Dynamo produces three colorless. Gilded Lotus chooses one color per activation, including leftover mana. Pilots can sacrifice Hedron Archive for cards when low on options, use Wayfarer's Bauble to fetch a tapped basic and pay War Room's life cost based on commander color identity.
+
+Mox Amber checks the colors of legendary creatures and planeswalkers in play. Mox Opal counts artifacts, including itself, attached Equipment and Treasures. Chrome Mox exiles a colored nonland, nonartifact card on entry, favoring expensive cards. Mox Diamond needs a land discard to enter. Pilots normally hold these last two until they have a suitable card. Countering either spell prevents its entry choice.
+
+Medallions, Foundry Inspector and Etherium Sculptor reduce generic mana while keeping required symbols and printed mana value intact. The planner considers a ritual when its output can fund a follow-up play. Cabal Ritual checks the graveyard before the spell gets there. Rite of Flame counts all graveyards. Mana Geyser counts opposing tapped lands. Culling the Weak sacrifices before the counter window.
+
+## Treasures, sacrifices and recurring draws
+
+Pilots choose Treasure for Tireless Provisioner and prefer a missing color for Lotus Cobra. Storm-Kiln Artist and Archmage Emeritus trigger on an instant or sorcery cast even if countered. The Artist gains power from artifacts. Spell copying remains outside these cast triggers. Guardian Project checks other creature names in play and in the graveyard. Welcoming Vampire checks entry power before triggered counters. Impact Tremors includes tokens and respects player protection.
+
+Pitiless Plunderer counts other friendly creatures that die, including tokens in the same wipe. Morbid Opportunist also sees opposing creatures die. Both it and Welcoming Vampire track one draw per permanent per turn. Viscera Seer can sacrifice an expendable creature to scry. Ashnod's Altar and Skirk Prospector try a single sacrifice to fund a play with the correct mana. These policies may miss chains of sacrifices, better choices of mana color and unusual timing windows. They do not model arbitrary infinite loops.
