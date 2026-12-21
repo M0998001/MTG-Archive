@@ -17,3 +17,4 @@ export { loadExtra } from '../src/core/extras.ts';
 export { ComboDB } from '../src/core/combos.ts';
 export { blindSpots, LISTED, powerOf } from '../src/core/power.ts';
 export { hoursOld, Prices } from '../src/core/prices.ts';
+export { piece } from '../src/playtest/decks.ts';
