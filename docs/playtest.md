@@ -21,13 +21,19 @@ Try Ayara against Zombie revival. Check the game report for deaths, sacrifices a
 
 Combat damage and board wipes capture observers before simultaneous deaths. Blood Artist and Falkenrath Noble target the lowest-life opponent, while Zulaport Cutthroat drains every rival for friendly deaths. The pilot saves key creatures, pays Village Rites and Corrupted Conviction before counters, and uses Ayara and Carrion Feeder selectively before combat. Trigger order is fixed. Pilots do not explore sacrifice loops or respond to removal with activations.
 
+## Equipment
+
+Try Armored knight against Goblin uprising. Expand Equipment on a replay seat to see attached and loose pieces. The report counts each attachment and all player combat damage dealt by equipped creatures, including their base power. It does not estimate the damage added by Equipment alone.
+
+Pilots use the main phase to equip loose pieces and prefer commanders. Balan can move all Equipment at once without targeting, including through shroud. Balan gains double strike with two or more pieces attached. Other pilots generally leave Equipment on its current wearer until it leaves play. Skullclamp can be reused with fresh mana. Shatter and Smelt can target destructible artifacts, including attached Equipment. The pilot does not search every equip sequence or move Equipment during combat.
+
 ## Limits
 
 The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and normally cast instant removal during a main phase. Negotiation, general priority decisions, graveyard loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
 
 Mana payments match individual colored, colorless and hybrid symbols to available sources. Unspent floating mana expires at phase boundaries. Supported sources include basic lands, fetch lands, shock lands, check lands, fast lands, slow lands, multiplayer lands, Command Tower, Arcane Signet, Sol Ring and selected creatures. Combat includes two damage steps when needed, menace, trample, deathtouch, lifelink and commander damage. Token and tribal abilities include Lathril, both supported Krenkos, Elf and Goblin lords and spell triggers from Alela. Aesi and Tatyova reward land drops. Toski rewards combat damage. Pilots can pay for Rhystic Study and Smothering Tithe when sufficient mana remains.
 
-Sacrifice and drain, Zombie revival, Elf alliance and Goblin uprising use singleton creature pools. Rabbit swarm, Rat pack and Empty libraries use printed exceptions to copy limits. Brackets influence construction. The generator checks Commander legality and Archive’s bracket floor but cannot guarantee competitive strength. A game stops without a winner if a player would exceed 250 creatures.
+Armored knight, Sacrifice and drain, Zombie revival, Elf alliance and Goblin uprising use singleton creature pools. Rabbit swarm, Rat pack and Empty libraries use printed exceptions to copy limits. Brackets influence construction. The generator checks Commander legality and Archive’s bracket floor but cannot guarantee competitive strength. A game stops without a winner if a player would exceed 250 creatures.
 
 A worker bundled into the offline shell runs the games. Each game ends after at most 60 rounds. Timed-out games have no winner. No run history, account data or card art is sent to a simulation service.
 

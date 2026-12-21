@@ -1,3 +1,4 @@
+import { gear, balan } from '../src/playtest/equipment.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, CardDB } from '../src/core/cards.ts';
@@ -153,13 +154,14 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
 test('Singleton generation at every bracket uses exactly 100 cards with no substitutions',()=>{
   const fixture=[...cards];
   for(const [i,plan] of plans.slice(3).entries()) {
-    const green=i===0,undead=i>=2,color=undead?4:green?16:8;
+    const green=i===0,knight=i===4,undead=i===2 || i===3,color=knight?1:undead?4:green?16:8;
     const add=(name:string,type:string,identity=color,mv=2,text='')=>{
-      fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(undead?'{1}{B}':green?'{1}{G}':'{1}{R}'):'',text,produces:0});
+      fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(knight?'{1}{W}':undead?'{1}{B}':green?'{1}{G}':'{1}{R}'):'',text,produces:0});
     };
-    add(plan.leader,undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',i===3?4:undead?6:green?20:8,4,green?'Menace':'');
+    if(knight) for(const name of gear.keys()) add(name,'Artifact — Equipment',0);
+    add(plan.leader,knight?'Legendary Creature — Cat Knight':undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',knight?1:i===3?4:undead?6:green?20:8,4,green?'Menace':'');
     add(plan.land,'Basic Land — '+plan.land,color,0);
-    for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
+    for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(knight?'Knight':undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
   }
   const get=(name:string)=>fixture.find(c=>c.name===name);
   const catalog={...db,cards:fixture,byName:get,card:get} as unknown as CardDB;
@@ -177,6 +179,8 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
   for(let b=1;b<=5;b++) for(let i=0;i<100;i++) {
     const elves=seat(3,b,i), goblins=seat(4,b,i), undead=seat(5,b,i);
     seat(6,b,i);
+    const armored=seat(7,b,i);
+    assert.equal(armored.library.filter(c=>c.kind==='equipment').length,15+b);
     if(i===0) {
       const game=simulate([elves,goblins],b);
       const zombies=simulate([undead,goblins],b);
@@ -392,4 +396,65 @@ test('A wipe counts the entire board and leaves newly created Zombies alive',()=
   assert.ok(game.stats[0].deaths>=2);
   assert.ok(wipe.table[0].board.some(x=>x.includes('Zombie')));
   assert.equal(wipe.table[0].life,40+game.stats[0].deaths);
+});
+
+import { shuffle, type Piece } from '../src/playtest/decks.ts';
+const plainsLand=fixture('Plains','',0,'Basic Land — Plains');
+const item=(name:string,mv:number)=>fixture(name,'{'+mv+'}',mv,'Artifact — Equipment');
+const knight=fixture(balan,'{W}',1,'Legendary Creature — Cat Knight','First strike. Has double strike with two Equipment.');
+// Place three chosen spells and four lands in the opening seven, with known future draws.
+function opening(index:number, commander:Piece|undefined, ...spells:Piece[]) {
+  const seat=fixedSeat('Seat '+index,plainsLand,commander);
+  const order=shuffle(Array.from({length:99},(_,i)=>i),random(42+(index+1)*104729));
+  for(let i=0;i<3;i++) seat.library[order[i]]=spells[i]??{...item('Unused',20),kind:'idle',proxy:false};
+  return seat;
+}
+test('Balan has first strike alone, then moves Hammer through shroud and gains double strike',()=>{
+  const a=opening(0,knight,item('Lightning Greaves',2),item('Colossus Hammer',1));
+  const game=simulate([a,blank],42,0,true,3);
+  const turns=game.frames.filter(f=>f.event.includes('A attacks'));
+  assert.deepEqual(turns.filter(f=>f.round===2).map(f=>f.table[1].life),[38,38]);
+  assert.equal(game.stats[0].attachments,2);
+  assert.equal(game.stats[0].equippedDamage,26);
+  assert.equal(game.reason,'21 commander damage');
+  assert.ok(game.frames.some(f=>f.event.includes('activates Balan')));
+  assert.equal(game.frames.at(-1)!.table[0].equipment.length,2);
+});
+test('An ordinary equip cannot target a creature wearing Greaves',()=>{
+  const a=opening(0,oneWhite(),item('Lightning Greaves',2),item('Colossus Hammer',1));
+  const game=simulate([a,blank],42,0,true,9);
+  assert.equal(game.stats[0].attachments,1);
+  assert.ok(game.frames.at(-1)!.table[0].equipment.includes('Colossus Hammer · unattached'));
+});
+function oneWhite() { return fixture('Test knight','{W}',1,'Creature — Knight'); }
+test('Skullclamp survives a zero-toughness death, draws two and can be paid for again',()=>{
+  const small={...oneWhite(),p:1,t:1};
+  const a=opening(0,undefined,item('Skullclamp',1),small,small);
+  const game=simulate([a,blank],42,0,true,3);
+  assert.equal(game.stats[0].deaths,2);
+  assert.equal(game.stats[0].draws,6);
+  assert.equal(game.stats[0].attachments,2);
+  assert.deepEqual(game.frames.at(-1)!.table[0].equipment,['Skullclamp · unattached']);
+  assert.equal(game.frames.at(-1)!.table[0].graveyard.length,2);
+});
+test('Smelt destroys the attached Equipment and immediately removes the bonus',()=>{
+  const a=opening(0,oneWhite(),item('Bonesplitter',1));
+  const b=opening(1,undefined,fixture('Smelt','{1}{W}',2,'Instant','Destroy target artifact.'));
+  const game=simulate([a,b],42,0,true,3);
+  const end=game.frames.at(-1)!.table[0];
+  assert.equal(end.power,2);
+  assert.deepEqual(end.equipment,[]);
+  assert.deepEqual(end.graveyard,['Bonesplitter']);
+  assert.equal(game.stats[0].equippedDamage,4);
+  assert.equal(game.stats[0].damage,6);
+});
+test('Sram draws on cast and Danitha reduces only the casting cost',()=>{
+  const sram=fixture('Sram, Senior Edificer','{W}',1,'Legendary Creature — Dwarf Advisor');
+  const a=opening(0,sram,item('Bonesplitter',1));
+  const game=simulate([a,blank],42,0,true,2);
+  assert.equal(game.stats[0].draws,2);
+  const d=opening(0,{...sram,name:'Danitha Capashen, Paragon'},item('Bonesplitter',1));
+  const first=simulate([d,blank],42,0,true,1);
+  assert.deepEqual(first.frames.at(-1)!.table[0].equipment,['Bonesplitter · unattached']);
+  assert.equal(first.stats[0].attachments,0);
 });

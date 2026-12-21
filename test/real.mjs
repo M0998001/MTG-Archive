@@ -67,6 +67,20 @@ try {
       await p.getByRole('button',{name:'New game'}).click();
     }
     console.log('Playtest: five Ayara vs Zombie matches');
+    await p.getByLabel('Strategy A').selectOption({label:'Armored knight'});
+    await p.getByLabel('Strategy B').selectOption({label:'Goblin uprising'});
+    for (let bracket=1;bracket<=5;bracket++) {
+      for (const seat of ['A','B']) await p.getByLabel('Bracket '+seat).selectOption(String(bracket));
+      assert.equal(await p.getByText('100/100 cards supported · No substitutions').count(),2);
+      await p.getByRole('button',{name:'Simulate game'}).click();
+      await p.getByRole('button',{name:'Skip to report'}).click();
+      await p.getByRole('heading',{name:'Game report'}).waitFor();
+      assert.equal(await p.getByText(/combat damage to players from equipped creatures/).count(),2);
+      assert.equal(await p.locator('summary').filter({hasText:/^Graveyard/}).count(),2);
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await p.getByRole('button',{name:'New game'}).click();
+    }
+    console.log('Playtest: five Balan vs Goblin matches');
     await p.getByRole('navigation').getByRole('button',{name:'Collection'}).click();
   }
   if (video) {

@@ -1,3 +1,4 @@
+import { balan, gear } from './equipment.ts';
 import { rules } from './rules.ts';
 import { requirements } from './mana.ts';
 import type { Card, CardDB } from '../core/cards.ts';
@@ -7,7 +8,7 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
-  name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
+  artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
 export type Seat = { name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
@@ -40,7 +41,7 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { name: c.name, craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { name: c.name, artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : '' };
 }
@@ -78,11 +79,13 @@ export const plans = [
   {name:'Elf alliance', leader:'Lathril, Blade of the Elves', land:'Forest', core:'',
     support:['Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Priest of Titania','Elvish Archdruid','Imperious Perfect','Elvish Visionary','Llanowar Tribe','Beast Whisperer','Elven Ambush','Elvish Promenade','Overrun','Cultivate',"Kodama's Reach",'Rampant Growth','Murder','Sign in Blood',"Night's Whisper","Hero's Downfall",'Doom Blade','Llanowar Visionary','Birds of Paradise']},
   {name:'Goblin uprising', leader:'Krenko, Mob Boss', land:'Mountain', core:'',
-    support:['Goblin Instigator','Goblin Warchief','Goblin Chieftain','Krenko, Tin Street Kingpin','Dragon Fodder',"Krenko's Command",'Hordeling Outburst','Goblin Rally','Lightning Bolt','Lightning Strike','Incinerate','Searing Spear','Shock','Young Pyromancer','Guttersnipe']},
+    support:['Goblin Instigator','Shatter','Smelt','Goblin Warchief','Goblin Chieftain','Krenko, Tin Street Kingpin','Dragon Fodder',"Krenko's Command",'Hordeling Outburst','Goblin Rally','Lightning Bolt','Lightning Strike','Incinerate','Searing Spear','Shock','Young Pyromancer','Guttersnipe']},
   {name:'Zombie revival', leader:'Gisa and Geralf', land:'Swamp', core:'',
     support:["Stitcher's Supplier",'Gravecrawler','Tormod, the Desecrator','Death Baron','Gravedigger','Armored Skaab','Crow of Dark Tidings','Victimize','Zombify','Buried Alive','Diabolic Tutor','Diregraf Ghoul','Reanimate','Bojuka Bog','Raise Dead','Walking Corpse','Murder','Doom Blade','Negate','Counterspell',"Night's Whisper",'Sign in Blood','Consider','Rise Again']},
   {name:'Sacrifice and drain', leader:'Ayara, First of Locthwain', land:'Swamp', core:'',
     support:['Blood Artist','Falkenrath Noble','Zulaport Cutthroat','Vindictive Vampire','Carrion Feeder','Doomed Dissenter','Nested Shambler','Village Rites','Corrupted Conviction','Gravecrawler',"Stitcher's Supplier",'Victimize','Gravedigger','Death Baron','Reanimate','Raise Dead','Damnation','Murder','Doom Blade','Diabolic Tutor','Walking Corpse','Zombify','Diregraf Ghoul']},
+  {name:'Armored knight', leader:balan, land:'Plains', core:'',
+    support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Swords to Plowshares','Path to Exile','Raise the Alarm','Wrath of God','Soul Warden','Glorious Anthem']},
 ];
 
 // Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
@@ -123,6 +126,14 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
     if (bracket>=2) add('Arcane Signet');
     if (bracket>=3) add('Sol Ring');
     const sacrifice=plan.leader==='Ayara, First of Locthwain';
+    if(plan.leader===balan) {
+      const staples=['Swiftfoot Boots','Blackblade Reforged','Loxodon Warhammer','Bonesplitter','Colossus Hammer'];
+      const options=shuffle([...gear.keys()].filter(n=>!staples.includes(n)),rnd);
+      for(const name of staples.concat(options.slice(0,10+bracket))) {
+        const card=db.byName(name);
+        if(card && !(bracket<3 && (card.flags&2))) add(name);
+      }
+    }
     const support=sacrifice
       ? plan.support.slice(0,10).concat(shuffle(plan.support.slice(10),rnd).slice(0,bracket*2))
       : shuffle(plan.support,rnd).slice(0,8+bracket*3);
@@ -130,7 +141,7 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
       const card=db.byName(name);
       if(card && !(bracket<3 && (card.flags&2))) add(name);
     }
-    const preferred=undead || sacrifice?'Zombie':green?'Elf':'Goblin';
+    const preferred=plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
     const candidates=shuffle(pool(db,identity),rnd);
     const score=(c:Card)=>Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
       Math.abs(c.mv-(bracket>=3?2:4));

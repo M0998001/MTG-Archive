@@ -1,3 +1,4 @@
+import { balan, gear } from './equipment.ts';
 import type { Card } from '../core/cards.ts';
 import { basicMask, mask } from './mana.ts';
 
@@ -5,6 +6,8 @@ const named = new Map<string,string>();
 function register(kind: string, names: string) {
   for (const name of names.split('|')) named.set(name,kind);
 }
+register('body',[balan,'Sram, Senior Edificer','Danitha Capashen, Paragon'].join('|'));
+for(const name of gear.keys()) named.set(name,'equipment');
 register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
 register('body','Lathril, Blade of the Elves|Elvish Archdruid|Elvish Mystic|Llanowar Elves|Fyndhorn Elves|Birds of Paradise|Priest of Titania|Elvish Visionary|Beast Whisperer|Imperious Perfect|Llanowar Tribe');
 register('body','Krenko, Mob Boss|Krenko, Tin Street Kingpin|Goblin Chieftain|Goblin Warchief|Goblin Instigator');
@@ -79,7 +82,8 @@ export function rules(c: Card) {
   const type = c.type, land = /\bLand\b/.test(type), creature = /\bCreature\b/.test(type);
   const raw = c.text.replace(/\([^()]*\)/g,'').trim();
   const text = raw.toLowerCase();
-  const abilities = [...new Set(text.match(words) ?? [])].join('|');
+  // Balan's double strike is conditional, even though both keywords occur in the rules text.
+  const abilities = c.name===balan?'first strike':c.name==='Danitha Capashen, Paragon'?'first strike|vigilance|lifelink': [...new Set(text.match(words) ?? [])].join('|');
   const subtypes = type.split(' — ')[1]?.split(' ') ?? [];
   const typed = basicMask(type);
   const entry = landEntry(c,raw);
@@ -107,6 +111,7 @@ export function rules(c: Card) {
     if (text === 'search your library for a card, put that card into your hand, then shuffle.') kind = 'tutor';
     if (text === 'draw two cards.') kind = 'draw2';
     if (text === 'draw three cards.') kind = 'draw3';
+    if (text === 'destroy target artifact.') kind = 'shatter';
     if (text === 'destroy target creature.') kind = 'destroy';
     if (text === 'destroy all creatures.') kind = 'wipe';
     if (text === 'counter target spell.') kind = 'counter';
