@@ -19,7 +19,7 @@ Each player has a separate graveyard and exile zone. Pilots choose to return com
 
 Try Ayara against Zombie revival. Check the game report for deaths, sacrifices and total life drained across opponents. Sacrifices also count as deaths. Tokens can die and trigger abilities without leaving a card in the graveyard. Exile and returning a creature to hand do not count as deaths.
 
-Combat damage and board wipes capture observers before simultaneous deaths. Blood Artist and Falkenrath Noble target the lowest-life opponent, while Zulaport Cutthroat drains every rival for friendly deaths. The pilot saves key creatures, pays Village Rites and Corrupted Conviction before counters, and uses Ayara and Carrion Feeder selectively before combat. Trigger order is fixed. Pilots do not explore sacrifice loops or respond to removal with activations.
+Combat damage and board wipes capture observers before simultaneous deaths. Blood Artist and Falkenrath Noble target the lowest-life opponent, while Zulaport Cutthroat drains every rival for friendly deaths. The pilot saves key creatures, pays Village Rites and Corrupted Conviction before counters, and uses Ayara and Carrion Feeder selectively before combat. Trigger order is fixed. Outside the Gravecrawler line, pilots do not explore sacrifice loops or respond to removal with activations.
 
 ## Equipment
 
@@ -41,13 +41,21 @@ Pilots can reserve untapped mana for a response instead of playing a low-priorit
 
 These are selected decision points. Targeted exchanges are limited to the affected pair. Combat estimates can miss first strike and damage assignment details. Protection spells are used defensively on creatures, including those that could also target other permanents. Pilots may spend reserved mana on higher priorities. They do not model every priority pass, alternate target or response chain.
 
+## Alternate wins and repeatable combos
+
+Try Life and victory for Linden, Felidar Sovereign, Test of Endurance and Approach of the Second Sun. Life checks occur at the start of upkeep. Approach must resolve from hand after an earlier cast. The game report and Playtest Lab identify these wins separately.
+
+In brackets 4 and 5, Zombie revival includes Thassa’s Oracle, Demonic Consultation and Laboratory Maniac. The pilot tries to leave black mana for Consultation above the Oracle trigger. It uses Consultation to empty its library, never for a general search. A failed Consultation still leaves the Oracle devotion check. Laboratory Maniac replaces an attempted empty draw.
+
+At the same brackets, Sacrifice and drain includes Phyrexian Altar and Gravecrawler. The pilot needs another Zombie and a drain effect. Each repetition pays for a real recast, with opportunities for counters or artifact removal. The pilot stops repeating if opponents no longer lose life overall. A 200-sacrifice limit per seat leaves further loops incomplete. Altar also uses small tokens for missing mana. These are selected strategies, not a general solver. The simulator cannot model every response to an upkeep or triggered ability.
+
 ## Limits
 
-The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and can answer attacks before damage. Negotiation, general priority decisions, graveyard loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
+The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and can answer attacks before damage. Negotiation, general priority decisions, arbitrary loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
 
 Mana payments match individual colored, colorless and hybrid symbols to available sources. Unspent floating mana expires at phase boundaries. Supported sources include basic lands, fetch lands, shock lands, check lands, fast lands, slow lands, multiplayer lands, Command Tower, Arcane Signet, Sol Ring and selected creatures. Combat includes two damage steps when needed, menace, trample, deathtouch, lifelink and commander damage. Token and tribal abilities include Lathril, both supported Krenkos, Elf and Goblin lords and spell triggers from Alela. Aesi and Tatyova reward land drops. Toski rewards combat damage. Pilots can pay for Rhystic Study and Smothering Tithe when sufficient mana remains.
 
-Aura mastery, Armored knight, Sacrifice and drain, Zombie revival, Elf alliance and Goblin uprising use singleton creature pools. Rabbit swarm, Rat pack and Empty libraries use printed exceptions to copy limits. Brackets influence construction. The generator checks Commander legality and Archive’s bracket floor but cannot guarantee competitive strength. A game stops without a winner if a player would exceed 250 creatures.
+Life and victory, Aura mastery, Armored knight, Sacrifice and drain, Zombie revival, Elf alliance and Goblin uprising use singleton creature pools. Rabbit swarm, Rat pack and Empty libraries use printed exceptions to copy limits. Brackets influence construction. The generator checks Commander legality and Archive’s bracket floor but cannot guarantee competitive strength. A game stops without a winner if a player would exceed 250 creatures.
 
 A worker bundled into the offline shell runs the games. Each game ends after at most 60 rounds. Timed-out games have no winner. No run history, account data or card art is sent to a simulation service.
 

@@ -1,3 +1,4 @@
+import { oracle, consult, maniac, altar, crawler } from './finishes.ts';
 import { shuffle, type Piece } from './decks.ts';
 
 export type Zones = {
@@ -44,6 +45,10 @@ export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   });
   function score(c: Piece) {
     if (bury) return rating(c);
+    if (c.name===consult && p.hand.some(x=>x.name===oracle || x.name===maniac)) return 130;
+    if (c.name===oracle && p.hand.some(x=>x.name===consult)) return 130;
+    if (c.name===altar && p.hand.concat(p.graveyard).some(x=>x.name===crawler)) return 120;
+    if (c.name===crawler && p.hand.some(x=>x.name===altar)) return 120;
     if (lands < 4 && c.kind === 'land') return 100;
     if (c.kind === 'revive' && p.graveyard.some(x => x.kind === 'body')) return 50;
     return rating(c) - Math.max(0,c.cost-lands-1)*4 - (tutors.has(c.kind) ? 30 : 0);

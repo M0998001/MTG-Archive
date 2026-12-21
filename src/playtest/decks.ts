@@ -1,3 +1,4 @@
+import { linden, approach, oracle, consult, altar, maniac } from './finishes.ts';
 import { fox, whiteAuras } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import { rules } from './rules.ts';
@@ -9,7 +10,7 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
-  enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
+  white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
 export type Seat = { name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
@@ -42,7 +43,7 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { name: c.name, enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : '' };
 }
@@ -89,6 +90,8 @@ export const plans = [
     support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Disenchant','Swords to Plowshares','Path to Exile','Raise the Alarm','Wrath of God',"Blacksmith's Skill",'Adamant Will','Soul Warden','Glorious Anthem']},
   {name:'Aura mastery', leader:fox, land:'Plains', core:'',
     support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Kor Spiritdancer',"Blacksmith's Skill",'Make a Stand','Mesa Enchantress','Disenchant','Swords to Plowshares','Path to Exile','Glorious Anthem']},
+  {name:'Life and victory', leader:linden, land:'Plains', core:'',
+    support:['Felidar Sovereign','Test of Endurance',approach,'Revitalize','Soul Warden',"Soul's Attendant",'Raise the Alarm','Glorious Anthem','Divine Favor','Swords to Plowshares','Path to Exile','Disenchant','Angelic Gift','Make a Stand','Holy Day','Lifelink','Battle Mastery','Basilisk Collar','Loxodon Warhammer']},
 ];
 
 // Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
@@ -145,20 +148,29 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
         if(card && !(bracket<3 && (card.flags&2))) add(name);
       }
     }
-    const support=sacrifice
+    if(bracket>=4 && undead) {
+      for(const name of [oracle,consult,maniac,'Demonic Tutor']) add(name);
+    }
+    if(bracket>=4 && sacrifice) {
+      for(const name of [altar,'Walking Corpse','Diregraf Ghoul','Demonic Tutor']) add(name);
+    }
+    const support=plan.leader===linden
+      ? plan.support.slice(0,8).concat(shuffle(plan.support.slice(8),rnd).slice(0,1+2*bracket))
+      : sacrifice
       ? plan.support.slice(0,10).concat(shuffle(plan.support.slice(10),rnd).slice(0,bracket*2))
       : shuffle(plan.support,rnd).slice(0,8+bracket*3);
     for(const name of support) {
       const card=db.byName(name);
       if(card && !(bracket<3 && (card.flags&2))) add(name);
     }
-    const preferred=plan.leader===fox?'Cleric':plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
+    const preferred=plan.leader===linden || plan.leader===fox?'Cleric':plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
     const candidates=shuffle(pool(db,identity),rnd);
-    const score=(c:Card)=>Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
+    const score=(c:Card)=>Number(plan.leader===linden && c.text.toLowerCase().includes('lifelink'))*15+Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
       Math.abs(c.mv-(bracket>=3?2:4));
     candidates.sort((a,b)=>score(b)-score(a));
     let needed=100-cards.reduce((n,c)=>n+c.qty,0);
     for(const card of candidates) {
+      if([oracle,maniac,'Felidar Sovereign'].includes(card.name)) continue;
       if(!needed) break;
       if(add(card.name)) needed--;
     }

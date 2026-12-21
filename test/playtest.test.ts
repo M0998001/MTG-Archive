@@ -181,6 +181,7 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
   for(let b=1;b<=5;b++) for(let i=0;i<100;i++) {
     const elves=seat(3,b,i), goblins=seat(4,b,i), undead=seat(5,b,i);
     seat(6,b,i);
+    seat(9,b,i);
     const enchanted=seat(8,b,i);
     assert.equal(enchanted.library.filter(c=>c.kind==='aura').length,14+b);
     const armored=seat(7,b,i);
@@ -609,4 +610,103 @@ test('Indestructible alone cannot stop exile',()=>{
   const game=simulate([a,b],42,0,true,2);
   assert.equal(game.stats[0].responses,0);
   assert.equal(game.frames.at(-1)!.table[0].creatures,0);
+});
+
+import { oracle, maniac, altar, crawler, approach, consult } from '../src/playtest/finishes.ts';
+
+function coloredOpening(index:number,land:Piece,commander:Piece|undefined,...spells:Piece[]) {
+  const seat=opening(index,commander,...spells);
+  seat.library=seat.library.map(c=>c===plainsLand?land:c);
+  return seat;
+}
+const dual={...plainsLand,colors:6};
+const fish=fixture(oracle,'{U}{U}',2,'Creature — Merfolk Wizard');
+const exileLibrary=fixture(consult,'{B}',1,'Instant');
+test('Oracle waits for distinct mana and wins across the table only after Consultation resolves',()=>{
+  const a=coloredOpening(0,dual,undefined,fish,exileLibrary);
+  const before=simulate([a,blank],42,0,true,2);
+  assert.equal(before.stats[0].spells,0);
+  for(const n of [2,3,4]) {
+    const table=[a,...Array(n-1).fill(blank)];
+    const game=simulate(table,42,0,true,3);
+    assert.equal(game.winner,0);
+    assert.equal(game.finish,'combo');
+    assert.equal(game.stats[0].spells,2);
+    assert.equal(game.frames.at(-1)!.table[0].left,0);
+    assert.ok(game.frames.at(-1)!.table[0].exile.length>80);
+    assert.equal(simulate(table,42,0,false,3).reason,game.reason);
+  }
+});
+test('Countering the Oracle or Consultation interrupts the win',()=>{
+  const a=coloredOpening(0,dual,undefined,fish,exileLibrary);
+  for(const answer of ['Negate','Essence Scatter']) {
+    const b=opening(1,undefined,quick(answer));
+    const game=simulate([a,b],42,0,true,3);
+    assert.equal(game.winner,null);
+    assert.equal(game.stats[0].spells,answer==='Negate'?2:1);
+    assert.equal(game.frames.at(-1)!.table[0].exile.length,0);
+  }
+});
+test('Laboratory Maniac needs an attempted draw, not just an empty library',()=>{
+  const a=coloredOpening(0,dual,undefined,fixture(maniac,'{2}{U}',3,'Creature — Human Wizard'),exileLibrary);
+  const before=simulate([a,blank],42,0,true,4);
+  assert.equal(before.frames.at(-1)!.table[0].left,0);
+  assert.equal(before.winner,null);
+  const game=simulate([a,blank],42,0,true,5);
+  assert.equal(game.reason,maniac);
+  assert.equal(game.finish,'alternate');
+  assert.equal(game.winner,0);
+});
+test('Felidar Sovereign checks on upkeep and can be removed before then',()=>{
+  const a=opening(0,undefined,fixture('Felidar Sovereign','{W}',1,'Creature — Cat Beast'));
+  assert.equal(simulate([a,blank],42,0,true,1).winner,null);
+  assert.equal(simulate([a,blank],42,0,true,2).reason,'Felidar Sovereign');
+  a.library=a.library.map(c=>c.name==='Felidar Sovereign'?{...c,p:4}:c);
+  const b=opening(1,undefined,quick('Murder'));
+  assert.equal(simulate([a,b],42,0,true,2).winner,null);
+});
+test('Approach gains seven, is drawn seventh and wins only on the second resolution from hand',()=>{
+  const a=opening(0,undefined,fixture(approach,'{W}',1,'Sorcery'));
+  const before=simulate([a,blank],42,0,true,7);
+  assert.equal(before.winner,null);
+  assert.equal(before.frames.at(-1)!.table[0].life,47);
+  assert.equal(before.frames.at(-1)!.table[0].graveyard.length,0);
+  const game=simulate([a,blank],42,0,true,8);
+  assert.equal(game.winner,0);
+  assert.equal(game.reason,approach);
+  assert.equal(game.stats[0].draws,7);
+});
+const graveZombie=fixture(crawler,'{B}',1,'Creature — Zombie');
+const outlet=fixture(altar,'{3}',3,'Artifact');
+const buddy=fixture('Walking Corpse','{B}',1,'Creature — Zombie');
+test('Gravecrawler loop spends actual mana and requires a payoff and another Zombie',()=>{
+  for(const [other,payoff,win] of [[buddy,'Zulaport Cutthroat',true],[buddy,'Walking Corpse',false],[blackBody('Doomed Dissenter'),'Zulaport Cutthroat',false]] as const) {
+    const a=coloredOpening(0,swampLand,other,graveZombie,outlet,blackBody(payoff));
+    const game=simulate([a,blank,blank],42,0,true,3);
+    assert.equal(game.winner,win?0:null);
+    assert.equal(game.finish,win?'combo':undefined);
+    if(win) {
+      assert.ok(game.stats[0].cycles>=30);
+      assert.equal(game.stats[0].sacrifices,game.stats[0].cycles);
+      assert.equal(game.stats[0].recovered,game.stats[0].cycles-1);
+    } else assert.equal(game.stats[0].cycles,0);
+  }
+});
+test('An instant can break the Altar engine before a second sacrifice',()=>{
+  const a=coloredOpening(0,swampLand,buddy,graveZombie,outlet,blackBody('Zulaport Cutthroat'));
+  const b=opening(1,undefined,fixture('Disenchant','{1}{W}',2,'Instant','Destroy target artifact or enchantment.'));
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.winner,null);
+  assert.equal(g.stats[0].cycles,1);
+  assert.equal(g.stats[0].recovered,1);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(altar));
+  assert.ok(g.frames.some(f=>f.event.includes('breaks the loop')));
+});
+test('Test of Endurance waits for 50 life at the start of upkeep',()=>{
+  const a=opening(0,undefined,fixture('Test of Endurance','{W}',1,'Enchantment'),
+    fixture(approach,'{W}',1,'Sorcery'),quick('Revitalize'));
+  assert.equal(simulate([a,blank],42,0,true,2).winner,null);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.reason,'Test of Endurance');
+  assert.equal(g.frames.at(-1)!.table[0].life,50);
 });

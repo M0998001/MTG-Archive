@@ -1,3 +1,4 @@
+import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
 import { shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
@@ -8,6 +9,12 @@ const named = new Map<string,string>();
 function register(kind: string, names: string) {
   for (const name of names.split('|')) named.set(name,kind);
 }
+register('body',[oracle,maniac,linden,'Felidar Sovereign'].join('|'));
+register('enchantment','Test of Endurance');
+register('consult',consult);
+register('approach',approach);
+register('altar',altar);
+register('revitalize','Revitalize');
 register('body',[balan,'Sram, Senior Edificer','Danitha Capashen, Paragon'].join('|'));
 register('body',[fox,'Kor Spiritdancer','Mesa Enchantress','Verduran Enchantress','Satyr Enchanter'].join('|'));
 register('enchantment',"Enchantress's Presence");

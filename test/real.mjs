@@ -34,6 +34,7 @@ try {
       ['Sacrifice and drain','Zombie revival'],
       ['Armored knight','Goblin uprising'],
       ['Aura mastery','Armored knight'],
+      ['Life and victory','Sacrifice and drain'],
     ]) {
       await p.getByLabel('Strategy A').selectOption({label:left});
       await p.getByLabel('Strategy B').selectOption({label:right});
@@ -41,6 +42,14 @@ try {
         for (const seat of ['A','B']) await p.getByLabel('Bracket '+seat).selectOption(String(bracket));
         await p.getByRole('button',{name:'Reroll B'}).click();
         assert.equal(await p.getByText('100/100 cards supported · No substitutions').count(),2);
+        if(left==='Life and victory') {
+          for(const card of ['Felidar Sovereign','Test of Endurance','Approach of the Second Sun'])
+            assert.equal(await p.getByText('1 × '+card,{exact:true}).count(),1);
+        }
+        if(left==='Sacrifice and drain') {
+          for(const card of ["Thassa's Oracle",'Demonic Consultation','Phyrexian Altar'])
+            assert.equal(await p.getByText('1 × '+card,{exact:true}).count(),bracket>=4?1:0);
+        }
         await p.getByRole('button',{name:'Simulate game'}).click();
         await p.getByRole('button',{name:'Skip to report'}).click();
         await p.getByRole('heading',{name:'Game report'}).waitFor();

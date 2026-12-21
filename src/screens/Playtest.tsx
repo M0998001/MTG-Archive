@@ -131,7 +131,7 @@ export function Playtest() {
       <section className="pt-box">
         <h3>Before you run</h3>
         <p>{plans.length} experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
-        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. They can save mana for protection, remove an attacker before blocks, and prevent damage after blocks. Only selected spells and abilities are modeled. No table politics or general combo detection. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
+        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. They can save mana for protection, remove an attacker before blocks, and prevent damage after blocks. Only selected spells and abilities are modeled. Selected combos and alternate wins are supported. Pilots do not negotiate or discover arbitrary loops. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
         {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, some lands use estimated mana sources, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
         <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Simulate game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
@@ -224,6 +224,7 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
     </section>
     {end && <section className="pt-box">
       <h2>Game report</h2><p>Seat {letter(game.starter)} started · Seed {game.seed}</p>
+      {game.finish && <p><b>{game.finish==='combo'?'Combo win':'Alternate win'}</b> · {game.reason}</p>}
       {game.frames.some(frame=>frame.response) && <details>
         <summary>Review responses · {game.frames.filter(frame=>frame.response).length}</summary>
         <div className="pt-log">{game.frames.map((frame,i)=>frame.response &&
@@ -235,6 +236,7 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
         <p>{s.tokens} tokens created · {s.blocked} {s.blocked === 1 ? 'turn' : 'turns'} short on the right mana color</p>
+        {!!s.cycles && <p>Gravecrawler sacrifices to Phyrexian Altar · {s.cycles}</p>}
         {!!s.responses && <p>{s.responses} responses cast · {s.saves} protection spells resolved · {s.stopped} attackers removed before blocks</p>}
         <p>{s.attachments} Equipment attachments · {s.equippedDamage} combat damage to players from equipped creatures</p>
         {!!s.auras && <p>{s.auras} Auras attached · {s.saved} saves from umbra armor</p>}
@@ -268,6 +270,19 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
         const wins = valid.filter(t => t.a.winner === i).length;
         return <div key={i}><b>{letter(i)} · {seat.name} · {wins} wins ({pct(wins/s.n)})</b><progress value={wins} max={s.n} aria-label={letter(i)+' wins'} /></div>;
       }))}
+      {valid.some(t=>t.a.finish || t.b?.finish) && <>
+        <h3>Combo and alternate wins</h3>
+        {(['a','b'] as const).map(key=>{
+          const totals=new Map<string,number>();
+          for(const t of valid) {
+            const game=t[key];
+            if(!game?.finish || game.winner===null) continue;
+            const label=letter(game.winner)+' · '+game.reason;
+            totals.set(label,(totals.get(label)??0)+1);
+          }
+          return Array.from(totals,([label,n])=><p key={key+label}>{run.variant?(key==='a'?'Original · ':'Alternative · '):''}{label} · {n} of {s.n}</p>);
+        })}
+      </>}
       {!!s.n && <><h3>What to test next</h3>
         <p>Seat A missed a land drop within its first four turns in {misses} of {s.n} completed games and never cast its commander in {absent}.</p>
         {!!recovered && <p>Seat A reused cards from its graveyard in {recovered} of {s.n} completed games. Try another run against a deck with graveyard removal.</p>}
