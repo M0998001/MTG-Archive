@@ -140,6 +140,7 @@ try {
     const gaps=legal.map(c=>T.piece(c).proxy);
     const coverage=Object.fromEntries([100,500,1000,legal.length].map(n=>[n,gaps.slice(0,n).filter(x=>!x).length]));
     const missing=legal.slice(0,100).filter((c,i)=>gaps[i]).map(c=>c.name);
+    const nextGaps=legal.slice(100,500).filter((c,i)=>gaps[i+100]).map(c=>c.name);
     const slots={};
     for (const [name, d] of Object.entries(decks)) {
       const cards = [...d.lead.map((n) => [n, 'command']), ...d.main.map((n) => [n, 'main'])].flatMap(([n, board]) => { const c = db.byName(n); return c ? [{ oid: c.oid, qty: 1, board }] : []; });
@@ -152,10 +153,11 @@ try {
     const flagged = db.cards.filter((c) => c.flags & 2).map((c) => c.name.split(' // ')[0]);
     const P = prices.data && new T.Prices(prices.data), of = (s, n, f) => P?.of(db.printBySetNumber(s, n), f).market;
     const combats = db.cards.filter((c) => /additional combat phase/i.test(c.text)).length;
-    return { coverage, missing, slots, out, combats, blind: T.blindSpots(db), combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
+    return { coverage, missing, nextGaps, slots, out, combats, blind: T.blindSpots(db), combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
   }, JSON.parse((await import('node:fs')).readFileSync('test/decks/strong.json', 'utf8')));
   console.log('Playtest coverage',JSON.stringify(rated.coverage),JSON.stringify(rated.slots));
   console.log('Playtest top 100 gaps',rated.missing.join(' | '));
+  for(let i=0;i<rated.nextGaps.length;i+=25) console.log('Playtest gaps 101–500',rated.nextGaps.slice(i,i+25).join(' | '));
   for (const [n, x] of Object.entries(rated.out)) console.log(`POWER ${n}: ${JSON.stringify(x)}`);
   console.log(`POWER ${rated.combos} combos. Game Changers without a group: ${rated.unlisted.join(', ') || 'none'}. No longer listed: ${rated.gone.join(', ') || 'none'}`);
   console.log(`PRICES ${JSON.stringify(rated.prices ?? 'none')}`);
