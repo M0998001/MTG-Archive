@@ -1323,3 +1323,284 @@ test('Four-player selection is identical with and without replay and keeps the o
   assert.deepEqual(game,simulate(seats,42,0,true,5));
   assert.deepEqual(seats,before);
 });
+
+const lantern=fixture('Chromatic Lantern','{3}',3,'Artifact');
+const landscape=fixture('Myriad Landscape','',0,'Land');
+const passage=fixture("Rogue's Passage",'',0,'Land');
+const legendLand=(name:string)=>fixture(name,'',0,'Legendary Land');
+const urborg=legendLand('Urborg, Tomb of Yawgmoth');
+const yavimaya=legendLand('Yavimaya, Cradle of Growth');
+const boseiju=legendLand('Boseiju, Who Endures');
+const otawara=legendLand('Otawara, Soaring City');
+const uprising=fixture("Garruk's Uprising",'{2}{G}',3);
+const feed=fixture('Feed the Swarm','{1}{B}',2,'Sorcery');
+const swat=fixture('Deflecting Swat','{2}{R}',3,'Instant');
+const forestLand=fixture('Forest','',0,'Basic Land — Forest');
+const blocker={...oneWhite(),name:'Wall',text:'defender',p:0,t:10};
+const testBody=(name:string,cost:number,needs:number[],p=1)=>({...oneWhite(),name,cost,needs,p,t:4});
+function position(seat:Seat,index:number,at:number,c:Piece) {
+  const order=shuffle(Array.from({length:99},(_,i)=>i),random(42+(index+1)*104729));
+  seat.library[order[at]]=c;
+  return seat;
+}
+test('All ten additions recognize their supported types and leave unrelated cards as gaps',()=>{
+  for(const c of [lantern,landscape,passage,urborg,yavimaya,boseiju,otawara,uprising,feed,swat]) assert.equal(c.proxy,false,c.name);
+  assert.ok(fixture('Deflecting Swat','{2}{R}',3,'Sorcery').proxy);
+  assert.ok(fixture('Feed the Swarm','{1}{B}',2,'Instant').proxy);
+  assert.ok(fixture('Other Landscape','',0,'Land','{T}: Add {C}. Draw a card.').proxy);
+  assert.ok(piece({...cards[0],name:otawara.name,type:'Legendary Land',layout:'modal_dfc'}).proxy);
+});
+test('Urborg and Yavimaya grant types and mana across the table without replacing printed colors',()=>{
+  const a=opening(0,undefined,testBody('Three colors',3,[1,4,16]));
+  const b=position(opening(1,undefined),1,3,urborg);
+  const c=position(opening(2,undefined),2,3,yavimaya);
+  const g=simulate([a,b,c,blank],42,0,true,3);
+  assert.ok(g.frames.some(f=>f.event.includes('A casts Three colors')));
+  assert.equal(simulate([a,b,blank,blank],42,0,true,3).stats[0].spells,0);
+  assert.equal(plainsLand.colors,1);
+  assert.equal(urborg.typed|yavimaya.typed,0);
+});
+test('A granted Swamp enables check lands only when another land is already present',()=>{
+  const check=fixture('Drowned Catacomb','',0,'Land','',6);
+  const a=coloredOpening(0,check,undefined,testBody('Two mana',2,[2,4]),testBody('Blue',1,[2]));
+  const b=position(opening(1,undefined),1,3,urborg);
+  const g=simulate([a,b],42,1,true,2);
+  assert.ok(!g.frames.some(f=>f.round===1 && f.event.includes('A casts')));
+  assert.ok(g.frames.some(f=>f.round===2 && f.event.includes('A casts Two mana')));
+});
+test('Lantern fixes only its controller’s lands, taps for mana and does not grant basic types',()=>{
+  const hard=testBody('Color puzzle',5,[1,2,4,8,16]);
+  const a=opening(0,undefined,lantern,hard);
+  const b=opening(1,undefined,hard);
+  const g=simulate([a,b],42,0,true,5);
+  assert.equal(g.frames.find(f=>f.event.includes('A casts Color puzzle'))?.round,4);
+  assert.equal(g.stats[1].spells,0);
+  const check=fixture('Drowned Catacomb','',0,'Land','',6);
+  const only=coloredOpening(0,check,undefined,lantern,hard);
+  assert.equal(simulate([only,blank],42,0,true,4).stats[0].spells,1);
+});
+test('Mana grants offer alternative taps without doubling output or charging for a free color',()=>{
+  const tomb={colors:32,amount:2,lifeCost:2,spent:false,alternative:{colors:31,amount:1,spent:false}};
+  assert.equal(payment([tomb],[4],2),undefined);
+  assert.deepEqual(payment([tomb],[4],1)?.alternatives,[0]);
+  assert.equal(payment([tomb],[],2)?.life,2);
+  const pain={colors:39,amount:1,spent:false,pain:true,freeColors:36};
+  assert.equal(payment([pain],[4],1)?.life,undefined);
+  assert.equal(payment([pain],[2],1)?.life,1);
+});
+test('Myriad Landscape pays with two other sources, sacrifices and finds a matching tapped pair',()=>{
+  const a=position(opening(0,undefined,testBody('Next turn',4,[])),0,3,landscape);
+  for(let i=9;i<99;i++) drawAt(a,i,i===9?forestLand:redLand);
+  const g=simulate([a,blank],42,0,true,4);
+  const frame=g.frames.find(f=>f.event.includes('sacrifices Myriad Landscape'))!;
+  assert.equal(frame.round,3);
+  assert.match(frame.event,/Mountain and Mountain/);
+  assert.equal(frame.table[0].lands,4);
+  assert.ok(frame.table[0].graveyard.includes(landscape.name));
+  assert.equal(g.stats[0].searched,2);
+  assert.equal(g.frames.find(f=>f.event.includes('casts Next turn'))?.round,4);
+});
+test('Landscape does not combine different basic types or pair two Wastes',()=>{
+  const wastes=fixture('Wastes','',0,'Basic Land');
+  const a=position(opening(0,undefined),0,3,landscape);
+  for(let i=9;i<99;i++) drawAt(a,i,i===9?forestLand:i===10?redLand:wastes);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(g.frames.at(-1)!.table[0].lands,3);
+});
+test('Passage cannot pay for itself, bypasses blockers and respects shroud',()=>{
+  for(const text of ['','shroud']) {
+    const a=position(opening(0,{...oneWhite(),text,p:4}),0,4,passage);
+    const g=simulate([a,opening(1,blocker)],42,0,true,5);
+    assert.equal(g.frames.some(f=>f.round<5 && f.event.includes("activates Rogue's Passage")),false);
+    assert.equal(g.stats[0].damage,text?0:4);
+  }
+});
+test('Uprising draws for an existing large creature, grants trample and draws for later entries',()=>{
+  const large=testBody('Large',1,[16],5);
+  const a=drawAt(coloredOpening(0,forestLand,undefined,large,uprising),9,{...large,name:'Later'});
+  const b=opening(1,{...blocker,t:2});
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.frames.filter(f=>f.event.includes("draws with Garruk's Uprising")).length,2);
+  assert.equal(g.stats[0].draws,5);
+  const empty=coloredOpening(0,forestLand,undefined,uprising);
+  assert.equal(simulate([empty,blank],42,0,true,3).stats[0].draws,2);
+  const trample=coloredOpening(0,forestLand,undefined,{...uprising,cost:1},large);
+  const run=simulate([trample,b],42,0,true,3);
+  assert.equal(run.stats[0].damage,3);
+});
+
+test('Boseiju channels at a legendary discount, removes Urborg and allows a typed nonbasic replacement',()=>{
+  const legend={...testBody('Legend',1,[16]),legendary:true};
+  const a=position(coloredOpening(0,forestLand,legend),0,3,boseiju);
+  const b=position(opening(1,undefined,testBody('Black',2,[4,4])),1,3,urborg);
+  const dualLand=fixture('Overgrown Tomb','',0,'Land — Swamp Forest','',20);
+  position(b,1,8,dualLand);
+  const g=simulate([a,b],42,0,true,2);
+  const event=g.frames.find(f=>f.event.includes('channels Boseiju'))!;
+  assert.match(event.event,/for 1 mana/);
+  assert.ok(event.table[0].graveyard.includes(boseiju.name));
+  assert.ok(g.frames.some(f=>f.event.includes('searches with Boseiju · Overgrown Tomb')));
+  assert.ok(g.frames.at(-1)!.table[1].graveyard.includes(urborg.name));
+  assert.equal(g.stats[1].spells,0);
+  assert.equal(g.stats[0].spells,1);
+});
+test('Boseiju cannot target basic lands and both channel lands can instead be played for mana',()=>{
+  for(const land of [boseiju,otawara]) {
+    const a=position(opening(0,testBody('Colored',1,[land.colors])),0,3,land);
+    // No other lands are available in the opening hand.
+    for(let i=4;i<7;i++) drawAt(a,i,{...land});
+    const g=simulate([a,blank],42,0,true,1);
+    assert.ok(g.frames.some(f=>f.event.includes('plays '+land.name)));
+    assert.equal(g.stats[0].spells,1);
+    assert.ok(!g.frames.some(f=>f.event.includes('channels')));
+  }
+});
+test('Otawara bounces through indestructible with no spell cast, counterspell or cast trigger',()=>{
+  const a=position(coloredOpening(0,dual,undefined),0,3,otawara);
+  const b=opening(1,undefined,{...blocker,p:5,text:'defender|indestructible'},quick('Counterspell'),
+    fixture('Rhystic Study','{W}',1));
+  const g=simulate([a,b],42,0,true,5);
+  const channel=g.frames.findIndex(f=>f.event.includes('channels Otawara'));
+  assert.ok(channel>=0);
+  assert.equal(g.frames[channel].round,4);
+  const after=g.frames[channel+1].table[1];
+  assert.equal(after.creatures,0);
+  assert.equal(after.hand,g.frames[channel].table[1].hand+1);
+  assert.equal(g.stats[0].spells,0);
+  assert.equal(g.stats[1].responses,0);
+  assert.equal(g.stats[1].draws,5);
+});
+test('Otawara cannot channel without blue mana or against a shrouded creature',()=>{
+  for(const land of [plainsLand,dual]) {
+    const a=position(coloredOpening(0,land,undefined),0,3,otawara);
+    const b=opening(1,{...blocker,text:land===dual?'shroud|defender':'defender'});
+    const g=simulate([a,b],42,0,true,5);
+    assert.ok(!g.frames.some(f=>f.event.includes('channels')));
+  }
+});
+test('Lantern removal immediately closes its granted mana paths',()=>{
+  const a=opening(0,undefined,lantern,testBody('Needs blue',4,[2]));
+  const b=position(coloredOpening(1,forestLand,undefined),1,3,boseiju);
+  const g=simulate([a,b],42,0,true,5);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(lantern.name));
+  assert.equal(g.stats[0].spells,1);
+});
+test('Feed the Swarm destroys a creature or enchantment and loses its mana value on resolution',()=>{
+  for(const target of [blocker,{...uprising,cost:1,needs:[1]}]) {
+    const a=coloredOpening(0,dual,undefined,feed);
+    const b=opening(1,undefined,target);
+    const g=simulate([a,b],42,0,true,2);
+    const end=g.frames.at(-1)!.table;
+    assert.equal(end[0].life,39);
+    assert.ok(end[1].graveyard.includes(target.name));
+    assert.ok(end[0].graveyard.includes(feed.name));
+  }
+});
+test('Feed loses life through indestructibility but not hexproof or a counterspell',()=>{
+  for(const response of ['Adamant Will','Snakeskin Veil','Negate']) {
+    const a=coloredOpening(0,dual,undefined,{...feed,cost:3});
+    const b=opening(1,undefined,blocker,quick(response));
+    const g=simulate([a,b],42,0,true,3);
+    const end=g.frames.at(-1)!.table;
+    assert.equal(end[0].life,response==='Adamant Will'?39:40);
+    assert.equal(end[1].creatures,1);
+    assert.ok(end[1].graveyard.includes(response));
+  }
+});
+test('Deflecting Swat is free with a commander, changes a removal target and can itself be countered',()=>{
+  for(const counter of [false,true]) {
+    const a=drawAt(opening(0,undefined,{...blocker,name:'Decoy'},...(counter?[quick('Negate')]:[])),8,quick('Murder',2));
+    const b=opening(1,{...blocker,p:5},swat);
+    const g=simulate([a,b],42,0,true,3);
+    const end=g.frames.find(f=>f.event.includes('casts Murder on'))!.table;
+    assert.ok(end[1].graveyard.includes(swat.name));
+    assert.equal(end[0].creatures,counter?1:0);
+    assert.equal(end[1].creatures,counter?0:1);
+    assert.equal(g.frames.some(f=>f.event.includes('redirects Murder')),!counter);
+  }
+});
+test('Deflecting Swat pays red without a commander and cannot be cast proactively',()=>{
+  for(const land of [redLand,plainsLand]) {
+    const a=drawAt(opening(0,undefined),10,quick('Lightning Bolt'));
+    const b=coloredOpening(1,land,undefined,swat);
+    const g=simulate([a,b],42,0,true,5);
+    assert.equal(g.stats[1].spells,land===redLand?1:0);
+    assert.equal(g.frames.at(-1)!.table[0].life,land===redLand?37:40);
+    assert.equal(g.frames.at(-1)!.table[1].life,land===redLand?40:37);
+  }
+});
+test('Swat must respect opponent-only targeting in a duel and can redirect Feed in multiplayer',()=>{
+  const a=coloredOpening(0,dual,undefined,feed);
+  const b=opening(1,{...blocker,p:6},swat);
+  const duel=simulate([a,b],42,0,true,2);
+  assert.equal(duel.stats[1].responses,0);
+  const c=opening(2,undefined,{...blocker,name:'Alternate'});
+  const g=simulate([a,b,c],42,0,true,2);
+  assert.ok(g.frames.some(f=>f.event.includes('redirects Feed the Swarm')));
+  assert.ok(g.frames.at(-1)!.table[2].graveyard.includes('Alternate'));
+  assert.equal(g.frames.at(-1)!.table[1].creatures,1);
+  assert.deepEqual({...g,frames:[]},simulate([a,b,c],42,0,false,2));
+});
+test('Swat can redirect a channel ability while its activation costs stay paid',()=>{
+  const a=position(coloredOpening(0,dual,{...blocker,needs:[2],legendary:true,name:'Decoy'}),0,3,otawara);
+  const b=opening(1,{...blocker,p:6},swat);
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(g.frames.some(f=>f.event.includes('redirects Otawara')));
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(otawara.name));
+  assert.equal(g.stats[1].responses,1);
+});
+test('Swat can redirect Negate to itself but cannot turn a creature-only counter on an instant',()=>{
+  for(const creature of [false,true]) {
+    const spell=creature?testBody('Creature',2,[1]):quick('Lightning Bolt',2);
+    const a=opening(0,{...blocker,legendary:true},swat,spell);
+    const b=opening(1,undefined,quick(creature?'Essence Scatter':'Negate'));
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[0].responses,creature?0:1);
+    assert.equal(g.frames.at(-1)!.table[1].life,creature?40:37);
+    assert.equal(g.frames.some(f=>f.event.includes('redirects Negate')),!creature);
+  }
+});
+test('A countered Uprising never grants trample or draws for later entries',()=>{
+  const a=coloredOpening(0,forestLand,undefined,{...uprising,cost:2},testBody('Big',3,[16],5));
+  const b=opening(1,undefined,quick('Negate'),{...blocker,t:2,cost:2});
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(uprising.name));
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(g.stats[0].damage,0);
+});
+test('Uprising checks power before a Unicorn trigger and stops granting trample after removal',()=>{
+  const unicorn={...testBody('Good-Fortune Unicorn',1,[16]),p:1};
+  const a=coloredOpening(0,forestLand,undefined,unicorn,{...uprising,cost:2},testBody('Small',3,[16],3));
+  const b=position(coloredOpening(1,forestLand,undefined,{...blocker,needs:[16],t:2}),1,9,boseiju);
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(uprising.name));
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(g.stats[0].damage,1);
+});
+test('Swat does not change an overloaded spell and cannot redirect to a shrouded creature',()=>{
+  const a=drawAt(coloredOpening(0,dual,undefined,{...blocker,needs:[2],text:'defender|shroud'}),12,rift);
+  const b=opening(1,blocker,swat,item('Bonesplitter',1));
+  const g=simulate([a,b],42,0,true,7);
+  assert.ok(g.frames.some(f=>f.event.includes('Cyclonic Rift with overload')));
+  assert.equal(g.stats[1].responses,0);
+  const single=opening(0,undefined,{...blocker,text:'defender|shroud'},quick('Murder',2));
+  const duel=simulate([single,opening(1,{...blocker,p:4},swat)],42,0,true,2);
+  assert.equal(duel.stats[1].responses,0);
+  assert.ok(duel.frames.some(f=>f.event.includes('casts Murder on B')));
+});
+test('Swat redirects Passage to a legal blocker before blocks without refunding mana',()=>{
+  const a=position(opening(0,{...oneWhite(),p:4}),0,4,passage);
+  const g=simulate([a,opening(1,blocker,swat)],42,0,true,5);
+  assert.ok(g.frames.some(f=>f.event.includes("redirects Rogue's Passage to Wall")));
+  assert.equal(g.stats[0].damage,0);
+  assert.equal(g.stats[1].responses,1);
+});
+test('A protected channel target stays in play and no replacement search occurs',()=>{
+  const a=drawAt(coloredOpening(0,forestLand,undefined),8,boseiju);
+  const b=opening(1,undefined,{...uprising,cost:1,needs:[1]},quick("Tamiyo's Safekeeping"));
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(boseiju.name));
+  assert.ok(g.frames.at(-1)!.table[1].board.includes(uprising.name));
+  assert.equal(g.frames.some(f=>f.event.includes('searches with Boseiju')),false);
+});

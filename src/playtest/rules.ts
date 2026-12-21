@@ -93,6 +93,8 @@ register('deluge','Toxic Deluge');
 register('exile','Deadly Rollick');
 register('enchantment','Rhystic Study|Smothering Tithe|Phyrexian Arena');
 
+const utility=new Map([["Rogue's Passage",32],['Myriad Landscape',32],['Urborg, Tomb of Yawgmoth',4],
+      ['Yavimaya, Cradle of Growth',16],['Boseiju, Who Endures',16],['Otawara, Soaring City',2]]);
 const shocks = new Set('Blood Crypt|Breeding Pool|Godless Shrine|Hallowed Fountain|Overgrown Tomb|Sacred Foundry|Steam Vents|Stomping Ground|Temple Garden|Watery Grave'.split('|'));
 const checks = new Set('Clifftop Retreat|Dragonskull Summit|Drowned Catacomb|Glacial Fortress|Hinterland Harbor|Isolated Chapel|Rootbound Crag|Sulfur Falls|Sunpetal Grove|Woodland Cemetery'.split('|'));
 // The value is the set of basic land types that a fetch land can find.
@@ -105,7 +107,7 @@ const slow = new Set('Deserted Beach|Shipwreck Marsh|Haunted Ridge|Rockfall Vale
 const crowd = new Set('Sea of Clouds|Morphic Pool|Luxury Suite|Spire Garden|Bountiful Promenade|Vault of Champions|Training Center|Undergrowth Stadium|Spectator Seating|Rejuvenating Springs'.split('|'));
 const gain = new Set('Blossoming Sands|Dismal Backwater|Scoured Barrens|Bloodfell Caves|Jungle Hollow|Rugged Highlands|Swiftwater Cliffs|Thornwood Falls|Tranquil Cove|Wind-Scarred Crag'.split('|'));
 function landEntry(c: Card,raw: string) {
-  if (c.name==='Bojuka Bog') return 'tapped';
+  if (c.name==='Bojuka Bog' || c.name==='Myriad Landscape') return 'tapped';
   if (['Prairie Stream','Smoldering Marsh','Sunken Hollow','Cinder Glade','Canopy Vista'].includes(c.name)) return 'battle';
   if (c.name==='Fabled Passage') return 'passage';
   if (c.name==='Path of Ancestry') return 'tapped';
@@ -142,6 +144,10 @@ export function rules(c: Card) {
   if (pain.has(c.name)) colors=pain.get(c.name)!|32;
   if (signets.has(c.name)) colors=signets.get(c.name)!;
   let kind = named.get(c.name);
+  if(c.layout==='normal' && land && !creature) {
+    const color=utility.get(c.name);
+    if(color) { colors=color; kind='land'; }
+  }
   if (land && c.layout === 'normal' && !creature && !/Artifact|Enchantment/.test(type)) {
     if (!["ready","tapped"].includes(entry) || (colors && ((!rest && typed) || fixed(tap) || any))) kind = 'land';
   }
@@ -151,6 +157,10 @@ export function rules(c: Card) {
   }
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
+  if(normal && type==='Artifact' && c.name==='Chromatic Lantern') { kind='rock'; colors=31; }
+  if(normal && type==='Enchantment' && c.name==="Garruk's Uprising") kind='enchantment';
+  if(normal && type==='Sorcery' && c.name==='Feed the Swarm') kind='feed';
+  if(normal && type==='Instant' && c.name==='Deflecting Swat') kind='swat';
   if(normal && type==='Legendary Artifact' && c.name==='The One Ring') kind='oneRing';
   const body = normal && creature && /^\d+$/.test(c.power ?? '') && /^[1-9]\d*$/.test(c.toughness ?? '') && !land;
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');

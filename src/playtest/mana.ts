@@ -2,8 +2,8 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
-export type Payment = { life?:number; floating?:number[]; used: number[]; excess: number };
+export type Source = { freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Payment = { alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
 }
@@ -39,7 +39,7 @@ function direct(sources: Source[], pips: number[], total: number): Payment | und
   for(const i of used) {
     const source=sources[i];
     life+=source.lifeCost??0;
-    if(source.pain && assigned.some((pip,j)=>pip>=0 && slots[j]===i && !(pips[pip]&32))) life++;
+    if(source.pain && assigned.some((pip,j)=>pip>=0 && slots[j]===i && !(pips[pip]&(source.freeColors??32)))) life++;
   }
   return { used:[...used], excess:capacity-total, ...(life?{life}:{}) };
 }
@@ -47,11 +47,24 @@ function direct(sources: Source[], pips: number[], total: number): Payment | und
 // A Signet needs one real input. Enumerate activation paths without mutating the
 // caller's pool. Track each colored output separately, including leftover mana.
 export function payment(sources:Source[],pips:number[],total:number):Payment|undefined {
+  // A two-mana land can instead tap for one granted color. Never offer both
+  // activations in the same pool. Keep indices stable for spending and Signets.
+  const index=sources.findIndex(s=>!s.spent && s.alternative);
+  if(index>=0) {
+    const pool=sources.slice(), source=sources[index];
+    pool[index]={...source,alternative:undefined};
+    const normal=payment(pool,pips,total);
+    if(normal && !normal.life) return normal;
+    pool[index]=source.alternative!;
+    const other=payment(pool,pips,total);
+    if(!other || (normal && (normal.life??0)<=(other.life??0))) return normal;
+    return {...other,alternatives:[index,...(other.alternatives??[])]};
+  }
   const plain=direct(sources,pips,total);
   if(!sources.some(s=>s.signet && !s.spent) || (plain && !plain.life)) return plain;
   // Try a life-free filter before taking damage to pay directly.
   if(plain) {
-    const safe=sources.map(s=>s.lifeCost?{...s,spent:true}:s.pain?{...s,colors:32}:s);
+    const safe=sources.map(s=>s.lifeCost?{...s,spent:true}:s.pain?{...s,colors:s.freeColors??32}:s);
     return payment(safe,pips,total) ?? plain;
   }
   if(sources.reduce((n,s)=>n+(s.spent||!s.colors?0:s.amount),0)<total) return;

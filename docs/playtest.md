@@ -106,3 +106,19 @@ Brainstorm draws three and puts two cards from the pilot's whole hand on top of 
 Faithless Looting and Frantic Search draw two and discard two into the graveyard. Look for the discarded names in the replay and inspect the graveyard before a reanimation spell. Pilots can cast Faithless Looting from there for two generic and one red mana. A flashback cast goes to exile on resolution or when countered. Frantic Search untaps up to three of the pilot's tapped lands, favoring higher mana output. Mana rocks stay tapped.
 
 Pilots cast these spells in their main phase. They try to keep enough lands for the first five land drops, favor affordable plays, and can discard a creature for a reanimation spell in hand. Ties follow hand order. Pilots skip draws that would exceed the library unless they control Laboratory Maniac. They do not plan around a future shuffle or hold an instant specifically for an opponent's end step.
+
+## Land abilities and changing mana
+
+Urborg, Tomb of Yawgmoth and Yavimaya, Cradle of Growth add Swamp and Forest respectively to lands on the battlefield for every player. They can help check lands enter untapped. They do not change cards in libraries. Chromatic Lantern taps for one mana of any color and gives that option only to its controller's lands. It adds no basic land types. These effects are recalculated as sources leave. A land such as Ancient Tomb uses one tap for either its regular output or a granted color.
+
+With spare mana, pilots pay two, tap Myriad Landscape and sacrifice it to find up to two basic lands sharing a land type. They enter tapped. A pilot can also find one basic. Before blocks, a pilot can spend four and tap Rogue's Passage to let a blockable attacker through. Neither land can tap for mana to pay for its own activation.
+
+Pilots prefer playing other lands before Boseiju, Who Endures or Otawara, Soaring City. They try channel in their own main phase when they can pay and see a useful opposing target. Each legendary creature reduces the generic part by one. Discarding the land pays part of the cost. Channel does not count as casting a spell. Boseiju lets the affected player look for a land with a basic land type, including a typed nonbasic. Otawara can return an indestructible permanent of an eligible type. Pilots do not plan defensive bounces of their own permanents.
+
+## Large creatures and interaction
+
+Garruk's Uprising grants trample while in play. It draws once on entry if the controller has a creature with power at least four, then for each qualifying creature as it enters. Power includes static bonuses before triggered counters. As elsewhere in the engine, simultaneous entries and triggers may be processed in sequence.
+
+Feed the Swarm pilots avoid visibly lethal life loss. A countered spell or a target that becomes illegal costs no life. An otherwise legal target that gains indestructible still costs its mana value in life.
+
+Deflecting Swat can be cast for free with a commander on the battlefield or paid for normally. The replay shows the response and the new target if it resolves. The pilot checks the original controller's targeting restrictions again after responses. Supported opportunities include targeted creature removal, burn aimed at players, Feed the Swarm, channel, Rogue's Passage, and a direct counter that can legally target Swat. Overloaded spells have no target to change. This is a selection of response windows. It does not simulate arbitrary stack priority, every triggered ability, or changing several targets at once. Protection of a noncreature is modeled for the current exchange.
