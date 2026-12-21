@@ -122,3 +122,15 @@ Garruk's Uprising grants trample while in play. It draws once on entry if the co
 Feed the Swarm pilots avoid visibly lethal life loss. A countered spell or a target that becomes illegal costs no life. An otherwise legal target that gains indestructible still costs its mana value in life.
 
 Deflecting Swat can be cast for free with a commander on the battlefield or paid for normally. The replay shows the response and the new target if it resolves. The pilot checks the original controller's targeting restrictions again after responses. Supported opportunities include targeted creature removal, burn aimed at players, Feed the Swarm, channel, Rogue's Passage, and a direct counter that can legally target Swat. Overloaded spells have no target to change. This is a selection of response windows. It does not simulate arbitrary stack priority, every triggered ability, or changing several targets at once. Protection of a noncreature is modeled for the current exchange.
+
+## Library selection, lands and group draws
+
+Ponder ranks the top three cards, then shuffles if all the cards it sees look poor. Preordain can put either or both cards on the bottom. Opt, Consider, Path of Ancestry, Temples and typed surveil lands use the same selection policy. The pilot looks only at the permitted cards, favors early land drops and may surveil a creature for reanimation. A fetch or search finishes shuffling before the land's selection trigger. Replays show counts for private choices and show names when cards are actually revealed or moved to a public zone.
+
+Temples, surveil lands and the supported cycling duals and Triomes enter tapped. Pilots cycle spare cycling lands with five lands in play, and can use Ash Barrens to find a basic land of a missing color and put it in hand. Cycling uses mana and discards the land without casting a spell. Reveal lands such as Frostboil Snarl require a matching printed land type in hand to enter untapped. These are main-phase decisions and can miss better sequencing.
+
+Wheel of Fortune and Windfall discard all hands first. Each player then draws in turn order starting with the active player. Wheel of Fortune draws seven per player. Windfall uses the largest number discarded during resolution. The pilot estimates the gain from public hand sizes. The replay records discarded hand sizes and the new hand counts. Smothering Tithe checks each draw after the group refills.
+
+Big Score, Unexpected Windfall and Thrill of Possibility require a discard up front. Demand Answers can sacrifice an artifact instead. Deadly Dispute needs an artifact or creature. Mana planning excludes consumed Treasures and Lotus Petal from the available sacrifices. A counterspell leaves paid costs in place and prevents both the draw and any new Treasures.
+
+The real-card job lists gaps for ranks 101 through 500 in addition to the top 100. Check the ranked lists and the four reference decks separately when evaluating future changes.

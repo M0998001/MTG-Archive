@@ -132,7 +132,7 @@ export function rules(c: Card) {
   const abilities = c.name==='Blighted Agent'?'infect|unblockable':c.name===balan?'first strike':c.name==='Danitha Capashen, Paragon'?'first strike|vigilance|lifelink': [...new Set(text.match(words) ?? [])].join('|');
   const subtypes = type.split(' — ')[1]?.split(' ') ?? [];
   const typed = basicMask(type);
-  const entry = landEntry(c,raw);
+  let entry = landEntry(c,raw);
   const rest = raw.replace(/^(?:This land|This artifact) enters (?:the battlefield )?tapped\.\s*/,'').trim();
   const tap = activation.exec(rest)?.[1] ?? '';
   const any = tap === 'one mana of any color';
@@ -145,6 +145,19 @@ export function rules(c: Card) {
   if (signets.has(c.name)) colors=signets.get(c.name)!;
   let kind = named.get(c.name);
   if(c.layout==='normal' && land && !creature) {
+    const lines=raw.replace(/\s+/g,' ');
+    if(typed && /^This land enters tapped\. When this land enters, surveil 1\.$/.test(lines)) {
+      kind='land'; entry='surveil'; colors=typed;
+    }
+    const temple=/^This land enters tapped\. When this land enters, scry 1\. \{T\}: Add (\{[WUBRG]\} or \{[WUBRG]\})\.$/.exec(lines);
+    if(temple) { kind='land'; entry='scry'; colors=mask(temple[1]); }
+    const cycling=/^This land enters tapped\. Cycling \{([23])\}$/.exec(lines);
+    if(typed && cycling) { kind='land'; entry='cycle'+cycling[1]; colors=typed; }
+    if(lines==='{T}: Add {C}. Basic landcycling {1}') { kind='land'; entry='basicCycle'; colors=32; }
+    const reveal=/^As this land enters, you may reveal an? (Plains|Island|Swamp|Mountain|Forest) or (Plains|Island|Swamp|Mountain|Forest) card from your hand\. If you don't, this land enters tapped\. \{T\}: Add (\{[WUBRG]\} or \{[WUBRG]\})\.$/.exec(lines);
+    if(reveal && basicMask(reveal[1]+' '+reveal[2])===mask(reveal[3])) {
+      kind='land'; entry='reveal'; colors=mask(reveal[3]);
+    }
     const color=utility.get(c.name);
     if(color) { colors=color; kind='land'; }
   }
@@ -177,6 +190,14 @@ export function rules(c: Card) {
     if(type==='Instant' && normalized==='draw three cards, then put two cards from your hand on top of your library in any order.') kind='brainstorm';
     if(type==='Instant' && normalized==='draw two cards, then discard two cards. untap up to three lands.') kind='frantic';
     if(type==='Sorcery' && normalized==='draw two cards, then discard two cards. flashback {2}{r}') kind='looting';
+    if(normalized==='look at the top three cards of your library, then put them back in any order. you may shuffle. draw a card.') kind='ponder';
+    if(normalized==='scry 2, then draw a card.') kind='preordain';
+    if(normalized==='each player discards their hand, then draws seven cards.') kind='wheel';
+    if(normalized==='each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way.') kind='windfall';
+    if(normalized==='as an additional cost to cast this spell, discard a card. draw two cards.') kind='discardDraw';
+    if(normalized==='as an additional cost to cast this spell, discard a card. draw two cards and create two treasure tokens.') kind='score';
+    if(normalized==='as an additional cost to cast this spell, sacrifice an artifact or creature. draw two cards and create a treasure token.') kind='dispute';
+    if(normalized==='as an additional cost to cast this spell, sacrifice an artifact or discard a card. draw two cards.') kind='demand';
     if (text === 'draw two cards.') kind = 'draw2';
     if (text === 'draw three cards.') kind = 'draw3';
     if (text === 'destroy target artifact or enchantment.' || text === 'destroy target enchantment or artifact.') kind = 'disenchant';

@@ -273,7 +273,7 @@ test('Landfall, extra land plays, cast triggers and combat draws update the tabl
   assert.ok(g.stats[0].tokens>0);
 });
 
-import {graveTargets,leave,mill,searchLibrary,selectTwo,type Zones} from '../src/playtest/zones.ts';
+import {arrangeTop,graveTargets,leave,mill,searchLibrary,selectCards,type Zones} from '../src/playtest/zones.ts';
 import {random} from '../src/playtest/decks.ts';
 
 const giant=fixture('Giant','{6}',6,'Creature — Giant');
@@ -1205,12 +1205,12 @@ test('Card selection requires complete text, matching timing and supported layou
 test('Brainstorm orders less useful cards below better redraws, with stable hand order for ties',()=>{
   const second={...giant,name:'Second giant'};
   const p={...graveFixture(),life:40,lands:1,hand:[giant,second,one,plainsLand],library:[raise]};
-  selectTwo(p,true);
+  selectCards(p,true);
   assert.deepEqual(p.hand,[one,plainsLand]);
   assert.deepEqual(p.library,[second,giant,raise]);
   assert.deepEqual(p.graveyard,[]);
   const q={...graveFixture(),life:40,lands:1,hand:[one,giant,plainsLand],library:[raise]};
-  selectTwo(q,true);
+  selectCards(q,true);
   assert.deepEqual(q.library,[one,giant,raise]);
 });
 test('Brainstorm draws three, hides the two returned cards and leaves them available to a later search',()=>{
@@ -1223,7 +1223,7 @@ test('Brainstorm draws three, hides the two returned cards and leaves them avail
   assert.deepEqual(frame.table[0].graveyard,['Brainstorm']);
   assert.ok(!JSON.stringify(g.frames).includes('Hidden Giant'));
   const p={...graveFixture(),life:40,lands:6,library:[one,plainsLand,raise],hand:[giant,{...giant,name:'Smaller giant',cost:5}]};
-  selectTwo(p,true);
+  selectCards(p,true);
   assert.deepEqual(searchLibrary(p,fixture('Worldly Tutor','{G}',1,'Instant'),6),['Giant']);
   assert.equal(p.library[0],giant);
   assert.equal(p.library.length,5);
@@ -1603,4 +1603,221 @@ test('A protected channel target stays in play and no replacement search occurs'
   assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(boseiju.name));
   assert.ok(g.frames.at(-1)!.table[1].board.includes(uprising.name));
   assert.equal(g.frames.some(f=>f.event.includes('searches with Boseiju')),false);
+});
+
+const ponderText='Look at the top three cards of your library, then put them back in any order. You may shuffle.\nDraw a card.';
+const ponder=fixture('Ponder','{U}',1,'Sorcery',ponderText);
+const preordain=fixture('Preordain','{U}',1,'Sorcery','Scry 2, then draw a card.');
+const fortune=fixture('Wheel of Fortune','{2}{R}',3,'Sorcery','Each player discards their hand, then draws seven cards.');
+const windfall=fixture('Windfall','{2}{U}',3,'Sorcery','Each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way.');
+const templeText='This land enters tapped.\nWhen this land enters, scry 1.\n{T}: Add {G} or {U}.';
+const temple=fixture('Temple of Mystery','',0,'Land',templeText);
+const fallsText='({T}: Add {U} or {R}.)\nThis land enters tapped.\nWhen this land enters, surveil 1. (Look at the top card of your library. You may put it into your graveyard.)';
+const falls=fixture('Thundering Falls','',0,'Land — Island Mountain',fallsText);
+test('Selection, group draws and tapped lands only recognize complete rules',()=>{
+  assert.deepEqual([ponder,preordain,fortune,windfall].map(c=>c.kind),['ponder','preordain','wheel','windfall']);
+  assert.deepEqual([temple.entry,temple.colors,temple.typed],['scry',18,0]);
+  assert.deepEqual([falls.entry,falls.colors,falls.typed],['surveil',10,10]);
+  assert.ok(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.').proxy);
+  assert.ok(fixture('Odd temple','',0,'Land',templeText+' Draw a card.').proxy);
+  assert.ok(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.').proxy);
+  assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You lose 1 life.').proxy);
+});
+test('Ponder orders only three cards and shuffles the whole library only for a poor selection',()=>{
+  const p={...graveFixture(),lands:1,library:[giant,one,plainsLand,raise]};
+  assert.equal(arrangeTop(p,'ponder',3).mix,false);
+  assert.deepEqual(p.library,[plainsLand,one,giant,raise]);
+  const pile=[redLand,plainsLand,forestLand,one,giant];
+  const q={...graveFixture(),lands:5,library:pile.slice()};
+  assert.equal(arrangeTop(q,'ponder',3).mix,true);
+  assert.deepEqual(q.library,shuffle(pile,random(31)));
+});
+test('Scry can keep, reorder or bottom cards without discarding, even in a short library',()=>{
+  const p={...graveFixture(),lands:5,library:[redLand,one,raise]};
+  assert.equal(arrangeTop(p,'scry',2).moved,1);
+  assert.deepEqual(p.library,[one,raise,redLand]);
+  assert.deepEqual(p.graveyard,[]);
+  p.library=[redLand,plainsLand,one];
+  assert.equal(arrangeTop(p,'scry',2).moved,2);
+  assert.equal(p.library[0],one);
+  p.library=[one];
+  assert.equal(arrangeTop(p,'scry',2).moved,0);
+  assert.deepEqual(p.library,[one]);
+});
+test('Ponder and Preordain draw a selected card without exposing private choices in replay',()=>{
+  for(const spell of [ponder,preordain]) {
+    const chosen=testBody('Hidden selection',2,[2]);
+    const a=coloredOpening(0,dual,undefined,spell);
+    drawAt(a,7,{...giant,cost:20});
+    drawAt(a,8,chosen);
+    drawAt(a,9,{...giant,cost:20});
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.stats[0].draws,2);
+    assert.ok(!JSON.stringify(g.frames.filter(f=>f.round===1)).includes(chosen.name));
+    assert.ok(g.frames.some(f=>f.event.includes('casts Hidden selection')));
+    assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,[spell.name]);
+  }
+});
+test('Tapped selection lands cannot pay immediately and only surveil puts cards in the graveyard',()=>{
+  for(const land of [temple,falls]) {
+    const a=coloredOpening(0,land,undefined,testBody('Blue',1,[2]));
+    drawAt(a,7,{...giant,cost:20});
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.frames.find(f=>f.event.includes('casts Blue'))?.round,2);
+    assert.equal(g.frames.at(-1)!.table[0].graveyard.includes('Giant'),land===falls);
+    assert.ok(g.frames.some(f=>f.event.includes(land===falls?'surveils with':'scries with')));
+  }
+});
+test('Fetching a typed surveil land triggers once after the shuffle and the land stays tapped',()=>{
+  const fetch=fixture('Scalding Tarn','',0,'Land');
+  const a=position(opening(0,testBody('Blue',1,[2])),0,3,fetch);
+  drawAt(a,20,falls);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.frames.filter(f=>f.event.includes('surveils with Thundering Falls')).length,1);
+  assert.equal(g.frames.find(f=>f.event.includes('casts Blue'))?.round,2);
+  assert.equal(g.frames.at(-1)!.table[0].life,39);
+});
+test('Surveil can set up a reanimation and never counts as milling',()=>{
+  const a=coloredOpening(0,dual,undefined,quick('Consider'),raise);
+  a.library=a.library.map(c=>c.name==='Consider'?{...c,needs:[2]}:c);
+  drawAt(a,7,giant);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].milled,0);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Giant'));
+});
+test('Wheel of Fortune discards every hand before drawing seven and leaves the spell out of the discard',()=>{
+  const seats=[coloredOpening(0,redLand,undefined,fortune),opening(1,undefined),opening(2,undefined),opening(3,undefined)];
+  const g=simulate(seats,42,0,true,3);
+  const discarded=g.frames.find(f=>f.event.startsWith('Wheel of Fortune ·'))!;
+  assert.deepEqual(discarded.table.map(t=>t.hand),[0,0,0,0]);
+  assert.deepEqual(discarded.table.map(t=>t.graveyard.length),[6,7,7,7]);
+  const after=g.frames.find(f=>f.event.includes('casts Wheel of Fortune'))!;
+  assert.deepEqual(after.table.map(t=>t.hand),[7,7,7,7]);
+  assert.ok(!discarded.table[0].graveyard.includes(fortune.name));
+  assert.equal(after.table[0].graveyard.at(-1),fortune.name);
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,3));
+});
+test('Windfall uses the largest actual discard and starts with the active player',()=>{
+  const a=opening(0,undefined);
+  const b=coloredOpening(1,dual,undefined,windfall,testBody('Helper',1,[2]));
+  const g=simulate([a,b],42,0,true,3);
+  const discard=g.frames.find(f=>f.event.startsWith('Windfall ·'))!;
+  assert.match(discard.event,/B 5 · A 6/);
+  const after=g.frames.find(f=>f.event.includes('casts Windfall'))!;
+  assert.deepEqual(after.table.map(t=>t.hand),[6,6]);
+});
+test('A countered wheel never discards hands or triggers extra draws',()=>{
+  const a=coloredOpening(0,redLand,undefined,fortune);
+  const b=opening(1,undefined,quick('Negate'));
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[0].draws,2);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.graveyard),[[fortune.name],['Negate']]);
+  assert.ok(!g.frames.some(f=>f.event.includes('hands discarded')));
+});
+test('A wheel finishes all seats’ draws before eliminating multiple opponents with short libraries',()=>{
+  const short={...blank,library:blank.library.slice(0,11)};
+  const g=simulate([coloredOpening(0,redLand,undefined,fortune),short,short],42,0,true,3);
+  assert.equal(g.winner,0);
+  assert.equal(g.exits.length,2);
+  assert.deepEqual(g.stats.map(s=>s.draws),[10,7,7]);
+  assert.equal(g.frames.find(f=>f.event.includes('B is out'))!.table[2].left,0);
+});
+test('Smothering Tithe observes each individual wheel draw only after the hands refill',()=>{
+  const a=coloredOpening(0,redLand,undefined,fortune);
+  const b=opening(1,undefined,fixture('Smothering Tithe','{W}',1));
+  const g=simulate([a,b],42,0,true,3);
+  const i=g.frames.findIndex(f=>f.event.startsWith('Wheel of Fortune ·'));
+  const taxes=g.frames.slice(i).filter(f=>f.event.includes('makes a Treasure'));
+  assert.equal(taxes.length,7);
+  assert.deepEqual(taxes[0].table.map(t=>t.hand),[7,7]);
+});
+
+const triome=fixture('Ketria Triome','',0,'Land — Forest Island Mountain','({T}: Add {G}, {U}, or {R}.)\nThis land enters tapped.\nCycling {3}');
+const ash=fixture('Ash Barrens','',0,'Land','{T}: Add {C}.\nBasic landcycling {1}');
+const snarlText="As this land enters, you may reveal an Island or Mountain card from your hand. If you don't, this land enters tapped.\n{T}: Add {U} or {R}.";
+const snarl=fixture('Frostboil Snarl','',0,'Land',snarlText);
+const costDraw=(name:string,mana:string,cost:number,extra:string,effect:string)=>
+  fixture(name,mana,cost,'Instant','As an additional cost to cast this spell, '+extra+'.\nDraw two cards'+effect+'.');
+const bigScore=costDraw('Big Score','{3}{R}',4,'discard a card',' and create two Treasure tokens');
+const unexpected=costDraw('Unexpected Windfall','{2}{R}{R}',4,'discard a card',' and create two Treasure tokens');
+const thrill=costDraw('Thrill of Possibility','{1}{R}',2,'discard a card','');
+const demand=costDraw('Demand Answers','{1}{R}',2,'sacrifice an artifact or discard a card','');
+const dispute=costDraw('Deadly Dispute','{1}{B}',2,'sacrifice an artifact or creature',' and create a Treasure token');
+test('Typed cycling and reveal lands retain real colors and do not recognize extra abilities',()=>{
+  assert.deepEqual([triome.entry,triome.typed,triome.colors],['cycle3',26,26]);
+  assert.deepEqual([snarl.entry,snarl.colors,snarl.typed],['reveal',10,0]);
+  assert.equal(ash.entry,'basicCycle');
+  assert.ok(fixture('More','',0,'Land',snarlText+' You gain 1 life.').proxy);
+  assert.ok(fixture('Mismatch','',0,'Land',snarlText.replace('Island','Forest')).proxy);
+  assert.ok(fixture('More','',0,'Land — Forest Island Mountain','This land enters tapped. Cycling {3} Draw a card.').proxy);
+});
+test('Snarl reveals a matching land type from hand, never a matching mana ability alone',()=>{
+  for(const other of [triome,temple,plainsLand]) {
+    const a=position(opening(0,testBody('Blue',1,[2])),0,3,snarl);
+    position(a,0,4,other);
+    const g=simulate([a,blank],42,0,true,1);
+    assert.equal(g.stats[0].spells,Number(other===triome));
+    assert.equal(g.frames.some(f=>f.event.includes('reveals Ketria Triome')),other===triome);
+    assert.equal(g.frames.at(-1)!.table[0].hand,6);
+  }
+});
+test('Triomes enter tapped early and cycle for three with five lands, without triggering counters',()=>{
+  const early=position(opening(0,testBody('Blue',1,[2])),0,3,triome);
+  const game=simulate([early,blank],42,0,true,2);
+  assert.equal(game.frames.find(f=>f.event.includes('casts Blue'))?.round,2);
+  const a=drawAt(opening(0,undefined),11,triome);
+  const b=opening(1,undefined,quick('Counterspell'));
+  const g=simulate([a,b],42,0,true,6);
+  assert.equal(g.frames.find(f=>f.event.includes('cycles Ketria'))?.round,6);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(triome.name));
+  assert.equal(g.stats[0].draws,6);
+  assert.equal(g.stats[0].spells+g.stats[1].spells,0);
+});
+test('Ash Barrens searches to hand for a needed basic, shuffles and does not count as drawing',()=>{
+  const a=position(opening(0,testBody('Red',1,[8])),0,4,ash);
+  drawAt(a,20,redLand);
+  const g=simulate([a,blank],42,0,true,2);
+  const event=g.frames.find(f=>f.event.includes('cycles Ash Barrens'))!;
+  assert.ok(event.event.includes('Mountain'));
+  assert.equal(event.table[0].lands,1);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(g.stats[0].draws,1);
+  assert.ok(g.frames.some(f=>f.event.includes('casts Red')));
+});
+test('Paid discard draws charge one card before responses and create Treasures only on resolution',()=>{
+  for(const spell of [bigScore,unexpected,thrill,demand]) {
+    assert.equal(spell.proxy,false);
+    for(const counter of [false,true]) {
+      const a=coloredOpening(0,redLand,undefined,spell);
+      const g=simulate([a,counter?opening(1,undefined,quick('Negate')):blank],42,0,true,spell.cost);
+      const cost=g.frames.findIndex(f=>f.event.includes('discards Unused for '+spell.name));
+      assert.ok(cost>=0,spell.name);
+      const end=g.frames.at(-1)!.table[0];
+      assert.deepEqual(end.graveyard,['Unused',spell.name]);
+      assert.equal(g.stats[0].tokens,!counter && spell.kind==='score'?2:0);
+      assert.equal(g.stats[0].draws,spell.cost-1+(counter?0:2));
+      if(counter) assert.ok(g.frames.findIndex(f=>f.event.includes('counters A’s'))>cost);
+    }
+  }
+});
+test('Deadly Dispute sacrifices a dying creature even when countered and only a resolving spell makes Treasure',()=>{
+  for(const counter of [false,true]) {
+    const a=coloredOpening(0,dual,undefined,fixture('Doomed Dissenter','{B}',1,'Creature — Human'),dispute);
+    const g=simulate([a,counter?opening(1,undefined,quick('Negate')):blank],42,0,true,2);
+    const end=g.frames.at(-1)!.table[0];
+    assert.ok(end.board.includes('1 × Zombie'));
+    assert.equal(g.stats[0].sacrifices,1);
+    assert.equal(g.stats[0].tokens,counter?1:2);
+    assert.equal(end.board.includes('1 × Treasure'),!counter);
+  }
+});
+test('Dispute can sacrifice a tapped mana rock but cannot reuse a Lotus Petal consumed as mana',()=>{
+  const rock=fixture('Sol Ring','{1}',1,'Artifact');
+  const a=coloredOpening(0,dual,undefined,rock,{...dispute,cost:3});
+  const g=simulate([a,blank],42,0,true,2);
+  assert.ok(g.frames.some(f=>f.event.includes('sacrifices Sol Ring for Deadly Dispute')));
+  const b=opening(0,undefined,fixture('Lotus Petal','{0}',0,'Artifact'),dispute);
+  const bad=simulate([b,blank],42,0,true,2);
+  assert.equal(bad.stats[0].spells,1);
+  assert.equal(bad.stats[0].sacrifices,0);
 });

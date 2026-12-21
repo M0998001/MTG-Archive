@@ -4,7 +4,7 @@ import { oracle, maniac, consult, approach, linden, altar, crawler, blueDevotion
 import { reactions, shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
-import { graveTargets, leave, mill, recovery, searchLibrary, selectTwo, tutors } from './zones.ts';
+import { arrangeTop, graveTargets, leave, mill, recovery, searchLibrary, selectCards, tutors } from './zones.ts';
 import { payment, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
@@ -110,7 +110,7 @@ function addSource(p:Player,c:Piece,opponents:number,tapped:boolean,extraTypes:n
   const colors = c.name==='Path of Ancestry' || c.name === 'Command Tower' || c.name === 'Arcane Signet' || c.name==="Commander's Sphere" ? p.identity :
     c.kind === 'ring' ? 32 : c.colors || (c.proxy ? 31 : 0);
   const spent = tapped || (c.entry==='battle' && p.sources.filter(s=>s.card.basic).length<2) || (c.entry==='crowd' && opponents<2) || (c.entry==='slow' && p.lands<2) ||
-    (c.entry==='fast' && p.lands>2) || c.entry==='gain' || c.entry === 'tapped' || (c.entry === 'check' && !((p.types | extraTypes) & colors))
+    (c.entry==='fast' && p.lands>2) || c.entry==='gain' || c.entry === 'tapped' || c.entry==='cycle2' || c.entry==='cycle3' || c.entry==='scry' || c.entry==='surveil' || (c.entry === 'check' && !((p.types | extraTypes) & colors))
     || (c.entry === 'shock' && p.life <= 5);
   if (c.entry==='gain') p.life++;
   if (c.entry === 'shock' && !spent) p.life -= 2;
@@ -167,25 +167,44 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     exits.push('Round ' + round + ' · ' + event);
     log(event);
   }
-  function draw(p: Player, n: number) {
+  function draw(p: Player, n: number, failed?:Player[]) {
     for (let i = 0; i < n; ++i) {
       const c = p.library.shift();
       if (!c) {
         if(count(p,maniac)) win(p,maniac);
-        lose(p, 'empty library');
+        if(failed) failed.push(p);
+        else lose(p, 'empty library');
         return;
       }
       p.hand.push(c);
       p.stats.draws++;
-      // The opponent can pay only from mana sources still available at this point.
-      for (const q of rivals(p)) if (controls(q,'Smothering Tithe') && !payTax(p,2)) {
-        q.treasures++;
-        q.stats.tokens++;
-        log(q.id+' makes a Treasure with Smothering Tithe.');
-      }
+      if(!failed) tithe(p);
+    }
+  }
+  function tithe(p:Player) {
+    for(const q of rivals(p)) if(controls(q,'Smothering Tithe') && !payTax(p,2)) {
+      q.treasures++;
+      q.stats.tokens++;
+      log(q.id+' makes a Treasure with Smothering Tithe.');
     }
   }
   const rivals = (p: Player) => alive().filter(q => q !== p);
+  function wheel(c:Piece) {
+    const order=all.slice(active).concat(all.slice(0,active)).filter(q=>!q.out);
+    const sizes=order.map(q=>q.hand.length);
+    const n=c.kind==='wheel'?7:Math.max(...sizes);
+    for(const q of order) q.graveyard.push(...q.hand.splice(0));
+    log(c.name+' · hands discarded · '+order.map((q,i)=>q.id+' '+sizes[i]).join(' · ')+'.');
+    // Finish each seat's draws in turn order before applying empty-library losses.
+    const failed:Player[]=[];
+    for(const q of order) draw(q,n,failed);
+    for(const q of failed) lose(q,'empty library');
+    // No Treasure from a wheel can pay a tax during its own resolution.
+    if(alive().length>1) for(const q of order) if(!q.out) {
+      for(let i=0;i<n;i++) tithe(q);
+    }
+    return ' · each player draws '+n;
+  }
   function grow(p:Player,u:Unit) {
     const amount=1+Number(controls(p,'Hardened Scales'))+count(p,'Conclave Mentor');
     u.plus+=amount;
@@ -256,6 +275,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.kind==='land' && c.legendary) {
       const old=p.sources.find(s=>s.card.name===c.name);
       if(old) takeSource(p,old,'graveyard');
+    }
+    if(!tapped && c.entry==='reveal') {
+      const shown=p.hand.find(x=>x.kind==='land' && (x.typed & c.colors));
+      if(shown) log(p.id+' reveals '+shown.name+' for '+c.name+'.');
+      else tapped=true;
     }
     addSource(p,c,opponents,tapped,p.lands?globalTypes():0);
   }
@@ -368,6 +392,12 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     log(p.id+' pays '+n+' mana'+reason+'.');
     return true;
   }
+  function selectionLand(p:Player,c:Piece) {
+    if(p.out || (c.entry!=='scry' && c.entry!=='surveil')) return;
+    const {moved}=arrangeTop(p,c.entry,1,!!count(p,maniac));
+    const action=c.entry==='surveil'?'surveils':'scries';
+    log(p.id+' '+action+' with '+c.name+' · '+(moved?(c.entry==='surveil'?'one to graveyard':'one to bottom'):'none moved')+'.');
+  }
   function landfall(p:Player) {
     if(p.out) return;
     if(count(p,'Evolution Sage')) proliferate(p,'Evolution Sage');
@@ -382,18 +412,18 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
   }
   function findBasics(p:Player,n:number,toHand=false,types=0,tapped=true) {
-    const names:string[]=[];
+    const names:string[]=[], entered:Piece[]=[];
     for (let i=0;i<n;i++) {
       const options=p.library.filter(c=>c.kind==='land' && (types ? !!(c.typed & types) : c.basic));
       const land=options.find(c=>!(c.colors & p.types)) ?? options[0];
       if (!land) break;
       p.library.splice(p.library.indexOf(land),1);
       if (toHand && i===1) p.hand.push(land);
-      else source(p,land,rivals(p).length,tapped);
+      else { source(p,land,rivals(p).length,tapped); entered.push(land); }
       names.push(land.name);
     }
     p.library=shuffle(p.library,p.rnd);
-    for(let i=0;i<(toHand?Math.min(1,names.length):names.length);i++) landfall(p);
+    for(const c of entered) { selectionLand(p,c); landfall(p); }
     return names.join(', ');
   }
   function drain(q:Player,n:number,why:string) {
@@ -1312,6 +1342,37 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return choice;
   }
+  // Choose a specific additional cost after planning mana. A spent mana rock
+  // may still be sacrificed, but a consumed Treasure or Lotus Petal cannot.
+  function drawCost(p:Player,c:Piece,pool:ReturnType<typeof available>,plan:Payment) {
+    const spent=plan.used.map(i=>pool[i]);
+    if(c.kind==='dispute' || c.kind==='demand') {
+      if(p.treasures>spent.filter(s=>s.treasure).length) return () => {
+        p.treasures--; p.stats.sacrifices++;
+        log(p.id+' sacrifices a Treasure for '+c.name+'.');
+      };
+      if(c.kind==='dispute') {
+        const u=fodder(p);
+        if(u) return ()=>sacrifice(p,u,c.name);
+      }
+      const artifact=objects(p,false,[p],true).filter(t=>t.card?.artifact &&
+        !(t.name==='Lotus Petal' && spent.some(s=>s.card===t.card)))
+        .sort((a,b)=>a.score-b.score)[0];
+      if(artifact && (p.hand.length===1 || c.kind==='dispute')) return ()=>{
+        if(artifact.unit) sacrifice(p,artifact.unit,c.name);
+        else if(artifact.take?.('graveyard')) {
+          p.stats.sacrifices++;
+          casualties();
+          log(p.id+' sacrifices '+artifact.name+' for '+c.name+'.');
+        }
+      };
+    }
+    if(c.kind!=='dispute' && p.hand.length>1) return ()=>{
+      const [discard]=selectCards(p,false,1);
+      log(p.id+' discards '+discard.name+' for '+c.name+'.');
+    };
+  }
+  const paidDraw=new Set(['discardDraw','score','dispute','demand']);
   // A pilot sees its own cards and public boards. Only the responding seat examines its hand.
   function cast(p: Player,forced?:Piece):boolean {
     const pool=available(p);
@@ -1346,6 +1407,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.kind==='poisonDraw') value=11;
       if(c.kind==='proliferate' && rivals(p).some(q=>q.poison)) value=10;
       if (c.kind==='boost') value=p.board.filter(u=>ready(p,u)).length>=3?12:-1;
+      if(paidDraw.has(c.kind)) value=p.library.length>=2 || count(p,maniac)?6:-1;
       if(c.kind==='sacDraw') value=fodder(p) && p.library.length>=2?6:-1;
       if (c.kind==='wipe' || c.kind==='act') value=rivals(p).some(q=>strength(q)>strength(p)+6)?20:-1;
       if (reactions.includes(c.kind) || counterKinds.includes(c.kind) || ['idle','land','swat'].includes(c.kind) || (c.kind==='blood' && p.life<=2)) value=-1;
@@ -1358,6 +1420,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.name==='Sign in Blood' && protectedPlayers.has(p)) value=-1;
       if(c.kind==='burn' && !weakestTarget(p)) value=-1;
       if(c.kind==='oneRing') value=9;
+      if(c.kind==='ponder' || c.kind==='preordain') value=p.library.length || count(p,maniac)?6:-1;
+      if(c.kind==='wheel' || c.kind==='windfall') {
+        const held=p.hand.length-1;
+        const n=c.kind==='wheel'?7:Math.max(held,...rivals(p).map(q=>q.hand.length));
+        const payoff=n>held || count(p,maniac) || rivals(p).some(q=>q.library.length<n);
+        value=payoff && (p.library.length>=n || count(p,maniac))?5:-1;
+      }
       if(c.kind==='feed') value=feedTarget(p,c)?8:-1;
       if(c.kind==='brainstorm' || c.kind==='looting' || c.kind==='frantic') {
         const draws=c.kind==='brainstorm'?3:2;
@@ -1381,9 +1450,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         else budget=pool.map((t,j)=>black===j?{...t,spent:true}:t);
       }
       const plan=value>=0 ? payment(budget,free?[]:needs,cost) : undefined;
+      const additional=plan && paidDraw.has(c.kind)?drawCost(p,c,pool,plan):undefined;
+      if(paidDraw.has(c.kind) && !additional) value=-1;
       const x=c.kind==='deluge' && plan?delugeCost(p,p.life-(plan.life??0)):0;
       if(c.kind==='deluge') value=x?20:-1;
-      return {c,cost,needs,flashback,value,x,mode,held:budget!==pool,plan:value>=0?plan:undefined};
+      return {c,cost,needs,flashback,value,x,mode,additional,held:budget!==pool,plan:value>=0?plan:undefined};
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
@@ -1426,10 +1497,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(p.id+' pays '+choice.x+' life for Toxic Deluge.');
     }
     if(ancestry && p.library.length) {
-      if(p.lands>=5 && p.library[0].kind==='land') p.library.push(p.library.shift()!);
+      arrangeTop(p,'scry',1);
       log(p.id+' scries with Path of Ancestry.');
     }
     // The sacrifice is an additional cost, even if the draw spell gets countered.
+    choice.additional?.();
     if(c.kind==='sacDraw') sacrifice(p,fodder(p)!,c.name);
     if(fromGrave) {
       if(!flashback && gisa && !(c.name==='Gravecrawler' && tribe(p,'Zombie')>0)) gisa.usedZombieCast=true;
@@ -1514,6 +1586,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       case 'revive': case 'returnBody': case 'returnSpell': case 'regrow':
         note=recover(p,c,targets,c.kind==='revive');
         break;
+      case 'discardDraw': case 'score': case 'dispute': case 'demand': {
+        draw(p,2);
+        const created=c.kind==='score'?2:c.kind==='dispute'?1:0;
+        p.treasures+=created;
+        p.stats.tokens+=created;
+        note=' · draws two'+(created?' and creates '+created+(created===1?' Treasure':' Treasures'):'');
+        break;
+      }
       case 'sacDraw': draw(p,2); break;
       case 'victimize': {
         const fodder=p.board.slice().sort((a,b)=>power(p,a)+Number(a.card.cmd)*10-power(p,b)-Number(b.card.cmd)*10)[0];
@@ -1573,7 +1653,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const putBack=c.kind==='brainstorm';
         draw(p,putBack?3:2);
         if(p.out) break;
-        const moved=selectTwo(p,putBack);
+        const moved=selectCards(p,putBack);
         note=putBack?' · draws three and puts two back on top':
           ' · draws two and discards '+moved.map(x=>x.name).join(' and ');
         if(c.kind==='frantic') {
@@ -1584,12 +1664,16 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
         break;
       }
-      case 'cantrip':
-        if(p.lands>=5 && p.library[0]?.kind==='land') {
-          const top=p.library.shift()!;
-          if(c.name==='Opt') p.library.push(top); else p.graveyard.push(top);
-        }
-        draw(p,1); break;
+      case 'wheel': case 'windfall': note=wheel(c); break;
+      case 'ponder': case 'preordain': case 'cantrip': {
+        const action=c.kind==='ponder'?'ponder':c.name==='Consider'?'surveil':'scry';
+        const n=action==='ponder'?3:c.kind==='preordain'?2:1;
+        const {moved,mix}=arrangeTop(p,action,n,!!count(p,maniac));
+        note=action==='ponder'?(mix?' · shuffles':' · orders the top cards'):
+          ' · '+moved+(action==='surveil'?' to graveyard':' to bottom');
+        draw(p,1);
+        break;
+      }
       case 'draw2': case 'draw3': case 'blood':
         draw(p,c.kind==='draw3'?3:2);
         if(c.kind==='blood') p.life-=2;
@@ -1888,6 +1972,34 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const needed=p.command.concat(p.hand).flatMap(c=>c.needs);
     return (c:Piece)=>needed.reduce((n,bit)=>n+((c.colors&bit)?1/(1+p.sources.filter(s=>s.colors&bit).length):0),0);
   }
+  // Cycling uses a card in hand and skips the spell stack. Keep early land drops.
+  function cycleLand(p:Player) {
+    const c=p.hand.find(x=>x.entry==='basicCycle' && p.lands>0 &&
+      p.hand.concat(p.command).some(y=>y.needs.some(bit=>!(bit&32) && !p.sources.some(s=>s.colors&bit)))) ??
+      p.hand.find(x=>p.lands>=5 && (x.entry==='cycle2' || x.entry==='cycle3'));
+    if(!c || !p.library.length) return false;
+    const basic=c.entry==='basicCycle';
+    const pool=available(p), plan=payment(pool,[],basic?1:c.entry==='cycle2'?2:3);
+    if(!plan) return false;
+    spend(p,pool,plan);
+    p.hand.splice(p.hand.indexOf(c),1);
+    leave(p,c);
+    if(basic) {
+      const weight=landWeight(p);
+      const chosen=p.library.filter(x=>x.basic && x.kind==='land').sort((a,b)=>weight(b)-weight(a))[0];
+      if(chosen) {
+        p.library.splice(p.library.indexOf(chosen),1);
+        p.hand.push(chosen);
+        p.stats.searched++;
+      }
+      p.library=shuffle(p.library,p.rnd);
+      log(p.id+' cycles '+c.name+' · '+(chosen?'reveals '+chosen.name+' and puts it in hand':'no basic found')+'.');
+    } else {
+      draw(p,1);
+      log(p.id+' cycles '+c.name+' and draws a card.');
+    }
+    return true;
+  }
   function playLand(p:Player) {
     const weight=landWeight(p);
     const score=(c:Piece)=>weight(c)-((c.name===boseiju || c.name===otawara)?100:0);
@@ -1915,6 +2027,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         p.library.splice(p.library.indexOf(found),1);
         p.library=shuffle(p.library,p.rnd);
         source(p,found,rivals(p).length);
+        selectionLand(p,found);
         landfall(p);
         note=' → '+found.name;
       } else { p.lands++; note=' · uncracked'; }
@@ -1924,6 +2037,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(q) note=' · exiles '+clearGrave(q)+' cards from '+q.id+'’s graveyard';
     }
     log(p.id+' plays '+land.name+note+'.');
+    selectionLand(p,land);
     landfall(p);
   }
   function playTurns() {
@@ -1969,7 +2083,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       let plays=0;
       const tried=new Set<Piece>();
       while(!overflow && !p.out && alive().length>1) {
-        if(channel(p)) continue;
+        if(channel(p) || cycleLand(p)) continue;
         if(plays<1+count(p,'Aesi, Tyrant of Gyre Strait') && playLand(p)) {
           plays++;
         } else if(p.artifacts.length && useRing(p)) {

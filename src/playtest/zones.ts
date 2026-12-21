@@ -65,10 +65,10 @@ export function searchLibrary(p: Zones, spell: Piece, lands: number) {
 
 // Choose from the pilot's hand only. Stable sorting breaks equal scores in hand order.
 // Re-evaluate after each pick so a second discard can preserve the last needed land.
-export function selectTwo(p: Zones & {life:number; lands:number}, putBack: boolean) {
+export function selectCards(p: Zones & {life:number; lands:number}, putBack: boolean, amount=2) {
   const moved: Piece[]=[];
   const {lands,life}=p;
-  while(moved.length<2 && p.hand.length) {
+  while(moved.length<amount && p.hand.length) {
     const spare=p.hand.filter(c=>c.kind==='land').length>Math.max(0,5-lands);
     const revive=!putBack && p.hand.find(c=>c.kind==='revive');
     function keep(c:Piece) {
@@ -87,4 +87,32 @@ export function selectTwo(p: Zones & {life:number; lands:number}, putBack: boole
   if(putBack) p.library.unshift(...moved.reverse());
   else p.graveyard.push(...moved);
   return moved;
+}
+
+// Rank only the cards the pilot may look at. Ties preserve library order.
+export function arrangeTop(p:Zones & {lands:number}, action:'scry'|'surveil'|'ponder', n:number, allowEmpty=false) {
+  const viewed=p.library.splice(0,n);
+  const mana=p.lands+p.hand.filter(c=>c.kind==='land').length;
+  let needed=Math.max(0,5-mana);
+  const scored=viewed.map(card=>{
+    let value=card.kind==='idle'?-10:Math.min(6,6+mana-card.cost);
+    if(card.kind==='land') value=needed-- > 0 ? 8 : -2;
+    if(action==='surveil' && (card.kind==='looting' || card.name===crawler ||
+      (card.kind==='body' && p.hand.some(x=>x.kind==='revive')))) value=-5;
+    return {card,value};
+  }).sort((a,b)=>b.value-a.value);
+  if(action==='ponder') {
+    p.library.unshift(...scored.map(x=>x.card));
+    const mix=scored.length>0 && scored[0].value<0;
+    if(mix) p.library=shuffle(p.library,p.rnd);
+    return {moved:0,mix};
+  }
+  const keep=scored.filter(x=>x.value>=0).length;
+  // Avoid voluntarily emptying the library just before a mandatory draw.
+  const min=action==='surveil' && !allowEmpty && !p.library.length?1:0;
+  const moved=scored.splice(Math.max(keep,min)).map(x=>x.card);
+  p.library.unshift(...scored.map(x=>x.card));
+  if(action==='surveil') p.graveyard.push(...moved);
+  else p.library.push(...moved);
+  return {moved:moved.length,mix:false};
 }
