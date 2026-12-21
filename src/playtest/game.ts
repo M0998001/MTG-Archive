@@ -7,7 +7,7 @@ import { oracle, maniac, consult, approach, linden, altar, crawler, blueDevotion
 import { answersByName, reactions, shields, sweepChoices, type Mode } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
-import { arrangeTop, graveTargets, leave, mill, recovery, searchLibrary, selectCards, tutors } from './zones.ts';
+import { academy, bombardment, hall, intent, mapName, marauder, market, recoveryCard, rotation, ruin, sanctuary, searchLands, tax, tower, trader, arrangeTop, graveTargets, leave, mill, recovery, searchLibrary, selectCards, tutors } from './zones.ts';
 import { payment, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
@@ -93,6 +93,7 @@ const lord = (p: Player,u: Unit) => {
   return n;
 };
 const ready = (p:Player,u:Unit) => !u.tapped && (!u.sick || has(u,'haste') ||
+  ((p.types&8)!==0 && p.graveyard.some(c=>c.name==='Anger' && !c.proxy)) ||
   (is(u,'Goblin') && !!(count(p,'Goblin Chieftain') + count(p,'Goblin Warchief'))));
 function power(p: Player, u: Unit) {
   const extra=u.card.name===artist?artifactCount(p):0;
@@ -418,6 +419,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const old=p.sources.find(s=>s.card.name===c.name);
       if(old) takeSource(p,old,'graveyard');
     }
+    if(c.entry==='sanctuary' && p.sources.filter(s=>s.card.kind==='land' && (s.card.typed&2)).length<3) tapped=true;
     if(!tapped && c.entry==='reveal') {
       const shown=p.hand.find(x=>x.kind==='land' && (x.typed & c.colors));
       if(shown) log(p.id+' reveals '+shown.name+' for '+c.name+'.');
@@ -449,6 +451,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(s.card.kind!=='land') continue;
       colors|=granted(p,types);
       if(['reflect','basicFetch','passage','vista','fetch'].includes(s.card.entry)) continue;
+      if(s.card.name===tower) colors|=4;
       if(s.card.name==='Exotic Orchard') {
         for(const q of rivals(p)) colors|=potential(q,types,seen)&31;
       } else if(s.card.entry!=='cradle' || p.board.length) colors|=s.card.colors || s.colors;
@@ -584,6 +587,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return true;
   }
   function selectionLand(p:Player,c:Piece) {
+    if(!p.out && c.entry==='sanctuary' && p.sources.some(s=>s.card===c && !s.spent)) {
+      const card=recoveryCard(p,sanctuary);
+      if(card) recoverTop(p,card,sanctuary);
+    }
     if(p.out || (c.entry!=='scry' && c.entry!=='surveil')) return;
     const {moved}=arrangeTop(p,c.entry,1,!!count(p,maniac));
     const action=c.entry==='surveil'?'surveils':'scries';
@@ -740,7 +747,39 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     casualties([{p,u}]);
     log(p.id+' sacrifices '+u.card.name+' for '+why+'.');
   }
+  function expendable(u:Unit) {
+    return u.token || ['Doomed Dissenter','Nested Shambler',crawler,"Stitcher's Supplier"].includes(u.card.name);
+  }
   function activate(p:Player) {
+    if(controls(p,bombardment)) {
+      // Choose a legal target before paying, then let death triggers resolve.
+      while(!p.out && alive().length>1 && !overflow) {
+        const q=weakestTarget(p);
+        const fuel=fodder(p);
+        if(!q || !fuel || (!expendable(fuel) && q.life>1)) break;
+        const victim=q.life===1?undefined:q.board.filter(u=>!has(u,'shroud') && !has(u,'hexproof') && !has(u,'indestructible') &&
+          tough(q,u)-u.damage===1).sort((a,b)=>power(q,b)-power(q,a))[0];
+        if(q.life>1 && !victim && !['Doomed Dissenter','Nested Shambler',crawler].includes(fuel.card.name)) break;
+        sacrifice(p,fuel,bombardment);
+        if(p.out || q.out) break;
+        if(victim && q.board.includes(victim)) {
+          victim.damage++;
+          casualties();
+          log(p.id+' deals 1 damage to '+victim.card.name+' with '+bombardment+'.');
+        } else if(!victim) {
+          drain(q,1,bombardment);
+          log(p.id+' deals 1 damage to '+q.id+' with '+bombardment+'.');
+        }
+      }
+    }
+    if(p.out || alive().length<2) return;
+    const offering=p.sources.some(s=>s.card.name===market && !s.spent)?fodder(p):undefined;
+    if(offering && expendable(offering) && tapLand(p,market,0)) {
+      sacrifice(p,offering,market);
+      gainLife(p,1);
+      log(p.id+' gains 1 life with High Market.');
+    }
+    if(p.out || alive().length<2) return;
     if(count(p,seer)) {
       const body=fodder(p);
       if(body && (body.token || ['Doomed Dissenter','Nested Shambler','Gravecrawler'].includes(body.card.name)) &&
@@ -817,6 +856,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function mostBuried(p: Player) {
     return targetable(p).sort((a,b)=>b.graveyard.length-a.graveyard.length)[0];
+  }
+  function recoverTop(p:Player,card:Piece,why:string) {
+    const index=p.graveyard.indexOf(card);
+    if(index<0) return;
+    p.graveyard.splice(index,1);
+    p.library.unshift(card);
+    p.stats.recovered++;
+    graveExit(p);
+    log(p.id+' puts '+card.name+' on top with '+why+'.');
   }
   function recover(p: Player, c: Piece, selected: Piece[], battlefield: boolean, tapped=false) {
     const moved=selected.filter(x=>p.graveyard.includes(x));
@@ -912,6 +960,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     log(p.id+' activates '+name+' ('+(cost>0?'+':'')+cost+')'+(note?' · '+note:'')+'.');
   }
   function onEntry(p: Player,c: Piece) {
+    if(!c.proxy && c.name===marauder) {
+      const batch=alive().flatMap(q=>{
+        const score=(u:Unit)=>Number(u.card.cmd)*1000+power(q,u)+tough(q,u)-Number(expendable(u))*10;
+        const u=q.board.filter(u=>!u.token).sort((a,b)=>score(a)-score(b))[0];
+        if(!u) return [];
+        q.stats.sacrifices++;
+        return [{p:q,u}];
+      });
+      log(c.name+' · sacrifices '+batch.map(({p,u})=>p.id+'’s '+u.card.name).join(', ')+'.');
+      casualties(batch);
+    }
     if(!c.proxy && c.name===merchant) drainTable(p,devotion(p,true),merchant);
     if(!c.proxy && c.name===avenger) createBodies(p,p.lands,creatureToken('Plant',0,''));
     if(!c.proxy && c.name===hoof) teamBoost(p,p.board.length,c.name);
@@ -1109,6 +1168,12 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function upkeep(p:Player) {
     recharge(p,true);
+    if(controls(p,tax) && rivals(p).some(q=>q.lands>p.lands)) {
+      const found=searchLands(p,3,true,landWeight(p));
+      p.hand.push(...found);
+      p.stats.searched+=found.length;
+      log(p.id+' reveals '+(found.map(x=>x.name).join(', ')||'no basic lands')+' with Land Tax.');
+    }
     const ring=ringOf(p);
     if(ring) {
       const n=rings.get(ring)!.burden;
@@ -1852,6 +1917,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
       if(tutors.has(c.kind)) value=!p.library.length || (c.name==='Grim Tutor' && p.life<=3) ||
         (c.name==='Vampiric Tutor' && p.life<=2)?-1:7;
+      if(c.name===intent && !fodder(p)) value=-1;
+      if(c.kind==='landSearch') value=p.lands && p.library.length?10:-1;
       if(c.name==='Sign in Blood' && protectedPlayers.has(p)) value=-1;
       if(c.kind==='burn' && !weakestTarget(p)) value=-1;
       if(c.kind==='oneRing') value=9;
@@ -1914,20 +1981,30 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
       // Try one sacrifice only when its exact output can fund a follow-up.
-      if(!forced && (p.artifacts.some(c=>c.name===ashnod) || count(p,prospector))) {
+      const blackLand=p.sources.find(s=>s.card.name===tower && !s.spent);
+      const trade=p.life>1 && count(p,trader)>0;
+      if(!forced && (blackLand || trade || p.artifacts.some(c=>c.name===ashnod) || count(p,prospector))) {
         const engines=p.artifacts.some(c=>c.name===ashnod)?[ashnod]:[];
         if(count(p,prospector)) engines.push(prospector);
+        if(blackLand) engines.push(tower);
+        if(trade) engines.push(trader);
         for(const engine of engines) {
-          const mana=engine===ashnod?{colors:32,amount:2,spent:false}:{colors:8,amount:1,spent:false};
-          const fuel=p.board.filter(u=>!u.card.cmd && (engine===ashnod || is(u,'Goblin')) &&
+          const mana={colors:engine===tower?4:engine===trader?31:engine===ashnod?32:8,
+            amount:engine===ashnod || engine===tower?2:1,spent:false};
+          const fuel=p.board.filter(u=>!u.card.cmd && (engine!==prospector || is(u,'Goblin')) &&
+            (engine!==trader || u.card.name!==trader) &&
             (u.token || (power(p,u)<=2 && !u.card.colors && !u.card.legendary && !u.auras.length && !u.equipment.length) || ['Doomed Dissenter','Nested Shambler',prospector,'Goblin Instigator'].includes(u.card.name)))
             .sort((a,b)=>Number(b.token)-Number(a.token) || power(p,a)-power(p,b))[0];
           if(!fuel) continue;
-          const after=pool.filter(s=>s.unit!==fuel).concat(mana);
-          if(!choices.some(x=>x.value>=0 && !x.held && x.c.kind!=='sacDraw' && x.c.name!=='Culling the Weak' &&
+          // The Tower cannot also supply colorless mana for this payment.
+          const after=pool.filter(s=>s.unit!==fuel && (engine!==tower || s.card!==blackLand?.card)).concat(mana);
+          if(!choices.some(x=>x.value>=0 && !x.held && x.c.kind!=='sacDraw' && x.c.name!=='Culling the Weak' && x.c.name!==intent &&
             payment(after,x.needs,x.cost))) continue;
+          if(engine===tower && blackLand) blackLand.spent=true;
+          if(engine===trader) p.life--;
           sacrifice(p,fuel,engine);
-          p.floating.push(mana);
+          if(engine===trader) treasure(p,1,trader);
+          else p.floating.push(mana);
           return true;
         }
       }
@@ -1935,7 +2012,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(!forced && p.artifacts.some(c=>c.name===altar)) {
         const fuel=p.board.find(u=>u.token && !u.card.colors && power(p,u)<=2);
         if(fuel) for(const x of choices) {
-          if(x.value<0 || x.held || x.c.kind==='sacDraw' || x.c.name==='Culling the Weak') continue;
+          if(x.value<0 || x.held || x.c.kind==='sacDraw' || x.c.name==='Culling the Weak' || x.c.name===intent) continue;
           const color=[1,2,4,8,16].find(colors=>payment([...pool,{colors,amount:1,spent:false}],x.needs,x.cost));
           if(!color) continue;
           sacrifice(p,fuel,altar);
@@ -1975,7 +2052,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     // The sacrifice is an additional cost, even if the draw spell gets countered.
     choice.additional?.();
-    if(c.kind==='sacDraw' || c.name==='Culling the Weak') sacrifice(p,fodder(p)!,c.name);
+    if(c.kind==='sacDraw' || c.name==='Culling the Weak' || c.name===intent) sacrifice(p,fodder(p)!,c.name);
+    if(c.kind==='landSearch') {
+      const land=p.sources.filter(s=>s.card.kind==='land').sort((a,b)=>
+        Number(b.spent)-Number(a.spent) || Number(b.card.basic)-Number(a.card.basic))[0];
+      takeSource(p,land,'graveyard');
+      p.stats.sacrifices++;
+      log(p.id+' sacrifices '+land.card.name+' for '+c.name+'.');
+    }
     if(fromGrave) {
       if(!flashback && gisa && !(c.name==='Gravecrawler' && tribe(p,'Zombie')>0)) gisa.usedZombieCast=true;
       p.stats.recovered++;
@@ -2080,10 +2164,24 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
         break;
       }
+      case 'landSearch': {
+        const rotate=c.name===rotation;
+        const lands=searchLands(p,rotate?1:2,!rotate,landWeight(p));
+        p.stats.searched+=lands.length;
+        if(rotate && lands.length) putLand(p,lands[0],false,c.name);
+        else {
+          for(const land of lands) source(p,land,rivals(p).length);
+          for(const land of lands) { selectionLand(p,land); landfall(p); }
+        }
+        note=' · finds '+(lands.map(x=>x.name).join(', ')||'no land');
+        break;
+      }
       case 'tutor': case 'topTutor': case 'bury': {
+        const before=p.graveyard.length;
         const names=searchLibrary(p,c,p.lands);
         p.stats.searched+=names.length;
         note=names.length?' · '+(c.kind==='bury'?'buries ':c.kind==='topTutor'?'puts on top · ':'finds ')+names.join(', '):' · no matching cards';
+        if(c.name==='Gamble' && p.graveyard.length>before) note+=' · randomly discards '+p.graveyard[before].name;
         if(c.name==='Grim Tutor') drain(p,3,c.name);
         if(c.name==='Vampiric Tutor') drain(p,2,c.name);
         break;
@@ -2491,11 +2589,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(q.out || p.out) break;
     }
   }
-  function tapLand(p:Player,name:string,cost:number) {
+  function tapLand(p:Player,name:string,cost:number,needs:number[]=[]) {
     const land=p.sources.find(s=>s.card.name===name && !s.spent);
     if(!land) return;
     const pool=available(p).filter(s=>s.card!==land.card);
-    const plan=payment(pool,[],cost);
+    const plan=payment(pool,needs,cost);
     if(!plan) return;
     spend(p,pool,plan);
     land.spent=true;
@@ -2524,6 +2622,35 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return false;
   }
   function spareMana(p:Player) {
+    const map=p.artifacts.find(c=>c.name===mapName);
+    if(map && p.library.length) {
+      const pool=available(p), plan=payment(pool,[],2);
+      if(plan) {
+        spend(p,pool,plan);
+        p.artifacts.splice(p.artifacts.indexOf(map),1);
+        leave(p,map);
+        p.stats.sacrifices++;
+        const lands=searchLands(p,1,false,landWeight(p));
+        p.hand.push(...lands);
+        p.stats.searched+=lands.length;
+        log(p.id+' sacrifices Expedition Map and finds '+(lands[0]?.name??'no land')+'.');
+        return true;
+      }
+    }
+    if(p.graveyard.length) for(const name of [ruin,academy,hall]) {
+      if(!p.sources.some(s=>s.card.name===name && !s.spent)) continue;
+      const card=recoveryCard(p,name);
+      if(!card) continue;
+      const land=tapLand(p,name,2,name===academy?[2]:name===hall?[1]:[]);
+      if(!land) continue;
+      if(name===ruin) {
+        takeSource(p,land,'graveyard');
+        p.stats.sacrifices++;
+        const note=recover(p,land.card,[card],false);
+        log(p.id+' sacrifices Buried Ruin'+note+'.');
+      } else recoverTop(p,card,name);
+      return true;
+    }
     const itemIdol=p.artifacts.find(c=>c.name===idol && !tappedIdols.has(c));
     if(itemIdol) {
       const pool=available(p), plan=payment(pool,[],8);
@@ -2679,7 +2806,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return false;
   }
-  function putLand(p:Player,land:Piece,spiral=false) {
+  function putLand(p:Player,land:Piece,spiral=false,via='') {
     const weight=landWeight(p);
     let note='';
     // Resolve entry triggers before the pilot sacrifices the fetch. Both land
@@ -2726,7 +2853,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       takeSource(p,returned,'hand');
       note=' · returns '+returned.card.name+' to hand';
     }
-    log(p.id+(spiral?' puts into play with Growth Spiral · ':' plays ')+land.name+note+'.');
+    log(p.id+(via?' puts into play with '+via+' · ':spiral?' puts into play with Growth Spiral · ':' plays ')+land.name+note+'.');
     selectionLand(p,land);
     if(!fetch) landfall(p);
   }

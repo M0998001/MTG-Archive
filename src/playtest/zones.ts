@@ -18,6 +18,20 @@ export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'librar
   else p[to].push(c);
 }
 
+export const mapName='Expedition Map';
+export const intent='Diabolic Intent';
+export const rotation='Crop Rotation';
+export const sanctuary='Mystic Sanctuary';
+export const ruin='Buried Ruin';
+export const academy='Academy Ruins';
+export const hall="Hall of Heliod's Generosity";
+export const tower='Phyrexian Tower';
+export const market='High Market';
+export const trader='Warren Soultrader';
+export const bombardment='Goblin Bombardment';
+export const marauder='Accursed Marauder';
+export const tax='Land Tax';
+
 export const recovery = new Set(['revive','victimize','returnBody','regrow','returnSpell']);
 const rating = (c: Piece) => c.kind === 'body' ? c.p + c.t + c.cost : c.kind === 'land' ? 0 : c.cost + 2;
 
@@ -33,11 +47,28 @@ export function graveTargets(p: Zones, c: Piece, life: number): Piece[] {
   return candidates.sort((a,b) => rating(b)-rating(a)).slice(0,c.kind === 'victimize' ? 2 : 1);
 }
 
+export function recoveryCard(p:Zones,name:string) {
+  return p.graveyard.filter(x=>name===sanctuary?x.spell:name===hall?x.enchantment:x.artifact)
+    .sort((a,b)=>rating(b)-rating(a))[0];
+}
+
+// Library order is hidden. Rank land choices by missing colors, then by utility.
+export function searchLands(p:Zones,amount:number,basic:boolean,weight:(c:Piece)=>number) {
+  const rank=(c:Piece)=>weight(c)+Number(!c.basic && c.entry!=='bounceLand')-
+    Number(c.entry==='bounceLand')-Number(c.entry==='tapped')/2;
+  const picked=p.library.filter(c=>c.kind==='land' && (!basic || c.basic))
+    .sort((a,b)=>rank(b)-rank(a) || a.name.localeCompare(b.name,'en')).slice(0,amount);
+  for(const card of picked) p.library.splice(p.library.indexOf(card),1);
+  p.library=shuffle(p.library,p.rnd);
+  return picked;
+}
+
 export const tutors = new Set(['tutor','topTutor','bury']);
 // Inspect library contents only when resolving a legal search. Order cannot influence the choice.
 export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   const bury = spell.kind === 'bury';
   const eligible = p.library.filter(c => {
+    if (spell.name==='Fabricate') return !!c.artifact;
     if (bury || spell.name === 'Worldly Tutor') return c.kind === 'body';
     if (spell.name === 'Mystical Tutor') return c.spell;
     if (spell.name === 'Enlightened Tutor') return c.craft;
@@ -56,10 +87,14 @@ export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   const chosen = eligible.sort((a,b) => score(b)-score(a) || a.name.localeCompare(b.name,'en'))
     .slice(0,spell.name === 'Buried Alive' ? 3 : 1);
   for (const card of chosen) p.library.splice(p.library.indexOf(card),1);
-  p.library = shuffle(p.library,p.rnd);
   if (bury) p.graveyard.push(...chosen);
-  else if (spell.kind === 'topTutor') p.library.unshift(...chosen);
-  else p.hand.push(...chosen);
+  else if(spell.kind!=='topTutor') p.hand.push(...chosen);
+  if(spell.name==='Gamble' && p.hand.length) {
+    const [lost]=p.hand.splice(Math.floor(p.rnd()*p.hand.length),1);
+    leave(p,lost);
+  }
+  p.library = shuffle(p.library,p.rnd);
+  if (spell.kind === 'topTutor') p.library.unshift(...chosen);
   return chosen.map(c => c.name);
 }
 

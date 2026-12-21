@@ -1,3 +1,4 @@
+import { academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
 import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
 import { field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
 import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
@@ -161,6 +162,9 @@ export function rules(c: Card) {
     if(reveal && basicMask(reveal[1]+' '+reveal[2])===mask(reveal[3])) {
       kind='land'; entry='reveal'; colors=mask(reveal[3]);
     }
+    if((type==='Legendary Land' && [academy,hall,tower].includes(c.name)) ||
+       (type==='Land' && [ruin,market].includes(c.name))) { kind='land'; colors=32; }
+    if(type==='Land — Island' && c.name===sanctuary) { kind='land'; colors=2; entry='sanctuary'; }
     if(type==='Legendary Land' && c.name===sanitarium) { kind='land'; colors=32; }
     if(type==='Land') {
       if(c.name===field) { kind='land'; colors=32; entry='tapped'; }
@@ -196,6 +200,10 @@ export function rules(c: Card) {
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
   if(c.layout==='normal' && type==='Land' && c.name==='War Room') { kind='land'; colors=32; }
   if(c.layout==='normal' && c.name==='Exsanguinate' && type==='Sorcery' && c.mana==='{X}{B}{B}') kind='exsanguinate';
+  if(normal && type==='Enchantment' && [tax,bombardment].includes(c.name)) kind='enchantment';
+  if(normal && type==='Artifact' && c.name===mapName) kind='engine';
+  if(normal && type==='Sorcery' && [intent,'Gamble','Fabricate'].includes(c.name)) kind='tutor';
+  if(normal && type==='Instant' && [rotation,'Harrow'].includes(c.name)) kind='landSearch';
   if(normal && type==='Enchantment' && c.name===bond) kind='enchantment';
   if(normal && type==='Legendary Artifact' && c.name===henge) { kind='rock'; colors=16; }
   if(normal && type==='Artifact' && [idol,reservoir].includes(c.name)) kind='engine';
@@ -244,7 +252,7 @@ export function rules(c: Card) {
   if(normal && creature && type.includes('Artifact') && c.name===psychosis && c.power==='*' && c.toughness==='*') {
     kind='body'; colors=0;
   }
-  if(body && [...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && [marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.

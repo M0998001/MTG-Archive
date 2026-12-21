@@ -15,11 +15,21 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 
 Each player has a separate graveyard and exile zone. Pilots choose to return commanders to the command zone. Gisa and Geralf mill four on entry and allow one Zombie cast from the graveyard each turn. Gravecrawler can use its own permission. Victimize needs two targets and a sacrifice. Pilots use their own graveyard for Reanimate and prioritize creatures for Entomb. Tutors choose from eligible cards when the search resolves, shuffle and move the selection to the specified destination. These decisions are automated and can miss stronger plays.
 
+## Tutors, extra costs and recovery lands
+
+Diabolic Intent sacrifices a creature before opponents can counter it. Harrow and Crop Rotation likewise sacrifice a land when cast. A countered search leaves the sacrifice paid. Harrow finds up to two basics, while Crop Rotation can put any land onto the battlefield and uses its normal entry rules. Expedition Map puts a land in hand. Land Tax looks for an opponent with more lands during upkeep and can put up to three basics in hand.
+
+Fabricate searches only for artifacts. Gamble adds the chosen card to the hand before picking a random discard, so the pilot can lose the card it just found. The game seed controls that choice. Pilots rank search candidates by card properties and current mana needs. The hidden order does not affect their ranking.
+
+Buried Ruin sacrifices itself to return an artifact to hand. Academy Ruins and Hall of Heliod’s Generosity put an artifact or enchantment respectively on top of the library. Mystic Sanctuary needs three other Islands to enter untapped, and only an untapped entry can return an instant or sorcery to the top. Moving a card out of a graveyard can trigger Tormod. Anger grants haste from the graveyard while its controller has a Mountain.
+
 ## Sacrifice and drain
 
-Try Ayara against Zombie revival. Check the game report for deaths, sacrifices and total life drained across opponents. Sacrifices also count as deaths. Tokens can die and trigger abilities without leaving a card in the graveyard. Exile and returning a creature to hand do not count as deaths.
+Try Ayara against Zombie revival. Check the game report for deaths, sacrifices and total life drained across opponents. Sacrificed creatures count as deaths. Tokens can die and trigger abilities without leaving a card in the graveyard. Exile and returning a creature to hand do not count as deaths.
 
 Combat damage and board wipes capture observers before simultaneous deaths. Blood Artist and Falkenrath Noble target the lowest-life opponent, while Zulaport Cutthroat drains every rival for friendly deaths. The pilot saves key creatures, pays Village Rites and Corrupted Conviction before counters, and uses Ayara and Carrion Feeder selectively before combat. Trigger order is fixed. Outside the Gravecrawler line, pilots do not explore sacrifice loops or respond to removal with activations.
+
+Phyrexian Tower and Warren Soultrader look for an expendable creature when the extra mana can fund a spell. Tower taps for either one colorless mana or two black mana with a sacrifice. Soultrader pays one life and sacrifices another creature to make a Treasure. High Market trades a spare creature for life. Goblin Bombardment favors lethal damage and vulnerable opposing creatures. Accursed Marauder makes each player sacrifice a nontoken creature simultaneously, even if the Marauder must sacrifice itself. The pilot makes these choices at selected points and can miss better targets or sacrifice sequences.
 
 ## Tokens and creature triggers
 

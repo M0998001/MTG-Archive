@@ -2781,3 +2781,193 @@ test('Draw engines Frostfang gives attacking creatures deathtouch and draws per 
   const unblocked=simulate([a,blank],42,0,true,2);
   assert.equal(unblocked.stats[0].draws,2);
 });
+
+const gamble=fixture('Gamble','{R}',1,'Sorcery');
+const fabricate=fixture('Fabricate','{2}{U}',3,'Sorcery');
+const intent=fixture('Diabolic Intent','{1}{B}',2,'Sorcery');
+const rotation=fixture('Crop Rotation','{G}',1,'Instant');
+const harrow=fixture('Harrow','{2}{G}',3,'Instant');
+const mapCard=relic('Expedition Map',1);
+const landTax=fixture('Land Tax','{W}',1);
+const sanctuary=fixture('Mystic Sanctuary','',0,'Land — Island');
+const islandLand=fixture('Island','',0,'Basic Land — Island');
+const academy=legendLand('Academy Ruins');
+const hall=legendLand("Hall of Heliod's Generosity");
+const tower=legendLand('Phyrexian Tower');
+const ruin=fixture('Buried Ruin','',0,'Land');
+const market=fixture('High Market','',0,'Land');
+const bombardment=fixture('Goblin Bombardment','{W}',1);
+const marauder=witness('Accursed Marauder',2,'Creature — Zombie Warrior','When this creature enters, each player sacrifices a nontoken creature of their choice.');
+const trader=witness('Warren Soultrader',1,'Creature — Zombie Goblin Wizard','Pay 1 life, Sacrifice another creature: Create a Treasure token.');
+const anger=witness('Anger',4,'Creature — Incarnation','Haste. As long as this card is in your graveyard and you control a Mountain, creatures you control have haste.');
+test('Search and sacrifice handlers require the right types and layouts',()=>{
+  for(const c of [gamble,fabricate,intent,rotation,harrow,mapCard,landTax,sanctuary,academy,hall,tower,ruin,market,bombardment,marauder,trader,anger]) {
+    assert.equal(c.proxy,false,c.name);
+    assert.ok(fixture(c.name,'{G}',1,'Planeswalker').proxy,c.name);
+  }
+  assert.ok(quick(intent.name).proxy);
+  assert.ok(fixture('Harrow','{2}{G}',3,'Sorcery').proxy);
+  assert.ok(piece({...cards[0],name:'Expedition Map',layout:'modal_dfc',mana:'{1}',type:'Artifact',text:''}).proxy);
+});
+test('Search and sacrifice Fabricate takes only artifacts and shuffles even on a miss',()=>{
+  for(const eligible of [true,false]) {
+    const p=graveFixture();
+    p.library.push(uprising);
+    if(eligible) p.library.push(stone);
+    let calls=0;
+    p.rnd=()=>{ calls++; return 0; };
+    assert.deepEqual(searchLibrary(p,fabricate,5),eligible?[stone.name]:[]);
+    assert.deepEqual(p.hand,eligible?[stone]:[]);
+    assert.equal(calls,3);
+  }
+});
+test('Search and sacrifice Gamble can discard its own find before shuffling and replays deterministically',()=>{
+  const p=graveFixture();
+  p.hand=[stone];
+  p.rnd=()=>0.99;
+  const found=searchLibrary(p,gamble,7);
+  assert.deepEqual(p.graveyard.map(c=>c.name),found);
+  assert.deepEqual(p.hand,[stone]);
+  const a=coloredOpening(0,redLand,undefined,gamble);
+  const g=simulate([a,blank],42,0,true,1);
+  assert.ok(g.frames.some(f=>f.event.includes('randomly discards')));
+  assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,1));
+  assert.deepEqual(g,simulate([a,blank],42,0,true,1));
+});
+test('Search and sacrifice Intent pays before Negate and is uncastable without a creature',()=>{
+  for(const counter of [false,true]) {
+    const a=coloredOpening(0,{...plainsLand,colors:5},undefined,intent,deathFuel);
+    const b=opening(1,undefined,...counter?[quick('Negate')]:[]);
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[0].sacrifices,1);
+    assert.equal(g.stats[0].searched,Number(!counter));
+    assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Zombie'));
+    const paid=g.frames.findIndex(f=>f.event.includes('sacrifices Doomed Dissenter'));
+    assert.ok(paid>=0 && paid<g.frames.findIndex(f=>f.event.includes(counter?'counters':'finds')));
+  }
+  assert.equal(simulate([coloredOpening(0,swampLand,undefined,intent),blank],42,0,true,4).stats[0].spells,0);
+});
+test('Search and sacrifice Harrow pays a land up front and finds two ready basics only on resolution',()=>{
+  for(const counter of [true,false]) {
+    const a=coloredOpening(0,forestLand,undefined,harrow);
+    const b=opening(1,undefined,...counter?[quick('Negate')]:[]);
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(g.stats[0].sacrifices,1);
+    assert.equal(g.stats[0].searched,counter?0:2);
+    assert.equal(g.frames.at(-1)!.table[0].lands,counter?2:4);
+  }
+  const a=coloredOpening(0,forestLand,undefined,harrow,testBody('Fresh',2,[16,16]));
+  drawAt(a,8,testBody('Second',2,[16,16]));
+  assert.equal(resolveTurn(simulate([a,blank],42,0,true,3),'Second'),3);
+});
+test('Search and sacrifice Map goes to hand while Rotation places a utility land directly',()=>{
+  for(const c of [mapCard,rotation]) {
+    const a=coloredOpening(0,forestLand,undefined,c);
+    position(a,0,40,academy);
+    const g=simulate([a,blank],42,0,true,c===mapCard?2:1);
+    const end=g.frames.at(-1)!.table[0];
+    assert.equal(g.stats[0].searched,1);
+    assert.equal(g.stats[0].sacrifices,1);
+    assert.equal(end.lands,c===mapCard?2:1);
+    assert.ok(end.graveyard.includes(c.name));
+    assert.ok(g.frames.some(f=>f.event.includes(c===mapCard?'Expedition Map and finds Academy Ruins':'with Crop Rotation · Academy Ruins')));
+  }
+});
+test('Search and sacrifice Land Tax checks relative land counts during upkeep and finds basics only',()=>{
+  for(const start of [0,1]) {
+    const a=opening(0,undefined,landTax);
+    position(a,0,14,academy);
+    const g=simulate([a,opening(1,undefined)],42,start,true,2);
+    assert.equal(g.stats[0].searched,start*3);
+    if(start) assert.ok(g.frames.some(f=>f.event.includes('Plains, Plains, Plains with Land Tax')));
+  }
+});
+test('Search and sacrifice Sanctuary requires three other Islands and returns spells to the top',()=>{
+  for(const ready of [false,true]) {
+    const a=coloredOpening(0,islandLand,undefined,{...quick('Raise the Alarm'),needs:[2]});
+    position(a,0,ready?6:5,sanctuary);
+    const g=simulate([a,blank],42,0,true,5);
+    assert.equal(g.stats[0].recovered,Number(ready));
+    assert.equal(g.stats[0].tokens,ready?4:2);
+    if(ready) assert.ok(g.frames.some(f=>f.event.includes('puts Raise the Alarm on top with Mystic Sanctuary')));
+  }
+});
+test('Search and sacrifice recursion lands use separate mana, honor colors and recover to the correct zone',()=>{
+  for(const land of [academy,hall,ruin]) {
+    const target=land===hall?lives:stone;
+    const a=coloredOpening(0,{...plainsLand,colors:3},undefined,target);
+    position(a,0,4,land);
+    const b=opening(1,undefined,quick("Nature's Claim"));
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(g.stats[0].recovered,1,land.name);
+    const end=g.frames.at(-1)!.table[0];
+    assert.equal(end.lands,land===ruin?2:3);
+    assert.equal(end.graveyard.includes(land.name),land===ruin);
+    assert.ok(g.frames.some(f=>f.event.includes(land===ruin?'returns Mind Stone to hand':'on top with '+land.name)));
+  }
+  const a=position(opening(0,undefined,stone),0,4,academy);
+  assert.equal(simulate([a,opening(1,undefined,quick("Nature's Claim"))],42,0,true,4).stats[0].recovered,0);
+});
+test('Search and sacrifice Tower cannot tap for colorless alongside its two black mana',()=>{
+  for(const cost of [3,4]) {
+    const a=position(opening(0,undefined,deathFuel,testBody('Payoff',cost,[4,4])),0,4,tower);
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.stats[0].sacrifices,Number(cost===3));
+    assert.equal(resolveTurn(g,'Payoff'),cost===3?2:undefined);
+  }
+});
+test('Search and sacrifice Soultrader pays life for a Treasure and cannot sacrifice itself',()=>{
+  for(const other of [true,false]) {
+    const a=opening(0,undefined,trader,testBody('Missing red',2,[8]),...other?[deathFuel]:[]);
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.frames.at(-1)!.table[0].life,other?39:40);
+    assert.equal(g.stats[0].sacrifices,Number(other));
+    assert.equal(resolveTurn(g,'Missing red'),other?2:undefined);
+  }
+});
+test('Search and sacrifice Marauder chooses simultaneous nontoken sacrifices, including itself',()=>{
+  const a=opening(0,undefined,quick('Raise the Alarm'),marauder);
+  const b=opening(1,undefined,{...blocker,text:'indestructible|hexproof|defender'});
+  const g=simulate([a,b],42,0,true,2);
+  assert.deepEqual(g.stats.map(s=>s.sacrifices),[1,1]);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.creatures),[2,0]);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(marauder.name));
+});
+test('Search and sacrifice Market sacrifices a token while Bombardment removes a one-toughness blocker',()=>{
+  const a=position(opening(0,undefined,quick('Raise the Alarm')),0,4,market);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.frames.at(-1)!.table[0].life,41);
+  const b=opening(0,undefined,bombardment,quick('Raise the Alarm',2));
+  const h=simulate([b,opening(1,undefined,{...blocker,t:1})],42,0,true,2);
+  assert.equal(h.stats[0].sacrifices,1);
+  assert.equal(h.stats[1].deaths,1);
+  assert.ok(h.frames.some(f=>f.event.includes('deals 1 damage to Wall with Goblin Bombardment')));
+});
+test('Search and sacrifice Anger grants haste from the graveyard only with a Mountain',()=>{
+  for(const mountain of [true,false]) {
+    const a=coloredOpening(0,mountain?{...redLand,colors:13}:{...plainsLand,colors:13},undefined,fixture('Entomb','{B}',1,'Instant'),testBody('Runner',2,[1],3));
+    position(a,0,24,anger);
+    const g=simulate([a,blank],42,0,true,2);
+    assert.ok(g.frames.at(-1)!.table[0].graveyard.includes('Anger'));
+    assert.equal(g.stats[0].damage,mountain?3:0);
+  }
+});
+test('Search and sacrifice Academy Ruins triggers Tormod and the recovered card is the next draw',()=>{
+  const leader={...blocker,name:'Tormod, the Desecrator',cost:2};
+  const a=position(coloredOpening(0,{...plainsLand,colors:3},undefined,stone,leader),0,5,academy);
+  const b=opening(1,undefined,quick("Nature's Claim"));
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.stats[0].recovered,1);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(g.frames.filter(f=>f.event==='A casts Mind Stone.').length,2);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Zombie'));
+});
+test('Search and sacrifice a countered Rotation cannot trigger landfall for the missing land',()=>{
+  const a=coloredOpening(0,{...forestLand,colors:17},undefined,baloths);
+  drawAt(a,7,rotation);
+  const g=simulate([a,opening(1,undefined,quick('Negate'))],42,0,true,2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].searched,0);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(g.frames.at(-1)!.table[0].lands,1);
+});
