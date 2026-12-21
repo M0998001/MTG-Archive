@@ -532,3 +532,81 @@ test('Sacrifice bypasses umbra armor and puts the Aura in the graveyard',()=>{
   assert.equal(g.stats[0].deaths,1);
   assert.ok(g.frames.at(-1)!.table[0].graveyard.includes('Hyena Umbra'));
 });
+
+const quick=(name:string,n=1)=>fixture(name,n===1?'{W}':('{'+(n-1)+'}{W}'),n,'Instant');
+const threat={...oneWhite(),p:7,t:4};
+test('A defender can remove an attacker before blocks, but cannot use a sorcery there',()=>{
+  const a=opening(0,threat);
+  for(const instant of [true,false]) {
+    const c=instant?quick('Murder'):fixture('Main phase','{W}',1,'Sorcery','Destroy target creature.');
+    const b=opening(1,undefined,c);
+    // No target on B's first turn. The attacker arrives with haste on A's second turn.
+    const haste={...threat,needs:[1],cost:2,text:'haste'};
+    const g=simulate([{...a,command:[{...haste,cmd:true}]},b],42,0,true,2);
+    assert.equal(g.stats[1].stopped,Number(instant));
+    assert.equal(g.stats[0].damage,instant?0:7);
+    assert.equal(g.stats[1].responses,Number(instant));
+  }
+});
+test('The pilot holds mana for Snakeskin Veil and its +1/+1 counter outlasts hexproof',()=>{
+  const a=opening(0,threat,quick('Snakeskin Veil'),{...oneWhite(),cost:2});
+  const b=opening(1,undefined,quick('Murder',2),quick('Swords to Plowshares',3));
+  const g=simulate([a,b],42,0,true,3);
+  const save=g.frames.find(f=>f.event.includes('protects Test knight'))!;
+  assert.equal(save.table[0].power,8);
+  assert.equal(g.stats[0].saves,1);
+  assert.equal(g.stats[0].damage,15);
+  assert.ok(g.frames.some(f=>f.event.includes('casts Swords to Plowshares')));
+  assert.ok(!g.frames.at(-1)!.table[0].board.includes('1 × Test knight') || g.frames.at(-1)!.table[0].power===2);
+});
+test('Negate can counter protection and both responses are spent once',()=>{
+  const a=opening(0,threat,quick('Shore Up'));
+  const b=opening(1,undefined,quick('Murder',2),quick('Negate'));
+  const g=simulate([a,b],42,0,true,3);
+  // A second mana is spent on Murder, leaving none to counter on turn two.
+  assert.equal(g.stats[0].saves,1);
+  const c=opening(1,undefined,quick('Murder',2),quick('Negate'),fixture('Sol Ring','{1}',1,'Artifact'));
+  const game=simulate([a,c],42,0,true,2);
+  assert.ok(game.frames.some(f=>f.event.includes('counters A’s Shore Up with Negate')));
+  assert.equal(game.stats[0].saves,0);
+  assert.equal(game.frames.filter(f=>f.response).length,2);
+  assert.equal(game.stats[0].deaths,1);
+  assert.deepEqual(game.frames.at(-1)!.table[0].graveyard,['Shore Up']);
+  assert.deepEqual(game.frames.at(-1)!.table[1].graveyard.sort(),['Murder','Negate']);
+});
+test('Fog prevents both combat steps, lifelink, and commander damage for only this turn',()=>{
+  const a=opening(0,{...threat,text:'lifelink|double strike'});
+  const b=opening(1,undefined,quick('Fog'));
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[1].responses,1);
+  assert.equal(g.stats[0].damage,14);
+  assert.equal(g.frames.at(-1)!.table[0].life,54);
+  assert.equal(g.winner,null);
+  assert.ok(g.frames.some(f=>f.event.includes('prevents all combat damage')));
+});
+test('Team protection works on a board wipe while single-target hexproof alone cannot',()=>{
+  for(const name of ['Make a Stand','Shore Up']) {
+    const a=opening(0,threat,quick(name));
+    const b=opening(1,undefined,quick('Wrath of God',2));
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[0].deaths,Number(name==='Shore Up'));
+    assert.equal(g.stats[0].responses,Number(name==='Make a Stand'));
+  }
+});
+test('A pilot responds after blocks only if a toughness boost can save the creature',()=>{
+  for (const power of [2,6]) {
+    const a=opening(0,oneWhite(),quick('Blossoming Defense'));
+    const b=opening(1,{...oneWhite(),p:power});
+    const game=simulate([a,b],42,0,true,2);
+    assert.equal(game.stats[0].saves,Number(power===2));
+    assert.equal(game.stats[0].deaths,Number(power===6));
+    assert.equal(game.stats[1].deaths,1);
+  }
+});
+test('Indestructible alone cannot stop exile',()=>{
+  const a=opening(0,threat,quick('Adamant Will'));
+  const b=opening(1,undefined,quick('Swords to Plowshares',2));
+  const game=simulate([a,b],42,0,true,2);
+  assert.equal(game.stats[0].responses,0);
+  assert.equal(game.frames.at(-1)!.table[0].creatures,0);
+});

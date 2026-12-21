@@ -1,3 +1,4 @@
+import { shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import type { Card } from '../core/cards.ts';
@@ -11,6 +12,8 @@ register('body',[balan,'Sram, Senior Edificer','Danitha Capashen, Paragon'].join
 register('body',[fox,'Kor Spiritdancer','Mesa Enchantress','Verduran Enchantress','Satyr Enchanter'].join('|'));
 register('enchantment',"Enchantress's Presence");
 for(const name of auras.keys()) named.set(name,'aura');
+for(const name of shields.keys()) named.set(name,'guard');
+register('fog','Fog|Darkness|Holy Day');
 for(const name of gear.keys()) named.set(name,'equipment');
 register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
 register('body','Lathril, Blade of the Elves|Elvish Archdruid|Elvish Mystic|Llanowar Elves|Fyndhorn Elves|Birds of Paradise|Priest of Titania|Elvish Visionary|Beast Whisperer|Imperious Perfect|Llanowar Tribe');
@@ -117,6 +120,7 @@ export function rules(c: Card) {
     if (text === 'draw three cards.') kind = 'draw3';
     if (text === 'destroy target artifact or enchantment.' || text === 'destroy target enchantment or artifact.') kind = 'disenchant';
     if (text === 'destroy target enchantment.') kind = 'eraseEnchantment';
+    if (text === 'prevent all combat damage that would be dealt this turn.' && type==='Instant') kind='fog';
     if (text === 'destroy target artifact.') kind = 'shatter';
     if (text === 'destroy target creature.') kind = 'destroy';
     if (text === 'destroy all creatures.') kind = 'wipe';

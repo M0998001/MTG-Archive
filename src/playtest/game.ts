@@ -1,21 +1,22 @@
+import { reactions, shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import { graveTargets, leave, mill, recovery, searchLibrary, tutors } from './zones.ts';
 import { payment, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
-type Unit = { auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
+type Unit = { hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
 type Player = ReturnType<typeof player>;
 export type Frame = {
-  round: number; active: number; event: string;
+  round: number; active: number; event: string; response:boolean;
   table: { auras:string[]; equipment:string[]; graveyard:string[]; exile:string[]; life: number; hand: number; lands: number; creatures: number; power: number; left: number; out: boolean; board: string[] }[];
 };
-export type Stats = { auras:number; saved:number; attachments:number; equippedDamage:number; sacrifices:number; deaths:number; drained:number; recovered:number; searched:number; tokens:number; blocked:number; turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
+export type Stats = { responses:number; saves:number; stopped:number; auras:number; saved:number; attachments:number; equippedDamage:number; sacrifices:number; deaths:number; drained:number; recovered:number; searched:number; tokens:number; blocked:number; turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
 export type Game = { winner: number | null; reason: string; frames: Frame[]; stats: Stats[]; round: number; starter: number; exits: string[]; seed: number; simplified: boolean };
 export const letter = (i: number) => 'ABCD'[i];
 function player(seat: Seat, index: number, seed: number, free: number) {
   const rnd = random(seed + Math.imul(index + 1, 104729));
-  const stats: Stats = { auras:0, saved:0, attachments:0, equippedDamage:0, sacrifices:0, deaths:0, drained:0, recovered:0, searched:0, tokens:0, blocked:0, turns: 0, mulligans: 0, misses: 0, early: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
+  const stats: Stats = { responses:0, saves:0, stopped:0, auras:0, saved:0, attachments:0, equippedDamage:0, sacrifices:0, deaths:0, drained:0, recovered:0, searched:0, tokens:0, blocked:0, turns: 0, mulligans: 0, misses: 0, early: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
   let library: Piece[], hand: Piece[];
   for (;;) {
     library = shuffle(seat.library, rnd).map(c=>({...c}));
@@ -34,6 +35,7 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     taken: new Map<Piece, number>(), out: false };
 }
 function has(u:Unit,k:string):boolean {
+  if((k==='hexproof' && u.hex) || (k==='indestructible' && u.protected)) return true;
   if(k==='double strike' && u.card.name===balan && u.equipment.length>=2) return true;
   // Continuous effects that add or remove flying apply in attachment order.
   let value=u.card.text.split('|').includes(k);
@@ -121,9 +123,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   let overflow=false,stamp=0;
   let round = 1, active = starter, reason = '';
   const alive = () => all.filter(p => !p.out);
-  function log(event: string) {
+  function log(event: string,response=false) {
     if (!record) return;
-    frames.push({ round, active, event, table: all.map(p => ({
+    frames.push({ round, active, event, response, table: all.map(p => ({
       auras:p.board.flatMap(u=>u.auras.map(c=>c.name+' → '+u.card.name)),
       equipment:p.loose.map(c=>c.name+' · unattached').concat(
         p.board.flatMap(u=>u.equipment.map(c=>c.name+' → '+u.card.name))),
@@ -400,7 +402,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
   }
   function target(p: Player, c: Piece) {
-    return rivals(p).flatMap(q => q.board.filter(u => !has(u,'hexproof') && !has(u,'shroud') && (c.kind !== 'duel' || !u.card.black) && (!has(u,'indestructible') || ['bounce','exile','path'].includes(c.kind)))
+    return rivals(p).flatMap(q => q.board.filter(u=>legalVictim(c,u))
       .map(u => ({ q, u, score: power(q,u) + (u.card.cmd ? 3 : 0) }))).sort((a,b) => b.score - a.score)[0];
   }
   function auraTarget(p:Player) {
@@ -523,9 +525,151 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return false;
   }
+  function trigger(q: Player,spell: Piece) {
+    for(const other of rivals(q)) {
+      if(controls(other,'Rhystic Study') && other.library.length && !payTax(q,1)) {
+        draw(other,1);
+        log(other.id+' draws with Rhystic Study.');
+      }
+    }
+    if(spell.enchantment) {
+      const optional=count(q,'Mesa Enchantress')+count(q,'Verduran Enchantress')+
+        (spell.kind==='aura'?count(q,'Kor Spiritdancer'):0);
+      draw(q,count(q,'Satyr Enchanter')+Number(controls(q,"Enchantress's Presence")));
+      if(!q.out) draw(q,Math.min(optional,q.library.length));
+    }
+    if((spell.kind==='equipment'||spell.kind==='aura') && count(q,'Sram, Senior Edificer')) {
+      draw(q,1);
+      log(q.id+' draws with Sram for casting '+spell.name+'.');
+    }
+    if (spell.craft && count(q,'Alela, Artful Provocateur')) token(q,'Faerie',1,'flying');
+    if (spell.kind==='body') draw(q,count(q,'Beast Whisperer'));
+    if (!spell.spell || q.out) return;
+    if (count(q,'Talrand, Sky Summoner')) token(q,'Drake',2,'flying');
+    if (count(q,'Murmuring Mystic')) token(q,'Bird Illusion',1,'flying');
+    if (count(q,'Young Pyromancer')) token(q,'Elemental');
+    if (count(q,'Guttersnipe')) for(const other of rivals(q)) drain(other,2,'Guttersnipe');
+  }
+  // A counter can itself be countered. Targeted exchanges involve the two affected seats.
+  function resolves(p:Player,c:Piece,rival?:Player) {
+    trigger(p,c);
+    if (p.out || alive().length<2) return false;
+    const stack=[{owner:p,card:c}];
+    let last=p;
+    while (c.name!=='Toski, Bearer of Secrets') {
+      let found=false;
+      for(let step=1;step<all.length;step++) {
+        const q=all[(last.index+step)%all.length];
+        if(q.out || (stack.length%2===0)!==(q===p)) continue;
+        if(rival && q!==p && q!==rival) continue;
+        const body=stack[stack.length-1].card.kind==='body';
+        const sources=available(q);
+        const response=q.hand.find(x=>x.instant && (x.kind==='counter'||x.kind===(body?'creatureCounter':'noncreature')) && payment(sources,x.needs,x.cost));
+        if(!response) continue;
+        q.hand.splice(q.hand.indexOf(response),1);
+        spend(q,sources,payment(sources,response.needs,response.cost)!);
+        q.stats.spells++;
+        q.stats.responses++;
+        log(q.id+' casts '+response.name+' targeting '+stack[stack.length-1].card.name+'.',true);
+        trigger(q,response);
+        if(p.out || alive().length<2) return false;
+        stack.push({owner:q,card:response});
+        last=q;
+        found=true;
+        break;
+      }
+      if(!found) break;
+    }
+    while(stack.length>1) {
+      const answer=stack.pop()!, stopped=stack.pop()!;
+      leave(stopped.owner,stopped.card);
+      leave(answer.owner,answer.card);
+      log(answer.owner.id+' counters '+stopped.owner.id+'’s '+stopped.card.name+' with '+answer.card.name+'.');
+    }
+    return stack.length>0;
+  }
+  function react(p:Player,c:Piece,rival:Player) {
+    const pool=available(p);
+    const plan=payment(pool,c.needs,c.cost);
+    if(!plan || !p.hand.includes(c) || !c.instant) return false;
+    p.hand.splice(p.hand.indexOf(c),1);
+    spend(p,pool,plan);
+    p.stats.spells++;
+    p.stats.responses++;
+    log(p.id+' responds with '+c.name+'.',true);
+    if(!resolves(p,c,rival)) return false;
+    leave(p,c);
+    return true;
+  }
+  function shield(p:Player,u:Unit,opponent:Player,threat:Piece | {kind:'combat';damage:number;deadly:boolean}) {
+    const wipe=threat.kind==='wipe';
+    const destroy=wipe || threat.kind==='destroy' || threat.kind==='duel';
+    const pool=available(p);
+    const choices=p.hand.filter(c=>{
+      const rule=shields.get(c.name);
+      if(!c.instant || !rule || (!rule.team && has(u,'shroud'))) return false;
+      if('damage' in threat) {
+        const survives=!threat.deadly && tough(p,u)+(rule.toughness??0)+Number(!!rule.counter)>threat.damage;
+        if(!rule.indestructible && !survives) return false;
+      } else if(!(rule.hex && !wipe) && !(rule.indestructible && destroy)) return false;
+      return !!payment(pool,c.needs,c.cost);
+    });
+    const score=(c:Piece)=>c.cost-(wipe && shields.get(c.name)!.team?10:0);
+    const answer=choices.sort((a,b)=>score(a)-score(b))[0];
+    if(!answer) return;
+    log(p.id+' faces '+('damage' in threat?'lethal combat damage to '+u.card.name:threat.name+(wipe?'':' targeting '+u.card.name))+'.');
+    if(!react(p,answer,opponent)) return;
+    const rule=shields.get(answer.name)!;
+    for(const body of rule.team?p.board:[u]) {
+      body.hex ||= rule.hex;
+      body.protected ||= rule.indestructible;
+      if(rule.untap) body.tapped=false;
+      if(rule.counter) body.plus++;
+      const bonus=answer.name==="Blacksmith's Skill" && body.card.artifact?2:0;
+      body.boost+=(rule.power??0)+bonus;
+      body.defense+=(rule.toughness??0)+bonus;
+    }
+    p.life+=rule.life??0;
+    p.stats.saves++;
+    log(p.id+' protects '+(rule.team?'its creatures':u.card.name)+' with '+answer.name+'.');
+  }
+  function legalVictim(c:Piece,u:Unit) {
+    return !has(u,'hexproof') && !has(u,'shroud') && (c.kind!=='duel'||!u.card.black) &&
+      (!has(u,'indestructible') || ['bounce','exile','path'].includes(c.kind));
+  }
+  function removeTarget(p:Player,c:Piece,q:Player,u:Unit) {
+    if(!q.board.includes(u) || q.out) return;
+    shield(q,u,p,c);
+    if(!legalVictim(c,u) || q.out || p.out) {
+      log(c.name+' fails to remove '+u.card.name+'.');
+      return;
+    }
+    if(c.kind==='exile') q.life+=power(q,u);
+    if(c.kind==='destroy'||c.kind==='duel') casualties(destroyed([{p:q,u}]));
+    else remove(q,u,c.kind==='bounce'?'hand':'exile');
+    if(c.kind==='path') findBasics(q,1);
+    casualties();
+    if(!q.board.includes(u)) p.stats.kills++;
+  }
+  // Save real, unspent sources. Floating mana cannot pay for a later response.
+  function reserve(p:Player,pool:ReturnType<typeof available>) {
+    if(!p.hand.some(c=>c.instant && (reactions.includes(c.kind) || counterKinds.includes(c.kind) || removal.includes(c.kind)))) return;
+    const threatened=rivals(p).some(q=>strength(q)>=5);
+    const important=p.board.some(u=>u.card.cmd || u.auras.length || u.equipment.length);
+    if(!important && !threatened) return;
+    const options=p.hand.filter(c=>c.instant && ((important && c.kind==='guard') ||
+      (threatened && (c.kind==='fog' || removal.includes(c.kind))) || counterKinds.includes(c.kind)));
+    if(!options.length) return;
+    const usable=pool.map(s=>p.floating.includes(s)?{...s,spent:true}:s);
+    for(const c of options.sort((a,b)=>a.cost-b.cost)) {
+      const plan=payment(usable,c.needs,c.cost);
+      if(plan) return pool.map((s,i)=>plan.used.includes(i)?{...s,spent:true}:s);
+    }
+  }
   // A pilot sees its own cards and public boards. Only the responding seat examines its hand.
   function cast(p: Player) {
     const pool=available(p);
+    const reserved=reserve(p,pool);
     const gisa=p.board.find(u=>u.card.name==='Gisa and Geralf' && !u.usedZombieCast);
     const zombies=p.graveyard.filter(x=>x.kind==='body' && x.subtypes.includes('Zombie') &&
       (gisa || (x.name==='Gravecrawler' && tribe(p,'Zombie')>0)));
@@ -539,11 +683,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.kind==='equipment') value=p.board.some(u=>u.card.name===balan)?9:4;
       if(c.cmd && c.name===balan) value=11;
       if (['ring','rock','ramp'].includes(c.kind)) value=10;
-      if (removal.includes(c.kind)) value=target(p,c)?8:-1;
+      if (removal.includes(c.kind)) {
+        const pick=target(p,c);
+        // Keep an instant for combat rather than spending it on a minor creature.
+        value=pick && (!c.instant || pick.score>=4 || pick.score>=p.life)?8:-1;
+      }
       if (c.kind==='boost') value=p.board.filter(u=>ready(p,u)).length>=3?12:-1;
       if(c.kind==='sacDraw') value=fodder(p) && p.library.length>=2?6:-1;
       if (c.kind==='wipe') value=rivals(p).some(q=>strength(q)>strength(p)+6)?20:-1;
-      if (counterKinds.includes(c.kind) || ['idle','land'].includes(c.kind) || (c.kind==='blood' && p.life<=2)) value=-1;
+      if (reactions.includes(c.kind) || counterKinds.includes(c.kind) || ['idle','land'].includes(c.kind) || (c.kind==='blood' && p.life<=2)) value=-1;
       if(recovery.has(c.kind)) {
         const n=graveTargets(p,c,p.life).length;
         value=c.kind==='victimize'?(n===2 && p.board.length?9:-1):n?8:-1;
@@ -551,12 +699,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(tutors.has(c.kind)) value=!p.library.length || (c.name==='Grim Tutor' && p.life<=3) ||
         (c.name==='Vampiric Tutor' && p.life<=2)?-1:7;
       if(c.kind==='graveExile') value=mostBuried(p).graveyard.length?6:-1;
-      return {c,cost,value,plan:value>=0 ? payment(pool,c.needs,cost) : undefined};
+      const budget=reserved && !c.cmd && value<7 && c.kind!=='aura'?reserved:pool;
+      return {c,cost,value,held:budget!==pool,plan:value>=0 ? payment(budget,c.needs,cost) : undefined};
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
       const total=pool.reduce((n,s)=>n+(s.spent||!s.colors?0:s.amount),0);
-      const stuck=choices.find(x=>x.value>=0 && x.cost<=total);
+      const stuck=choices.find(x=>!x.held && x.value>=0 && x.cost<=total);
       if (stuck) {
         p.stats.blocked++;
         log(p.id+' lacks the right mana for '+stuck.c.name+'.');
@@ -581,63 +730,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     p.stats.spells++;
     if (c.cmd) { p.tax.set(c,(p.tax.get(c)??0)+2); p.stats.cast ||= p.stats.turns; }
-    function trigger(q: Player,spell: Piece) {
-      for(const other of rivals(q)) {
-        if(controls(other,'Rhystic Study') && other.library.length && !payTax(q,1)) {
-          draw(other,1);
-          log(other.id+' draws with Rhystic Study.');
-        }
-      }
-      if(spell.enchantment) {
-        const optional=count(q,'Mesa Enchantress')+count(q,'Verduran Enchantress')+
-          (spell.kind==='aura'?count(q,'Kor Spiritdancer'):0);
-        draw(q,count(q,'Satyr Enchanter')+Number(controls(q,"Enchantress's Presence")));
-        if(!q.out) draw(q,Math.min(optional,q.library.length));
-      }
-      if((spell.kind==='equipment'||spell.kind==='aura') && count(q,'Sram, Senior Edificer')) {
-        draw(q,1);
-        log(q.id+' draws with Sram for casting '+spell.name+'.');
-      }
-      if (spell.craft && count(q,'Alela, Artful Provocateur')) token(q,'Faerie',1,'flying');
-      if (spell.kind==='body') draw(q,count(q,'Beast Whisperer'));
-      if (!spell.spell || q.out) return;
-      if (count(q,'Talrand, Sky Summoner')) token(q,'Drake',2,'flying');
-      if (count(q,'Murmuring Mystic')) token(q,'Bird Illusion',1,'flying');
-      if (count(q,'Young Pyromancer')) token(q,'Elemental');
-      if (count(q,'Guttersnipe')) for(const other of rivals(q)) drain(other,2,'Guttersnipe');
-    }
-    trigger(p,c);
-    if (p.out || alive().length<2) return true;
-    const stack=[{owner:p,card:c}];
-    let last=p;
-    while (c.name!=='Toski, Bearer of Secrets') {
-      let found=false;
-      for(let step=1;step<all.length;step++) {
-        const q=all[(last.index+step)%all.length];
-        if(q.out || (stack.length%2===0)!==(q===p)) continue;
-        const body=stack[stack.length-1].card.kind==='body';
-        const sources=available(q);
-        const response=q.hand.find(x=>(x.kind==='counter'||x.kind===(body?'creatureCounter':'noncreature')) && payment(sources,x.needs,x.cost));
-        if(!response) continue;
-        q.hand.splice(q.hand.indexOf(response),1);
-        spend(q,sources,payment(sources,response.needs,response.cost)!);
-        q.stats.spells++;
-        trigger(q,response);
-        if(p.out || alive().length<2) return true;
-        stack.push({owner:q,card:response});
-        last=q;
-        found=true;
-        break;
-      }
-      if(!found) break;
-    }
-    while(stack.length>1) {
-      const answer=stack.pop()!, stopped=stack.pop()!;
-      leave(stopped.owner,stopped.card);
-      leave(answer.owner,answer.card);
-      log(answer.owner.id+' counters '+stopped.owner.id+'’s '+stopped.card.name+' with '+answer.card.name+'.');
-    }
-    if(!stack.length) return true;
+    if(!resolves(p,c,victim?.q)) return true;
     let note='';
     switch(c.kind) {
       case 'body':
@@ -714,18 +807,19 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         drain(q,n,c.name); break;
       }
       case 'wipe':
+        for(const q of rivals(p)) {
+          const threatened=q.board.filter(u=>!has(u,'indestructible')).sort((a,b)=>
+            power(q,b)+Number(b.card.cmd)*5-power(q,a)-Number(a.card.cmd)*5)[0];
+          if(threatened) shield(q,threatened,p,c);
+        }
+        if(p.out || alive().length<2) break;
         casualties(destroyed(alive().flatMap(p=>p.board.filter(u=>!has(u,'indestructible')).map(u=>({p,u})))));
         break;
       case 'exile': case 'duel': case 'destroy': case 'path': case 'bounce':
         if(victim && !victim.q.out) {
           const {q,u}=victim;
           note=' on '+q.id+'’s '+u.card.name;
-          if(c.kind==='exile') q.life+=power(q,u);
-          if(c.kind==='destroy'||c.kind==='duel') casualties(destroyed([{p:q,u}]));
-          else remove(q,u,c.kind==='bounce'?'hand':'exile');
-          if(c.kind==='path') findBasics(q,1);
-          casualties();
-          p.stats.kills++;
+          removeTarget(p,c,q,u);
         }
         break;
     }
@@ -748,13 +842,40 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const attack = p.board.filter(u=>ready(p,u) && !has(u,'defender') && power(p,u)>0 && u.card.name!=='Persistent Petitioners')
       .sort((a,b)=>power(p,b)-power(p,a));
     if(!attack.length) return;
-    const blockers=q.board.filter(u=>!u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
-    const fights=attack.map(u=>{
+    for(const u of attack) {
       if(!has(u,'vigilance')) u.tapped=true;
       if(u.card.name==='Krenko, Tin Street Kingpin') {
         u.plus++;
         make(p,power(p,u),'Goblin');
       }
+    }
+    // Attack triggers have already happened. Removal can change the available blockers.
+    const danger=(u:Unit)=>power(p,u)*(has(u,'double strike')?2:1);
+    const lethal=(u:Unit)=>u.card.cmd && (q.taken.get(u.card)??0)+danger(u)>=21;
+    const pool=available(q);
+    const answers=q.hand.filter(c=>c.instant && removal.includes(c.kind) && payment(pool,c.needs,c.cost))
+      .sort((a,b)=>a.cost-b.cost);
+    if(answers.length) {
+      const threats=attack.slice().sort((a,b)=>Number(lethal(b))-Number(lethal(a)) || danger(b)-danger(a));
+      for(const u of threats) {
+        if(!lethal(u) && danger(u)<3 && !u.card.cmd && danger(u)<q.life) continue;
+        const spell=answers.find(c=>legalVictim(c,u));
+        if(!spell) continue;
+        log(p.id+' declares '+u.card.name+' as an attacker against '+q.id+'.');
+        if(react(q,spell,p)) {
+          removeTarget(q,spell,p,u);
+          if(!p.board.includes(u)) {
+            q.stats.stopped++;
+            log(q.id+' stops '+u.card.name+' with '+spell.name+' before blocks.');
+          }
+        }
+        break;
+      }
+    }
+    if(p.out || q.out || alive().length<2) return;
+    for(const seat of all) seat.floating=[];
+    const blockers=q.board.filter(u=>!u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
+    const fights=attack.filter(u=>p.board.includes(u)).map(u=>{
       const need=has(u,'menace')?2:1;
       const defenders=has(u,'unblockable') || has(u,'protection from creatures') || (need>1 && has(u,'single blocker'))?[]:blockers.filter(b=>!has(u,'flying')||has(b,'flying')||has(b,'reach'))
         .sort((a,b)=>power(q,b)-power(q,a)).slice(0,need);
@@ -762,6 +883,35 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const b of defenders) blockers.splice(blockers.indexOf(b),1);
       return {u,defenders};
     });
+    if(!fights.length) return;
+    // A fog prevents all combat damage, including lifelink and commander damage.
+    const incoming=fights.reduce((sum,{u,defenders})=>sum+(!defenders.length || has(u,'trample') || u.trample?danger(u):0),0);
+    if(incoming>=Math.min(q.life,6) || fights.some(f=>lethal(f.u) && !f.defenders.length)) {
+      const mana=available(q);
+      const fog=q.hand.find(c=>c.kind==='fog' && c.instant && payment(mana,c.needs,c.cost));
+      if(fog) log(p.id+' attacks '+q.id+' · blockers declared.');
+      if(fog && react(q,fog,p)) {
+        log(q.id+' prevents all combat damage with '+fog.name+'.');
+        return;
+      }
+    }
+    if(p.out || q.out || alive().length<2) return;
+    // Estimate lethal exchanges after blocks. Recheck the available mana for each trick.
+    function saveInCombat(owner:Player,body:Unit,enemy:Player,opposing:Unit[]) {
+      if(!opposing.length || has(body,'indestructible') || has(body,'protection from creatures') ||
+        !owner.hand.some(c=>c.kind==='guard')) return;
+      const damage=opposing.reduce((n,b)=>n+power(enemy,b)*(has(b,'double strike')?2:1),0);
+      const deadly=opposing.some(b=>venom(enemy,b) && power(enemy,b)>0);
+      if(deadly || damage>=tough(owner,body)) shield(owner,body,enemy,{kind:'combat',damage,deadly});
+    }
+    for(const {u,defenders} of fights) {
+      saveInCombat(p,u,q,defenders);
+      if(p.out || q.out || alive().length<2) return;
+      for(const b of defenders) {
+        saveInCombat(q,b,p,[u]);
+        if(p.out || q.out || alive().length<2) return;
+      }
+    }
     const first=(u:Unit)=>has(u,'first strike')||has(u,'double strike');
     const early=fights.some(f=>first(f.u)||f.defenders.some(first));
     for(const fast of early?[true,false]:[false]) {
@@ -802,7 +952,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       q.life-=hit;
       p.stats.damage+=hit;
       casualties([],q);
-      log(p.id+' attacks '+q.id+' with '+attack.length+' · '+fights.filter(f=>f.defenders.length).length+' blocked · '+hit+(fast?' first-strike':'')+' damage.');
+      log(p.id+' attacks '+q.id+' with '+fights.length+' · '+fights.filter(f=>f.defenders.length).length+' blocked · '+hit+(fast?' first-strike':'')+' damage.');
       if(gloves && !p.out && alive().length>1 && p.library.length) {
         draw(p,Math.min(gloves,p.library.length));
         log(p.id+" draws with Rogue's Gloves.");
@@ -851,6 +1001,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   log('Opening hands kept. ' + letter(starter) + ' starts.');
   for (let turn = 0; turn < limit * all.length && alive().length > 1; turn++) {
+    // Expire effects even if a player was eliminated during their own main phase.
+    for(const q of alive()) for(const u of q.board) {
+      u.damage=u.boost=u.defense=0;
+      u.trample=u.fatal=u.hex=u.protected=false;
+    }
     active = (starter + turn) % all.length;
     const p = all[active];
     if (p.out) continue;
@@ -890,10 +1045,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(overflow) break;
     combat(p);
     if(overflow) break;
-    for(const q of alive()) for(const u of q.board) {
-      u.damage=u.boost=u.defense=0;
-      u.trample=u.fatal=false;
-    }
     while (p.hand.length > 7) {
       const at = p.hand.findIndex(c => c.kind === 'idle' || (p.lands >= 6 && c.kind === 'land'));
       const discarded=p.hand.splice(Math.max(0,at),1)[0];

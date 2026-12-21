@@ -33,9 +33,17 @@ Try Aura mastery against Armored knight. Expand Auras during a replay to see eac
 
 Auras normally go to the graveyard when their wearer leaves play. Rancor returns to hand. Umbra armor can replace destruction, including lethal damage, but cannot prevent sacrifice, exile or zero toughness. Disenchant can remove an Aura, an enchantment or an artifact. Pilots play their Auras during the main phase, even if a card offers another timing option. They use a fixed trigger order and cannot anticipate every response.
 
+## Instant responses
+
+Open Review responses in the game report to jump to an instant or counterspell. Step forward to see what resolved. The response count includes countered spells. The protection count records resolved protection spells. An attacker only counts as stopped if it actually leaves combat through removal.
+
+Pilots can reserve untapped mana for a response instead of playing a low-priority spell. They consider protection against targeted removal and board wipes, one targeted removal attempt after attackers are declared, then damage prevention and protective combat tricks after blocks. Temporary effects expire each turn. Permanent +1/+1 counters remain. The pilot only sees its own hand and public information.
+
+These are selected decision points. Targeted exchanges are limited to the affected pair. Combat estimates can miss first strike and damage assignment details. Protection spells are used defensively on creatures, including those that could also target other permanents. Pilots may spend reserved mana on higher priorities. They do not model every priority pass, alternate target or response chain.
+
 ## Limits
 
-The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and normally cast instant removal during a main phase. Negotiation, general priority decisions, graveyard loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
+The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and can answer attacks before damage. Negotiation, general priority decisions, graveyard loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
 
 Mana payments match individual colored, colorless and hybrid symbols to available sources. Unspent floating mana expires at phase boundaries. Supported sources include basic lands, fetch lands, shock lands, check lands, fast lands, slow lands, multiplayer lands, Command Tower, Arcane Signet, Sol Ring and selected creatures. Combat includes two damage steps when needed, menace, trample, deathtouch, lifelink and commander damage. Token and tribal abilities include Lathril, both supported Krenkos, Elf and Goblin lords and spell triggers from Alela. Aesi and Tatyova reward land drops. Toski rewards combat damage. Pilots can pay for Rhystic Study and Smothering Tithe when sufficient mana remains.
 

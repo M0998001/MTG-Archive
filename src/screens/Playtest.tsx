@@ -131,7 +131,7 @@ export function Playtest() {
       <section className="pt-box">
         <h3>Before you run</h3>
         <p>{plans.length} experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
-        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. Only selected spells and abilities are modeled. No table politics or general combo detection. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
+        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. They can save mana for protection, remove an attacker before blocks, and prevent damage after blocks. Only selected spells and abilities are modeled. No table politics or general combo detection. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
         {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, some lands use estimated mana sources, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
         <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Simulate game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
@@ -224,10 +224,18 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
     </section>
     {end && <section className="pt-box">
       <h2>Game report</h2><p>Seat {letter(game.starter)} started · Seed {game.seed}</p>
+      {game.frames.some(frame=>frame.response) && <details>
+        <summary>Review responses · {game.frames.filter(frame=>frame.response).length}</summary>
+        <div className="pt-log">{game.frames.map((frame,i)=>frame.response &&
+          <button key={i} className="link" onClick={()=>{jump(i); window.scrollTo(0,0);}}>
+            Round {frame.round} · {frame.event}
+          </button>)}</div>
+      </details>}
       {game.exits.map(x => <p key={x}>{x}</p>)}
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
         <p>{s.tokens} tokens created · {s.blocked} {s.blocked === 1 ? 'turn' : 'turns'} short on the right mana color</p>
+        {!!s.responses && <p>{s.responses} responses cast · {s.saves} protection spells resolved · {s.stopped} attackers removed before blocks</p>}
         <p>{s.attachments} Equipment attachments · {s.equippedDamage} combat damage to players from equipped creatures</p>
         {!!s.auras && <p>{s.auras} Auras attached · {s.saved} saves from umbra armor</p>}
         <p>{s.deaths} creatures died · {s.sacrifices} sacrificed · {s.drained} life drained from opponents</p>

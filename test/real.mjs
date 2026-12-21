@@ -48,6 +48,14 @@ try {
         assert.equal(await p.getByText(/life drained from opponents/).count(),2);
         assert.equal(await p.locator('summary').filter({hasText:/^Graveyard/}).count(),2);
         assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        const responses=p.locator('details').filter({has:p.locator('summary').filter({hasText:/^Review responses/})});
+        if(await responses.count()) {
+          await responses.locator('summary').click();
+          await responses.locator('button').first().click();
+          await p.getByRole('heading',{name:'Watch the table'}).waitFor();
+          await p.getByRole('button',{name:'Skip to report'}).click();
+          await p.getByRole('heading',{name:'Game report'}).waitFor();
+        }
         await p.getByRole('button',{name:'New game'}).click();
       }
       console.log('Playtest: five matches',left,'vs',right);
