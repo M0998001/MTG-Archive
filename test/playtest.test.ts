@@ -978,3 +978,110 @@ test('Casting a creature first does not use up the Sentinel trigger',()=>{
   assert.ok(first>=0);
   assert.ok(g.frames.findIndex(f=>f.event.includes('draws with Esper Sentinel'))>first);
 });
+
+const rift=fixture('Cyclonic Rift','{1}{U}',2,'Instant');
+const blast=fixture('Vandalblast','{R}',1,'Sorcery');
+const warp=fixture('Chaos Warp','{2}{R}',3,'Instant');
+const redLand=fixture('Mountain','',0,'Basic Land — Mountain');
+// Seat A draws at position 7 on turn two in a duel and turn one in multiplayer.
+function drawAt(a:Seat,position:number,spell:Piece) {
+  const order=shuffle(Array.from({length:99},(_,i)=>i),random(42+104729));
+  a.library[order[position]]=spell;
+  return a;
+}
+test('Overloaded Rift returns attachments together, ignores hexproof and leaves lands and the caster intact',()=>{
+  const own={...oneWhite(),needs:[2],p:0,t:99,text:'defender'};
+  const a=drawAt(coloredOpening(0,dual,own),13,rift);
+  const b=opening(1,undefined,{...oneWhite(),p:0,text:'hexproof'},aura('Holy Strength'),item('Bonesplitter',1));
+  const c=opening(2,undefined,fixture('Raise the Alarm','{1}{W}',2,'Instant'),fixture('Glorious Anthem','{1}{W}',2));
+  const g=simulate([a,b,c],42,0,true,7);
+  const i=g.frames.findIndex(f=>f.event.includes('casts Cyclonic Rift with overload'));
+  assert.ok(i>0);
+  const before=g.frames[i-1].table, after=g.frames[i].table;
+  assert.equal(before[1].auras.length,1);
+  assert.equal(before[1].equipment.length,1);
+  assert.equal(after[1].hand-before[1].hand,3);
+  assert.equal(after[2].hand-before[2].hand,1);
+  assert.deepEqual(after[1].graveyard,[]);
+  assert.deepEqual(after.map(s=>s.creatures),[1,0,0]);
+  assert.deepEqual(after.map(s=>s.lands),before.map(s=>s.lands));
+  assert.equal(g.stats[2].deaths,0);
+});
+test('A normal Rift targets only one threat and cannot bypass hexproof',()=>{
+  for(const text of ['defender','defender|hexproof']) {
+    const a=coloredOpening(0,dual,undefined,rift);
+    const b=opening(1,undefined,{...oneWhite(),text,p:8},oneWhite());
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.frames.some(f=>f.event.includes('casts Cyclonic Rift on B')),text==='defender');
+  }
+});
+test('Countering overloaded Rift prevents all returns',()=>{
+  const a=drawAt(coloredOpening(0,dual,undefined),12,rift);
+  const b=opening(1,undefined,{...oneWhite(),text:'defender'},item('Bonesplitter',1),quick('Counterspell'));
+  const g=simulate([a,b],42,0,true,7);
+  const frame=g.frames.find(f=>f.event.includes('counters A’s Cyclonic Rift'))!;
+  assert.equal(frame.table[1].creatures,1);
+  assert.equal(frame.table[1].equipment.length,1);
+  assert.ok(frame.table[0].graveyard.includes('Cyclonic Rift'));
+});
+test('Vandalblast overload removes rival mana rocks and artifact creatures but leaves indestructible gear',()=>{
+  const ring=fixture('Sol Ring','{1}',1,'Artifact');
+  const a=drawAt(coloredOpening(0,redLand,undefined,ring),11,blast);
+  const b=opening(1,undefined,ring,{...sentinel,text:'hexproof|defender'});
+  const c=opening(2,undefined,item('Darksteel Plate',3),{...sentinel,text:'defender'});
+  const g=simulate([a,b,c],42,0,true,5);
+  const f=g.frames.find(f=>f.event.includes('casts Vandalblast with overload'))!;
+  assert.ok(f.table[1].graveyard.includes('Sol Ring'));
+  assert.ok(f.table[1].graveyard.includes('Esper Sentinel'));
+  assert.equal(f.table[2].equipment.length,1);
+  assert.equal(f.table[2].creatures,1);
+  assert.equal(f.table[0].graveyard.includes('Sol Ring'),false);
+});
+test('Chaos Warp puts a revealed land directly onto the battlefield and sends commanders to command',()=>{
+  const a=coloredOpening(0,redLand,undefined,warp);
+  const b=opening(1,{...oneWhite(),p:5,text:'defender|indestructible'});
+  const g=simulate([a,b],42,0,true,3);
+  const frame=g.frames.find(f=>f.event.includes('casts Chaos Warp'))!;
+  assert.equal(frame.table[1].lands,3);
+  assert.equal(frame.table[1].creatures,0);
+  assert.deepEqual(frame.table[1].graveyard,[]);
+  assert.equal(g.frames.filter(f=>f.event.includes('B casts Test knight')).length,2);
+});
+test('Chaos Warp leaves a revealed instant on top and puts a revealed creature into play without casting it',()=>{
+  for(const top of [quick('Counterspell'),fixture('Elvish Visionary','{G}',1,'Creature — Elf')]) {
+    const a=coloredOpening(0,redLand,undefined,warp);
+    const b=opening(1,{...oneWhite(),p:5,text:'defender'});
+    const order=shuffle(Array.from({length:99},(_,i)=>i),random(42+2*104729));
+    // Preserve the opening and two draws, then force the type of the shuffled reveal.
+    for(const i of order.slice(9)) b.library[i]=top;
+    const g=simulate([a,b],42,0,true,3);
+    const i=g.frames.findIndex(f=>f.event.includes('reveals '+top.name));
+    assert.ok(i>=0);
+    const after=g.frames.find(f=>f.event.includes('casts Chaos Warp'))!.table[1];
+    assert.equal(after.creatures,top.instant?0:1);
+    assert.equal(g.frames[i].table[1].left-after.left,top.instant?0:2);
+    assert.equal(g.frames.slice(0,i+2).some(f=>f.event.includes('B casts '+top.name)),false);
+  }
+});
+test('Below overload mana, Vandalblast destroys only one opposing artifact',()=>{
+  const ring=fixture('Sol Ring','{1}',1,'Artifact');
+  const a=coloredOpening(0,redLand,undefined,blast);
+  const b=opening(1,undefined,ring,item('Bonesplitter',1));
+  const g=simulate([a,b],42,0,true,2);
+  const f=g.frames.find(f=>f.event.includes('casts Vandalblast on B'))!;
+  assert.equal(f.table[1].graveyard.length,1);
+  assert.equal(f.table[0].lands,2);
+});
+test('Artifact lands survive Rift, while Vandalblast destroys only the destructible ones',()=>{
+  const den=fixture('Ancient Den','',0,'Artifact Land','{T}: Add {W}.');
+  const citadel=fixture('Darksteel Citadel','',0,'Artifact Land','Indestructible\n{T}: Add {C}.');
+  assert.ok(!den.proxy && !citadel.proxy);
+  const b=coloredOpening(1,den,undefined);
+  const c=coloredOpening(2,citadel,undefined);
+  const a=drawAt(coloredOpening(0,redLand,undefined),11,blast);
+  const f=simulate([a,b,c],42,0,true,5).frames.find(f=>f.event.includes('Vandalblast with overload'))!;
+  assert.deepEqual(f.table.map(t=>t.lands),[5,0,4]);
+  assert.equal(f.table[1].graveyard.length,4);
+  const g=simulate([coloredOpening(0,dual,undefined,rift),b,c],42,0,true,7);
+  assert.equal(g.frames.some(f=>f.event.includes('casts Cyclonic Rift')),false);
+});

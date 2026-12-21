@@ -86,6 +86,9 @@ register('noncreature',"Swan Song|An Offer You Can't Refuse|Fierce Guardianship"
 register('counter','Mana Drain|Arcane Denial');
 register('body','Esper Sentinel');
 register('enchantment','Mystic Remora');
+register('rift','Cyclonic Rift');
+register('warp','Chaos Warp');
+register('blast','Vandalblast');
 register('deluge','Toxic Deluge');
 register('exile','Deadly Rollick');
 register('enchantment','Rhystic Study|Smothering Tithe|Phyrexian Arena');
@@ -141,6 +144,10 @@ export function rules(c: Card) {
   let kind = named.get(c.name);
   if (land && c.layout === 'normal' && !creature && !/Artifact|Enchantment/.test(type)) {
     if (!["ready","tapped"].includes(entry) || (colors && ((!rest && typed) || fixed(tap) || any))) kind = 'land';
+  }
+  if(land && c.layout==='normal' && !creature && type.includes('Artifact')) {
+    const mana=activation.exec(rest.replace(/^Indestructible\s*/,'').trim())?.[1]??'';
+    if(fixed(mana)) { kind='land'; colors=mask(mana); }
   }
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
