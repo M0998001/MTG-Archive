@@ -121,6 +121,16 @@ Faithless Looting and Frantic Search draw two and discard two into the graveyard
 
 Pilots cast these spells in their main phase. They try to keep enough lands for the first five land drops, favor affordable plays, and can discard a creature for a reanimation spell in hand. Ties follow hand order. Pilots skip draws that would exceed the library unless they control Laboratory Maniac. They do not plan around a future shuffle or hold an instant specifically for an opponent's end step.
 
+## Land plays and mana choices
+
+Explore draws a card and adds one land play for the current turn. Exploration and Azusa add one and two plays respectively while in play. These permissions stack with Aesi. Growth Spiral draws first and can put a land directly onto the battlefield without spending a land play. The replay labels that placement separately. Rampaging Baloths makes a 4/4 Beast for each land entry, including both Prismatic Vista and the basic it finds.
+
+Pilots avoid opening hands whose only lands must return a land, subject to the mulligan limit. A land like Simic Growth Chamber enters tapped and returns a land, including itself if necessary. The pilot prefers a tapped land or a basic, and can float mana from a ready basic before returning it. The two colors from a single activation stay distinct. Skycloud Expanse and similar filters need a separate mana input.
+
+Verge and Tainted lands check the current basic land types. Reflecting Pool considers possible mana types even when the pilot cannot pay the other land’s activation cost. Spire of Industry needs an artifact and one life for colored mana. Gaea’s Cradle counts creatures when the pilot plans a payment.
+
+With spare mana, the pilot can pay two, tap and sacrifice Scavenger Grounds to exile all graveyards, including the sacrificed land. It waits for a rival with at least two cards in their graveyard and more cards there than the pilot. The pilot uses graveyard size to estimate value and does not reserve the activation for a specific opposing spell.
+
 ## Land abilities and changing mana
 
 Urborg, Tomb of Yawgmoth and Yavimaya, Cradle of Growth add Swamp and Forest respectively to lands on the battlefield for every player. They can help check lands enter untapped. They do not change cards in libraries. Chromatic Lantern taps for one mana of any color and gives that option only to its controller's lands. It adds no basic land types. These effects are recalculated as sources leave. A land such as Ancient Tomb uses one tap for either its regular output or a granted color.

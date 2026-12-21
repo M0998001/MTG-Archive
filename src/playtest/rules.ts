@@ -159,6 +159,25 @@ export function rules(c: Card) {
     if(reveal && basicMask(reveal[1]+' '+reveal[2])===mask(reveal[3])) {
       kind='land'; entry='reveal'; colors=mask(reveal[3]);
     }
+    if(type==='Land') {
+      const bounce=/^This land enters tapped\. When this land enters, return a land you control to its owner's hand\. \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}\.$/.exec(lines);
+      const filter=/^\{1\}, \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}\.$/.exec(lines);
+      const pair=bounce??filter;
+      if(pair && pair[1]!==pair[2]) {
+        kind='land'; entry=bounce?'bounceLand':'filter'; colors=mask(pair[1]+pair[2]);
+      }
+      const tainted=/^\{T\}: Add \{C\}\. \{T\}: Add \{([WUBRG])\} or \{([WUBRG])\}\. Activate only if you control a Swamp\.$/.exec(lines);
+      if(tainted) { kind='land'; entry='tainted'; colors=32|mask(tainted[1]+tainted[2]); }
+      const verge=/^\{T\}: Add \{([WUBRG])\}\. \{T\}: Add \{([WUBRG])\}\. Activate only if you control (?:a|an) (Plains|Island|Swamp|Mountain|Forest) or (?:a|an) (Plains|Island|Swamp|Mountain|Forest)\.$/.exec(lines);
+      if(verge && basicMask(verge[3]+' '+verge[4])===mask(verge[1]+verge[2])) {
+        kind='land'; entry='verge'+mask(verge[1]); colors=mask(verge[1]+verge[2]);
+      }
+      if(c.name==='Spire of Industry') { kind='land'; colors=63; entry='industry'; }
+      if(c.name==='Reflecting Pool') { kind='land'; colors=0; entry='reflect'; }
+      if(c.name==='Prismatic Vista') { kind='land'; colors=31; entry='vista'; }
+    }
+    if(type==='Legendary Land' && c.name==="Gaea's Cradle") { kind='land'; colors=16; entry='cradle'; }
+    if(type==='Land — Desert' && c.name==='Scavenger Grounds') { kind='land'; colors=32; }
     const color=utility.get(c.name);
     if(color) { colors=color; kind='land'; }
   }
@@ -188,6 +207,9 @@ export function rules(c: Card) {
   if(normal && (type==='Instant' || type==='Sorcery') && ['Cabal Ritual','Culling the Weak','Seething Song','Mana Geyser','Rite of Flame'].includes(c.name)) kind='ritual';
   if(normal && type==='Artifact' && c.name==='Chromatic Lantern') { kind='rock'; colors=31; }
   if(normal && type==='Enchantment' && c.name==="Garruk's Uprising") kind='enchantment';
+  if(normal && type==='Enchantment' && c.name==='Exploration') kind='enchantment';
+  if(normal && type==='Sorcery' && c.name==='Explore') kind='explore';
+  if(normal && type==='Instant' && c.name==='Growth Spiral') kind='spiral';
   if(normal && type==='Instant') {
     if(answersByName.has(c.name) && !['Damn','Reclamation Sage'].includes(c.name)) kind='answer';
     if(c.name==='Return of the Wildspeaker') kind='wildspeaker';
@@ -208,7 +230,7 @@ export function rules(c: Card) {
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
   const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);
   if (body && (drawOnEntry || !text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
-  if(body && ['Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && ['Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.

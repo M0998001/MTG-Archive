@@ -2,7 +2,7 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Source = { pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
 export type Payment = { chosen?:Record<number,number>; alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
@@ -73,6 +73,26 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
     const other=payment(pool,pips,total);
     if(!other || (normal && (normal.life??0)<=(other.life??0))) return normal;
     return {...other,alternatives:[index,...(other.alternatives??[])]};
+  }
+  // A bounce land taps once for two distinct colors. Give each output a slot,
+  // then fold used slots back to the single source and float the other color.
+  if(sources.some(s=>s.pair && !s.spent)) {
+    const pool:Source[]=[], owners:number[]=[];
+    sources.forEach((s,i)=>{
+      if(!s.pair || s.spent) { pool.push(s); owners.push(i); return; }
+      for(const colors of [1,2,4,8,16]) if(colors&s.colors) {
+        pool.push({colors,spent:false,amount:1});
+        owners.push(i);
+      }
+    });
+    const paid=payment(pool,pips,total);
+    if(!paid) return;
+    const used=[...new Set(paid.used.map(i=>owners[i]))];
+    const floating=paid.floating?.slice()??[];
+    pool.forEach((slot,i)=>{
+      if(sources[owners[i]].pair && used.includes(owners[i]) && !paid.used.includes(i)) floating.push(slot.colors);
+    });
+    return {...paid,used,floating};
   }
   const plain=direct(sources,pips,total);
   if(!sources.some(s=>s.signet && !s.spent) || (plain && !plain.life)) return plain;

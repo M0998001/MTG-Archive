@@ -2367,3 +2367,140 @@ test('Modal Abrade announces before counters and cannot damage through hexproof'
     assert.equal(g.stats[1].deaths,0);
   }
 });
+
+const chamberText="This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{U}.";
+const chamber=fixture('Simic Growth Chamber','',0,'Land',chamberText);
+const filterLand=fixture('Skycloud Expanse','',0,'Land','{1}, {T}: Add {W}{U}.');
+const tainted=fixture('Tainted Wood','',0,'Land','{T}: Add {C}.\n{T}: Add {B} or {G}. Activate only if you control a Swamp.');
+const verge=fixture('Blazemire Verge','',0,'Land','{T}: Add {B}.\n{T}: Add {R}. Activate only if you control a Swamp or a Mountain.');
+const poolLand=fixture('Reflecting Pool','',0,'Land');
+const spire=fixture('Spire of Industry','',0,'Land');
+const vista=fixture('Prismatic Vista','',0,'Land');
+const cradle=legendLand("Gaea's Cradle");
+const grounds=fixture('Scavenger Grounds','',0,'Land — Desert');
+const exploration=fixture('Exploration','{G}',1,'Enchantment');
+const azusa=fixture('Azusa, Lost but Seeking','{2}{G}',3,'Legendary Creature — Human Monk','You may play two additional lands on each of your turns.');
+const explore=fixture('Explore','{1}{G}',2,'Sorcery');
+const spiral=fixture('Growth Spiral','{G}{U}',2,'Instant');
+const baloths=witness('Rampaging Baloths',1,'Creature — Beast','Trample. Landfall — Create a Beast.');
+test('Land expansion accepts exact abilities and rejects unrelated layouts, clauses and types',()=>{
+  for(const c of [chamber,filterLand,tainted,verge,poolLand,spire,vista,cradle,grounds,exploration,azusa,explore,spiral,baloths]) {
+    assert.equal(c.proxy,false,c.name);
+    assert.ok(fixture(c.name,'{1}',1,'Artifact').proxy,c.name);
+  }
+  assert.ok(fixture('Extra','',0,'Land',chamberText+' Draw a card.').proxy);
+  assert.ok(fixture('Mismatch','',0,'Land','{T}: Add {G}. {T}: Add {U}. Activate only if you control a Swamp or a Mountain.').proxy);
+  assert.ok(fixture('Explore','{G}',1,'Instant').proxy);
+  assert.ok(piece({...cards[0],layout:'modal_dfc',name:'Prismatic Vista',type:'Land',mana:'',text:''}).proxy);
+});
+test('Land expansion keeps paired outputs distinct through Signets, hybrid mana and alternative taps',()=>{
+  const pair={pair:true,colors:18,spent:false,amount:2};
+  assert.equal(payment([pair],[16,16],2),undefined);
+  assert.deepEqual(payment([pair],[2],1)?.floating,[16]);
+  assert.deepEqual(payment([pair],[16],1)?.floating,[2]);
+  assert.deepEqual(payment([pair],[18,2],2)?.used,[0]);
+  assert.deepEqual(payment([pair,{colors:9,signet:9,spent:false,amount:1}],[1,8],2)?.floating,[16]);
+  const granted={...pair,alternative:{colors:4,spent:false,amount:1}};
+  assert.deepEqual(payment([granted],[4],1)?.alternatives,[0]);
+  assert.equal(payment([granted],[4,2],2),undefined);
+  assert.equal(pair.spent,false);
+});
+test('Land expansion bounces an existing land, enters tapped and supports replaying the returned land',()=>{
+  const a=position(opening(0,undefined,testBody('Simic',2,[2,16])),0,3,chamber);
+  const g=simulate([a,blank],42,0,true,3);
+  const back=g.frames.find(f=>f.event.includes('returns Plains to hand'));
+  assert.equal(back?.round,2);
+  assert.equal(back?.table[0].lands,1);
+  assert.equal(resolveTurn(g,'Simic'),3);
+  assert.equal(g.frames.at(-1)!.table[0].lands,2);
+  const only=simulate([fixedSeat('Only',chamber),blank],42,0,true,2);
+  assert.equal(only.stats[0].mulligans,3);
+  assert.equal(only.frames.at(-1)!.table[0].lands,0);
+  assert.equal(only.stats[0].misses,0);
+});
+test('Land expansion filters require a real input and cannot supply duplicate pips',()=>{
+  for(const needs of [[1,2],[2,2]]) {
+    const a=position(opening(0,undefined,testBody('Filter',2,needs)),0,3,filterLand);
+    assert.equal(simulate([a,blank],42,0,true,2).stats[0].spells,Number(needs[0]===1));
+  }
+  const only=coloredOpening(0,filterLand,undefined,oneWhite());
+  assert.equal(simulate([only,blank],42,0,true,3).stats[0].spells,0);
+});
+test('Land expansion checks Swamp and Mountain types, including grants from another seat',()=>{
+  for(const [land,bit] of [[tainted,16],[verge,8]] as const) {
+    for(const enabled of [true,false]) {
+      const a=coloredOpening(0,land,undefined,testBody('Gated',1,[bit]));
+      const b=enabled?position(opening(1,undefined),1,3,urborg):blank;
+      assert.equal(simulate([a,b],42,1,true,1).stats[0].spells,Number(enabled));
+    }
+  }
+  for(const [land,bit] of [[tainted,32],[verge,4]] as const) {
+    assert.equal(simulate([coloredOpening(0,land,undefined,testBody('Base',1,[bit])),blank],42,0,true,1).stats[0].spells,1);
+  }
+});
+test('Land expansion distinguishes possible mana types from costs and activation restrictions',()=>{
+  const red=testBody('Red',1,[8]);
+  const a=position(coloredOpening(0,spire,undefined,red),0,3,poolLand);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Red'),2);
+  assert.equal(g.frames.at(-1)!.table[0].life,40);
+  const alone=coloredOpening(0,poolLand,undefined,red);
+  assert.equal(simulate([alone,blank],42,0,true,3).stats[0].spells,0);
+  const colorless=position(coloredOpening(0,tainted,undefined,testBody('Void',2,[32,32])),0,3,poolLand);
+  assert.equal(simulate([colorless,blank],42,0,true,2).stats[0].spells,1);
+});
+test('Land expansion requires an artifact and a life payment for colored Spire mana',()=>{
+  const a=coloredOpening(0,spire,undefined,stone,testBody('Red',1,[8]));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Red'),2);
+  assert.equal(g.frames.at(-1)!.table[0].life,39);
+  assert.equal(simulate([coloredOpening(0,spire,undefined,oneWhite()),blank],42,0,true,2).stats[0].spells,0);
+});
+test('Land expansion recalculates Cradle mana as creatures enter and leaves empty boards at zero',()=>{
+  const a=position(opening(0,undefined,oneWhite(),oneWhite(),testBody('Double green',2,[16,16])),0,3,cradle);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Double green'),2);
+  assert.equal(simulate([coloredOpening(0,cradle,undefined,testBody('Green',1,[16])),blank],42,0,true,2).stats[0].spells,0);
+});
+test('Land expansion separates temporary land plays, persistent permissions and Growth Spiral placement',()=>{
+  for(const c of [explore,spiral,exploration,azusa]) {
+    const a=coloredOpening(0,{...forestLand,colors:18},undefined,c);
+    const g=simulate([a,blank],42,0,true,3);
+    const end=g.frames.at(-1)!.table[0];
+    assert.equal(end.lands,c===exploration?6:c===azusa?5:4,c.name);
+    assert.equal(g.stats[0].draws,c===spiral || c===explore?3:2,c.name);
+    assert.equal(g.frames.filter(f=>f.event.includes('puts into play with Growth Spiral')).length,Number(c===spiral));
+    assert.equal(g.stats[0].misses,0);
+    assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,3));
+  }
+});
+test('Land expansion permits stacked effects but countered spells grant no land plays or draws',()=>{
+  const a=coloredOpening(0,forestLand,undefined,exploration,explore);
+  assert.equal(simulate([a,blank],42,0,true,2).frames.at(-1)!.table[0].lands,5);
+  for(const c of [explore,spiral]) {
+    const g=simulate([coloredOpening(0,{...forestLand,colors:18},undefined,c),opening(1,undefined,quick('Negate'))],42,0,true,2);
+    assert.equal(g.frames.at(-1)!.table[0].lands,2);
+    assert.equal(g.stats[0].draws,1);
+  }
+});
+test('Land expansion Vista finds an untapped basic, pays one life and gives Baloths two entries',()=>{
+  const a=position(opening(0,undefined,baloths,testBody('Two white',2,[1,1])),0,4,vista);
+  const g=simulate([a,blank],42,0,true,2);
+  const end=g.frames.at(-1)!.table[0];
+  assert.equal(end.life,39);
+  assert.ok(end.graveyard.includes(vista.name));
+  assert.ok(end.board.includes('2 × Beast'));
+  assert.equal(resolveTurn(g,'Two white'),2);
+  assert.equal(g.stats[0].tokens,2);
+});
+test('Land expansion Scavenger Grounds pays two with other sources and exiles itself and both graveyards',()=>{
+  const a=position(opening(0,undefined,quick('Raise the Alarm')),0,3,grounds);
+  const b=opening(1,undefined,quick('Raise the Alarm'),quick('Raise the Alarm'));
+  const g=simulate([a,b],42,0,true,3);
+  const [left,right]=g.frames.at(-1)!.table;
+  assert.equal(g.frames.find(f=>f.event.includes('sacrifices Scavenger Grounds'))?.round,3);
+  assert.equal(left.lands,2);
+  assert.ok(left.exile.includes(grounds.name));
+  assert.equal(left.exile.length,2);
+  assert.equal(right.exile.length,2);
+});
