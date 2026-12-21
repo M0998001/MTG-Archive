@@ -510,7 +510,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(c.kind==='destroy'||c.kind==='duel') casualties([{p:q,u}]);
           else remove(q,u,c.kind==='bounce'?'hand':'exile');
           if(c.kind==='path') findBasics(q,1);
-          casualties(q);
+          casualties();
           p.stats.kills++;
         }
         break;
