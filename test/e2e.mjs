@@ -665,6 +665,35 @@ await step('a recovered search looks in the recovered deck, and a deck says whic
   await btn(q, 'Only printings I used').click(); await q.getByText('Your decks have the card, but not that printing of it.').waitFor(); await shot(q, '73-deck-printing-none'); await btn(q, 'Show 1 card in other printings').click(); await q.getByText('Matches LEA #161').waitFor();
   await q.context().close();
 });
+await step('Playtest runs a saved Commander mirror and compares matched games without making edits', async () => {
+  const q = await phone();
+  await q.goto(`http://localhost:${APP}/#/import?to=deck`);
+  await q.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n99 Forest');
+  await q.getByLabel('Deck name').fill('Test elves');
+  await btn(q, /^Create deck with/).click();
+  await q.getByRole('heading', { name: 'Test elves' }).first().waitFor();
+  await btn(q, 'Deck options').click();
+  await btn(q, /^Name, format/).click();
+  await q.getByLabel('Format').selectOption({ label: 'Commander' });
+  await btn(q, 'Save deck').click();
+  await q.locator('header', { hasText: 'Commander,' }).waitFor();
+  await stored(q, 'Test elves');
+  await nav(q, 'Playtest');
+  await btn(q, '2', { exact: true }).click();
+  await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
+  assert.ok(await btn(q, 'Simulate game').isDisabled());
+  await q.getByLabel(/Use simplified mode/).check();
+  await btn(q, 'Simulate game').click();
+  await btn(q, 'Skip to report').click();
+  await q.getByRole('heading', { name: 'Game report' }).waitFor();
+  await btn(q, 'New game').click();
+  await q.getByLabel('Games', { exact: true }).selectOption('10');
+  await q.getByLabel('Compare seat A with').selectOption({ label: 'Test elves' });
+  await q.getByLabel(/Use simplified mode/).check();
+  await btn(q, 'Compare lists').click();
+  await q.getByText('Too close to call · 0.0 points', { exact: true }).waitFor();
+  await q.context().close();
+});
 await step('cards can be added by name, by camera or from a list, from the collection, a binder or a deck', async () => {
   const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
   assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Search & add', 'Stats', 'Playtest']); await shot(q, '80-collection', true);

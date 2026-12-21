@@ -59,7 +59,7 @@ export function Playtest() {
   }), [choices, size, saved, db]);
   const version = versions.find(v => 'v' + v.at === compare);
   const other = version?.deck ?? saved.find(d => d.id === compare);
-  const variant = games > 1 && compare ? other ? prepare(db, { name: version?.name || other.name, cards: other.cards }) : { error: 'Select another list.' } : undefined;
+  const variant: Setup | undefined = games > 1 && compare ? other ? prepare(db, { name: version?.name || other.name, cards: other.cards }) : { error: 'Select another list.' } : undefined;
   const checks = variant ? [...setup, variant] : setup;
   const gaps = checks.reduce((n,s) => n + (s.seat?.gaps.length ?? 0), 0);
   const ready = checks.every(s => s.seat) && (!gaps || simple);
