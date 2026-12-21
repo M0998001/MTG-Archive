@@ -4,6 +4,7 @@ export type Shield = {
   counter?:boolean; power?:number; toughness?:number; life?:number;
 };
 export const shields=new Map<string,Shield>([
+  ['Inspiring Call',{team:true,indestructible:true}],
   ['Flawless Maneuver',{team:true,indestructible:true}],
   ['Heroic Intervention',{team:true,hex:true,indestructible:true}],
   ['Snakeskin Veil',{hex:true,counter:true}],
@@ -20,10 +21,17 @@ export const shields=new Map<string,Shield>([
 export const reactions=['guard','fog','aetherize'];
 
 type Answer = {
-  target:'creature'|'nonartifact'|'creatureOrEnchantment'|'nonland'|'large'|'artifactCreatureWalker'|'artifactOrEnchantment';
+  target:'blue'|'artifactOrCreature'|'creature'|'nonartifact'|'creatureOrEnchantment'|'nonland'|'large'|'artifactCreatureWalker'|'artifactOrEnchantment';
   exile?:boolean; loss?:number; gain?:number; human?:boolean;
 };
 export const answersByName=new Map<string,Answer>([
+  ['Abrade',{target:'artifactOrCreature'}],
+  ['Putrefy',{target:'artifactOrCreature'}],
+  ['Pyroblast',{target:'blue'}],
+  ['Red Elemental Blast',{target:'blue'}],
+  ['Dispatch',{target:'creature',exile:true}],
+  ['Damn',{target:'creature'}],
+  ['Reclamation Sage',{target:'artifactOrEnchantment'}],
   ['Terminate',{target:'creature'}],
   ['Go for the Throat',{target:'nonartifact'}],
   ['Infernal Grasp',{target:'creature',loss:2}],
@@ -34,3 +42,15 @@ export const answersByName=new Map<string,Answer>([
   ['Bedevil',{target:'artifactCreatureWalker'}],
   ["Nature's Claim",{target:'artifactOrEnchantment',gain:4}],
 ]);
+
+export type Mode='artifacts'|'enchantments'|'creatures'|'small creatures'|'large creatures'|'graveyards';
+export function sweepChoices(farewell:boolean) {
+  const modes:Mode[]=farewell?['artifacts','creatures','enchantments','graveyards']:
+    ['artifacts','enchantments','small creatures','large creatures'];
+  const choices:Mode[][]=[];
+  for(let mask=1;mask<16;mask++) {
+    const selected=modes.filter((_,i)=>mask & (1<<i));
+    if(farewell || selected.length===2) choices.push(selected);
+  }
+  return choices;
+}

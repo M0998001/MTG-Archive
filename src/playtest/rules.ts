@@ -28,7 +28,7 @@ register('body',[atraxa,fynn,'Thrummingbird','Grateful Apparition','Bloated Cont
   'Blightbelly Rat','Ichor Rats','Blighted Agent','Glistener Elf','Plague Stinger','Bilious Skulldweller'].join('|'));
 register('poisonDraw','Prologue to Phyresis|Infectious Inquiry');
 register('proliferate','Contentious Plan|Steady Progress');
-for(const name of shields.keys()) if(name!=='Flawless Maneuver') named.set(name,'guard');
+for(const name of shields.keys()) if(!['Inspiring Call','Flawless Maneuver'].includes(name)) named.set(name,'guard');
 register('fog','Fog|Darkness|Holy Day');
 for(const name of gear.keys()) named.set(name,'equipment');
 register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
@@ -189,13 +189,17 @@ export function rules(c: Card) {
   if(normal && type==='Artifact' && c.name==='Chromatic Lantern') { kind='rock'; colors=31; }
   if(normal && type==='Enchantment' && c.name==="Garruk's Uprising") kind='enchantment';
   if(normal && type==='Instant') {
-    if(answersByName.has(c.name)) kind='answer';
+    if(answersByName.has(c.name) && !['Damn','Reclamation Sage'].includes(c.name)) kind='answer';
+    if(c.name==='Return of the Wildspeaker') kind='wildspeaker';
+    if(c.name==='Inspiring Call') kind='call';
     if(c.name==='Flawless Maneuver') kind='guard';
     if(c.name==='Aetherize') kind='aetherize';
     if(c.name==='Force of Will') kind='counter';
     if(c.name==='Force of Negation' || c.name==="Dovin's Veto") kind='noncreature';
   }
   if(c.layout==='normal' && type==='Instant' && c.name==='Mental Misstep' && c.mana==='{U/P}') kind='misstep';
+  if(normal && type==='Sorcery' && c.name==='Damn') kind='damn';
+  if(normal && type==='Sorcery' && ['Austere Command','Farewell'].includes(c.name)) kind='sweep';
   if(normal && type==='Sorcery' && c.name==='Supreme Verdict') kind='wipe';
   if(normal && type==='Sorcery' && c.name==='Feed the Swarm') kind='feed';
   if(normal && type==='Instant' && c.name==='Deflecting Swat') kind='swat';
@@ -204,7 +208,7 @@ export function rules(c: Card) {
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
   const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);
   if (body && (drawOnEntry || !text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
-  if(body && [artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && ['Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.

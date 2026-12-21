@@ -33,6 +33,14 @@ Try Aura mastery against Armored knight. Expand Auras during a replay to see eac
 
 Auras normally go to the graveyard when their wearer leaves play. Rancor returns to hand. Umbra armor can replace destruction, including lethal damage, but cannot prevent sacrifice, exile or zero toughness. Disenchant can remove an Aura, an enchantment or an artifact. Pilots play their Auras during the main phase, even if a card offers another timing option. They use a fixed trigger order and cannot anticipate every response.
 
+## Choosing modes
+
+Step through the log to see the choices for Farewell and Austere Command before the counterspell window. The pilot scores each legal combination against visible permanents and graveyard sizes, subtracting its own losses and counting a permanent only once. It skips a sweep with no positive score. This estimate can miss the future value of graveyard cards, attachments and death triggers. The selected modes resolve in printed order. Damn compares a single creature for two black mana with overload for two generic and two white mana.
+
+Abrade keeps its damage or artifact mode through redirection. Putrefy can destroy either an artifact or a creature. Reclamation Sage makes its choice on entry. Dispatch counts artifacts again after payment and responses. The pilot uses its tap effect to clear a blocker and reserves the combat response for metalcraft. Red Elemental Blast checks for a blue target. Pyroblast can be redirected to a nonblue target and resolve without effect.
+
+Return of the Wildspeaker favors the temporary boost with at least two ready non-Human attackers. Otherwise it looks at the greatest non-Human power for the draw mode. Inspiring Call can protect creatures with positive +1/+1 counters in response to destruction or lethal damage. Pilots also consider casting it proactively with two or more qualifying creatures.
+
 ## Instant responses
 
 Open Review responses in the game report to jump to an instant or counterspell. Step forward to see what resolved. The response count includes countered spells. The protection count records resolved protection spells. An attacker only counts as stopped if it actually leaves combat through removal.

@@ -2225,3 +2225,145 @@ test('Interaction redirects Stroke of Midnight and awards the token to the new t
   assert.ok(end[0].board.includes('1 × Human'));
   assert.deepEqual(end[1].board,['1 × Captain']);
 });
+
+const farewell=fixture('Farewell','{4}{W}{W}',6,'Sorcery');
+const austere=fixture('Austere Command','{4}{W}{W}',6,'Sorcery');
+const damn=fixture('Damn','{B}{B}',2,'Sorcery');
+const abrade=fixture('Abrade','{1}{R}',2,'Instant');
+const sage=fixture('Reclamation Sage','{2}{G}',3,'Creature — Elf Shaman','When this creature enters, you may destroy target artifact or enchantment.');
+const stone=relic('Mind Stone',1);
+const callSpell=quick('Inspiring Call',3);
+const wildspeaker=quick('Return of the Wildspeaker',5);
+const dispatch=quick('Dispatch');
+const redAnswers=['Red Elemental Blast','Pyroblast'];
+test('Modal support stays limited to the intended spell and permanent types',()=>{
+  for(const c of [farewell,austere,damn,abrade,sage,callSpell,wildspeaker,dispatch,quick('Putrefy'),...redAnswers.map(n=>quick(n))]) {
+    assert.equal(c.proxy,false,c.name);
+    assert.ok(fixture(c.name,'{W}',1,'Artifact').proxy,c.name);
+  }
+  assert.ok(quick('Reclamation Sage').proxy);
+  assert.ok(quick('Damn').proxy);
+  assert.ok(fixture('Abrade','{R}',1,'Sorcery').proxy);
+});
+test('Modal Damn pays black for one creature or overloads with white through hexproof',()=>{
+  for(const land of [plainsLand,swampLand]) {
+    const a=coloredOpening(0,land,undefined,damn);
+    const b=opening(1,undefined,blocker,{...blocker,name:'Hidden',text:'hexproof|defender'});
+    const g=simulate([a,b],42,0,true,4);
+    assert.equal(g.stats[1].deaths,land===plainsLand?2:1);
+    assert.equal(g.frames.some(f=>f.event.includes('overloads Damn')),land===plainsLand);
+    assert.equal(g.frames.find(f=>f.table[0].graveyard.includes('Damn'))?.round,land===plainsLand?4:2);
+  }
+  const g=simulate([coloredOpening(0,redLand,undefined,damn),opening(1,undefined,blocker)],42,0,true,5);
+  assert.equal(g.stats[1].deaths,0);
+});
+test('Modal Farewell exiles indestructible creatures, artifacts and graveyards but preserves friendly enchantments',()=>{
+  const a=opening(0,undefined,farewell,{...uprising,cost:1,needs:[1]});
+  const b=opening(1,undefined,{...blocker,text:'indestructible|hexproof'},earlyRing,quick('Raise the Alarm',2));
+  const g=simulate([a,b],42,0,true,6);
+  const [self,foe]=g.frames.at(-1)!.table;
+  assert.ok(self.board.includes(uprising.name));
+  assert.ok(self.graveyard.includes('Farewell'));
+  assert.ok(foe.exile.includes('Raise the Alarm'));
+  assert.ok(foe.exile.includes(earlyRing.name));
+  assert.ok(foe.exile.includes(blocker.name));
+  assert.equal(foe.creatures,0);
+  assert.equal(g.stats[1].deaths,0);
+  assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,6));
+});
+test('Modal Austere Command chooses two modes, preserves friendly large creatures and delays death triggers',()=>{
+  const a=opening(0,undefined,austere,{...blocker,cost:4,name:'Keeper'});
+  const b=opening(1,undefined,stone,{...blocker,name:'Doomed Dissenter'},{...blocker,cost:4,name:'Giant'});
+  const g=simulate([a,b],42,0,true,6);
+  assert.ok(g.frames.some(f=>f.event.includes('chooses artifacts and small creatures')));
+  const [self,foe]=g.frames.at(-1)!.table;
+  assert.ok(self.board.includes('1 × Keeper'));
+  assert.ok(foe.board.includes('1 × Giant'));
+  assert.ok(foe.board.includes('1 × Zombie'));
+  assert.ok(foe.graveyard.includes(stone.name));
+  assert.equal(g.stats[1].deaths,1);
+});
+test('Modal sweep announcements precede counters and countered sweeps change no permanents',()=>{
+  for(const c of [farewell,austere]) {
+    const g=simulate([opening(0,undefined,c),opening(1,undefined,blocker,quick('Negate'))],42,0,true,6);
+    const chosen=g.frames.findIndex(f=>f.event.includes('chooses') && f.event.includes(c.name));
+    assert.ok(chosen>=0 && chosen<g.frames.findIndex(f=>f.event.includes('counters')));
+    assert.equal(g.frames.at(-1)!.table[1].creatures,1);
+  }
+});
+test('Modal Abrade deals three damage or destroys an artifact and keeps the chosen mode through Swat',()=>{
+  for(const target of [stone,{...blocker,t:3},{...blocker,t:4}]) {
+    const g=simulate([coloredOpening(0,redLand,undefined,abrade),opening(1,undefined,target)],42,0,true,2);
+    assert.equal(g.frames.at(-1)!.table[1].graveyard.includes(target.name),target===stone || target.t===3);
+  }
+  const a=opening(0,undefined,stone,quick('Abrade',3));
+  const b=opening(1,{...blocker,t:3},swat);
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[1].responses,0);
+  assert.equal(g.stats[1].deaths,1);
+});
+test('Modal Putrefy and Reclamation Sage share artifact targets but Sage cannot hit a plain creature',()=>{
+  for(const c of [quick('Putrefy',3),{...sage,needs:[1]}]) for(const target of [stone,blocker]) {
+    const g=simulate([opening(0,undefined,c),opening(1,undefined,target)],42,0,true,3);
+    const [a,b]=g.frames.at(-1)!.table;
+    assert.equal(a.creatures,Number(c.kind==='body'));
+    assert.equal(b.graveyard.includes(target.name),c.kind!=='body' || target===stone);
+  }
+});
+test('Modal red answers use printed blue, both on the stack and after a permanent resolves',()=>{
+  for(const name of redAnswers) for(const color of [1,2]) {
+    const target={...blocker,printedColors:color};
+    const early=simulate([opening(0,undefined,quick(name)),opening(1,undefined,target)],42,0,true,1);
+    assert.equal(early.stats[0].responses,Number(color===2));
+    const late=simulate([opening(0,undefined,quick(name,2)),opening(1,undefined,target)],42,0,true,2);
+    assert.equal(late.stats[1].deaths,Number(color===2));
+  }
+});
+test('Modal Dispatch checks metalcraft after payment and otherwise taps a blocker',()=>{
+  for(const third of [false,true]) {
+    const a=opening(0,undefined,{...oneWhite(),artifact:true},stone,third?relic('Thought Vessel',1):oneWhite());
+    drawAt(a,9,dispatch);
+    const g=simulate([a,opening(1,undefined,blocker)],42,0,true,4);
+    const end=g.frames.at(-1)!.table[1];
+    assert.equal(end.exile.includes(blocker.name),third);
+    assert.ok(g.frames.some(f=>f.event.includes(third?'Dispatch exiles':'Dispatch taps')));
+  }
+});
+test('Modal Wildspeaker ignores Humans for draw and boosts multiple ready non-Humans',()=>{
+  const beast={...testBody('Beast',1,[1],3),subtypes:['Beast']};
+  const human={...testBody('Human',1,[1],6),subtypes:['Human'],text:'defender'};
+  for(const other of [human,beast]) {
+    const g=simulate([opening(0,undefined,beast,other,wildspeaker),blank],42,0,true,5);
+    assert.equal(g.stats[0].draws,other===human?7:4);
+    assert.ok(g.frames.some(f=>f.event.includes(other===human?'chooses draw':'chooses +3/+3')));
+    if(other===beast) assert.ok(g.frames.some(f=>f.table[0].power===12));
+  }
+});
+test('Modal Inspiring Call saves only creatures with positive counters from a wipe',()=>{
+  const leader={...blocker,p:8};
+  const a=opening(0,leader,quick('Snakeskin Veil'),callSpell,blocker);
+  const b=opening(1,undefined,quick('Terminate',3),wrath);
+  const game=simulate([a,b],42,0,true,4);
+  assert.equal(game.stats[0].saves,2);
+  assert.equal(game.stats[0].deaths,1);
+  assert.equal(game.stats[0].draws,4);
+  assert.ok(game.frames.some(f=>f.event.includes('draws 1 and protects')));
+});
+test('Modal Pyroblast alone can be diverted to a nonblue spell or permanent',()=>{
+  for(const name of redAnswers) for(const stack of [true,false]) {
+    const captain={...blocker,printedColors:2};
+    const a=opening(0,undefined,quick(name,stack?1:2));
+    const b=opening(1,stack?blocker:captain,swat,...stack?[{...captain,name:'Blue Wall',cost:2}]:[]);
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[1].responses,Number(name==='Pyroblast'));
+    assert.equal(g.frames.at(-1)!.table[1].creatures,Number(stack)+Number(name==='Pyroblast'));
+  }
+});
+test('Modal Abrade announces before counters and cannot damage through hexproof',()=>{
+  for(const answer of ['Negate','Snakeskin Veil']) {
+    const g=simulate([opening(0,undefined,quick('Abrade',3)),opening(1,undefined,{...blocker,t:3},quick(answer))],42,0,true,3);
+    const choice=g.frames.findIndex(f=>f.event.includes('chooses 3 damage'));
+    assert.ok(choice>=0 && choice<g.frames.findIndex(f=>f.event.includes(answer)));
+    assert.equal(g.stats[1].deaths,0);
+  }
+});
