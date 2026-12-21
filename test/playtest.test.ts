@@ -2184,7 +2184,7 @@ test('Interaction removal checks type, mana value and the actual zone of an inde
     ['Bedevil',{...uprising,cost:1,needs:[1]},'board'],['Despark',blocker,'board'],
     ['Despark',large,'exile'],['Terminate',large,'board'],['Anguished Unmaking',large,'exile'],
     ['Withering Torment',{...uprising,cost:1,needs:[1]},'graveyard'],
-  ] as const) {
+  ] satisfies [string,Piece,'board'|'graveyard'|'exile'][]) {
     const game=simulate([opening(0,undefined,quick(spell,5)),opening(1,undefined,target)],42,0,true,5);
     const [a,b]=game.frames.at(-1)!.table;
     assert.ok(b[zone].some(n=>n.includes(target.name)),spell+' '+zone);
@@ -2214,4 +2214,14 @@ test('Interaction in combat returns only attackers and single-target removal res
     assert.equal(end[1].graveyard.includes('Machine'),response.name==='Terminate');
     if(response===wave) assert.ok(game.frames.some(f=>f.event.includes('returns all attacking') && f.table[1].creatures===1));
   }
+});
+test('Interaction redirects Stroke of Midnight and awards the token to the new target’s controller',()=>{
+  const a=opening(0,undefined,blocker,quick('Stroke of Midnight',3));
+  const b=opening(1,{...blocker,name:'Captain',p:5},swat);
+  const game=simulate([a,b],42,0,true,3);
+  const end=game.frames.at(-1)!.table;
+  assert.ok(game.frames.some(f=>f.event.includes('redirects Stroke of Midnight')));
+  assert.ok(end[0].graveyard.includes(blocker.name));
+  assert.ok(end[0].board.includes('1 × Human'));
+  assert.deepEqual(end[1].board,['1 × Captain']);
 });
