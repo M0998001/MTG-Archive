@@ -1085,3 +1085,105 @@ test('Artifact lands survive Rift, while Vandalblast destroys only the destructi
   const g=simulate([coloredOpening(0,dual,undefined,rift),b,c],42,0,true,7);
   assert.equal(g.frames.some(f=>f.event.includes('casts Cyclonic Rift')),false);
 });
+
+const oneRing=fixture('The One Ring','{4}',4,'Legendary Artifact');
+const earlyRing={...oneRing,cost:1};
+test('The One Ring is distinct from Sol Ring and unsupported artifacts stay visible',()=>{
+  assert.equal(oneRing.kind,'oneRing');
+  assert.equal(oneRing.proxy,false);
+  assert.equal(fixture('Sol Ring','{1}',1,'Artifact').kind,'ring');
+  assert.ok(fixture('Unknown Ring','{4}',4,'Legendary Artifact','Indestructible').proxy);
+  assert.ok(piece({...cards[0],name:oneRing.name,type:'Legendary Artifact',mana:'{4}',layout:'transform'}).proxy);
+});
+test('The One Ring spends four mana, taps once per turn and can kill before the draw step',()=>{
+  const seats=[opening(0,undefined,oneRing),blank];
+  const g=simulate(seats,42,0,true,15);
+  const taps=g.frames.filter(f=>f.event.includes('taps The One Ring'));
+  assert.deepEqual(taps.map(f=>f.round),[4,5,6,7,8,9,10,11,12]);
+  assert.ok(taps[1].table[0].board.includes('The One Ring · 2 burden · tapped'));
+  assert.equal(taps[1].table[0].life,39);
+  assert.equal(g.stats[0].spells,1);
+  assert.equal(g.stats[0].draws,11+45);
+  assert.equal(g.reason,'The One Ring');
+  assert.equal(g.winner,1);
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,15));
+});
+test('The One Ring prevents three opponents’ damage but allows attacks and attack triggers',()=>{
+  const attacker={...oneWhite(),p:21,text:'haste|lifelink'};
+  const seats=[opening(0,undefined,earlyRing),opening(1,attacker),
+    opening(2,{...attacker,text:'haste|infect'}),opening(3,{...attacker,name:'Krenko, Tin Street Kingpin'})];
+  const g=simulate(seats,42,0,true,1);
+  const attacks=g.frames.filter(f=>f.event.includes('attacks A'));
+  assert.equal(attacks.length,3);
+  assert.ok(attacks.every(f=>f.event.includes('0 damage') && f.table[0].board.includes('Protection from everything')));
+  assert.equal(g.stats[3].tokens,22);
+  assert.equal(attacks[2].table[0].poison,0);
+  assert.equal(attacks[2].table[1].life,40);
+  assert.equal(g.winner,null);
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,1));
+  const next=simulate(seats.slice(0,2),42,0,true,2);
+  assert.equal(next.reason,'21 commander damage');
+  assert.equal(next.frames.at(-1)!.table[0].life,18);
+});
+test('Burn chooses another legal opponent or waits until protection expires',()=>{
+  const a=opening(0,undefined,earlyRing);
+  const b=opening(1,undefined,quick('Lightning Bolt'));
+  const g=simulate([a,b,blank],42,0,true,1);
+  assert.equal(g.frames.at(-1)!.table[2].life,37);
+  const duel=simulate([a,b],42,0,true,2);
+  assert.equal(duel.frames.find(f=>f.event.includes('casts Lightning Bolt'))?.round,2);
+});
+test('Protection stops Guttersnipe but allows poison, untargeted life loss and burden proliferation',()=>{
+  const a=opening(0,undefined,{...oneRing,cost:2});
+  const b=opening(1,{...oneWhite(),name:'Guttersnipe',p:0},quick('Prologue to Phyresis'),quick('Contentious Plan'));
+  const c=opening(2,undefined,{...oneWhite(),name:'Ayara, First of Locthwain',cost:2,black:true,p:0});
+  const g=simulate([a,b,c],42,0,true,3);
+  const before=g.frames.find(f=>f.event.includes('loses protection'))!.table[0];
+  assert.equal(before.life,39);
+  assert.equal(before.poison,2);
+  assert.ok(before.board.includes('The One Ring · 2 burden · untapped'));
+  assert.equal(g.frames.find(f=>f.event.includes('loses 2 life to The One Ring'))?.table[0].life,37);
+});
+test('A countered Ring gives no protection or draws',()=>{
+  const g=simulate([opening(0,undefined,oneRing),opening(1,undefined,quick('Negate'))],42,0,true,4);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(oneRing.name));
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(g.frames.at(-1)!.table[0].board.length,0);
+});
+test('Rift returns the indestructible Ring without ending protection and recasting resets burden',()=>{
+  const a=drawAt(opening(0,undefined,item('Bonesplitter',1)),12,oneRing);
+  const b=coloredOpening(1,dual,undefined,{...rift,cost:2,needs:[2]});
+  const g=simulate([a,b],42,0,true,8);
+  const after=g.frames.find(f=>f.event.includes('casts Cyclonic Rift with overload'))!;
+  assert.deepEqual(after.table[0].board,['Protection from everything']);
+  assert.ok(g.frames.some(f=>f.round===8 && f.event.includes('taps The One Ring · 1 burden')));
+});
+test('Chaos Warp can put The One Ring into play without cast protection',()=>{
+  const a=coloredOpening(0,redLand,undefined,warp);
+  const b=opening(1,{...oneWhite(),p:5,text:'defender'});
+  const order=shuffle(Array.from({length:99},(_,i)=>i),random(42+2*104729));
+  for(const i of order.slice(9)) b.library[i]=oneRing;
+  const g=simulate([a,b],42,0,true,3);
+  const after=g.frames.find(f=>f.event.includes('casts Chaos Warp'))!.table[1];
+  assert.deepEqual(after.board,['The One Ring · 0 burden · untapped']);
+  assert.ok(g.frames.some(f=>f.event.includes('B taps The One Ring · 1 burden')));
+  assert.ok(!g.frames.some(f=>f.event.includes('B casts The One Ring')));
+});
+test('Vandalblast cannot destroy The One Ring or remove its burden counters',()=>{
+  const a=opening(0,undefined,earlyRing,item('Bonesplitter',1));
+  const b=coloredOpening(1,redLand,undefined,blast);
+  const g=simulate([a,b],42,0,true,3);
+  const final=g.frames.at(-1)!.table[0];
+  assert.ok(final.graveyard.includes('Bonesplitter'));
+  assert.deepEqual(final.board,['The One Ring · 3 burden · tapped']);
+});
+test('Protection prevents City of Brass damage while Mana Confluence still costs life',()=>{
+  for(const name of ['City of Brass','Mana Confluence']) {
+    const land=fixture(name,'',0,'Land');
+    const a=drawAt(coloredOpening(0,land,undefined,oneWhite(),oneWhite(),oneWhite()),7,earlyRing);
+    const g=simulate([a,blank],42,0,true,2);
+    const end=g.frames.at(-1)!.table[0];
+    assert.equal(end.life,name==='City of Brass'?38:37);
+    assert.equal(end.creatures,2);
+  }
+});

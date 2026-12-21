@@ -151,6 +151,7 @@ export function rules(c: Card) {
   }
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
+  if(normal && type==='Legendary Artifact' && c.name==='The One Ring') kind='oneRing';
   const body = normal && creature && /^\d+$/.test(c.power ?? '') && /^[1-9]\d*$/.test(c.toughness ?? '') && !land;
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
   const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);

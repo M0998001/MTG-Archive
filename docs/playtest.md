@@ -90,3 +90,11 @@ Arcane Denial schedules its draws at the next actual upkeep. Deadly Rollick chec
 Pilots consider the normal cost and overload cost separately for Cyclonic Rift and Vandalblast. They favor overload when several opposing objects are present or targeting would fail. They can also cast Rift during the existing combat response window. The cast mode is locked before counters. An overload checks all opponents again when it resolves. Rift moves attached Auras and Equipment with the rest of the affected board. Vandalblast includes destructible artifact lands and respects indestructible permanents. Tokens cease to exist after leaving the battlefield.
 
 Chaos Warp pilots prioritize opposing nonland threats. They do not deliberately target their own cards or lands. Commanders return to the command zone and the owner still shuffles. A revealed instant or sorcery stays on top. Supported permanents enter directly without a cast, using the simulator's normal entry handling. Unsupported cards retain their existing approximations. The engine assumes each player owns the permanents they control.
+
+## The One Ring
+
+A resolved cast protects the player until their next turn starts, even if the Ring leaves. Chaos Warp can put it into play without that protection. The replay board shows protection separately from the Ring's burden count and tapped state. Look for the upkeep loss before the draw step and for a fresh count after a bounce and recast.
+
+Attacks and attack triggers still happen. Protection prevents damage to the player, including commander damage, infect and damage from pain lands. Blockers and planeswalkers can still take damage. Pilots skip protected players when choosing targets. Untargeted life loss, life payments, and effects that give poison directly still apply.
+
+Pilots tap the Ring in their main phase, adding a counter before drawing. They avoid drawing past an empty library unless Laboratory Maniac is present. They keep the newest Ring under the legend rule and proliferate existing burdens on opposing Rings. These choices can lead to lethal upkeep loss. Pilots do not plan an end-step activation or respond to removal by tapping the Ring.
