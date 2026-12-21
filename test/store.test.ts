@@ -1,6 +1,7 @@
 // Saving, undo, combining changes from two phones, accounts and restoring. The cloud here is a few lines that follow the rules in schema.sql.
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { beforeEach, mock, test } from 'node:test';
+import { setInterval as repeat } from 'node:timers';
 import { sampleDB, uuid } from './sample.ts';
 import { idb } from '../src/store/idb.ts';
 import type { Deck, Entry, Item } from '../src/store/types.ts';
@@ -76,6 +77,8 @@ const { keepSafety, listSafety } = await import('../src/store/safety.ts') as any
 const { backup } = await import('../src/core/exporters.ts');
 const { addScan, loadTray, returnScans, saveTray, takeScans } = await import('../src/scan/tray.ts');
 await S.loadStore();
+// Keep the real sync timer, but let the test worker flush results and exit naturally.
+mock.method(globalThis, 'setInterval', (fn: () => void, ms: number) => repeat(fn, ms).unref());
 await C.startCloud();
 
 const db = sampleDB();
