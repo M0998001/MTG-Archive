@@ -2,7 +2,7 @@ import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector,
 import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
-import { shields } from './responses.ts';
+import { answersByName, shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import type { Card } from '../core/cards.ts';
@@ -28,7 +28,7 @@ register('body',[atraxa,fynn,'Thrummingbird','Grateful Apparition','Bloated Cont
   'Blightbelly Rat','Ichor Rats','Blighted Agent','Glistener Elf','Plague Stinger','Bilious Skulldweller'].join('|'));
 register('poisonDraw','Prologue to Phyresis|Infectious Inquiry');
 register('proliferate','Contentious Plan|Steady Progress');
-for(const name of shields.keys()) named.set(name,'guard');
+for(const name of shields.keys()) if(name!=='Flawless Maneuver') named.set(name,'guard');
 register('fog','Fog|Darkness|Holy Day');
 for(const name of gear.keys()) named.set(name,'equipment');
 register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
@@ -188,6 +188,15 @@ export function rules(c: Card) {
   if(normal && (type==='Instant' || type==='Sorcery') && ['Cabal Ritual','Culling the Weak','Seething Song','Mana Geyser','Rite of Flame'].includes(c.name)) kind='ritual';
   if(normal && type==='Artifact' && c.name==='Chromatic Lantern') { kind='rock'; colors=31; }
   if(normal && type==='Enchantment' && c.name==="Garruk's Uprising") kind='enchantment';
+  if(normal && type==='Instant') {
+    if(answersByName.has(c.name)) kind='answer';
+    if(c.name==='Flawless Maneuver') kind='guard';
+    if(c.name==='Aetherize') kind='aetherize';
+    if(c.name==='Force of Will') kind='counter';
+    if(c.name==='Force of Negation' || c.name==="Dovin's Veto") kind='noncreature';
+  }
+  if(c.layout==='normal' && type==='Instant' && c.name==='Mental Misstep' && c.mana==='{U/P}') kind='misstep';
+  if(normal && type==='Sorcery' && c.name==='Supreme Verdict') kind='wipe';
   if(normal && type==='Sorcery' && c.name==='Feed the Swarm') kind='feed';
   if(normal && type==='Instant' && c.name==='Deflecting Swat') kind='swat';
   if(normal && type==='Legendary Artifact' && c.name==='The One Ring') kind='oneRing';

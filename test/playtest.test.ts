@@ -2105,3 +2105,113 @@ test('A countered Mox does not discard or exile anything',()=>{
     assert.deepEqual(g.frames.at(-1)!.table[0].exile,[]);
   }
 });
+
+const will=fixture('Force of Will','{3}{U}{U}',5,'Instant');
+const negation=fixture('Force of Negation','{1}{U}{U}',3,'Instant');
+const bluePitch={...testBody('Blue reserve',8,[2]),printedColors:2};
+const misstep=fixture('Mental Misstep','{U/P}',1,'Instant');
+const verdict=fixture('Supreme Verdict','{1}{W}{W}{U}',4,'Sorcery');
+const maneuver=fixture('Flawless Maneuver','{2}{W}',3,'Instant');
+const wave=fixture('Aetherize','{3}{U}',4,'Instant');
+const spotNames=['Terminate','Go for the Throat','Infernal Grasp','Withering Torment','Anguished Unmaking',
+  'Stroke of Midnight','Despark','Bedevil',"Nature's Claim"];
+test('Interaction cards require supported types and layouts',()=>{
+  for(const c of [will,negation,misstep,verdict,maneuver,wave,quick("Dovin's Veto"),...spotNames.map(n=>quick(n))]) {
+    assert.equal(c.proxy,false,c.name);
+    assert.ok(fixture(c.name,'{W}',1,'Artifact').proxy,c.name);
+    assert.ok(piece({...cards[0],layout:'split',name:c.name,type:'Instant',mana:'{W}',text:''}).proxy,c.name);
+  }
+  assert.ok(quick('Mental Misstep').proxy);
+  assert.ok(fixture('Unseen answer','{W}',1,'Instant','Destroy target creature. Draw a card.').proxy);
+});
+test('Interaction costs use blue cards in hand and distinguish exile from a countered spell in the graveyard',()=>{
+  for(const c of [will,negation]) {
+    const seats=[opening(0,undefined,earlyRing),opening(1,undefined,c,bluePitch)];
+    const game=simulate(seats,42,0,true,1);
+    const [a,b]=game.frames.at(-1)!.table;
+    assert.ok((c===will?a.graveyard:a.exile).includes(earlyRing.name));
+    assert.deepEqual(b.exile,[bluePitch.name]);
+    assert.equal(b.life,c===will?39:40);
+    assert.ok(b.graveyard.includes(c.name));
+    assert.deepEqual(simulate(seats,42,0,false,1).stats,game.stats);
+    for(const other of [undefined,{...bluePitch,printedColors:1}]) {
+      const g=simulate([seats[0],opening(1,undefined,c,...other?[other]:[])],42,0,true,1);
+      assert.equal(g.stats[1].responses,0);
+    }
+  }
+  assert.equal(simulate([opening(0,undefined,oneWhite()),opening(1,undefined,negation,bluePitch)],42,0,true,1).stats[1].responses,0);
+});
+test('Interaction on the active turn requires mana for Force of Negation and a paid Force keeps its blue card',()=>{
+  const a=opening(0,undefined,earlyRing,negation,bluePitch);
+  const b=opening(1,undefined,will,bluePitch);
+  assert.equal(simulate([a,b],42,0,true,1).stats[0].responses,0);
+  const paid=simulate([coloredOpening(0,dual,undefined,negation,bluePitch),opening(1,undefined,quick('Raise the Alarm',3))],42,0,true,3);
+  assert.deepEqual(paid.frames.at(-1)!.table[0].exile,[]);
+  assert.deepEqual(paid.frames.at(-1)!.table[1].exile,['Raise the Alarm']);
+});
+test('Interaction with Mental Misstep pays blue or two life and checks printed mana value',()=>{
+  for(const land of [dual,plainsLand]) {
+    const game=simulate([coloredOpening(0,land,undefined,misstep),opening(1,undefined,oneWhite())],42,0,true,1);
+    assert.equal(game.frames.at(-1)!.table[0].life,land===dual?40:38);
+    assert.equal(game.frames.at(-1)!.table[1].creatures,0);
+  }
+  assert.equal(simulate([opening(0,undefined,misstep),opening(1,undefined,quick('Raise the Alarm',2))],42,0,true,2).stats[0].responses,0);
+});
+test("Interaction with Dovin's Veto ends a counter exchange but leaves creature spells alone",()=>{
+  for(const spell of [quick('Raise the Alarm',2),testBody('Bear',2,[1])]) {
+    const game=simulate([opening(0,undefined,quick("Dovin's Veto")),opening(1,undefined,spell,will,bluePitch)],42,0,true,2);
+    assert.equal(game.stats[0].responses,Number(!!spell.spell));
+    assert.equal(game.stats[1].responses,0);
+    assert.equal(game.frames.at(-1)!.table[1].creatures,spell.spell?0:1);
+  }
+});
+test('Interaction with Supreme Verdict allows free team protection but no counterspell',()=>{
+  for(const leader of [true,false]) {
+    const big={...testBody('Captain',1,[1],8),text:'defender'};
+    const a=opening(0,leader?big:undefined,leader?oneWhite():big,quick('Counterspell'),{...maneuver,cost:8});
+    const b=coloredOpening(1,{...plainsLand,colors:3},undefined,verdict);
+    const game=simulate([a,b],42,0,true,4);
+    assert.equal(game.stats[0].saves,Number(leader));
+    assert.equal(game.stats[0].responses,Number(leader));
+    assert.equal(game.frames.at(-1)!.table[0].creatures,leader?2:0);
+  }
+});
+test('Interaction removal checks type, mana value and the actual zone of an indestructible target',()=>{
+  const large={...blocker,cost:4,text:'defender|indestructible'};
+  for(const [spell,target,zone] of [
+    ['Terminate',blocker,'graveyard'],['Go for the Throat',{...blocker,artifact:true},'board'],
+    ['Go for the Throat',blocker,'graveyard'],['Bedevil',relic('Mind Stone',1),'graveyard'],
+    ['Bedevil',{...uprising,cost:1,needs:[1]},'board'],['Despark',blocker,'board'],
+    ['Despark',large,'exile'],['Terminate',large,'board'],['Anguished Unmaking',large,'exile'],
+    ['Withering Torment',{...uprising,cost:1,needs:[1]},'graveyard'],
+  ] as const) {
+    const game=simulate([opening(0,undefined,quick(spell,5)),opening(1,undefined,target)],42,0,true,5);
+    const [a,b]=game.frames.at(-1)!.table;
+    assert.ok(b[zone].some(n=>n.includes(target.name)),spell+' '+zone);
+    assert.equal(a.life,spell==='Anguished Unmaking'?37:spell==='Withering Torment'?38:40);
+    if(zone==='exile') assert.equal(game.stats[1].deaths,0);
+  }
+});
+test('Interaction side effects require a legal target even when destruction is prevented',()=>{
+  for(const response of ['Adamant Will','Snakeskin Veil','Negate']) {
+    const game=simulate([opening(0,undefined,quick('Infernal Grasp',3)),opening(1,undefined,blocker,quick(response))],42,0,true,3);
+    assert.equal(game.frames.at(-1)!.table[0].life,response==='Adamant Will'?38:40);
+    assert.equal(game.frames.at(-1)!.table[1].creatures,1);
+  }
+  const claim=simulate([opening(0,undefined,quick("Nature's Claim")),opening(1,undefined,relic('Mind Stone',1))],42,0,true,2);
+  assert.equal(claim.frames.at(-1)!.table[1].life,44);
+  const stroke=simulate([opening(0,undefined,quick('Stroke of Midnight',3)),opening(1,undefined,relic('Mind Stone',1))],42,0,true,3);
+  assert.ok(stroke.frames.at(-1)!.table[1].board.includes('1 × Human'));
+});
+test('Interaction in combat returns only attackers and single-target removal respects artifact restrictions',()=>{
+  for(const response of [wave,quick('Terminate'),quick('Go for the Throat')]) {
+    const a=coloredOpening(0,{...dual,colors:3},undefined,response);
+    const b=opening(1,undefined,{...testBody('Machine',4,[1],4),text:'haste',artifact:true},{...blocker,text:'shroud|defender'});
+    const game=simulate([a,b],42,0,true,4);
+    const end=game.frames.at(-1)!.table;
+    assert.equal(game.stats[0].stopped,response.name==='Go for the Throat'?0:1);
+    assert.ok(end[1].board.includes('1 × Wall'));
+    assert.equal(end[1].graveyard.includes('Machine'),response.name==='Terminate');
+    if(response===wave) assert.ok(game.frames.some(f=>f.event.includes('returns all attacking') && f.table[1].creatures===1));
+  }
+});

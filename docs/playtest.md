@@ -39,6 +39,12 @@ Open Review responses in the game report to jump to an instant or counterspell. 
 
 Pilots can reserve untapped mana for a response instead of playing a low-priority spell. They consider protection against targeted removal and board wipes, one targeted removal attempt after attackers are declared, then damage prevention and protective combat tricks after blocks. Temporary effects expire each turn. Permanent +1/+1 counters remain. The pilot only sees its own hand and public information.
 
+Watch the hand, life total and exile zone when a pilot casts Force of Will, Force of Negation or Mental Misstep. Pilots prefer available mana. Otherwise they can exile another blue card for a Force, pay the required life for Force of Will or Mental Misstep, and only use Force of Negation's alternate cost on another player's turn. The first eligible blue card is chosen in hand order. A spell countered by Force of Negation goes to exile.
+
+Dovin's Veto and Supreme Verdict skip opposing counterspells. A pilot with a commander in play can still use Flawless Maneuver for free to protect creatures from destruction. It cannot save them from exile or Aetherize. Aetherize returns attackers after attack triggers and before blocks.
+
+Target selection checks permanent types for Terminate, Go for the Throat, Withering Torment, Bedevil and Nature's Claim. Despark checks mana value. Anguished Unmaking and Stroke of Midnight exclude lands. If the target becomes illegal, the pilot skips the entire effect, including life changes or the Human token. If a legal target becomes indestructible, effects such as Infernal Grasp's life loss still apply.
+
 These are selected decision points. Targeted exchanges are limited to the affected pair. Combat estimates can miss first strike and damage assignment details. Protection spells are used defensively on creatures, including those that could also target other permanents. Pilots may spend reserved mana on higher priorities. They do not model every priority pass, alternate target or response chain.
 
 ## Alternate wins and repeatable combos
