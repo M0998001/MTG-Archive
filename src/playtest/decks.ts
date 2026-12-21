@@ -1,3 +1,4 @@
+import { atraxa, coreCounters, dualLands, fynn } from './counters.ts';
 import { linden, approach, oracle, consult, altar, maniac } from './finishes.ts';
 import { fox, whiteAuras } from './auras.ts';
 import { balan, gear } from './equipment.ts';
@@ -92,6 +93,10 @@ export const plans = [
     support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Kor Spiritdancer',"Blacksmith's Skill",'Make a Stand','Mesa Enchantress','Disenchant','Swords to Plowshares','Path to Exile','Glorious Anthem']},
   {name:'Life and victory', leader:linden, land:'Plains', core:'',
     support:['Felidar Sovereign','Test of Endurance',approach,'Revitalize','Soul Warden',"Soul's Attendant",'Raise the Alarm','Glorious Anthem','Divine Favor','Swords to Plowshares','Path to Exile','Disenchant','Angelic Gift','Make a Stand','Holy Day','Lifelink','Battle Mastery','Basilisk Collar','Loxodon Warhammer']},
+  {name:'Poison and proliferation', leader:atraxa, land:'Forest', core:'',
+    support:[fynn,'Conclave Mentor','Hardened Scales','Good-Fortune Unicorn','Pollenbright Druid','Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Sword of Vengeance',
+      'Negate','Swords to Plowshares','Path to Exile','Doom Blade','Disenchant','Blossoming Defense',
+      'Fireshrieker','Swiftfoot Boots','Basilisk Collar',"Hero's Downfall"]},
 ];
 
 // Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
@@ -122,10 +127,18 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
   }
   const lands = 43 - 2 * bracket + Math.floor(rnd() * 3);
   const undead = plan.leader==='Gisa and Geralf';
-  if (!add(plan.leader, 1, 'command') || !add(plan.land, (undead || plan.land==='Forest') ? lands-14 : lands)) return { error: 'Missing commander or lands. Try a different strategy.' };
+  const poison=plan.leader===atraxa;
+  if(poison) {
+    const duals=dualLands.filter(n=>add(n)).length;
+    const basics=['Forest','Island','Swamp','Plains'];
+    const remaining=lands-duals;
+    if(!basics.every((name,i)=>add(name,Math.floor(remaining/4)+Number(i<remaining%4)))) return {error:'Missing basic lands.'};
+    for(const name of coreCounters) add(name);
+  }
+  if (!add(plan.leader, 1, 'command') || (!poison && !add(plan.land, (undead || plan.land==='Forest') ? lands-14 : lands))) return { error: 'Missing commander or lands. Try a different strategy.' };
   const identity = db.byName(plan.leader)!.identity;
   if (!plan.core) {
-    const green=plan.land==='Forest';
+    const green=!poison && plan.land==='Forest';
     if(undead && !add('Island',14)) return {error:'Missing Island.'};
     if(green && !add('Swamp',14)) return {error:'Missing Swamp.'};
     add('Command Tower');
@@ -163,9 +176,9 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
       const card=db.byName(name);
       if(card && !(bracket<3 && (card.flags&2))) add(name);
     }
-    const preferred=plan.leader===linden || plan.leader===fox?'Cleric':plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
+    const preferred=poison?'Phyrexian':plan.leader===linden || plan.leader===fox?'Cleric':plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
     const candidates=shuffle(pool(db,identity),rnd);
-    const score=(c:Card)=>Number(plan.leader===linden && c.text.toLowerCase().includes('lifelink'))*15+Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
+    const score=(c:Card)=>Number(poison && /\b(infect|toxic|deathtouch)\b/i.test(c.text))*25+Number(plan.leader===linden && c.text.toLowerCase().includes('lifelink'))*15+Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
       Math.abs(c.mv-(bracket>=3?2:4));
     candidates.sort((a,b)=>score(b)-score(a));
     let needed=100-cards.reduce((n,c)=>n+c.qty,0);

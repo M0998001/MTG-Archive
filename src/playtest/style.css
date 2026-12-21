@@ -30,3 +30,6 @@
 .pt-table :focus-visible { outline-color: var(--brass); }
 @media (min-width: 680px) { .pt-shell .pt-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 359px) { .pt-seats { grid-template-columns: minmax(0,1fr); } }
+
+.pt-seat .pt-poison, .pt-seat .pt-loyalty { font-weight: 600; margin: 8px 0; overflow-wrap: anywhere; }
+.pt-seat .pt-poison progress { display: block; width: 100%; height: 10px; accent-color: var(--brass); }

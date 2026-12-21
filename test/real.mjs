@@ -35,6 +35,7 @@ try {
       ['Armored knight','Goblin uprising'],
       ['Aura mastery','Armored knight'],
       ['Life and victory','Sacrifice and drain'],
+      ['Poison and proliferation','Life and victory'],
     ]) {
       await p.getByLabel('Strategy A').selectOption({label:left});
       await p.getByLabel('Strategy B').selectOption({label:right});
@@ -42,6 +43,10 @@ try {
         for (const seat of ['A','B']) await p.getByLabel('Bracket '+seat).selectOption(String(bracket));
         await p.getByRole('button',{name:'Reroll B'}).click();
         assert.equal(await p.getByText('100/100 cards supported · No substitutions').count(),2);
+        if(left==='Poison and proliferation') {
+          for(const card of ['Jace Beleren','Ajani, Caller of the Pride','Prologue to Phyresis','Glistener Elf'])
+            assert.ok(await p.getByText('1 × '+card,{exact:true}).count()>=1);
+        }
         if(left==='Life and victory') {
           for(const card of ['Felidar Sovereign','Test of Endurance','Approach of the Second Sun'])
             assert.equal(await p.getByText('1 × '+card,{exact:true}).count(),1);

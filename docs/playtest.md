@@ -49,13 +49,21 @@ In brackets 4 and 5, Zombie revival includes Thassa’s Oracle, Demonic Consulta
 
 At the same brackets, Sacrifice and drain includes Phyrexian Altar and Gravecrawler. The pilot needs another Zombie and a drain effect. Each repetition pays for a real recast, with opportunities for counters or artifact removal. The pilot stops repeating if opponents no longer lose life overall. A 200-sacrifice limit per seat leaves further loops incomplete. Altar also uses small tokens for missing mana. These are selected strategies, not a general solver. The simulator cannot model every response to an upkeep or triggered ability.
 
+## Poison and planeswalkers
+
+Try Poison and proliferation against Life and victory. Atraxa uses a four-color mana base. Poison appears beside life and ten poison counters eliminate a player. Infect damage adds poison instead of life loss. Toxic adds a fixed amount alongside damage. Infect and wither leave −1/−1 counters on creatures. Opposing +1/+1 and −1/−1 counters cancel. Each replay records the counters at that moment.
+
+Proliferation increases existing poison on opponents, friendly loyalty and +1/+1 counters, and opposing −1/−1 counters. The pilot does not add the first counter this way. The report counts poison given across all opponents. A poison win in the Lab means the final opposing player lost to poison.
+
+Jace Beleren and Ajani, Caller of the Pride have loyalty costs, once-per-turn activations, and ultimate abilities. Pilots can attack a planeswalker with the entire attack or remove it with Hero’s Downfall. They do not split attacks between defenders. Other planeswalkers and other types of counters still need individual support.
+
 ## Limits
 
 The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and can answer attacks before damage. Negotiation, general priority decisions, arbitrary loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
 
 Mana payments match individual colored, colorless and hybrid symbols to available sources. Unspent floating mana expires at phase boundaries. Supported sources include basic lands, fetch lands, shock lands, check lands, fast lands, slow lands, multiplayer lands, Command Tower, Arcane Signet, Sol Ring and selected creatures. Combat includes two damage steps when needed, menace, trample, deathtouch, lifelink and commander damage. Token and tribal abilities include Lathril, both supported Krenkos, Elf and Goblin lords and spell triggers from Alela. Aesi and Tatyova reward land drops. Toski rewards combat damage. Pilots can pay for Rhystic Study and Smothering Tithe when sufficient mana remains.
 
-Life and victory, Aura mastery, Armored knight, Sacrifice and drain, Zombie revival, Elf alliance and Goblin uprising use singleton creature pools. Rabbit swarm, Rat pack and Empty libraries use printed exceptions to copy limits. Brackets influence construction. The generator checks Commander legality and Archive’s bracket floor but cannot guarantee competitive strength. A game stops without a winner if a player would exceed 250 creatures.
+Poison and proliferation, Life and victory, Aura mastery, Armored knight, Sacrifice and drain, Zombie revival, Elf alliance and Goblin uprising use singleton creature pools. Rabbit swarm, Rat pack and Empty libraries use printed exceptions to copy limits. Brackets influence construction. The generator checks Commander legality and Archive’s bracket floor but cannot guarantee competitive strength. A game stops without a winner if a player would exceed 250 creatures.
 
 A worker bundled into the offline shell runs the games. Each game ends after at most 60 rounds. Timed-out games have no winner. No run history, account data or card art is sent to a simulation service.
 

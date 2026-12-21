@@ -196,6 +196,13 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
     <section className="pt-table">
       <div className="pt-seats">{f.table.map((p,i) => <div key={i} className="pt-seat" aria-current={!end && f.active === i}>
         <b>{letter(i)} · {seats[i].name}</b><strong>{p.out ? 'Out' : p.life + ' life'}</strong>
+        {p.poison>0 && <div className="pt-poison" aria-label={p.poison+' poison counters'}>Poison · {p.poison} / 10
+          <progress value={Math.min(10,p.poison)} max={10} aria-label={letter(i)+' poison counters'} />
+        </div>}
+        {p.walkers.map((w,j)=><div key={j} className="pt-loyalty">{w}</div>)}
+        {!!p.counters.length && <details><summary>Creature counters · {p.counters.length}</summary>
+          {p.counters.map((line,j)=><div key={j}>{line}</div>)}
+        </details>}
         <span>{p.lands} lands · {p.hand} in hand · {p.left} left</span>
         <details><summary>{p.creatures} creatures · {p.power} power</summary>{p.board.map(x => <div key={x}>{x}</div>)}</details>
         {!!p.auras.length && <details><summary>Auras · {p.auras.length}</summary>
@@ -236,6 +243,7 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
         <p>{s.tokens} tokens created · {s.blocked} {s.blocked === 1 ? 'turn' : 'turns'} short on the right mana color</p>
+        {(s.poisonGiven>0 || s.proliferations>0 || s.loyaltyUses>0) && <p>{s.poisonGiven} poison counters given to opponents · {s.proliferations} proliferations · {s.loyaltyUses} loyalty abilities</p>}
         {!!s.cycles && <p>Gravecrawler sacrifices to Phyrexian Altar · {s.cycles}</p>}
         {!!s.responses && <p>{s.responses} responses cast · {s.saves} protection spells resolved · {s.stopped} attackers removed before blocks</p>}
         <p>{s.attachments} Equipment attachments · {s.equippedDamage} combat damage to players from equipped creatures</p>
@@ -260,7 +268,7 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
   return <>
     <Banner title={run.variant ? 'Compare lists' : 'Table results'} sub={'Playtest Lab / ' + s.n + ' complete'} />
     <section className="pt-box">
-      <p>{s.excluded} {run.variant ? 'pairs' : 'games'} excluded because a game reached a simulation limit. Fixed opponents, rotating starts from {letter(run.first)}.</p>
+      <p>{s.excluded} {run.variant ? 'pairs' : 'games'} excluded because a game ended without a winner. Fixed opponents, rotating starts from {letter(run.first)}.</p>
       {!!s.n && (run.variant ? <>
         <b>Original · {run.seats[0].name} · {pct(s.a/s.n)}</b><b>Alternative · {run.variant.name} · {pct(s.b/s.n)}</b>
         <p>{s.a-s.both} original only · {s.b-s.both} alternative only · {s.both} both · {s.n-s.a-s.b+s.both} neither</p>
@@ -270,6 +278,14 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
         const wins = valid.filter(t => t.a.winner === i).length;
         return <div key={i}><b>{letter(i)} · {seat.name} · {wins} wins ({pct(wins/s.n)})</b><progress value={wins} max={s.n} aria-label={letter(i)+' wins'} /></div>;
       }))}
+      {valid.some(t=>t.a.stats.some(seat=>seat.poisonGiven)) && <details>
+        <summary>Poison results · original table</summary>
+        {run.seats.map((seat,i)=>{
+          const poisonWins=valid.filter(t=>t.a.winner===i && t.a.reason==='10 poison counters').length;
+          const given=valid.reduce((n,t)=>n+t.a.stats[i].poisonGiven,0);
+          return <p key={i}>{letter(i)} · {seat.name} · {poisonWins} wins ending in poison · {(given/s.n).toFixed(1)} poison counters given per game</p>;
+        })}
+      </details>}
       {valid.some(t=>t.a.finish || t.b?.finish) && <>
         <h3>Combo and alternate wins</h3>
         {(['a','b'] as const).map(key=>{

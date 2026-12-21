@@ -1,3 +1,4 @@
+import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
 import { shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
@@ -10,7 +11,8 @@ function register(kind: string, names: string) {
   for (const name of names.split('|')) named.set(name,kind);
 }
 register('body',[oracle,maniac,linden,'Felidar Sovereign'].join('|'));
-register('enchantment','Test of Endurance');
+register('enchantment','Test of Endurance|Hardened Scales');
+register('body','Conclave Mentor|Good-Fortune Unicorn|Pollenbright Druid');
 register('consult',consult);
 register('approach',approach);
 register('altar',altar);
@@ -19,6 +21,11 @@ register('body',[balan,'Sram, Senior Edificer','Danitha Capashen, Paragon'].join
 register('body',[fox,'Kor Spiritdancer','Mesa Enchantress','Verduran Enchantress','Satyr Enchanter'].join('|'));
 register('enchantment',"Enchantress's Presence");
 for(const name of auras.keys()) named.set(name,'aura');
+for(const name of loyalty.keys()) named.set(name,'walker');
+register('body',[atraxa,fynn,'Thrummingbird','Grateful Apparition','Bloated Contaminator','Evolution Sage',
+  'Blightbelly Rat','Ichor Rats','Blighted Agent','Glistener Elf','Plague Stinger','Bilious Skulldweller'].join('|'));
+register('poisonDraw','Prologue to Phyresis|Infectious Inquiry');
+register('proliferate','Contentious Plan|Steady Progress');
 for(const name of shields.keys()) named.set(name,'guard');
 register('fog','Fog|Darkness|Holy Day');
 for(const name of gear.keys()) named.set(name,'equipment');
@@ -89,7 +96,7 @@ function landEntry(c: Card,raw: string) {
   if (['Terramorphic Expanse','Evolving Wilds'].includes(c.name)) return 'basicFetch';
   return /enters (?:the battlefield )?tapped\./i.test(raw) ? 'tapped' : 'ready';
 }
-const words = /\b(flying|reach|vigilance|trample|haste|lifelink|deathtouch|first strike|double strike|menace|defender|indestructible|hexproof)\b/g;
+const words = /\b(infect|wither|toxic \d+|flying|reach|vigilance|trample|haste|lifelink|deathtouch|first strike|double strike|menace|defender|indestructible|hexproof)\b/g;
 const activation = /^\{T\}: Add (.+?)\.$/;
 const fixed = (s:string) => /^\{[WUBRGC]\}(?:,? (?:or )?\{[WUBRGC]\})*$/.test(s);
 export function rules(c: Card) {
@@ -97,7 +104,7 @@ export function rules(c: Card) {
   const raw = c.text.replace(/\([^()]*\)/g,'').trim();
   const text = raw.toLowerCase();
   // Balan's double strike is conditional, even though both keywords occur in the rules text.
-  const abilities = c.name===balan?'first strike':c.name==='Danitha Capashen, Paragon'?'first strike|vigilance|lifelink': [...new Set(text.match(words) ?? [])].join('|');
+  const abilities = c.name==='Blighted Agent'?'infect|unblockable':c.name===balan?'first strike':c.name==='Danitha Capashen, Paragon'?'first strike|vigilance|lifelink': [...new Set(text.match(words) ?? [])].join('|');
   const subtypes = type.split(' — ')[1]?.split(' ') ?? [];
   const typed = basicMask(type);
   const entry = landEntry(c,raw);

@@ -1,3 +1,4 @@
+import { atraxa, ajani, jace } from '../src/playtest/counters.ts';
 import { fox, whiteAuras } from '../src/playtest/auras.ts';
 import { gear, balan } from '../src/playtest/equipment.ts';
 import { test } from 'node:test';
@@ -161,7 +162,7 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
     };
     if(i===5) for(const name of whiteAuras) add(name,'Enchantment — Aura',1);
     if(i===4) for(const name of gear.keys()) add(name,'Artifact — Equipment',0);
-    add(plan.leader,knight?'Legendary Creature — Cat Knight':undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',knight?1:i===3?4:undead?6:green?20:8,4,green?'Menace':'');
+    add(plan.leader,plan.leader===atraxa?'Legendary Creature — Phyrexian Angel Horror':knight?'Legendary Creature — Cat Knight':undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',plan.leader===atraxa?23:knight?1:i===3?4:undead?6:green?20:8,4,green?'Menace':'');
     add(plan.land,'Basic Land — '+plan.land,color,0);
     for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(knight?'Knight':undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
   }
@@ -182,6 +183,9 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
     const elves=seat(3,b,i), goblins=seat(4,b,i), undead=seat(5,b,i);
     seat(6,b,i);
     seat(9,b,i);
+    const counters=seat(10,b,i);
+    assert.equal(counters.identity,23);
+    assert.equal(new Set(counters.library.filter(c=>c.basic).map(c=>c.name)).size,4);
     const enchanted=seat(8,b,i);
     assert.equal(enchanted.library.filter(c=>c.kind==='aura').length,14+b);
     const armored=seat(7,b,i);
@@ -709,4 +713,89 @@ test('Test of Endurance waits for 50 life at the start of upkeep',()=>{
   const g=simulate([a,blank],42,0,true,3);
   assert.equal(g.reason,'Test of Endurance');
   assert.equal(g.frames.at(-1)!.table[0].life,50);
+});
+
+const carrier=(text:string,p=2,t=3)=>({...oneWhite(),text,p,t});
+test('Infect is still damage for lifelink but never takes life from the player',()=>{
+  const game=simulate([opening(0,carrier('infect|lifelink',5)),blank],42,0,true,3);
+  assert.equal(game.reason,'10 poison counters');
+  assert.equal(game.winner,0);
+  const end=game.frames.at(-1)!.table;
+  assert.deepEqual(end.map(s=>s.life),[50,40]);
+  assert.equal(end[1].poison,10);
+  assert.equal(game.stats[0].damage,10);
+});
+test('Toxic adds a fixed amount on each damage step. Fog stops both steps',()=>{
+  const a=opening(0,carrier('toxic 2|double strike',4));
+  const game=simulate([a,blank],42,0,true,2);
+  assert.equal(game.frames.at(-1)!.table[1].life,32);
+  assert.equal(game.stats[0].poisonGiven,4);
+  const fog=simulate([a,opening(1,undefined,quick('Fog'))],42,0,true,2);
+  assert.equal(fog.stats[0].poisonGiven,0);
+});
+test('Infect counters apply after simultaneous damage and reduce even indestructible creatures',()=>{
+  const a=opening(0,carrier('infect',2,3));
+  const b=opening(1,carrier('indestructible|defender',3,4));
+  const end=simulate([a,b],42,0,true,2).frames.at(-1)!.table;
+  assert.equal(end[0].creatures,0);
+  assert.equal(end[1].power,1);
+  assert.deepEqual(end[1].counters,['Test knight · 2 × −1/−1']);
+  const lethal=simulate([opening(0,carrier('infect',4)),b],42,0,true,2);
+  assert.deepEqual(lethal.stats.map(s=>s.deaths),[1,1]);
+});
+test('Atraxa proliferates existing poison for each opponent without seeding new counters',()=>{
+  const a=opening(0,fixture(atraxa,'{W}',1,'Legendary Creature — Angel','Flying, vigilance, deathtouch, lifelink'),quick('Prologue to Phyresis',2));
+  const game=simulate([a,blank,blank,blank],42,0,true,2);
+  assert.equal(game.stats[0].proliferations,2);
+  assert.deepEqual(game.frames.find(f=>f.event.includes('proliferates'))!.table.map(t=>t.poison),[0,0,0,0]);
+  assert.deepEqual(game.frames.at(-1)!.table.map(t=>t.poison),[0,2,2,2]);
+});
+const walkerSpell=(name:string)=>fixture(name,'{W}',1,'Legendary Planeswalker');
+test('Ajani can activate once immediately and proliferate grows loyalty and creature counters',()=>{
+  const a=opening(0,fixture(atraxa,'{W}',1,'Legendary Creature — Angel','Flying, vigilance, deathtouch, lifelink'),{...walkerSpell(ajani),cost:2});
+  const game=simulate([a,blank],42,0,true,2);
+  const end=game.frames.at(-1)!.table[0];
+  assert.equal(game.stats[0].loyaltyUses,1);
+  assert.deepEqual(end.walkers,[ajani+' · 6 loyalty']);
+  assert.equal(end.power,4);
+  assert.equal(simulate([a,blank],42,0,true,3).stats[0].loyaltyUses,2);
+});
+test('Attacking a planeswalker removes loyalty without damaging its controller',()=>{
+  const a=opening(0,carrier('lifelink',3));
+  const b=opening(1,undefined,walkerSpell(jace));
+  const game=simulate([a,b],42,0,true,2);
+  const end=game.frames.at(-1)!.table;
+  assert.equal(end[1].life,40);
+  assert.equal(end[0].life,43);
+  assert.deepEqual(end[1].graveyard,[jace]);
+  assert.equal(game.stats[0].damage,0);
+  assert.equal(game.stats[1].loyaltyUses,1);
+});
+test('A noncreature counter stops a planeswalker before it can activate',()=>{
+  const a=opening(0,undefined,{...walkerSpell(jace),cost:2});
+  const b=opening(1,undefined,quick('Negate'));
+  const game=simulate([a,b],42,0,true,2);
+  assert.equal(game.stats[0].loyaltyUses,0);
+  assert.deepEqual(game.frames.at(-1)!.table[0].walkers,[]);
+  assert.deepEqual(game.frames.at(-1)!.table[0].graveyard,[jace]);
+});
+test('Hardened Scales increases new +1/+1 counters and additional proliferated counters',()=>{
+  const a=opening(0,fixture(atraxa,'{W}',1,'Legendary Creature — Angel'),fixture('Hardened Scales','{W}',1),{...walkerSpell(ajani),cost:3});
+  const end=simulate([a,blank],42,0,true,3).frames.at(-1)!.table[0];
+  assert.deepEqual(end.counters,[atraxa+' · 4 × +1/+1']);
+  assert.equal(end.power,6);
+});
+test('Blighted Agent cannot be blocked and Fynn adds poison even without toxic',()=>{
+  const a=opening(0,fixture('Blighted Agent','{W}',1,'Creature — Human Rogue'));
+  const b=opening(1,carrier('defender',8,8));
+  assert.equal(simulate([a,b],42,0,true,2).stats[0].poisonGiven,2);
+  const f=opening(0,fixture('Fynn, the Fangbearer','{W}',1,'Legendary Creature — Human Warrior','Deathtouch'));
+  assert.equal(simulate([f,blank],42,0,true,2).stats[0].poisonGiven,2);
+});
+test('Proliferating opposing -1/-1 counters can kill an indestructible creature',()=>{
+  const a=opening(0,carrier('infect',2,5),quick('Steady Progress',3));
+  const b=opening(1,carrier('indestructible|defender',0,3));
+  const game=simulate([a,b],42,0,true,3);
+  assert.equal(game.stats[1].deaths,1);
+  assert.equal(game.stats[0].poisonGiven,2);
 });
