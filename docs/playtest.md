@@ -21,6 +21,16 @@ Try Ayara against Zombie revival. Check the game report for deaths, sacrifices a
 
 Combat damage and board wipes capture observers before simultaneous deaths. Blood Artist and Falkenrath Noble target the lowest-life opponent, while Zulaport Cutthroat drains every rival for friendly deaths. The pilot saves key creatures, pays Village Rites and Corrupted Conviction before counters, and uses Ayara and Carrion Feeder selectively before combat. Trigger order is fixed. Outside the Gravecrawler line, pilots do not explore sacrifice loops or respond to removal with activations.
 
+## Tokens and creature triggers
+
+Parallel Lives, Anointed Procession and Doubling Season each double the tokens their controller creates. Two of them turn Raise the Alarm into eight Soldiers. The replay counts each creature and Treasure created. Mirkwood Bats causes life loss for creation and sacrifice, including spending a Treasure. A destroyed creature token counts for Bastion of Remembrance but does not cause a sacrifice trigger.
+
+The pilot adds Hardened Scales and Conclave Mentor bonuses before applying Branching Evolution and Doubling Season. Doubling Season also changes starting loyalty, burden counters and age counters. The pilot pays the printed loyalty activation cost.
+
+Scute Swarm counts lands as each entry resolves. Copies wait for the next land. The pilot lets the fetch land trigger resolve before searching. Field of the Dead counts distinct land names, including its own. Avenger of Zendikar makes one Plant per land before multipliers and grows Plants on later land entries. The 250-creature safety limit still ends a game as incomplete if more creatures would enter.
+
+Authority of the Consuls taps opposing creatures on entry. Lotho checks every player’s second spell each turn. Craterhoof Behemoth counts creatures when its trigger resolves, while Overwhelming Stampede uses the greatest power. Shamanic Revelation checks for power four or greater after the draw. Replays group repeated triggers and use a fixed resolution order, so simultaneous effects can differ from a tabletop game.
+
 ## Equipment
 
 Try Armored knight against Goblin uprising. Expand Equipment on a replay seat to see attached and loose pieces. The report counts each attachment and all player combat damage dealt by equipped creatures, including their base power. It does not estimate the damage added by Equipment alone.

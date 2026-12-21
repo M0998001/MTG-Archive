@@ -2504,3 +2504,147 @@ test('Land expansion Scavenger Grounds pays two with other sources and exiles it
   assert.equal(left.exile.length,2);
   assert.equal(right.exile.length,2);
 });
+
+const doubling=fixture('Doubling Season','{W}',1);
+const lives=fixture('Parallel Lives','{W}',1);
+const procession=fixture('Anointed Procession','{W}',1);
+const evolution=fixture('Branching Evolution','{W}',1);
+const authority=fixture('Authority of the Consuls','{W}',1);
+const bastion=fixture('Bastion of Remembrance','{1}{W}',2);
+const bats={...witness('Mirkwood Bats',1,'Creature — Bat','Flying'),text:'defender'};
+const scute={...witness('Scute Swarm',1,'Creature — Insect','Landfall — Create a token.'),p:1,t:1,text:'defender'};
+const avenger=witness('Avenger of Zendikar',2,'Creature — Elemental','Landfall — Grow Plants.');
+const lotho={...witness('Lotho, Corrupt Shirriff',1,'Legendary Creature — Halfling Rogue'),text:'defender'};
+const field=fixture('Field of the Dead','',0,'Land');
+const hoof={...witness('Craterhoof Behemoth',3,'Creature — Beast','Haste'),p:5,t:5};
+const stampede=fixture('Overwhelming Stampede','{2}{W}',3,'Sorcery');
+const revelation=fixture('Shamanic Revelation','{2}{W}',3,'Sorcery');
+const rally=quick('Raise the Alarm',3);
+test('Token engines require supported types and layouts',()=>{
+  for(const c of [doubling,lives,procession,evolution,authority,bastion,bats,scute,avenger,lotho,field,hoof,stampede,revelation]) {
+    assert.equal(c.proxy,false,c.name);
+    assert.ok(fixture(c.name,'{2}',2,'Artifact').proxy,c.name);
+  }
+  assert.ok(piece({...cards[0],name:lives.name,layout:'split',mana:'{G}',type:'Enchantment',text:''}).proxy);
+  assert.ok(quick(stampede.name).proxy);
+  assert.ok(fixture('Other multiplier','{G}',1,'Enchantment','If you would create tokens, create twice that many.').proxy);
+});
+test('Token engines stack multiplicatively for the recipient and leave other seats unchanged',()=>{
+  const a=opening(0,undefined,lives,procession,rally);
+  const b=opening(1,undefined,rally);
+  const g=simulate([a,b],42,0,true,3);
+  assert.deepEqual(g.stats.map(t=>t.tokens),[8,2]);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('8 × Soldier'));
+  assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,3));
+  const removed=simulate([opening(0,undefined,lives,rally),opening(1,undefined,quick("Nature's Claim"))],42,0,true,3);
+  assert.equal(removed.stats[0].tokens,2);
+});
+test('Token engines double Treasures from landfall, spell resolution and opposing taxes',()=>{
+  for(const c of [lives,procession,doubling]) {
+    const a=opening(0,undefined,c,{...witness('Tireless Provisioner'),cost:2});
+    assert.equal(simulate([a,blank],42,0,true,3).stats[0].tokens,2);
+    const b=opening(0,undefined,c,{...bigScore,needs:[1]},blocker);
+    assert.equal(simulate([b,blank],42,0,true,4).stats[0].tokens,4);
+    const d=opening(0,undefined,c,fixture('Smothering Tithe','{1}{W}',2));
+    assert.equal(simulate([d,blank],42,0,true,2).stats[0].tokens,2);
+  }
+});
+test('Token engines distinguish loyalty entry, loyalty costs and burden counters',()=>{
+  const a=opening(0,undefined,doubling,{...walkerSpell(jace),cost:2});
+  const g=simulate([a,blank],42,0,true,2);
+  assert.ok(g.frames.some(f=>f.table[0].walkers.includes(jace+' · 6 loyalty')));
+  assert.ok(g.frames.at(-1)!.table[0].walkers.includes(jace+' · 8 loyalty'));
+  const b=opening(0,undefined,doubling,{...earlyRing,cost:2});
+  const h=simulate([b,blank],42,0,true,2);
+  assert.ok(h.frames.some(f=>f.event.includes('2 burden · draws 2')));
+});
+test('Token engines grow only Plants and apply additive counters before multipliers',()=>{
+  const a=opening(0,undefined,doubling,avenger,evolution);
+  const g=simulate([a,blank],42,0,true,4);
+  const end=g.frames.at(-1)!.table[0];
+  assert.ok(end.board.includes('4 × Plant'));
+  assert.deepEqual(end.counters,Array(4).fill('Plant · 6 × +1/+1'));
+  const b=opening(0,undefined,fixture('Hardened Scales','{W}',1),evolution,{...avenger,cost:3});
+  assert.deepEqual(simulate([b,blank],42,0,true,4).frames.at(-1)!.table[0].counters,Array(3).fill('Plant · 4 × +1/+1'));
+});
+test('Token engines count each Scute once per land and stop at the existing creature limit',()=>{
+  const a=opening(0,undefined,scute);
+  const g=simulate([a,blank],42,0,true,7);
+  const end=g.frames.at(-1)!.table[0];
+  assert.ok(end.board.includes('4 × Insect'));
+  assert.ok(end.board.includes('4 × Scute Swarm'));
+  assert.equal(g.stats[0].tokens,7);
+  const h=simulate([opening(0,undefined,{...scute,cost:5},lives,procession),blank],42,0,true,10);
+  assert.equal(h.winner,null);
+  assert.match(h.reason,/Creature limit/);
+  assert.equal(h.frames.at(-1)!.table[0].creatures,250);
+});
+test('Token engines Scute sees both entries when a fetch is the sixth land',()=>{
+  const a=opening(0,undefined,scute);
+  position(a,0,8,vista);
+  const g=simulate([a,blank],42,0,true,6);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('4 × Scute Swarm'));
+});
+test('Token engines Field needs seven different land names and enters tapped',()=>{
+  for(const distinct of [true,false]) {
+    const a=opening(0,undefined,oneWhite());
+    position(a,0,3,field);
+    for(let i=4;i<15;i++) position(a,0,i,{...plainsLand,name:distinct?'Land '+i:'Plains'});
+    const g=simulate([a,blank],42,0,true,7);
+    assert.equal(g.stats[0].tokens,Number(distinct));
+  }
+  const tapped=simulate([coloredOpening(0,field,undefined,testBody('Generic',1,[])),blank],42,0,true,1);
+  assert.equal(tapped.stats[0].spells,0);
+});
+test('Token engines Bats count token creation and Treasure sacrifice without gaining life',()=>{
+  const a=opening(0,undefined,bats,{...witness('Tireless Provisioner'),cost:2,text:'defender'},testBody('Needs four',4,[]));
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(resolveTurn(g,'Needs four'),3);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[40,38]);
+  assert.equal(g.stats[0].drained,2);
+});
+test('Token engines Bastion sees simultaneous deaths while Bats ignore destruction',()=>{
+  const a=opening(0,undefined,{...bats,p:7},bastion,rally);
+  const b=opening(1,undefined,{...wrath,cost:3});
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[0].deaths,4);
+  assert.equal(g.stats[0].drained,7);
+  assert.equal(g.frames.at(-1)!.table[0].life,44);
+});
+test('Token engines Authority taps opposing haste creatures and gains life for each opposing token',()=>{
+  const a=opening(0,undefined,authority,oneWhite());
+  const b=opening(1,undefined,{...oneWhite(),text:'haste'},quick('Raise the Alarm',2));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[1].damage,0);
+  assert.ok(g.frames.some(f=>f.table[0].life===43));
+});
+test('Token engines Lotho counts each player’s second spell once, including its controller',()=>{
+  const a=opening(0,undefined,lotho,blocker,blocker);
+  const b=position(opening(1,undefined,blocker,blocker),1,8,blocker);
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.frames.at(-1)!.table[0].life,38);
+});
+test('Token engines Craterhoof counts itself while Stampede snapshots the greatest power',()=>{
+  for(const c of [hoof,stampede]) {
+    const a=opening(0,undefined,quick('Raise the Alarm'),testBody('Big',2,[1],5),c);
+    const g=simulate([a,blank],42,0,true,3);
+    const n=c===hoof?4:5;
+    assert.ok(g.frames.some(f=>f.event.includes('+'+n+'/+'+n+' and trample')));
+    assert.ok(g.stats[0].damage>=22);
+  }
+});
+test('Token engines Revelation draws per creature and gains four per qualifying body',()=>{
+  const a=opening(0,undefined,testBody('Large',1,[1],4),testBody('Small',2,[1],3),revelation);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].draws,4);
+  assert.equal(g.frames.at(-1)!.table[0].life,44);
+});
+test('Token engines Bats see a creature token sacrificed to Viscera Seer separately from creation',()=>{
+  const a=opening(0,undefined,bats,witness('Viscera Seer'),rally);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].drained,3);
+  assert.ok(g.frames.some(f=>f.event.includes('sacrifices Soldier for Viscera Seer')));
+});

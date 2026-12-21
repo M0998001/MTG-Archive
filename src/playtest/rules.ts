@@ -1,3 +1,4 @@
+import { field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
 import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
 import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
@@ -160,6 +161,7 @@ export function rules(c: Card) {
       kind='land'; entry='reveal'; colors=mask(reveal[3]);
     }
     if(type==='Land') {
+      if(c.name===field) { kind='land'; colors=32; entry='tapped'; }
       const bounce=/^This land enters tapped\. When this land enters, return a land you control to its owner's hand\. \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}\.$/.exec(lines);
       const filter=/^\{1\}, \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}\.$/.exec(lines);
       const pair=bounce??filter;
@@ -207,6 +209,9 @@ export function rules(c: Card) {
   if(normal && (type==='Instant' || type==='Sorcery') && ['Cabal Ritual','Culling the Weak','Seething Song','Mana Geyser','Rite of Flame'].includes(c.name)) kind='ritual';
   if(normal && type==='Artifact' && c.name==='Chromatic Lantern') { kind='rock'; colors=31; }
   if(normal && type==='Enchantment' && c.name==="Garruk's Uprising") kind='enchantment';
+  if(normal && type==='Enchantment' && tokenEnchantments.includes(c.name)) kind='enchantment';
+  if(normal && type==='Sorcery' && c.name===stampede) kind='boost';
+  if(normal && type==='Sorcery' && c.name==='Shamanic Revelation') kind='revelation';
   if(normal && type==='Enchantment' && c.name==='Exploration') kind='enchantment';
   if(normal && type==='Sorcery' && c.name==='Explore') kind='explore';
   if(normal && type==='Instant' && c.name==='Growth Spiral') kind='spiral';
@@ -230,7 +235,7 @@ export function rules(c: Card) {
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
   const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);
   if (body && (drawOnEntry || !text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
-  if(body && ['Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && [...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.
