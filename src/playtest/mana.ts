@@ -2,19 +2,19 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { colors: number; amount: number; spent: boolean };
-export type Payment = { used: number[]; excess: number };
+export type Source = { signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Payment = { life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
 }
 
 // Find an augmenting path when a previous assignment used the only source for a later pip.
 // Multi-mana sources here only produce one fixed type of mana.
-export function payment(sources: Source[], pips: number[], total: number): Payment | undefined {
+function direct(sources: Source[], pips: number[], total: number): Payment | undefined {
   if (total < pips.length) return;
   const slots: number[] = [];
   sources.forEach((s,i) => {
-    if (!s.spent && s.colors) for (let j=0;j<s.amount;j++) slots.push(i);
+    if (!s.spent && s.colors && !s.signet) for (let j=0;j<s.amount;j++) slots.push(i);
   });
   if (slots.length < total) return;
   const assigned = slots.map(() => -1);
@@ -31,9 +31,62 @@ export function payment(sources: Source[], pips: number[], total: number): Payme
   let capacity = [...used].reduce((n,i) => n + sources[i].amount,0);
   for (let i=0;i<sources.length && capacity<total;i++) {
     const s = sources[i];
-    if (s.spent || !s.colors || used.has(i)) continue;
+    if (s.spent || !s.colors || s.signet || used.has(i)) continue;
     capacity += s.amount;
     used.add(i);
   }
-  return { used:[...used], excess:capacity-total };
+  let life=0;
+  for(const i of used) {
+    const source=sources[i];
+    life+=source.lifeCost??0;
+    if(source.pain && assigned.some((pip,j)=>pip>=0 && slots[j]===i && !(pips[pip]&32))) life++;
+  }
+  return { used:[...used], excess:capacity-total, ...(life?{life}:{}) };
+}
+
+// A Signet needs one real input. Enumerate activation paths without mutating the
+// caller's pool. Track each colored output separately, including leftover mana.
+export function payment(sources:Source[],pips:number[],total:number):Payment|undefined {
+  const plain=direct(sources,pips,total);
+  if(!sources.some(s=>s.signet && !s.spent) || (plain && !plain.life)) return plain;
+  // Try a life-free filter before taking damage to pay directly.
+  if(plain) {
+    const safe=sources.map(s=>s.lifeCost?{...s,spent:true}:s.pain?{...s,colors:32}:s);
+    return payment(safe,pips,total) ?? plain;
+  }
+  if(sources.reduce((n,s)=>n+(s.spent||!s.colors?0:s.amount),0)<total) return;
+  let budget=256;
+  function filter(pool:Source[],tapped:number[],life:number):Payment|undefined {
+    if(--budget<0) return;
+    const result=direct(pool,pips,total);
+    if(result) {
+      const original=result.used.filter(i=>i<sources.length);
+      const floating=pool.slice(sources.length).filter((s,i)=>!s.spent && !result.used.includes(sources.length+i)).map(s=>s.colors);
+      let left=result.excess;
+      for(const i of original) {
+        const extra=Math.min(left,pool[i].amount-1);
+        for(let j=0;j<extra;j++) floating.push(pool[i].colors);
+        left-=extra;
+      }
+      return {used:[...tapped,...original],excess:0,life:life+(result.life??0),floating};
+    }
+    const seen=new Set<number>();
+    for(const [i,input] of pool.entries()) {
+      if(input.spent || !input.colors || input.signet || budget<0) continue;
+      const key=input.colors+64*input.amount+65536*(input.lifeCost??0);
+      if(seen.has(key)) continue;
+      seen.add(key);
+      for(const [j,rock] of pool.entries()) {
+        if(!rock.signet || rock.spent) continue;
+        const next=pool.slice();
+        next[i]={...input,spent:true};
+        next[j]={...rock,spent:true};
+        for(let k=1;k<input.amount;k++) next.push({colors:input.colors,amount:1,spent:false});
+        for(const colors of [1,2,4,8,16]) if(rock.signet&colors) next.push({colors,amount:1,spent:false});
+        const out=filter(next,tapped.concat(i<sources.length?[i,j]:[j]),life+(input.lifeCost??0));
+        if(out) return out;
+      }
+    }
+  }
+  return filter(sources,[],0);
 }

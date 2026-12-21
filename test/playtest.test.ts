@@ -799,3 +799,108 @@ test('Proliferating opposing -1/-1 counters can kill an indestructible creature'
   assert.equal(game.stats[1].deaths,1);
   assert.equal(game.stats[0].poisonGiven,2);
 });
+
+import { pairs, tymna, kraum } from '../src/playtest/staples.ts';
+test('Guild mana sources match their pairs and charge life only for colored pain mana',()=>{
+  for(const [mask,guild,talisman,land] of pairs) {
+    const rock=fixture(guild+' Signet','{2}',2,'Artifact');
+    assert.equal(rock.colors,mask);
+    assert.equal(rock.proxy,false);
+    const pips=[1,2,4,8,16].filter(bit=>bit&mask);
+    for(const c of [fixture(land,'',0,'Land'),fixture('Talisman of '+talisman,'{2}',2,'Artifact')]) {
+      assert.equal(c.proxy,false);
+      const mana=[{colors:c.colors,pain:true,amount:1,spent:false}];
+      assert.equal(payment(mana,[],1)?.life,undefined);
+      assert.equal(payment(mana,[32],1)?.life,undefined);
+      assert.equal(payment(mana,[pips[0]],1)?.life,1);
+      assert.equal(payment(mana,[pips[1]],1)?.life,1);
+    }
+  }
+});
+test('Signets need input, can chain, and preserve each floating color',()=>{
+  const signet={colors:3,signet:3,amount:1,spent:false};
+  const land={colors:32,amount:1,spent:false};
+  assert.equal(payment([signet],[1],1),undefined);
+  assert.equal(payment([land,signet],[1,1],2),undefined);
+  assert.deepEqual(payment([land,signet],[2],1)?.floating,[1]);
+  assert.deepEqual(payment([{...land,amount:2,lifeCost:2},signet],[2],1)?.floating,[32,1]);
+  const chain=payment([land,signet,{...signet,colors:12,signet:12}],[1,4,8],3);
+  assert.equal(new Set(chain?.used).size,3);
+  assert.deepEqual(chain?.floating,[]);
+  assert.equal(signet.spent,false);
+});
+test('Farseek excludes pure Forests, while Nature’s Lore finds a Forest ready to tap',()=>{
+  const forest=fixture('Forest','',0,'Basic Land — Forest');
+  const elf=fixture('Elvish Visionary','{G}',1,'Creature — Elf');
+  for(const name of ['Farseek',"Nature's Lore"]) {
+    const a=coloredOpening(0,forest,undefined,fixture(name,'{1}{G}',2,'Sorcery'));
+    const game=simulate([a,blank],42,0,true,2);
+    const frame=game.frames.find(f=>f.event.includes('casts '+name))!;
+    assert.equal(frame.table[0].lands,name==='Farseek'?2:3);
+  }
+  const a=coloredOpening(0,forest,undefined,fixture("Nature's Lore",'{1}{G}',2,'Sorcery'),elf,elf);
+  const b=simulate([a,blank],42,0,true,2);
+  assert.ok(b.frames.some(f=>f.event.includes("Nature's Lore · Forest")));
+  assert.equal(b.stats[0].spells,3);
+});
+test('Tymna draws once per damaged player even with double strike',()=>{
+  const a=opening(0,fixture(tymna,'{W}',1,'Legendary Creature — Human Cleric','Lifelink, double strike'));
+  const game=simulate([a,blank],42,0,true,2);
+  assert.equal(game.frames.filter(f=>f.event.includes('draw with Tymna')).length,1);
+  assert.equal(game.stats[0].draws,2);
+});
+test('Kraum sees the second opposing spell and ignores the third',()=>{
+  const a=opening(0,fixture(kraum,'{W}',1,'Legendary Creature — Zombie Horror','Flying, haste'));
+  const b=opening(1,undefined,...Array(3).fill(fixture('Lotus Petal','{0}',0,'Artifact')));
+  const game=simulate([a,b],42,0,true,1);
+  assert.equal(game.stats[1].spells,3);
+  assert.equal(game.frames.filter(f=>f.event.includes('draws with Kraum')).length,1);
+});
+test('Swan Song cannot stop an artifact, and rewards the controller of a countered enchantment',()=>{
+  for(const spell of [item('Bonesplitter',2),fixture('Glorious Anthem','{1}{W}',2)]) {
+    const game=simulate([opening(0,undefined,spell),opening(1,undefined,quick('Swan Song'))],42,0,true,2);
+    assert.equal(game.stats[0].tokens,spell.enchantment?1:0);
+    assert.equal(game.stats[1].responses,spell.enchantment?1:0);
+  }
+});
+test('Only a resolving Offer gives Treasures, and Mana Drain pays out on the next main phase',()=>{
+  const offer=quick("An Offer You Can't Refuse");
+  const anthem=fixture('Glorious Anthem','{1}{W}',2);
+  const a=opening(0,undefined,anthem);
+  const game=simulate([a,opening(1,undefined,offer)],42,0,true,2);
+  assert.equal(game.stats[0].tokens,2);
+  const stopped=simulate([opening(0,undefined,anthem,fixture('Counterspell','{0}',0,'Instant')),opening(1,undefined,offer)],42,0,true,2);
+  assert.equal(stopped.stats[0].tokens,0);
+  assert.ok(stopped.frames.some(f=>f.event.includes('with Counterspell')));
+  const drain=simulate([a,opening(1,undefined,quick('Mana Drain'))],42,0,true,2);
+  assert.ok(drain.frames.some(f=>f.event.includes('gets 2 colorless mana')));
+});
+test('Generous Gift replaces the removed creature with a 3/3 Elephant',()=>{
+  const game=simulate([opening(0,{...oneWhite(),p:8}),opening(1,undefined,quick('Generous Gift'))],42,0,true,1);
+  assert.ok(game.frames.some(f=>f.table[0].board.includes('1 × Elephant') && f.table[0].power===3));
+});
+test('An exact draw-on-entry creature works while an extra unsupported clause remains a gap',()=>{
+  const creature=(text:string)=>fixture('Researcher','{W}',1,'Creature — Human','Flying\nWhen this creature enters, draw a card.'+text);
+  assert.equal(creature('').proxy,false);
+  assert.equal(creature(' Then discard a card.').proxy,true);
+  assert.equal(simulate([opening(0,creature('')),blank],42,0,true,1).stats[0].draws,1);
+});
+test('Blasphemous Act costs less with creatures in play and deals 13 rather than destroying everything',()=>{
+  const act=fixture('Blasphemous Act','{8}{R}',9,'Sorcery');
+  const mountain=fixture('Mountain','',0,'Basic Land — Mountain');
+  const a=coloredOpening(0,mountain,undefined,act);
+  const b=opening(1,{...oneWhite(),p:7,t:14,text:'defender'});
+  const game=simulate([a,b],42,0,true,8);
+  const frame=game.frames.find(f=>f.event.includes('casts Blasphemous Act'))!;
+  assert.equal(frame.round,8);
+  assert.equal(frame.table[1].creatures,1);
+});
+test('A tapped Path of Ancestry scries for a shared commander type, not an unrelated creature',()=>{
+  const path=fixture('Path of Ancestry','',0,'Land');
+  for(const type of ['Knight','Zombie']) {
+    const a=coloredOpening(0,path,{...oneWhite(),cost:10},fixture('Test body','{W}',1,'Creature — '+type));
+    const game=simulate([a,blank],42,0,true,2);
+    assert.equal(game.frames.find(f=>f.event.includes('casts Test body'))?.round,2);
+    assert.equal(game.frames.some(f=>f.event.includes('scries with Path')),type==='Knight');
+  }
+});

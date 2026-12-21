@@ -1,3 +1,4 @@
+import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
 import { shields } from './responses.ts';
@@ -70,7 +71,19 @@ register('ramp','Rampant Growth|Cultivate|Kodama\'s Reach|Explosive Vegetation')
 register('burn','Lightning Bolt|Shock|Lightning Strike|Searing Spear|Incinerate');
 register('bounce','Unsummon');
 register('cantrip','Opt|Consider');
-register('land','Command Tower|Wastes');
+register('land','Command Tower|Wastes|Reliquary Tower|Ancient Tomb|Mana Confluence|City of Brass|Exotic Orchard');
+register('rock',"Thought Vessel|Decanter of Endless Water|Fellwar Stone|Mind Stone|Commander's Sphere|Lotus Petal");
+for(const name of signets.keys()) named.set(name,'rock');
+for(const name of pain.keys()) named.set(name,name.startsWith('Talisman')?'rock':'land');
+register('body','Solemn Simulacrum');
+register('ritual','Dark Ritual');
+register('land','Temple of the False God|Path of Ancestry');
+register('typedRamp',"Farseek|Nature's Lore|Three Visits|Skyshroud Claim");
+register('body',[tymna,kraum,'Sakura-Tribe Elder'].join('|'));
+register('destroy',"Pongify|Rapid Hybridization|Beast Within|Generous Gift|Assassin's Trophy");
+register('act','Blasphemous Act');
+register('noncreature',"Swan Song|An Offer You Can't Refuse|Fierce Guardianship");
+register('counter','Mana Drain');
 register('enchantment','Rhystic Study|Smothering Tithe|Phyrexian Arena');
 
 const shocks = new Set('Blood Crypt|Breeding Pool|Godless Shrine|Hallowed Fountain|Overgrown Tomb|Sacred Foundry|Steam Vents|Stomping Ground|Temple Garden|Watery Grave'.split('|'));
@@ -86,6 +99,9 @@ const crowd = new Set('Sea of Clouds|Morphic Pool|Luxury Suite|Spire Garden|Boun
 const gain = new Set('Blossoming Sands|Dismal Backwater|Scoured Barrens|Bloodfell Caves|Jungle Hollow|Rugged Highlands|Swiftwater Cliffs|Thornwood Falls|Tranquil Cove|Wind-Scarred Crag'.split('|'));
 function landEntry(c: Card,raw: string) {
   if (c.name==='Bojuka Bog') return 'tapped';
+  if (['Prairie Stream','Smoldering Marsh','Sunken Hollow','Cinder Glade','Canopy Vista'].includes(c.name)) return 'battle';
+  if (c.name==='Fabled Passage') return 'passage';
+  if (c.name==='Path of Ancestry') return 'tapped';
   if (shocks.has(c.name)) return 'shock';
   if (checks.has(c.name)) return 'check';
   if (fast.has(c.name)) return 'fast';
@@ -114,7 +130,10 @@ export function rules(c: Card) {
   let colors = fetches.get(c.name) || c.produces || typed || (fixed(tap) ? mask(tap) : 0);
   if (['Elvish Archdruid','Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Llanowar Tribe','Priest of Titania','Llanowar Visionary'].includes(c.name)) colors=16;
   if (any || c.name === 'Birds of Paradise') colors = 31;
-  if (c.name === 'Wastes') colors = 32;
+  if (['Wastes','Temple of the False God','Ancient Tomb','Thought Vessel','Reliquary Tower','Mind Stone'].includes(c.name)) colors=32;
+  if (['Decanter of Endless Water','Lotus Petal','City of Brass','Mana Confluence'].includes(c.name)) colors=31;
+  if (pain.has(c.name)) colors=pain.get(c.name)!|32;
+  if (signets.has(c.name)) colors=signets.get(c.name)!;
   let kind = named.get(c.name);
   if (land && c.layout === 'normal' && !creature && !/Artifact|Enchantment/.test(type)) {
     if (!["ready","tapped"].includes(entry) || (colors && ((!rest && typed) || fixed(tap) || any))) kind = 'land';
@@ -122,7 +141,9 @@ export function rules(c: Card) {
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
   const body = normal && creature && /^\d+$/.test(c.power ?? '') && /^[1-9]\d*$/.test(c.toughness ?? '') && !land;
-  if (body && (!text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
+  const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
+  const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);
+  if (body && (drawOnEntry || !text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
   if (normal && type === 'Artifact' && raw === rest && (fixed(tap) || any)) kind = 'rock';
   if (normal && /^(Instant|Sorcery)$/.test(type)) {
     if (text === 'return target creature card from your graveyard to your hand.') kind = 'returnBody';
@@ -143,5 +164,5 @@ export function rules(c: Card) {
     if (text === 'counter target creature spell.') kind = 'creatureCounter';
     if (/^return target creature to its owner['’]s hand\.$/.test(text)) kind = 'bounce';
   }
-  return { kind, colors, typed, entry, abilities, subtypes };
+  return { drawOnEntry, kind, colors, typed, entry, abilities, subtypes };
 }

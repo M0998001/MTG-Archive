@@ -4,6 +4,7 @@ export type Shield = {
   counter?:boolean; power?:number; toughness?:number; life?:number;
 };
 export const shields=new Map<string,Shield>([
+  ['Heroic Intervention',{team:true,hex:true,indestructible:true}],
   ['Snakeskin Veil',{hex:true,counter:true}],
   ["Ranger's Guile",{hex:true,power:1,toughness:1}],
   ['Blossoming Defense',{hex:true,power:2,toughness:2}],

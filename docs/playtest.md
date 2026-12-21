@@ -70,3 +70,11 @@ A worker bundled into the offline shell runs the games. Each game ends after at 
 ## Developer checks
 
 Run the existing typecheck, build and tests. The Playtest tests exercise the generator with fixed fixtures, the sample card catalog, identical pairs, counterspells and table sizes. The browser walkthrough in test/e2e.mjs imports a sample Commander list and exercises the worker and report. Before public release, run that walkthrough in Chrome and WebKit, verify the full catalog on device, and test a Home Screen launch offline. Inspect memory, responsive labels and VoiceOver with a four-seat replay. Keep card handlers and tests together when expanding the supported pool.
+
+## Saved deck coverage
+
+The real catalog check prints the number of distinct Commander-legal cards handled without a fallback, ordered by positive Scryfall EDHREC rank. It also counts recognized slots in the four reference lists. These measure recognition only. They cannot establish correct gameplay, deck strength or coverage of an individual collection.
+
+Guild Signets consume a mana before producing two separate colors. The planner tries a bounded number of activation paths and may miss an optimal sequence. Talismans and pain lands offer colorless mana without a life cost. Pilots conservatively avoid lethal mana payments. They cash in Mind Stone and Commander's Sphere when low on cards with six lands. Path of Ancestry checks a shared commander subtype on direct payments. Mana filtered through a Signet is not tracked for that trigger.
+
+Pilots attack one player or planeswalker at a time. Tymna can therefore draw at most once in a combat. Kraum counts each opponent's casts per turn, including responses. Mana Drain pays out in the next simulated main phase. Pilots use flexible removal on creatures, planeswalkers, artifacts and enchantments and do not pursue land destruction. Heroic Intervention protects creatures in the modeled response windows. The simulator does not implement all priority windows, postcombat casting or arbitrary card interactions.
