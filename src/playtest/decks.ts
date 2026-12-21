@@ -8,7 +8,7 @@ import type { DeckCard } from '../store/types.ts';
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
   name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
-  text: string; rat: boolean; black: boolean; spell?: boolean; cmd: boolean; proxy: boolean;
+  text: string; craft: boolean; black: boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
 export type Seat = { name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
@@ -40,7 +40,7 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { name: c.name, rat: c.type.split(' ').includes('Rat'), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { name: c.name, craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : '' };
 }
@@ -124,14 +124,14 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
     }
     if(needed) return {error:'The catalog lacks enough supported creatures for this strategy.'};
   } else {
-  const fillers = db.cards.filter(c => c.identity === identity &&
-    c.layout === 'normal' && /^Creature /.test(c.type) && !c.text && c.mv >= 2 && c.mv <= 7 &&
-    c.name !== plan.core && db.legality(c, 'commander') === 'legal' && piece(c).kind === 'body');
-  for (const c of shuffle(fillers, rnd).slice(0, (5 - bracket) * 5)) add(c.name);
-  if (bracket >= 3) add('Sol Ring');
-  if (bracket >= 2) add('Arcane Signet');
-  for (const n of shuffle(plan.support, rnd).slice(0, bracket + 1)) add(n);
-  if (!add(plan.core, 100 - cards.reduce((n, d) => n + d.qty, 0))) return { error: 'The strategy card is unavailable.' };
+    const fillers = db.cards.filter(c => c.identity === identity &&
+      c.layout === 'normal' && /^Creature /.test(c.type) && !c.text && c.mv >= 2 && c.mv <= 7 &&
+      c.name !== plan.core && db.legality(c, 'commander') === 'legal' && piece(c).kind === 'body');
+    for (const c of shuffle(fillers, rnd).slice(0, (5 - bracket) * 5)) add(c.name);
+    if (bracket >= 3) add('Sol Ring');
+    if (bracket >= 2) add('Arcane Signet');
+    for (const n of shuffle(plan.support, rnd).slice(0, bracket + 1)) add(n);
+    if (!add(plan.core, 100 - cards.reduce((n, d) => n + d.qty, 0))) return { error: 'The strategy card is unavailable.' };
   }
   if (bracketFloor(db, resolve(db, { cards }), []).most > bracket) return { error: 'List exceeds the requested bracket. Reroll this seat.' };
   const result=prepare(db, { name: plan.name + ' · B' + bracket, cards });

@@ -9,6 +9,7 @@ register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent
 register('body','Lathril, Blade of the Elves|Elvish Archdruid|Elvish Mystic|Llanowar Elves|Fyndhorn Elves|Birds of Paradise|Priest of Titania|Elvish Visionary|Beast Whisperer|Imperious Perfect|Llanowar Tribe');
 register('body','Krenko, Mob Boss|Krenko, Tin Street Kingpin|Goblin Chieftain|Goblin Warchief|Goblin Instigator');
 register('body','Murmuring Mystic|Young Pyromancer|Guttersnipe|Soul Warden|Soul’s Attendant|Soul\'s Attendant|Essence Warden|Llanowar Visionary');
+register('body','Alela, Artful Provocateur|Tatyova, Benthic Druid|Aesi, Tyrant of Gyre Strait|Toski, Bearer of Secrets');
 register('rock','Arcane Signet');
 register('ring','Sol Ring');
 register('draw2','Divination|Counsel of the Soratami|Inspiration|Weave Fate');
@@ -32,9 +33,30 @@ register('burn','Lightning Bolt|Shock|Lightning Strike|Searing Spear|Incinerate'
 register('bounce','Unsummon');
 register('cantrip','Opt|Consider');
 register('land','Command Tower|Wastes');
+register('enchantment','Rhystic Study|Smothering Tithe|Phyrexian Arena');
 
 const shocks = new Set('Blood Crypt|Breeding Pool|Godless Shrine|Hallowed Fountain|Overgrown Tomb|Sacred Foundry|Steam Vents|Stomping Ground|Temple Garden|Watery Grave'.split('|'));
 const checks = new Set('Clifftop Retreat|Dragonskull Summit|Drowned Catacomb|Glacial Fortress|Hinterland Harbor|Isolated Chapel|Rootbound Crag|Sulfur Falls|Sunpetal Grove|Woodland Cemetery'.split('|'));
+// The value is the set of basic land types that a fetch land can find.
+const fetches = new Map<string,number>([
+  ['Flooded Strand',3],['Polluted Delta',6],['Bloodstained Mire',12],['Wooded Foothills',24],['Windswept Heath',17],
+  ['Marsh Flats',5],['Scalding Tarn',10],['Verdant Catacombs',20],['Arid Mesa',9],['Misty Rainforest',18],
+]);
+const fast = new Set('Blackcleave Cliffs|Botanical Sanctum|Concealed Courtyard|Copperline Gorge|Darkslick Shores|Inspiring Vantage|Razorverge Thicket|Seachrome Coast|Spirebluff Canal|Blooming Marsh'.split('|'));
+const slow = new Set('Deserted Beach|Shipwreck Marsh|Haunted Ridge|Rockfall Vale|Overgrown Farmland|Shattered Sanctum|Stormcarved Coast|Deathcap Glade|Sundown Pass|Dreamroot Cascade'.split('|'));
+const crowd = new Set('Sea of Clouds|Morphic Pool|Luxury Suite|Spire Garden|Bountiful Promenade|Vault of Champions|Training Center|Undergrowth Stadium|Spectator Seating|Rejuvenating Springs'.split('|'));
+const gain = new Set('Blossoming Sands|Dismal Backwater|Scoured Barrens|Bloodfell Caves|Jungle Hollow|Rugged Highlands|Swiftwater Cliffs|Thornwood Falls|Tranquil Cove|Wind-Scarred Crag'.split('|'));
+function landEntry(c: Card,raw: string) {
+  if (shocks.has(c.name)) return 'shock';
+  if (checks.has(c.name)) return 'check';
+  if (fast.has(c.name)) return 'fast';
+  if (slow.has(c.name)) return 'slow';
+  if (crowd.has(c.name)) return 'crowd';
+  if (gain.has(c.name)) return 'gain';
+  if (fetches.has(c.name)) return 'fetch';
+  if (['Terramorphic Expanse','Evolving Wilds'].includes(c.name)) return 'basicFetch';
+  return /enters (?:the battlefield )?tapped\./i.test(raw) ? 'tapped' : 'ready';
+}
 const words = /\b(flying|reach|vigilance|trample|haste|lifelink|deathtouch|first strike|double strike|menace|defender|indestructible|hexproof)\b/g;
 const activation = /^\{T\}: Add (.+?)\.$/;
 const fixed = (s:string) => /^\{[WUBRGC]\}(?:,? (?:or )?\{[WUBRGC]\})*$/.test(s);
@@ -45,18 +67,17 @@ export function rules(c: Card) {
   const abilities = [...new Set(text.match(words) ?? [])].join('|');
   const subtypes = type.split(' — ')[1]?.split(' ') ?? [];
   const typed = basicMask(type);
-  const entry = shocks.has(c.name) ? 'shock' : checks.has(c.name) ? 'check' :
-    /enters (?:the battlefield )?tapped\./i.test(raw) ? 'tapped' : 'ready';
+  const entry = landEntry(c,raw);
   const rest = raw.replace(/^(?:This land|This artifact) enters (?:the battlefield )?tapped\.\s*/,'').trim();
   const tap = activation.exec(rest)?.[1] ?? '';
   const any = tap === 'one mana of any color';
-  let colors = c.produces || typed || (fixed(tap) ? mask(tap) : 0);
+  let colors = fetches.get(c.name) || c.produces || typed || (fixed(tap) ? mask(tap) : 0);
   if (['Elvish Archdruid','Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Llanowar Tribe','Priest of Titania','Llanowar Visionary'].includes(c.name)) colors=16;
   if (any || c.name === 'Birds of Paradise') colors = 31;
   if (c.name === 'Wastes') colors = 32;
   let kind = named.get(c.name);
   if (land && c.layout === 'normal' && !creature && !/Artifact|Enchantment/.test(type)) {
-    if (checks.has(c.name) || shocks.has(c.name) || (colors && ((!rest && typed) || fixed(tap) || any))) kind = 'land';
+    if (!["ready","tapped"].includes(entry) || (colors && ((!rest && typed) || fixed(tap) || any))) kind = 'land';
   }
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);

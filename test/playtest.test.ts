@@ -5,7 +5,7 @@ import { generate, plans, prepare, type Seat } from '../src/playtest/decks.ts';
 import { simulate } from '../src/playtest/game.ts';
 import { trial, summary, schedule } from '../src/playtest/lab.ts';
 
-// Small, deterministic catalogue. No network or downloaded card bulk required.
+// Small, deterministic catalog. No network or downloaded card bulk required.
 const cards: Card[] = [];
 for (const [i, plan] of plans.slice(0,3).entries()) {
   const color = ['W','B','U'][i];
@@ -80,17 +80,17 @@ test('Paired scoring ignores a half-finished pair and flags weak evidence', () =
 
 test('Lathril needs black mana and produces Elves in a supported multicolor mirror', async () => {
   const {sampleDB}=await import('./sample.ts');
-  const catalogue=sampleDB();
-  const list={name:'Test elves',cards:[{board:'command' as const,oid:catalogue.byName('Lathril, Blade of the Elves')!.oid,qty:1},
-    {board:'main' as const,oid:catalogue.byName('Forest')!.oid,qty:99}]};
+  const catalog=sampleDB();
+  const list={name:'Test elves',cards:[{board:'command' as const,oid:catalog.byName('Lathril, Blade of the Elves')!.oid,qty:1},
+    {board:'main' as const,oid:catalog.byName('Forest')!.oid,qty:99}]};
   const before=structuredClone(list);
-  const seat=prepare(catalogue,list).seat!;
+  const seat=prepare(catalog,list).seat!;
   assert.equal(seat.gaps.length,0);
   const stranded=simulate([seat,seat],73);
   assert.equal(stranded.winner,null);
   assert.equal(stranded.stats[0].cast,0);
   assert.ok(stranded.stats[0].blocked>0);
-  const mixed=prepare(catalogue,{...list,cards:[list.cards[0],{...list.cards[1],qty:49},{...list.cards[1],oid:catalogue.byName('Swamp')!.oid,qty:50}]}).seat!;
+  const mixed=prepare(catalog,{...list,cards:[list.cards[0],{...list.cards[1],qty:49},{...list.cards[1],oid:catalog.byName('Swamp')!.oid,qty:50}]}).seat!;
   assert.deepEqual(mixed.gaps,[]);
   const result=simulate([mixed,mixed],73);
   assert.notEqual(result.winner,null);
@@ -183,4 +183,76 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
     }
   }
   assert.ok(activated);
+});
+
+// Isolate specific turns with homogeneous libraries. Real deck legality is exercised separately.
+function fixedSeat(name:string, card: ReturnType<typeof piece>, commander?: ReturnType<typeof piece>):Seat {
+  return {name,identity:31,library:Array(99).fill(card),command:commander?[{...commander,cmd:true}]:[],gaps:[]};
+}
+const fixture=(name:string,mana:string,mv:number,type='Enchantment',text='',produces=0)=>
+  piece({...cards[0],name,mana,mv,type,text,produces});
+const blank=fixedSeat('Idle',fixture('Forest','',0,'Basic Land — Forest'));
+const one=fixture('Pilot','{G}',1,'Legendary Creature — Human');
+
+test('Fast, slow, check, shock and crowd lands respect the board on entry',()=>{
+  const run=(name:string,others=1)=>simulate([fixedSeat('A',fixture(name,'',0,'Land','',20),one),...Array(others).fill(blank)],7,0,true,3);
+  assert.equal(run('Blooming Marsh').stats[0].cast,1);
+  assert.equal(run('Deathcap Glade').stats[0].cast,2);
+  assert.equal(run('Woodland Cemetery').stats[0].cast,2);
+  assert.equal(run('Undergrowth Stadium').stats[0].cast,2);
+  assert.equal(run('Undergrowth Stadium',2).stats[0].cast,1);
+  const shock=run('Overgrown Tomb');
+  assert.equal(shock.stats[0].cast,1);
+  assert.equal(shock.frames.find(f=>f.event.includes('plays Overgrown Tomb'))!.table[0].life,38);
+});
+
+test('Study draws on an unpaid spell, Arena draws and costs life on upkeep',()=>{
+  const island=fixture('Island','',0,'Basic Land — Island');
+  const opponent=fixedSeat('B',blank.library[0],one);
+  const study=fixedSeat('A',island,fixture('Rhystic Study','{U}',1));
+  const g=simulate([study,opponent],1,0,true,1);
+  assert.equal(g.stats[0].draws,1);
+  assert.ok(g.frames.some(f=>f.event.includes('draws with Rhystic Study')));
+  const arena=fixedSeat('A',blank.library[0],fixture('Phyrexian Arena','{G}',1));
+  const h=simulate([arena,blank],9,0,true,2);
+  assert.equal(h.stats[0].draws,2);
+  assert.equal(h.frames.at(-1)!.table[0].life,39);
+});
+
+test('A Treasure pays for exactly one spell and never untaps',()=>{
+  const tithe=fixedSeat('A',fixture('Plains','',0,'Basic Land — Plains'),fixture('Smothering Tithe','{W}',1));
+  const blue=fixture('Blue creature','{U}',1,'Creature — Wizard');
+  tithe.library=tithe.library.map((c,i)=>i%2?blue:c);
+  const g=simulate([tithe,blank],2,0,true,2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.frames.filter(f=>f.event==='A casts Blue creature.').length,1);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Treasure'));
+});
+
+test('Double strike hits twice, and a single blocker cannot block menace',()=>{
+  const spell=(text:string)=>fixture('Duelist','{G}',1,'Creature — Elf',text);
+  const duelist=fixedSeat('Duelist',blank.library[0],spell('Double strike'));
+  assert.equal(simulate([duelist,blank],4,0,true,2).stats[0].damage,4);
+  const attacker=fixedSeat('Menace',blank.library[0],spell('Menace'));
+  const blocker=fixedSeat('Blocker',blank.library[0],spell('Defender'));
+  assert.equal(simulate([attacker,blocker],4,0,true,2).stats[0].damage,2);
+  const first=fixedSeat('First',blank.library[0],spell('First strike'));
+  const final=simulate([first,blocker],4,0,true,2).frames.at(-1)!;
+  assert.deepEqual(final.table.map(x=>x.creatures),[1,0]);
+});
+
+test('Landfall, extra land plays, cast triggers and combat draws update the table',()=>{
+  const leader=(name:string)=>fixedSeat('Pilot',blank.library[0],fixture(name,'{G}',1,'Legendary Creature — Druid'));
+  const tat=simulate([leader('Tatyova, Benthic Druid'),blank],11,0,true,2);
+  assert.equal(tat.frames.at(-1)!.table[0].life,41);
+  assert.equal(tat.stats[0].draws,2);
+  const aesi=simulate([leader('Aesi, Tyrant of Gyre Strait'),blank],11,0,true,2);
+  assert.equal(aesi.frames.at(-1)!.table[0].lands,4);
+  assert.equal(aesi.stats[0].draws,4);
+  const toski=simulate([leader('Toski, Bearer of Secrets'),blank],11,0,true,2);
+  assert.equal(toski.stats[0].draws,2);
+  const alela=leader('Alela, Artful Provocateur');
+  alela.library=alela.library.map((c,i)=>i%2?fixture('Glorious Anthem','{G}',1):c);
+  const g=simulate([alela,blank],2,0,true,3);
+  assert.ok(g.stats[0].tokens>0);
 });
