@@ -2437,6 +2437,58 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     log(p.id+(fromGrave?' resolves ':' casts ')+c.name+note+'.');
     return true;
   }
+  const arbiter='Silent Arbiter';
+  const ravens='Revenge of Ravens';
+  function attackTax(q:Player,walker:boolean) {
+    const charges:string[]=[];
+    let price=0;
+    function add(name:string,n:number) {
+      if(n>0) { charges.push(name); price+=n; }
+    }
+    add('Baird, Steward of Argive',count(q,'Baird, Steward of Argive'));
+    if(controls(q,'Sphere of Safety')) {
+      const enchantments=q.enchantments.length+auraCount(q)+q.board.filter(u=>u.card.enchantment).length;
+      add('Sphere of Safety',copies(q,'Sphere of Safety')*enchantments);
+    }
+    if(!walker) {
+      for(const name of ['Propaganda','Ghostly Prison']) add(name,2*copies(q,name));
+      add('Windborn Muse',2*count(q,'Windborn Muse'));
+      if(controls(q,'Collective Restraint')) {
+        const types=q.lands?q.types|globalTypes():0;
+        add('Collective Restraint',copies(q,'Collective Restraint')*[1,2,4,8,16].filter(bit=>bit&types).length);
+      }
+    }
+    return {price,charges};
+  }
+  function attackPlan(p:Player,q:Player,units:Unit[],walker?:Walker) {
+    const {price,charges}=attackTax(q,!!walker);
+    const capped=!walker && q.artifacts.some(c=>c.name==='Crawlspace');
+    const triggers=q.enchantments.filter(c=>c.name===ravens || c.name==='Blood Reckoning' ||
+      (!walker && c.name==='Hissing Miasma'));
+    const loss=triggers.length+triggers.filter(c=>c.name===ravens).length*(count(q,vito)+copies(q,bond));
+    const limit=Math.min(capped?2:Infinity,units.length,loss?Math.floor((p.life-1)/loss):Infinity);
+    const sources=price?available(p):[];
+    function afford(n:number) {
+      if(!price || !n) return {pool:[],plan:undefined};
+      // A creature held back can pay, but tapping an attacker for mana would invalidate the declaration.
+      const attacking=new Set(units.slice(0,n));
+      const pool=sources.filter(s=>!s.unit || !attacking.has(s.unit));
+      const plan=payment(pool,[],n*price);
+      if(plan && (plan.life??0)+n*loss<p.life) return {pool,plan};
+    }
+    let n=limit, paid=afford(n);
+    if(!paid) {
+      let lo=0, hi=limit;
+      while(hi-lo>1) {
+        const mid=Math.floor((hi+lo)/2);
+        if(afford(mid)) lo=mid;
+        else hi=mid;
+      }
+      n=lo;
+      paid=afford(n)!;
+    }
+    return {q,walker,attack:units.slice(0,n),capped,price,charges,triggers,loss,...paid};
+  }
   function combat(p: Player) {
     const enemies = rivals(p);
     const advisors = count(p,'Persistent Petitioners')?p.board.filter(u => (u.card.name==='Persistent Petitioners' || is(p,u,'Advisor')) && !u.tapped):[];
@@ -2448,19 +2500,58 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       p.stats.milled += n;
       log(p.id + ' mills ' + n + ' cards from ' + q.id + '’s library.');
     }
-    const q = enemies.sort((a,b) => a.life + a.board.length * 2 - b.life - b.board.length * 2)[0];
-    const attack = p.board.filter(u=>ready(p,u) && !has(u,'defender') && power(p,u)>0 && u.card.name!=='Persistent Petitioners')
+    enemies.sort((a,b) => a.life + a.board.length * 2 - b.life - b.board.length * 2);
+    const units=p.board.filter(u=>ready(p,u) && !has(u,'defender') && power(p,u)>0 && u.card.name!=='Persistent Petitioners')
       .sort((a,b)=>power(p,b)-power(p,a));
-    if(!attack.length) return;
-    const walker=q.walkers.slice().sort((a,b)=>b.loyalty-a.loyalty)[0];
-    const attackingWalker=walker && !attack.some(u=>has(u,'infect') || toxicValue(u.card) ||
-      (u.card.cmd && (q.taken.get(u.card)??0)+power(p,u)>=21)) &&
-      attack.reduce((n,u)=>n+power(p,u),0)<q.life ? walker:undefined;
+    if(!units.length || !enemies.length) return;
+    if(units.length>1 && alive().some(owner=>count(owner,arbiter))) {
+      units.length=1;
+      log('Silent Arbiter limits combat to one attacker.');
+    }
+    // Preserve the usual target preference on ties. Evaluate payments without spending mana.
+    let best:ReturnType<typeof attackPlan>|undefined;
+    for(const enemy of enemies) {
+      const walker=enemy.walkers.slice().sort((a,b)=>b.loyalty-a.loyalty)[0];
+      const preferWalker=walker && !units.some(u=>has(u,'infect') || toxicValue(u.card) ||
+        (u.card.cmd && (enemy.taken.get(u.card)??0)+power(p,u)>=21)) &&
+        units.reduce((n,u)=>n+power(p,u),0)<enemy.life;
+      const options=walker?(preferWalker?[walker,undefined]:[undefined,walker]):[undefined];
+      for(const target of options) {
+        const option=attackPlan(p,enemy,units,target);
+        if(!best || option.attack.length>best.attack.length || (option.attack.length===best.attack.length &&
+          (option.loss<best.loss || (option.loss===best.loss && option.price<best.price)))) best=option;
+      }
+      if(best && best.attack.length===units.length && !best.loss && !best.price) break;
+    }
+    const {q,walker:attackingWalker,attack,capped,price,charges,triggers,pool:funds,plan}=best!;
     const defending=attackingWalker?.card.name??q.id;
+    if(!attack.length) {
+      log(p.id+' holds back against '+defending+' · '+charges.concat(triggers.map(c=>c.name)).join(', ')+'.');
+      return;
+    }
+    if(capped && units.length>2) log('Crawlspace limits attacks against '+q.id+' to two creatures.');
+    if(plan) {
+      spend(p,funds,plan);
+      log(p.id+' pays '+price*attack.length+' mana to attack '+defending+' · '+charges.join(', ')+'.');
+      if(p.out || q.out || alive().length<2) return;
+    }
+    // Defending triggers resolve before the active player's attack triggers.
+    for(const u of attack) if(!has(u,'vigilance')) u.tapped=true;
+    for(const c of triggers) {
+      let losses=0;
+      for(let i=0;i<attack.length;i++) {
+        if(p.out || q.out || alive().length<2) return;
+        losses++;
+        q.stats.drained++;
+        drain(p,1,c.name);
+        if(c.name===ravens) gainLife(q,1);
+      }
+      log(p.id+' loses '+losses+' life to '+c.name+(c.name===ravens?' · '+q.id+' gains '+losses+' life':'')+'.');
+    }
+    if(p.out || q.out || alive().length<2) return;
     const gain=count(p,linden)*attack.filter(u=>u.card.white).length;
     if(gain) { gainLife(p,gain); log(p.id+' gains '+gain+' life with Linden.'); }
     for(const u of attack) {
-      if(!has(u,'vigilance')) u.tapped=true;
       if(u.card.name==='Krenko, Tin Street Kingpin') {
         grow(p,u);
         make(p,power(p,u),'Goblin');
@@ -2541,12 +2632,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     for(const seat of all) seat.floating=[];
     const blockers=q.board.filter(u=>!u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
+    const oneBlocker=alive().some(owner=>count(owner,arbiter)>0);
     const fights=attack.filter(u=>p.board.includes(u)).map(u=>{
       const need=has(u,'menace')?2:1;
-      const defenders=u===slips || has(u,'unblockable') || has(u,'protection from creatures') || (need>1 && has(u,'single blocker'))?[]:blockers.filter(b=>!has(u,'flying')||has(b,'flying')||has(b,'reach'))
+      const defenders=u===slips || has(u,'unblockable') || has(u,'protection from creatures') || (need>1 && (oneBlocker || has(u,'single blocker')))?[]:blockers.filter(b=>!has(u,'flying')||has(b,'flying')||has(b,'reach'))
         .sort((a,b)=>power(q,b)-power(q,a)).slice(0,need);
       if(defenders.length<need) defenders.length=0;
-      for(const b of defenders) blockers.splice(blockers.indexOf(b),1);
+      if(oneBlocker && defenders.length) blockers.length=0;
+      else for(const b of defenders) blockers.splice(blockers.indexOf(b),1);
       return {u,defenders};
     });
     if(!fights.length) return;

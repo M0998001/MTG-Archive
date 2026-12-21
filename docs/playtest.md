@@ -210,3 +210,11 @@ Cavern of Souls, Unclaimed Territory and Secluded Courtyard can pay colored cost
 Herald's Horn puts a matching upkeep reveal in hand and discounts its controller's spells. Urza's Incubator also discounts opponents' matching spells. Ghalta, Primal Hunger uses total power. These discounts preserve colored requirements. Patchwork Banner and Vanquisher's Banner boost matching creatures while present. Vanquisher's Banner draws on cast even if the spell is countered. Kindred Discovery draws on entry and attack.
 
 Maskwood Nexus grants every creature type for supported interactions and can make a changeling with spare mana. Rhythm of the Wild protects creature spells and grants riot to nontoken creatures. The pilot favors haste for untapped creatures that lack it on its turn and takes a counter otherwise, including for defenders.
+
+## Attack costs and defensive permanents
+
+The replay shows what the pilot paid to attack, which defenses limited the attack, and when it held back. Ghostly Prison, Propaganda, Windborn Muse and Collective Restraint tax attacks against the player. Baird, Steward of Argive and Sphere of Safety also cover that player's planeswalkers. Costs add up per attacker. Collective Restraint counts distinct basic land types, and Sphere counts current enchantments including itself, Auras and enchantment creatures.
+
+Crawlspace caps attacks against its controller at two. Silent Arbiter allows only one attacker and one blocker across the table, so a creature with menace can get through. Hissing Miasma triggers for attacks on the player. Blood Reckoning and Revenge of Ravens also trigger for attacks on their planeswalkers. Blockers and fogs cannot undo the resulting life loss.
+
+The pilot still sends a group at one target. It considers the strongest creatures first, favors the largest affordable group, then prefers lower life loss and lower mana costs. It can use mana creatures held back and avoids predictable lethal attack triggers. It does not plan a split attack, reserve mana during the main phase for a later tax, or search every combination of creatures and blockers.

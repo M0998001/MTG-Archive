@@ -207,7 +207,9 @@ export function rules(c: Card) {
   if(normal && type==='Enchantment' && [tax,bombardment].includes(c.name)) kind='enchantment';
   if(normal && type==='Artifact' && (tribalArtifacts.includes(c.name) || c.name===nexus)) kind='engine';
   if(normal && type==='Artifact' && c.name===patch) { kind='rock'; colors=31; }
-  if(normal && type==='Enchantment' && [rhythm,discovery].includes(c.name)) kind='enchantment';
+  if(normal && type==='Artifact' && c.name==='Crawlspace') kind='engine';
+  if(normal && type==='Enchantment' && ['Ghostly Prison','Propaganda','Sphere of Safety','Collective Restraint',
+    'Blood Reckoning','Hissing Miasma','Revenge of Ravens',rhythm,discovery].includes(c.name)) kind='enchantment';
   if(normal && type==='Artifact' && c.name===mapName) kind='engine';
   if(normal && type==='Sorcery' && [intent,'Gamble','Fabricate'].includes(c.name)) kind='tutor';
   if(normal && type==='Instant' && [rotation,'Harrow'].includes(c.name)) kind='landSearch';
@@ -259,6 +261,9 @@ export function rules(c: Card) {
   if(normal && creature && type.includes('Artifact') && c.name===psychosis && c.power==='*' && c.toughness==='*') {
     kind='body'; colors=0;
   }
+  if(body && ((c.name==='Windborn Muse' && type==='Creature — Spirit') ||
+      (c.name==='Baird, Steward of Argive' && type==='Legendary Creature — Human Soldier') ||
+      (c.name==='Silent Arbiter' && type==='Artifact Creature — Construct'))) kind='body';
   if(body && [ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';

@@ -3066,3 +3066,112 @@ test('Tribal Ghalta counts total power but still requires two green mana',()=>{
     assert.equal(resolveTurn(simulate([a,blank],42,0,true,2),primal.name),land===forestLand?2:undefined);
   }
 });
+
+const defense=(name:string)=>fixture(name,'{0}',0);
+const freeAttacker=(p:number,text='')=>({...carrier(text,p),cost:0,needs:[]});
+const arbiterCard=fixture('Silent Arbiter','{0}',0,'Artifact Creature — Construct');
+const bairdCard=fixture('Baird, Steward of Argive','{0}',0,'Legendary Creature — Human Soldier','Vigilance');
+const museCard=fixture('Windborn Muse','{0}',0,'Creature — Spirit','Flying');
+const eventsOf=(g:ReturnType<typeof simulate>)=>g.frames.map(f=>f.event);
+test('Defenses require supported card types and preserve flying and vigilance',()=>{
+  for(const c of [museCard,bairdCard,arbiterCard]) assert.equal(c.kind,'body');
+  assert.equal(museCard.text,'flying');
+  assert.equal(bairdCard.text,'vigilance');
+  for(const name of ['Ghostly Prison','Propaganda','Collective Restraint','Sphere of Safety',
+    'Revenge of Ravens','Hissing Miasma','Blood Reckoning']) {
+    assert.equal(defense(name).kind,'enchantment');
+    assert.ok(fixture(name,'{1}',1,'Sorcery').proxy);
+  }
+  assert.equal(relic('Crawlspace',3).kind,'engine');
+  assert.ok(defense('Crawlspace').proxy);
+});
+test('Defenses charge per attacker, keep the strongest attackers and stack across permanents',()=>{
+  const a=opening(0,undefined,freeAttacker(1),freeAttacker(5,'unblockable'),freeAttacker(2));
+  for(const card of [defense('Ghostly Prison'),defense('Propaganda'),museCard]) {
+    const b=opening(1,undefined,card);
+    const game=simulate([a,b],42,0,true,2);
+    assert.equal(game.stats[0].damage,5,card.name);
+    assert.ok(eventsOf(game).some(e=>e.includes('A pays 2 mana to attack B') && e.includes(card.name)));
+    assert.deepEqual({...game,frames:[]},simulate([a,b],42,0,false,2));
+  }
+  const b=opening(1,undefined,defense('Ghostly Prison'),defense('Propaganda'));
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.stats[0].damage,5);
+  assert.equal(eventsOf(g).filter(e=>e.includes('A holds back')).length,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('pays 4 mana to attack B')));
+});
+test('Defenses forbid tapping an attacker for its own tax but allow a held-back mana creature',()=>{
+  const dork={...freeAttacker(1),colors:16};
+  const b=opening(1,undefined,defense('Propaganda'),bairdCard);
+  for(const other of [false,true]) {
+    const a=opening(0,undefined,dork,...(other?[freeAttacker(5,'unblockable')]:[]));
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[0].damage,other?5:0);
+    assert.equal(eventsOf(g).some(e=>e.includes('pays 3 mana to attack B')),other);
+  }
+});
+test('Defenses count current enchantments for Sphere and distinct basic types for domain',()=>{
+  const a=opening(0,undefined,freeAttacker(3),freeAttacker(2));
+  const sphere=opening(1,undefined,defense('Sphere of Safety'),defense('Hissing Miasma'));
+  const domain=opening(1,undefined,defense('Collective Restraint'));
+  const dualType=fixture('Test dual','',0,'Land — Plains Forest','{T}: Add {W} or {G}.');
+  const both=coloredOpening(1,dualType,undefined,defense('Collective Restraint'));
+  for(const [seat,amount] of [[sphere,3],[domain,5],[both,3]] as const) {
+    assert.equal(simulate([a,seat],42,0,true,2).stats[0].damage,amount);
+  }
+});
+test('Defenses distinguish player-only effects from planeswalker protection and attack triggers',()=>{
+  const a=opening(0,undefined,freeAttacker(4,'unblockable'));
+  for(const card of [defense('Propaganda'),defense('Ghostly Prison'),museCard,defense('Collective Restraint'),
+    bairdCard,defense('Sphere of Safety'),defense('Revenge of Ravens'),defense('Blood Reckoning'),defense('Hissing Miasma')]) {
+    const b=opening(1,undefined,walkerSpell(jace),card);
+    const g=simulate([a,b],42,0,true,2);
+    const taxed=card===bairdCard || card.name==='Sphere of Safety';
+    assert.equal(eventsOf(g).some(e=>e.includes('A pays 1 mana to attack '+jace)),taxed,card.name);
+    assert.equal(g.stats[1].drained,['Revenge of Ravens','Blood Reckoning'].includes(card.name)?1:0,card.name);
+    assert.equal(g.stats[0].damage,0);
+    assert.ok(g.frames.at(-1)!.table[1].graveyard.includes(jace));
+  }
+});
+test('Defenses resolve life loss for each declared creature even when attacks are blocked',()=>{
+  const a=opening(0,undefined,freeAttacker(1),freeAttacker(1));
+  const b=opening(1,undefined,defense('Revenge of Ravens'),defense('Hissing Miasma'),blocker);
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[1].drained,4);
+  assert.equal(g.stats[0].damage,1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[36,41]);
+});
+test('Defenses let the pilot choose a different opponent without paying the first tax',()=>{
+  const a=opening(0,undefined,freeAttacker(5),freeAttacker(2));
+  const b=opening(1,undefined,defense('Ghostly Prison'));
+  const g=simulate([a,b,blank],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('A attacks C with 2')));
+  assert.ok(!eventsOf(g).some(e=>e.includes('A pays')));
+  assert.equal(g.stats[0].damage,7);
+});
+test('Defenses end immediately when the enchantment is removed',()=>{
+  const a=opening(0,undefined,freeAttacker(4),freeAttacker(2),quick("Nature's Claim",2));
+  const b=opening(1,undefined,defense('Ghostly Prison'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].damage,6);
+  assert.ok(!eventsOf(g).some(e=>e.includes('pays 2 mana to attack')));
+});
+test('Defenses limit attacks with Crawlspace and apply Silent Arbiter to menace and all seats',()=>{
+  const a=opening(0,undefined,freeAttacker(2),freeAttacker(3),freeAttacker(5,'menace'));
+  const b=opening(1,undefined,relic('Crawlspace',1));
+  assert.equal(simulate([a,b],42,0,true,2).stats[0].damage,8);
+  const d=opening(1,undefined,arbiterCard,blocker);
+  const g=simulate([a,d],42,0,true,2);
+  assert.equal(g.stats[0].damage,5);
+  assert.ok(eventsOf(g).some(e=>e.includes('A attacks B with 1') && e.includes('0 blocked')));
+  const c=opening(2,undefined,arbiterCard);
+  assert.equal(simulate([a,blank,c],42,0,true,2).stats[0].damage,5);
+});
+test('Defenses make a pilot stop before an attack trigger would cost its last life',()=>{
+  const a=opening(0,undefined,freeAttacker(1));
+  const b=opening(1,undefined,defense('Hissing Miasma'),blocker);
+  const game=simulate([a,b],42,0,true,41);
+  assert.equal(game.stats[1].drained,39);
+  assert.equal(game.frames.at(-1)!.table[0].life,1);
+  assert.ok(eventsOf(game).some(e=>e.includes('A holds back against B · Hissing Miasma')));
+});
