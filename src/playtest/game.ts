@@ -6,12 +6,12 @@ export type Frame = {
   round: number; active: number; event: string;
   table: { life: number; hand: number; lands: number; creatures: number; power: number; left: number; out: boolean; board: string[] }[];
 };
-export type Stats = { turns: number; mulligans: number; misses: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
+export type Stats = { turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
 export type Game = { winner: number | null; reason: string; frames: Frame[]; stats: Stats[]; round: number; starter: number; exits: string[]; seed: number; simplified: boolean };
 export const letter = (i: number) => 'ABCD'[i];
 function player(seat: Seat, index: number, seed: number, free: number) {
   const rnd = random(seed + Math.imul(index + 1, 104729));
-  const stats: Stats = { turns: 0, mulligans: 0, misses: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
+  const stats: Stats = { turns: 0, mulligans: 0, misses: 0, early: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
   let library: Piece[], hand: Piece[];
   for (;;) {
     library = shuffle(seat.library, rnd);
@@ -224,7 +224,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if (p.out) continue;
     const land = p.hand.findIndex(c => c.kind === 'land');
     if (land >= 0) { p.lands++; log(p.id + ' plays ' + p.hand.splice(land,1)[0].name + '.'); }
-    else { p.stats.misses++; log(p.id + ' misses a land drop.'); }
+    else { p.stats.misses++; if (p.stats.turns <= 4) p.stats.early++; log(p.id + ' misses a land drop.'); }
     p.colored = p.lands + p.rocks;
     p.mana = p.colored + 2 * p.rings;
     while (!p.out && cast(p)) { /* every cast consumes a card */ }

@@ -108,7 +108,8 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
   }
   const lands = 43 - 2 * bracket + Math.floor(rnd() * 3);
   if (!add(plan.leader, 1, 'command') || !add(plan.land, lands)) return { error: 'Missing commander or lands. Try a different strategy.' };
-  const fillers = db.cards.filter(c => c.identity === db.byName(plan.leader)!.identity &&
+  const identity = db.byName(plan.leader)!.identity;
+  const fillers = db.cards.filter(c => c.identity === identity &&
     c.layout === 'normal' && /^Creature /.test(c.type) && !c.text && c.mv >= 2 && c.mv <= 7 &&
     c.name !== plan.core && db.legality(c, 'commander') === 'legal' && piece(c).kind === 'body');
   for (const c of shuffle(fillers, rnd).slice(0, (5 - bracket) * 5)) add(c.name);

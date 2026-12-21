@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Card, CardDB } from '../src/core/cards.ts';
 import { generate, plans, prepare, type Seat } from '../src/playtest/decks.ts';
 import { simulate } from '../src/playtest/game.ts';
-import { trial, summary } from '../src/playtest/lab.ts';
+import { trial, summary, schedule } from '../src/playtest/lab.ts';
 
 // Small, deterministic catalogue. No network or downloaded card bulk required.
 const cards: Card[] = [];
@@ -89,4 +89,33 @@ test('Archived Lathril list can play an explicitly simplified mirror with the re
   const result=simulate([seat,seat],73,0,true,60,true);
   assert.equal(result.reason,'21 commander damage');
   assert.deepEqual(list,before);
+});
+
+test('Head-to-head gauntlets and tournaments balance every pairing', () => {
+  const pairs=schedule(4,'league',10);
+  assert.equal(pairs.length,60);
+  for (let i=0;i<4;i++) for(let j=0;j<4;j++) {
+    assert.equal(pairs.filter(([a,b])=>a===i && b===j).length,i===j?0:5);
+  }
+  const panel=schedule(4,'gauntlet',10);
+  assert.equal(panel.length,30);
+  assert.ok(panel.every(pair=>pair.includes(0)));
+  const run={seats:table(4),pairs,seed:3,first:3,games:60,simplified:false};
+  assert.equal(trial(run,21).a.stats.length,2);
+});
+
+test('Same generated seat is reproducible, and missing strategies never get silently replaced', () => {
+  assert.deepEqual(generate(db,4,551,2),generate(db,4,551,2));
+  assert.ok(generate(db,4,551,42).error);
+});
+test('Countermagic, wipes, combat and milling all appear in recorded matches', () => {
+  const seen = new Set<string>();
+  for(let i=0;i<80 && seen.size<4;i++){
+    const g=simulate(table(4,i),i*101,i%4);
+    for (const f of g.frames) {
+      for(const k of [' counters ',' attacks ',' mills ']) if(f.event.includes(k)) seen.add(k);
+      if (/casts (Damnation|Wrath of God|Day of Judgment)/.test(f.event)) seen.add('wipe');
+    }
+  }
+  assert.equal(seen.size,4);
 });
