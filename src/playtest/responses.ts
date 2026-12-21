@@ -1,12 +1,25 @@
 // Response policies use public battlefield state and the responding player's hand.
+export const charm='Boros Charm', truce="Dawn's Truce", formation='Unbreakable Formation';
+export const temple='Your Temple Is Under Attack', rootborn='Rootborn Defenses', escapeSpell="Loran's Escape";
 export type Shield = {
+  permanents?:boolean; scry?:boolean;
   hex?:boolean; indestructible?:boolean; team?:boolean; untap?:boolean;
   counter?:boolean; power?:number; toughness?:number; life?:number;
 };
 export const shields=new Map<string,Shield>([
   ['Inspiring Call',{team:true,indestructible:true}],
   ['Flawless Maneuver',{team:true,indestructible:true}],
-  ['Heroic Intervention',{team:true,hex:true,indestructible:true}],
+  ['Heroic Intervention',{team:true,hex:true,indestructible:true,permanents:true}],
+  [charm,{team:true,indestructible:true,permanents:true}],
+  [truce,{team:true,hex:true,indestructible:true,permanents:true}],
+  [formation,{team:true,indestructible:true}],
+  [temple,{team:true,indestructible:true}],
+  [rootborn,{team:true,indestructible:true}],
+  [escapeSpell,{hex:true,indestructible:true,scry:true}],
+  ['Sheltering Light',{indestructible:true,scry:true}],
+  ['Withstand Death',{indestructible:true}],
+  ["Gaea's Gift",{hex:true,indestructible:true,counter:true}],
+  ['Take Up the Shield',{indestructible:true,counter:true}],
   ['Snakeskin Veil',{hex:true,counter:true}],
   ["Ranger's Guile",{hex:true,power:1,toughness:1}],
   ['Blossoming Defense',{hex:true,power:2,toughness:2}],

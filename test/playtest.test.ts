@@ -3175,3 +3175,130 @@ test('Defenses make a pilot stop before an attack trigger would cost its last li
   assert.equal(game.frames.at(-1)!.table[0].life,1);
   assert.ok(eventsOf(game).some(e=>e.includes('A holds back against B · Hissing Miasma')));
 });
+
+const guardNames=['Boros Charm',"Dawn's Truce",'Unbreakable Formation','Your Temple Is Under Attack',
+  'Rootborn Defenses',"Loran's Escape",'Sheltering Light','Withstand Death',"Gaea's Gift",'Take Up the Shield'];
+const guardWall={...blocker,p:8,t:8};
+test('Safeguards require instant cards, normal layouts and supported costs',()=>{
+  for(const name of guardNames) {
+    assert.equal(quick(name).kind,'guard',name);
+    assert.ok(fixture(name,'{1}',1,'Artifact').proxy);
+    assert.ok(piece({...cards[0],name,type:'Instant',mana:'{W}',layout:'split',text:''}).proxy);
+  }
+});
+test('Safeguards distinguish a team wipe from single-creature protection and scry after resolution',()=>{
+  for(const [i,name] of guardNames.entries()) {
+    const a=opening(0,undefined,guardWall,blocker,quick(name,2));
+    const b=opening(1,undefined,wrath);
+    const g=simulate([a,b],42,0,true,4);
+    assert.equal(g.stats[0].saves,1,name);
+    assert.equal(g.frames.at(-1)!.table[0].creatures,i<5?2:1,name);
+    assert.equal(eventsOf(g).some(x=>x.includes('scries 1 with '+name)),[5,6].includes(i));
+    assert.equal(g.frames.at(-1)!.table[0].counters.length,i>=8?1:0);
+    assert.equal(g.stats[1].draws,name==="Dawn's Truce"?5:4);
+    assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,4));
+  }
+});
+test('Safeguards hold indestructibility against exile, mass bounce and toughness loss',()=>{
+  for(const effect of [farewell,fixture('Toxic Deluge','{2}{W}',3,'Sorcery'),{...rift,needs:[1]}]) {
+    const a=opening(0,undefined,guardWall,{...blocker,t:5},quick('Boros Charm'));
+    const turns=effect===farewell?6:effect.name==='Toxic Deluge'?3:7;
+    const foe=position(opening(1,undefined),1,6+turns,effect);
+    const g=simulate([a,foe],42,0,true,turns);
+    assert.ok(eventsOf(g).some(e=>e.includes('B casts '+effect.name)));
+    assert.equal(g.stats[0].responses,0,effect.name);
+    assert.equal(g.frames.at(-1)!.table[0].creatures,0,effect.name);
+  }
+});
+test('Safeguards protect against targeted exile only with hexproof and Truce need not promise a gift',()=>{
+  for(const name of ["Dawn's Truce","Gaea's Gift","Loran's Escape",'Withstand Death','Boros Charm']) {
+    const a=opening(0,undefined,guardWall,quick(name));
+    const g=simulate([a,opening(1,undefined,quick('Swords to Plowshares',2))],42,0,true,2);
+    const hex=!['Withstand Death','Boros Charm'].includes(name);
+    assert.equal(g.stats[0].saves,Number(hex),name);
+    assert.equal(g.frames.at(-1)!.table[0].creatures,Number(hex),name);
+    assert.equal(g.stats[1].draws,2);
+  }
+});
+test('Safeguards resolve a promised gift only after Dawn’s Truce survives the stack',()=>{
+  const a=opening(0,undefined,guardWall,quick("Dawn's Truce"));
+  const b=position(opening(1,undefined,quick('Negate')),1,10,{...wrath,cost:3});
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(eventsOf(g).some(e=>e.includes('promises B a card')));
+  assert.equal(g.stats[1].draws,4);
+  assert.equal(g.stats[0].saves,0);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,0);
+});
+test('Safeguards populate before protection and spare the new token from Blasphemous Act',()=>{
+  const a=opening(0,guardWall,goblinMaker,quick('Rootborn Defenses',2));
+  const b=opening(1,undefined,fixture('Blasphemous Act','{8}{W}',9,'Sorcery'));
+  const g=simulate([a,b],42,0,true,6);
+  assert.ok(eventsOf(g).some(e=>e.includes('populates')));
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,4);
+  assert.equal(g.stats[0].deaths,0);
+});
+test('Safeguards extend to mana rocks during overload, while creature-only protection stays in hand',()=>{
+  for(const name of ['Heroic Intervention','Boros Charm',"Dawn's Truce","Loran's Escape",'Unbreakable Formation']) {
+    const a=opening(0,undefined,stone,relic('Sol Ring',1),quick(name));
+    const foe=position(coloredOpening(1,redLand,undefined),1,11,blast);
+    const g=simulate([a,foe],42,0,true,5);
+    assert.ok(eventsOf(g).some(e=>e.includes('Vandalblast with overload')));
+    const losses=g.frames.at(-1)!.table[0].graveyard.filter(n=>[stone.name,'Sol Ring'].includes(n));
+    assert.equal(losses.length,name==='Unbreakable Formation'?2:name==="Loran's Escape"?1:0,name);
+  }
+});
+test('Safeguards grant double strike after blocks and let Boros Charm finish a low-life opponent',()=>{
+  const a=opening(0,undefined,freeAttacker(6),quick('Boros Charm'));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].damage,12);
+  assert.ok(eventsOf(g).some(e=>e.includes('grants double strike')));
+  const b=drawAt(opening(0,undefined,freeAttacker(36)),8,quick('Boros Charm'));
+  const finish=simulate([b,blank],42,0,true,3);
+  assert.equal(finish.reason,'Boros Charm');
+});
+test('Safeguards distinguish addendum during a main phase and the Temple draw mode',()=>{
+  const a=opening(0,undefined,freeAttacker(1),freeAttacker(1),freeAttacker(1));
+  drawAt(a,7,quick('Unbreakable Formation'));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].damage,6);
+  assert.equal(g.frames.at(-1)!.table[0].counters.length,3);
+  const b=opening(0,undefined,quick('Your Temple Is Under Attack'));
+  const other=simulate([b,blank],42,0,true,1);
+  assert.deepEqual(other.stats.map(x=>x.draws),[2,3]);
+});
+test('Safeguards protect the player from targeted burn for one turn without preventing combat damage',()=>{
+  const a=opening(0,undefined,quick("Dawn's Truce"));
+  const b=opening(1,undefined,quick('Lightning Bolt'),quick('Lightning Bolt'),freeAttacker(2));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.frames.at(-1)!.table[0].life,35);
+  assert.equal(g.stats[0].responses,1);
+  assert.equal(g.stats[1].draws,2);
+});
+test('Safeguards stop Boros Charm targeting a walker with hexproof, while indestructible cannot save loyalty',()=>{
+  for(const name of ["Dawn's Truce",'Boros Charm']) {
+    const a=opening(0,undefined,quick('Boros Charm',2));
+    const b=opening(1,undefined,{...walkerSpell(jace),cost:0,needs:[]},quick(name));
+    const game=simulate([a,b],42,0,true,2);
+    assert.equal(game.frames.at(-1)!.table[1].walkers.length,Number(name==="Dawn's Truce"));
+    assert.equal(game.stats[1].responses,Number(name==="Dawn's Truce"));
+  }
+});
+test('Safeguards protect current permanents from follow-up removal and expire on the next turn',()=>{
+  const a=opening(0,undefined,{...guardWall,cost:2},stone,quick('Heroic Intervention'));
+  const foe=position(opening(1,undefined,quick('Terminate',3)),1,9,{...quick("Nature's Claim"),needs:[],cost:0});
+  const g=simulate([a,foe],42,0,true,4);
+  assert.equal(g.stats[0].saves,1);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(stone.name));
+  assert.equal(g.frames.find(f=>f.event.includes("B casts Nature's Claim"))?.round,4);
+});
+test('Safeguards exclude creatures arriving after Formation resolves',()=>{
+  const a=opening(0,undefined,freeAttacker(1),freeAttacker(1),freeAttacker(1));
+  drawAt(a,7,quick('Unbreakable Formation',3));
+  drawAt(a,8,{...freeAttacker(6,'haste'),name:'Late attacker'});
+  const b=opening(1,undefined,{...blocker,p:7,t:20,cost:2});
+  const game=simulate([a,b],42,0,true,3);
+  assert.equal(resolveTurn(game,'Unbreakable Formation'),3);
+  assert.ok(eventsOf(game).findIndex(e=>e.includes('casts Unbreakable Formation'))<eventsOf(game).findIndex(e=>e.includes('casts Late attacker')));
+  assert.ok(game.frames.at(-1)!.table[0].graveyard.includes('Late attacker'));
+});

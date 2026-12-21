@@ -6,14 +6,14 @@ import { amberColors, artifactCount, artist, ashnod, bauble, discounted, doubleM
 import { pain, signets, unlimited, tymna, kraum } from './staples.ts';
 import { atraxa, ajani, jace, fynn, growth, loyalty, poisonLimit, toxicValue, type Walker } from './counters.ts';
 import { oracle, maniac, consult, approach, linden, altar, crawler, blueDevotion, oracleSelection } from './finishes.ts';
-import { answersByName, reactions, shields, sweepChoices, type Mode } from './responses.ts';
+import { charm, truce, formation, temple, rootborn, escapeSpell, answersByName, reactions, shields, sweepChoices, type Mode } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import { academy, bombardment, hall, intent, mapName, marauder, market, recoveryCard, rotation, ruin, sanctuary, searchLands, tax, tower, trader, arrangeTop, graveTargets, leave, mill, recovery, searchLibrary, selectCards, tutors } from './zones.ts';
 import { payment, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
-type Unit = { riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
+type Unit = { vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
 type Player = ReturnType<typeof player>;
 export type Frame = {
   round: number; active: number; event: string; response:boolean;
@@ -43,6 +43,7 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     taken: new Map<Piece, number>(), out: false };
 }
 function has(u:Unit,k:string):boolean {
+  if((k==='vigilance' && u.vigilant) || (k==='reach' && u.reach)) return true;
   if((k==='flying' && u.airborne) || (k==='double strike' && u.twice)) return true;
   if((k==='hexproof' && u.hex) || (k==='indestructible' && u.protected)) return true;
   if(k==='double strike' && u.card.name===balan && u.equipment.length>=2) return true;
@@ -166,6 +167,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
   }
   const protectedPlayers=new Set<Player>();
+  const playerHex=new Set<Player>();
+  const permanentHex=new Set<Piece>(), permanentArmor=new Set<Piece>();
+  // Treasures are pooled. Spend unprotected tokens first.
+  const treasureHex=new Map<Player,number>(), treasureArmor=new Map<Player,number>();
+  function loseTreasure(p:Player) {
+    p.treasures--;
+    for(const group of [treasureHex,treasureArmor]) if(group.has(p)) group.set(p,Math.min(p.treasures,group.get(p)!));
+  }
   const rings=new WeakMap<Piece,{burden:number;tapped:boolean}>();
   const ringOf=(p:Player)=>p.artifacts.find(c=>c.kind==='oneRing');
   function log(event: string,response=false) {
@@ -308,7 +317,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     u.plus+=amount;
     return amount;
   }
-  const targetable=(p:Player)=>rivals(p).filter(q=>!protectedPlayers.has(q));
+  const targetable=(p:Player)=>rivals(p).filter(q=>!protectedPlayers.has(q) && !playerHex.has(q));
   const weakestTarget=(p:Player)=>targetable(p).sort((a,b)=>a.life-b.life)[0];
   function putRing(p:Player,c:Piece,cast:boolean) {
     const old=ringOf(p);
@@ -606,7 +615,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const s=pool[index];
       if(s.original) s.original.spent=true;
       if(s.card?.name===henge) gainLife(p,2);
-      if(s.treasure) { p.treasures--; spentTokens++; }
+      if(s.treasure) { loseTreasure(p); spentTokens++; }
       else if(s.unit) s.unit.tapped=true;
       else if(s.card?.name==='Lotus Petal') {
         s.spent=true;
@@ -1111,40 +1120,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return true;
   }
   const removalKinds=['answer','shatter','disenchant','eraseEnchantment'];
-  function permanentTarget(p:Player,kind:string) {
-    const choices:{q:Player; name:string; value:number; resolve:()=>void}[]=[];
-    for(const q of rivals(p)) {
-      if(kind!=='shatter') for(const pile of [q.enchantments,...q.board.map(u=>u.auras)]) {
-        for(const item of pile) choices.push({q,name:item.name,value:item.cost+(pile===q.enchantments?6:12),resolve:()=>{
-          pile.splice(pile.indexOf(item),1);
-          if(item.kind==='anthem') q.anthem--;
-          dropAura(q,item);
-          casualties();
-        }});
-      }
-      for(const u of q.board) {
-        if(((kind!=='eraseEnchantment' && u.card.artifact) || (kind!=='shatter' && u.card.enchantment)) && !has(u,'indestructible') && !has(u,'hexproof') && !has(u,'shroud')) {
-          choices.push({q,name:u.card.name,value:power(q,u)+2,resolve:()=>casualties(destroyed([{p:q,u}]))});
-        }
-      }
-      if(kind==='eraseEnchantment') continue;
-      for(const pile of [q.artifacts,q.loose,...q.board.map(u=>u.equipment)]) {
-        for(const item of pile) if(item.name!=='Darksteel Plate' && item.kind!=='oneRing') {
-          choices.push({q,name:item.name,value:item.cost+(pile===q.loose?2:10),resolve:()=>{
-            pile.splice(pile.indexOf(item),1);
-            leave(q,item);
-            casualties();
-          }});
-        }
-      }
-      for(const source of q.sources) if(source.card.artifact && source.card.text!=='indestructible') {
-        choices.push({q,name:source.card.name,value:source.amount+1,resolve:()=>{
-          takeSource(q,source,'graveyard');
-        }});
-      }
-      if(q.treasures) choices.push({q,name:'Treasure',value:1,resolve:()=>{if(q.treasures) q.treasures--;}});
-    }
-    return choices.sort((a,b)=>b.value-a.value)[0];
+  function permanentTarget(p:Player,c:Piece) {
+    return objects(p,false).filter(t=>eligible(p,{...c,kind:'disenchant'},t) && !indestructible(t))
+      .sort((a,b)=>b.score-a.score)[0];
   }
   // Allow repeated Skullclamp uses with fresh mana. Bound free equip actions per turn.
   function equip(p:Player,tried:Set<Piece>) {
@@ -1429,6 +1407,46 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     for(const u of bodies) u.protected=true;
     log(p.id+' draws '+bodies.length+' and protects creatures with +1/+1 counters.');
   }
+  function scryShield(p:Player,c:Piece) {
+    if(shields.get(c.name)?.scry && p.library.length) {
+      arrangeTop(p,'scry',1,!!count(p,maniac));
+      log(p.id+' scries 1 with '+c.name+'.');
+    }
+  }
+  // Capture the permanents present on resolution. Later entries get no benefit.
+  function protectPermanents(p:Player,c:Piece,gift:boolean) {
+    const rule=shields.get(c.name)!;
+    if(c.name===truce) playerHex.add(p);
+    const armor=rule.indestructible && (c.name!==truce || gift);
+    for(const u of p.board) {
+      if(rule.hex) u.hex=true;
+      if(armor) u.protected=true;
+    }
+    for(const t of objects(p,false,[p],true)) if(!t.unit && t.card) {
+      if(rule.hex) permanentHex.add(t.card);
+      if(armor) permanentArmor.add(t.card);
+    }
+    if(rule.hex) treasureHex.set(p,p.treasures);
+    if(armor) treasureArmor.set(p,p.treasures);
+    log(p.id+' gives its permanents '+[rule.hex?'hexproof':'',armor?'indestructible':''].filter(Boolean).join(' and ')+' with '+c.name+'.');
+  }
+  function defendPlayer(q:Player,p:Player) {
+    const spell=q.hand.find(x=>x.name===truce && x.kind==='guard');
+    if(spell && p!==q && !playerHex.has(q) && respondShield(q,spell,p,false)) q.stats.saves++;
+    return playerHex.has(q) && p!==q;
+  }
+  function respondShield(p:Player,c:Piece,opponent:Player,needsArmor:boolean) {
+    const gift=c.name===truce && needsArmor;
+    if(gift) log(p.id+' promises '+opponent.id+' a card with '+truce+'.');
+    if(!react(p,c,opponent)) return false;
+    if(gift && !opponent.out) {
+      draw(opponent,1);
+      log(opponent.id+' draws the promised card.');
+    }
+    if(p.out) return false;
+    if(shields.get(c.name)?.permanents) protectPermanents(p,c,gift);
+    return true;
+  }
   function shield(p:Player,u:Unit,opponent:Player,threat:Piece | {kind:'combat';damage:number;deadly:boolean}) {
     const wipe=threat.kind==='wipe';
     const destroy=wipe || threat.kind==='destroy' || threat.kind==='duel';
@@ -1447,18 +1465,28 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       } else if(!(rule.hex && !wipe) && !(rule.indestructible && destroy)) return false;
       return freeResponse(p,c) || !!payment(pool,c.needs,discounted(p,c));
     });
-    const score=(c:Piece)=>c.cost-(wipe && shields.get(c.name)!.team?10:0);
+    const score=(c:Piece)=>c.cost-(wipe && shields.get(c.name)!.team?10:0)-
+      (wipe && shields.get(c.name)!.permanents && 'name' in threat && ['Vandalblast','Austere Command'].includes(threat.name)?10:0);
     const answer=choices.sort((a,b)=>score(a)-score(b))[0];
     if(!answer) return;
     log(p.id+' faces '+('damage' in threat?'lethal combat damage to '+u.card.name:threat.name+(wipe?'':' targeting '+u.card.name))+'.');
-    if(!react(p,answer,opponent)) return;
+    if(!respondShield(p,answer,opponent,wipe || 'damage' in threat)) return;
     if(answer.kind==='call') {
       inspiringCall(p);
       p.stats.saves++;
       return;
     }
     const rule=shields.get(answer.name)!;
-    for(const body of rule.team?p.board:[u]) {
+    if(answer.name===rootborn) {
+      const copy=p.board.filter(x=>x.token).sort((a,b)=>b.card.p-a.card.p)[0];
+      if(copy) {
+        createBodies(p,1,copy.card);
+        log(p.id+' populates with '+copy.card.name+'.');
+      }
+    }
+    if(!rule.permanents) for(const body of rule.team?p.board:[u]) {
+      if(answer.name==="Gaea's Gift") body.reach=body.trample=true;
+      if(answer.name==='Take Up the Shield') body.linked=true;
       body.hex ||= rule.hex;
       body.protected ||= rule.indestructible;
       if(rule.untap) body.tapped=false;
@@ -1467,9 +1495,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       body.boost+=(rule.power??0)+bonus;
       body.defense+=(rule.toughness??0)+bonus;
     }
+    scryShield(p,answer);
     gainLife(p,rule.life??0);
     p.stats.saves++;
-    log(p.id+' protects '+(rule.team?'its creatures':u.card.name)+' with '+answer.name+'.');
+    if(!rule.permanents) log(p.id+' protects '+(rule.team?'its creatures':u.card.name)+' with '+answer.name+'.');
   }
   function legalVictim(c:Piece,u:Unit,own=false) {
     return (own || !has(u,'hexproof')) && !has(u,'shroud') && (c.kind!=='duel'||!u.card.black) &&
@@ -1539,7 +1568,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }});
       if(q.treasures) refs.push({q,name:'Treasure',score:1,take:()=>{
         if(!q.treasures) return false;
-        q.treasures--;
+        loseTreasure(q);
         return true;
       }});
       for(const unit of q.board) {
@@ -1550,8 +1579,43 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return refs;
   }
   const boseiju='Boseiju, Who Endures', otawara='Otawara, Soaring City';
+  function hiddenPermanent(t:ObjectRef) {
+    return t.card?permanentHex.has(t.card):(treasureHex.get(t.q)??0)>=t.q.treasures;
+  }
+  function guardPermanent(p:Player,t:ObjectRef,destruction:boolean,mass=false) {
+    const q=t.q;
+    if(q===p || q.out) return;
+    const pool=available(q);
+    const response=q.hand.filter(c=>{
+      const rule=shields.get(c.name);
+      if(c.kind!=='guard' || !rule || !c.instant || c.proxy) return false;
+      if(!rule.permanents && !["Tamiyo's Safekeeping","Blacksmith's Skill"].includes(c.name) &&
+        !(c.name===escapeSpell && (!t.card || t.card.artifact))) return false;
+      if(!(destruction && rule.indestructible) && !rule.hex) return false;
+      return !!payment(pool,c.needs,discounted(q,c));
+    }).sort((a,b)=>{
+      const priority=(c:Piece)=>mass && shields.get(c.name)?.permanents?10:0;
+      return a.cost-priority(a)-b.cost+priority(b);
+    })[0];
+    if(!response || !respondShield(q,response,p,mass)) return;
+    const rule=shields.get(response.name)!;
+    if(!rule.permanents) {
+      if(t.card) {
+        permanentHex.add(t.card);
+        permanentArmor.add(t.card);
+      } else {
+        treasureHex.set(q,Math.max(1,treasureHex.get(q)??0));
+        treasureArmor.set(q,Math.max(1,treasureArmor.get(q)??0));
+      }
+      gainLife(q,rule.life??0);
+      scryShield(q,response);
+      log(q.id+' protects '+t.name+' with '+response.name+'.');
+    }
+    q.stats.saves++;
+  }
   function eligible(p:Player,c:Piece,t:ObjectRef) {
     const {q,unit,card}=t;
+    if(p!==q && !unit && hiddenPermanent(t)) return false;
     if(q.out || (unit && (!q.board.includes(unit) || has(unit,'shroud') || (p!==q && has(unit,'hexproof'))))) return false;
     const artifact=!card || !!card.artifact;
     if(c.kind==='abradeDamage') return !!unit;
@@ -1580,6 +1644,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return !!unit && legalVictim(c,unit,p===q);
   }
   function indestructible(t:ObjectRef) {
+    if(!t.unit && (t.card?permanentArmor.has(t.card):(treasureArmor.get(t.q)??0)>=t.q.treasures)) return true;
     return t.unit?has(t.unit,'indestructible'):t.card?.kind==='oneRing' || t.name==='Darksteel Plate' || t.card?.text==='indestructible';
   }
   function optionsFor(p:Player,c:Piece,owners:Player[]) {
@@ -1623,17 +1688,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const rule=answersByName.get(c.name);
     const threat={...c,kind:c.kind==='abradeDamage'?'damage':bounce?'bounce':rule?.exile?'exile':'destroy'};
     if(unit && p!==q) shield(q,unit,p,threat);
-    let guarded=false;
-    if(!unit && p!==q) {
-      const guard=q.hand.find(x=>["Tamiyo's Safekeeping","Blacksmith's Skill","Heroic Intervention"].includes(x.name));
-      if(guard && react(q,guard,p)) {
-        guarded=true;
-        if(guard.name==="Tamiyo's Safekeeping") gainLife(q,2);
-        if(guard.name==='Heroic Intervention') for(const u of q.board) u.hex=u.protected=true;
-        q.stats.saves++;
-      }
-    }
-    if(guarded || p.out || !eligible(p,c,t)) {
+    if(!unit) guardPermanent(p,t,!bounce && !rule?.exile);
+    if(p.out || !eligible(p,c,t)) {
       log(c.name+' loses its target.');
       return;
     }
@@ -1723,12 +1779,18 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return best;
   }
+  function defendSweep(p:Player,q:Player,c:Piece,threats:ObjectRef[]) {
+    const exposed=threats.filter(t=>!indestructible(t)).sort((a,b)=>b.score-a.score);
+    const body=exposed.find(t=>t.unit)?.unit;
+    const before=q.stats.responses;
+    if(body) shield(q,body,p,{...c,kind:'wipe'});
+    const item=exposed.find(t=>!t.unit);
+    if(item && before===q.stats.responses) guardPermanent(p,item,true,true);
+  }
   function resolveSweep(p:Player,c:Piece,modes:Mode[]) {
     const exile=c.name==='Farewell';
     if(!exile) for(const q of rivals(p)) {
-      const pick=objects(p,false,[q]).filter(t=>t.unit && !indestructible(t) && modes.some(m=>matchesMode(t,m)))
-        .sort((a,b)=>b.score-a.score)[0];
-      if(pick?.unit) shield(q,pick.unit,p,{...c,kind:'wipe'});
+      defendSweep(p,q,c,objects(p,false,[q],true).filter(t=>modes.some(m=>matchesMode(t,m))));
     }
     if(p.out || alive().length<2) return;
     const triggers:(()=>void)[]=[];
@@ -1743,7 +1805,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(!matchesMode(t,mode) || (!exile && indestructible(t))) continue;
         const {q,unit}=t;
         if(!unit) {
-          if(!t.card) q.treasures=0;
+          if(!t.card) {
+            q.treasures=exile?0:treasureArmor.get(q)??0;
+            treasureHex.set(q,Math.min(treasureHex.get(q)??0,q.treasures));
+            treasureArmor.set(q,q.treasures);
+          }
           else t.take?.(exile?'exile':'graveyard');
         } else if(exile) {
           // Unattached Auras stay until the spell finishes or exiles enchantments.
@@ -1771,7 +1837,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       return {single,overload,cost:overload?cost:discounted(p,c),value:overload?20:single?8:-1};
     }
     const blast=c.kind==='blast', all=objects(p,blast);
-    const single=all.filter(t=>!t.unit || legalVictim(c,t.unit)).sort((a,b)=>b.score-a.score)[0];
+    const single=all.filter(t=>t.unit?legalVictim(c,t.unit):!hiddenPermanent(t) && (!blast || !indestructible(t))).sort((a,b)=>b.score-a.score)[0];
     const many=all.length>1 || all.some(t=>!t.unit && t.name==='Treasure' && t.q.treasures>1);
     const cost=discounted(p,c,blast?5:7);
     const overload=c.kind!=='warp' && all.length>0 && (many || !single) && !!payment(pool,c.needs,cost);
@@ -1779,16 +1845,24 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const now=single && (blast || single.score>=(c.kind==='rift'?8:4) || single.score>=p.life);
     return {single,overload,cost:overload?cost:discounted(p,c),value:overload?20:now?8:-1};
   }
-  function overload(p:Player,blast:boolean) {
+  function overload(p:Player,blast:boolean,blastSpell?:Piece) {
     // Take attachments first so simultaneous bounce never discards an attached Aura.
-    const refs=objects(p,blast);
+    if(blast && blastSpell) for(const q of rivals(p)) {
+      defendSweep(p,q,blastSpell,objects(p,true,[q]));
+    }
+    if(p.out || alive().length<2) return;
+    const refs=objects(p,blast).filter(t=>!blast || !indestructible(t));
     const victims:{p:Player;u:Unit}[]=[];
     for(const {q,unit,take} of refs) {
       if(!unit) take?.(blast?'graveyard':'hand');
       else if(blast) victims.push({p:q,u:unit});
       else remove(q,unit,'hand');
     }
-    for(const q of rivals(p)) q.treasures=0;
+    for(const q of rivals(p)) {
+      q.treasures=blast?treasureArmor.get(q)??0:0;
+      treasureHex.set(q,Math.min(treasureHex.get(q)??0,q.treasures));
+      treasureArmor.set(q,q.treasures);
+    }
     const fallen=destroyed(victims);
     p.stats.kills+=blast?fallen.length:refs.filter(t=>t.unit).length;
     casualties(fallen);
@@ -1803,6 +1877,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const wearer=top.kind==='aura'?q.board[0]:undefined;
     if(top.kind==='aura' && !wearer) return;
     q.library.shift();
+    permanentHex.delete(top);
+    permanentArmor.delete(top);
     switch(top.kind) {
       case 'land': putLand(q,top); break;
       case 'body': enter(q,top); onEntry(q,top); break;
@@ -1895,7 +1971,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const spent=plan.used.map(i=>pool[i]);
     if(c.kind==='dispute' || c.kind==='demand') {
       if(p.treasures>spent.filter(s=>s.treasure).length) return () => {
-        p.treasures--; p.stats.sacrifices++; batTriggers(p,1);
+        loseTreasure(p); p.stats.sacrifices++; batTriggers(p,1);
         log(p.id+' sacrifices a Treasure for '+c.name+'.');
       };
       if(c.kind==='dispute') {
@@ -1937,6 +2013,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return n;
   }
+  function charmWalker(p:Player) {
+    return rivals(p).flatMap(q=>q.walkers.filter(w=>w.loyalty<=4 && !permanentHex.has(w.card)).map(w=>({q,w})))
+      .sort((a,b)=>b.w.loyalty-a.w.loyalty)[0];
+  }
   function cast(p: Player,forced?:Piece):boolean {
     const pool=available(p);
     const reserved=reserve(p,pool);
@@ -1969,8 +2049,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         // Keep an instant for combat rather than spending it on a minor creature.
         value=pick && (!c.instant || pick.score>=4 || pick.score>=p.life)?8:-1;
       }
-      if(flexible.includes(c.name) && !target(p,c) && permanentTarget(p,'disenchant')) value=8;
-      if((flexible.includes(c.name) || c.name==="Hero's Downfall") && rivals(p).some(q=>q.walkers.length)) value=9;
+      if(flexible.includes(c.name) && !target(p,c) && permanentTarget(p,c)) value=8;
+      if((flexible.includes(c.name) || c.name==="Hero's Downfall") && rivals(p).some(q=>q.walkers.some(w=>!permanentHex.has(w.card) && !permanentArmor.has(w.card)))) value=9;
       if(c.kind==='walker') value=9;
       if(c.kind==='poisonDraw') value=11;
       if(c.kind==='proliferate' && rivals(p).some(q=>q.poison)) value=10;
@@ -1991,6 +2071,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.kind==='landSearch') value=p.lands && p.library.length?10:-1;
       if(c.name==='Sign in Blood' && protectedPlayers.has(p)) value=-1;
       if(c.kind==='burn' && !weakestTarget(p)) value=-1;
+      if(c.kind==='guard') {
+        if(c.name===charm) value=(weakestTarget(p)?.life??Infinity)<=4?30:charmWalker(p)?9:-1;
+        if(c.name===formation && p.board.filter(u=>ready(p,u) && !has(u,'defender')).length>=3) value=12;
+        if(c.name===temple && !p.board.length && p.library.length>=2 && weakestTarget(p)) value=7;
+      }
       if(c.kind==='oneRing') value=9;
       if(c.kind==='ponder' || c.kind==='preordain') value=p.library.length || count(p,maniac)?6:-1;
       if(c.kind==='wheel' || c.kind==='windfall') {
@@ -2124,11 +2209,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const pile=c.cmd?p.command:fromGrave?p.graveyard:p.hand;
     const targets=graveTargets(p,c,p.life);
     const targeted=c.kind==='feed'?feedTarget(p,c):removalKinds.includes(c.kind)?optionsFor(p,c,rivals(p))[0]:undefined;
-    const playerTarget=c.kind==='burn'?weakestTarget(p):c.kind==='graveExile'?mostBuried(p):undefined;
+    const charmTarget=c.kind==='guard' && c.name===charm && (weakestTarget(p)?.life??Infinity)>4?charmWalker(p):undefined;
+    const playerTarget=c.kind==='burn' || (!charmTarget && c.kind==='guard' && [charm,temple].includes(c.name))?
+      weakestTarget(p):c.kind==='graveExile'?mostBuried(p):undefined;
     const wearer=c.kind==='aura'?auraTarget(p):undefined;
     const victim=!choice.mode && removal.includes(c.kind)?target(p,c):undefined;
-    const alternate=flexible.includes(c.name) && !victim?permanentTarget(p,'disenchant'):undefined;
-    const walker=flexible.includes(c.name) || c.name==="Hero's Downfall"?rivals(p).flatMap(q=>q.walkers.map(w=>({q,w})))
+    const alternate=flexible.includes(c.name) && !victim?permanentTarget(p,c):undefined;
+    const walker=flexible.includes(c.name) || c.name==="Hero's Downfall"?rivals(p).flatMap(q=>q.walkers.filter(w=>!permanentHex.has(w.card) && !permanentArmor.has(w.card)).map(w=>({q,w})))
       .sort((a,b)=>b.w.loyalty-a.w.loyalty)[0]:undefined;
     pile.splice(pile.indexOf(c),1);
     const ancestry=c.kind==='body' && plan.used.some(i=>pool[i].card?.name==='Path of Ancestry') &&
@@ -2181,7 +2268,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(choice.sweep) log(p.id+' chooses '+choice.sweep.join(' and ')+' for '+c.name+'.');
     if(c.kind==='damn' && choice.mode?.overload) log(p.id+' overloads Damn.');
     if(c.kind==='wildspeaker') log(p.id+' chooses '+(choice.pump?'+3/+3':'draw')+' for '+c.name+'.');
-    if(p.out || alive().length<2 || !resolves(p,c,targeted?.q??playerTarget??walker?.q??victim?.q??(choice.mode?.overload?undefined:choice.mode?.single?.q),flashback,choice.drainX,plan.protectedBy)) return true;
+    if(p.out || alive().length<2 || !resolves(p,c,targeted?.q??playerTarget??charmTarget?.q??walker?.q??victim?.q??(choice.mode?.overload?undefined:choice.mode?.single?.q),flashback,choice.drainX,plan.protectedBy)) return true;
+    // A recast permanent is a new object even when represented by the same card.
+    permanentHex.delete(c);
+    permanentArmor.delete(c);
     let note='';
     switch(c.kind) {
       case 'walker': {
@@ -2194,13 +2284,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const original=choice.mode?.single;
         const pick=original && !choice.mode?.overload?redirect(p,c,original):original;
         if(choice.mode?.overload) {
-          overload(p,c.kind==='blast');
+          overload(p,c.kind==='blast',c);
           note=' with overload';
         } else if(pick && !pick.q.out) {
           const {unit,q}=pick;
           note=' on '+q.id+'’s '+pick.name;
           if(unit) removeTarget(p,c.kind==='blast'?{...c,kind:'destroy'}:c,q,unit);
-          else if(pick.take?.(c.kind==='warp'?'library':c.kind==='blast'?'graveyard':'hand')) {
+          else guardPermanent(p,pick,c.kind==='blast');
+          if(!unit && !hiddenPermanent(pick) && (c.kind!=='blast' || !indestructible(pick)) && pick.take?.(c.kind==='warp'?'library':c.kind==='blast'?'graveyard':'hand')) {
             if(c.kind==='warp') revealWarp(q);
             casualties();
           }
@@ -2370,16 +2461,45 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         draw(p,c.kind==='draw3'?3:2);
         if(c.kind==='blood') p.life-=2;
         break;
+      case 'guard':
+        if(c.name===formation) {
+          for(const u of p.board) {
+            u.protected=u.vigilant=true;
+            grow(p,u);
+          }
+          note=' · addendum gives counters and vigilance';
+          break;
+        }
+        if(c.name===temple) {
+          if(playerTarget && !playerTarget.out && !defendPlayer(playerTarget,p)) {
+            drawTogether([p,playerTarget],2);
+            note=' · Strike a Deal with '+playerTarget.id;
+          }
+          break;
+        }
+        if(c.name!==charm) break;
+        if(charmTarget) {
+          const {q,w}=charmTarget;
+          const ref={q,card:w.card,name:w.card.name,score:w.loyalty};
+          guardPermanent(p,ref,false);
+          if(!q.out && !hiddenPermanent(ref)) {
+            w.loyalty=Math.max(0,w.loyalty-4);
+            if(!w.loyalty) removeWalker(q,w);
+            note=' · 4 damage to '+w.card.name;
+          }
+          break;
+        }
+        // Fall through for damage to a player.
       case 'burn': {
-        const n=c.name==='Shock'?2:3;
+        const n=c.name===charm?4:c.name==='Shock'?2:3;
         let q=playerTarget;
         if(!q || q.out) break;
         const swat=q.hand.find(x=>x.kind==='swat');
-        if(swat && !protectedPlayers.has(p) && react(q,swat,p)) {
+        if(swat && !protectedPlayers.has(p) && !playerHex.has(p) && react(q,swat,p)) {
           log(q.id+' redirects '+c.name+' to '+p.id+'.');
           q=p;
         }
-        if(q.out || protectedPlayers.has(q)) break;
+        if(q.out || protectedPlayers.has(q) || defendPlayer(q,p)) break;
         note=' · '+n+' damage to '+q.id;
         drain(q,n,c.name); break;
       }
@@ -2405,7 +2525,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
         if(c.kind==='damn') note=' with overload';
         for(const q of rivals(p)) {
-          const threatened=q.board.filter(u=>!has(u,'indestructible')).sort((a,b)=>
+          const threatened=q.board.filter(u=>!has(u,'indestructible') && (c.kind!=='act' || tough(q,u)<=u.damage+13)).sort((a,b)=>
             power(q,b)+Number(b.card.cmd)*5-power(q,a)-Number(a.card.cmd)*5)[0];
           if(threatened) shield(q,threatened,p,c.kind!=='wipe'?{...c,kind:'wipe'}:c);
         }
@@ -2420,7 +2540,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       case 'exile': case 'duel': case 'destroy': case 'path': case 'bounce':
         if(walker && !walker.q.out) {
           note=' on '+walker.w.card.name;
-          removeWalker(walker.q,walker.w);
+          const ref={q:walker.q,card:walker.w.card,name:walker.w.card.name,score:0};
+          guardPermanent(p,ref,true);
+          if(hiddenPermanent(ref)) break;
+          if(!indestructible(ref)) removeWalker(walker.q,walker.w);
           compensate(walker.q,c);
         } else if(victim && !victim.q.out) {
           const t=redirect(p,c,{q:victim.q,unit:victim.u,card:victim.u.card,name:victim.u.card.name,score:victim.score});
@@ -2428,8 +2551,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(t.unit) removeTarget(p,c,t.q,t.unit);
         } else if(alternate && !alternate.q.out) {
           note=' on '+alternate.name;
-          alternate.resolve();
+          guardPermanent(p,alternate,true);
+          if(hiddenPermanent(alternate)) break;
+          if(!indestructible(alternate)) alternate.take?.('graveyard');
           compensate(alternate.q,c);
+          casualties();
         }
         break;
     }
@@ -2603,9 +2729,12 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           else {
             const t=redirect(q,spell,original);
             if(t.unit) removeTarget(q,spell,t.q,t.unit);
-            else if(t.take?.(spell.kind==='warp'?'library':'hand')) {
-              if(spell.kind==='warp') revealWarp(t.q);
-              casualties();
+            else {
+              guardPermanent(q,t,false);
+              if(!hiddenPermanent(t) && t.take?.(spell.kind==='warp'?'library':'hand')) {
+                if(spell.kind==='warp') revealWarp(t.q);
+                casualties();
+              }
             }
           }
           if(!p.board.includes(u)) {
@@ -2643,6 +2772,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       return {u,defenders};
     });
     if(!fights.length) return;
+    const finisher=p.hand.find(c=>c.name===charm && c.kind==='guard');
+    if(finisher && !attackingWalker && !protectedPlayers.has(q)) {
+      const strike=fights.find(({u,defenders})=>!defenders.length && !has(u,'double strike') && !has(u,'shroud') &&
+        (power(p,u)>=5 || (power(p,u)<q.life && 2*power(p,u)>=q.life)));
+      if(strike && react(p,finisher,q)) {
+        strike.u.twice=true;
+        log(p.id+' grants double strike to '+strike.u.card.name+' with '+charm+'.');
+      }
+    }
     // A fog prevents all combat damage, including lifelink and commander damage.
     const incoming=fights.reduce((sum,{u,defenders})=>sum+(!defenders.length || has(u,'trample') || u.trample || controls(p,uprising)?danger(u):0),0);
     const incomingPoison=fights.reduce((n,f)=>n+(f.defenders.length?0:poisonRisk(f.u)),0);
@@ -3059,11 +3197,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     log('Opening hands kept. ' + letter(starter) + ' starts.');
     for (let turn = 0; turn < limit * all.length && alive().length > 1; turn++) {
       for(const q of all) { q.noncreatureCast=false; q.spellsThisTurn=0; q.drawsThisTurn=0; q.startingTokens=q.stats.tokens; q.connected=false; }
+      playerHex.clear();
+      permanentHex.clear(); permanentArmor.clear();
+      treasureHex.clear(); treasureArmor.clear();
       // Expire effects even if a player was eliminated during their own main phase.
       for(const q of alive()) for(const u of q.board) {
         u.drewThisTurn=false;
         u.damage=u.boost=u.defense=0;
-        u.linked=u.airborne=u.twice=u.trample=u.fatal=u.hex=u.protected=false;
+        u.reach=u.vigilant=u.linked=u.airborne=u.twice=u.trample=u.fatal=u.hex=u.protected=false;
       }
       active = (starter + turn) % all.length;
       const p = all[active];

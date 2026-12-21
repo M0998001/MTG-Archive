@@ -32,7 +32,6 @@ register('body',[atraxa,fynn,'Thrummingbird','Grateful Apparition','Bloated Cont
   'Blightbelly Rat','Ichor Rats','Blighted Agent','Glistener Elf','Plague Stinger','Bilious Skulldweller'].join('|'));
 register('poisonDraw','Prologue to Phyresis|Infectious Inquiry');
 register('proliferate','Contentious Plan|Steady Progress');
-for(const name of shields.keys()) if(!['Inspiring Call','Flawless Maneuver'].includes(name)) named.set(name,'guard');
 register('fog','Fog|Darkness|Holy Day');
 for(const name of gear.keys()) named.set(name,'equipment');
 register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
@@ -242,7 +241,7 @@ export function rules(c: Card) {
     if(answersByName.has(c.name) && !['Damn','Reclamation Sage'].includes(c.name)) kind='answer';
     if(c.name==='Return of the Wildspeaker') kind='wildspeaker';
     if(c.name==='Inspiring Call') kind='call';
-    if(c.name==='Flawless Maneuver') kind='guard';
+    if(shields.has(c.name) && c.name!=='Inspiring Call') kind='guard';
     if(c.name==='Aetherize') kind='aetherize';
     if(c.name==='Force of Will') kind='counter';
     if(c.name==='Force of Negation' || c.name==="Dovin's Veto") kind='noncreature';
