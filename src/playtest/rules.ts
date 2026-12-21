@@ -163,6 +163,10 @@ export function rules(c: Card) {
     if (text === 'return target card from your graveyard to your hand.') kind = 'regrow';
     if (text === 'return target instant or sorcery card from your graveyard to your hand.') kind = 'returnSpell';
     if (text === 'search your library for a card, put that card into your hand, then shuffle.') kind = 'tutor';
+    const normalized=text.replace(/\s+/g,' ');
+    if(type==='Instant' && normalized==='draw three cards, then put two cards from your hand on top of your library in any order.') kind='brainstorm';
+    if(type==='Instant' && normalized==='draw two cards, then discard two cards. untap up to three lands.') kind='frantic';
+    if(type==='Sorcery' && normalized==='draw two cards, then discard two cards. flashback {2}{r}') kind='looting';
     if (text === 'draw two cards.') kind = 'draw2';
     if (text === 'draw three cards.') kind = 'draw3';
     if (text === 'destroy target artifact or enchantment.' || text === 'destroy target enchantment or artifact.') kind = 'disenchant';

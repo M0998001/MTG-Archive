@@ -273,7 +273,7 @@ test('Landfall, extra land plays, cast triggers and combat draws update the tabl
   assert.ok(g.stats[0].tokens>0);
 });
 
-import {graveTargets,leave,mill,searchLibrary,type Zones} from '../src/playtest/zones.ts';
+import {graveTargets,leave,mill,searchLibrary,selectTwo,type Zones} from '../src/playtest/zones.ts';
 import {random} from '../src/playtest/decks.ts';
 
 const giant=fixture('Giant','{6}',6,'Creature — Giant');
@@ -1186,4 +1186,140 @@ test('Protection prevents City of Brass damage while Mana Confluence still costs
     assert.equal(end.life,name==='City of Brass'?38:37);
     assert.equal(end.creatures,2);
   }
+});
+
+const brainstormText='Draw three cards, then put two cards from your hand on top of your library in any order.';
+const lootText='Draw two cards, then discard two cards.\nFlashback {2}{R}';
+const franticText='Draw two cards, then discard two cards. Untap up to three lands.';
+const brainstorm=fixture('Brainstorm','{U}',1,'Instant',brainstormText);
+const looting=fixture('Faithless Looting','{R}',1,'Sorcery',lootText+' (You may cast this card from your graveyard for its flashback cost. Then exile it.)');
+const frantic=fixture('Frantic Search','{2}{U}',3,'Instant',franticText);
+
+test('Card selection requires complete text, matching timing and supported layout',()=>{
+  assert.deepEqual([brainstorm.kind,looting.kind,frantic.kind],['brainstorm','looting','frantic']);
+  assert.ok(fixture('Brainstorm','{U}',1,'Instant',brainstormText+' Draw a card.').proxy);
+  assert.ok(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}')).proxy);
+  assert.ok(fixture('Frantic Search','{2}{U}',3,'Sorcery',franticText).proxy);
+  assert.ok(piece({...cards[0],layout:'split',name:'Brainstorm',mana:'{U}',type:'Instant',text:brainstormText}).proxy);
+});
+test('Brainstorm orders less useful cards below better redraws, with stable hand order for ties',()=>{
+  const second={...giant,name:'Second giant'};
+  const p={...graveFixture(),life:40,lands:1,hand:[giant,second,one,plainsLand],library:[raise]};
+  selectTwo(p,true);
+  assert.deepEqual(p.hand,[one,plainsLand]);
+  assert.deepEqual(p.library,[second,giant,raise]);
+  assert.deepEqual(p.graveyard,[]);
+  const q={...graveFixture(),life:40,lands:1,hand:[one,giant,plainsLand],library:[raise]};
+  selectTwo(q,true);
+  assert.deepEqual(q.library,[one,giant,raise]);
+});
+test('Brainstorm draws three, hides the two returned cards and leaves them available to a later search',()=>{
+  const a=coloredOpening(0,dual,undefined,brainstorm,giant,{...giant,name:'Hidden Giant',cost:8});
+  const g=simulate([a,blank],42,0,true,1);
+  const frame=g.frames.find(f=>f.event.includes('casts Brainstorm'))!;
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(frame.table[0].left,91);
+  assert.equal(frame.table[0].hand,6);
+  assert.deepEqual(frame.table[0].graveyard,['Brainstorm']);
+  assert.ok(!JSON.stringify(g.frames).includes('Hidden Giant'));
+  const p={...graveFixture(),life:40,lands:6,library:[one,plainsLand,raise],hand:[giant,{...giant,name:'Smaller giant',cost:5}]};
+  selectTwo(p,true);
+  assert.deepEqual(searchLibrary(p,fixture('Worldly Tutor','{G}',1,'Instant'),6),['Giant']);
+  assert.equal(p.library[0],giant);
+  assert.equal(p.library.length,5);
+  assert.equal(new Set(p.library).size,5);
+});
+test('Looting discards into the graveyard, pays for flashback once and exiles on resolution',()=>{
+  const a=coloredOpening(0,redLand,undefined,looting);
+  const g=simulate([a,blank],42,0,true,5);
+  const first=g.frames.find(f=>f.event.includes('casts Faithless Looting ·'))!;
+  assert.deepEqual(first.table[0].graveyard,['Unused','Unused',looting.name]);
+  assert.equal(first.table[0].hand,5);
+  const casts=g.frames.filter(f=>f.event.includes('casts Faithless Looting'));
+  assert.deepEqual(casts.map(f=>f.round),[1,3]);
+  assert.equal(g.stats[0].spells,2);
+  assert.equal(g.stats[0].draws,8);
+  const last=g.frames.at(-1)!.table[0];
+  assert.deepEqual(last.exile,[looting.name]);
+  assert.equal(last.graveyard.length,4);
+  assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,5));
+});
+test('Looting saves Reanimate and puts its expensive target in the graveyard',()=>{
+  const a=coloredOpening(0,{...redLand,colors:12},undefined,looting,giant,raise);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.ok(g.frames.find(f=>f.event.includes('casts Faithless Looting'))!.table[0].graveyard.includes('Giant'));
+  const end=g.frames.at(-1)!.table[0];
+  assert.ok(end.board.includes('1 × Giant'));
+  assert.equal(end.life,34);
+  assert.ok(!end.graveyard.includes('Giant'));
+});
+test('A countered flashback is exiled without drawing or discarding again and triggers Tormod once',()=>{
+  const a=coloredOpening(0,redLand,undefined,looting,{...oneWhite(),name:'Tormod, the Desecrator',needs:[8],cost:2});
+  const b=opening(1,undefined,quick('Negate'));
+  const g=simulate([a,b],42,0,true,4);
+  const stopped=g.frames.find(f=>f.event.includes('counters A’s Faithless Looting'))!;
+  assert.deepEqual(stopped.table[0].exile,[looting.name]);
+  assert.equal(stopped.table[0].graveyard.length,2);
+  assert.equal(g.stats[0].draws,5);
+  assert.equal(g.stats[0].tokens,1);
+});
+test('Frantic Search untaps paid lands for a second spell, never Sol Ring',()=>{
+  const follow={...oneWhite(),name:'Follow-up',needs:[2],cost:3};
+  const a=coloredOpening(0,dual,undefined,frantic,follow);
+  const g=simulate([a,blank],42,0,true,3);
+  const f=g.frames.find(x=>x.event.includes('casts Frantic Search'))!;
+  assert.match(f.event,/untaps 3 lands/);
+  assert.ok(g.frames.some(x=>x.round===3 && x.event.includes('casts Follow-up')));
+  const b=coloredOpening(0,dual,undefined,fixture('Sol Ring','{1}',1,'Artifact'),frantic,follow);
+  const fast=simulate([b,blank],42,0,true,2);
+  assert.match(fast.frames.find(x=>x.event.includes('casts Frantic Search'))!.event,/untaps 1 land\./);
+  assert.equal(fast.frames.at(-1)!.table[0].creatures,0);
+});
+test('Countered Frantic Search does not untap, draw or discard',()=>{
+  const a=coloredOpening(0,dual,undefined,frantic,{...oneWhite(),cost:3,needs:[2]});
+  const g=simulate([a,opening(1,undefined,quick('Negate'))],42,0,true,3);
+  assert.equal(g.stats[0].draws,2);
+  const end=g.frames.at(-1)!.table[0];
+  assert.deepEqual(end.graveyard,[frantic.name]);
+  assert.equal(end.creatures,0);
+});
+test('Brainstorm avoids a short library unless Laboratory Maniac replaces the failed draw',()=>{
+  for(const replacement of [false,true]) {
+    const a=opening(0,replacement?{...oneWhite(),name:maniac,needs:[2]}:undefined);
+    const order=shuffle(Array.from({length:9},(_,i)=>i),random(42+104729));
+    a.library=Array(9).fill(dual);
+    for(const i of order.slice(0,3)) a.library[i]={...giant,cost:20};
+    a.library[order[7]]=brainstorm;
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.winner,replacement?0:null);
+    assert.equal(g.stats[0].draws,replacement?2:1);
+    if(replacement) assert.equal(g.reason,maniac);
+    else assert.equal(g.stats[0].spells,0);
+  }
+});
+test('A discarded Looting needs red for flashback even with three other mana available',()=>{
+  const a=coloredOpening(0,dual,undefined,frantic,looting);
+  const g=simulate([a,blank],42,0,true,4);
+  assert.ok(g.frames.find(f=>f.event.includes('casts Frantic Search'))!.table[0].graveyard.includes(looting.name));
+  assert.equal(g.stats[0].spells,1);
+  assert.deepEqual(g.frames.at(-1)!.table[0].exile,[]);
+});
+test('Looting can be countered from hand, then cast again from the graveyard',()=>{
+  const a=drawAt(coloredOpening(0,redLand,undefined),7,looting);
+  const b=opening(1,undefined,quick('Negate'));
+  const g=simulate([a,b],42,0,true,3);
+  const counter=g.frames.find(f=>f.event.includes('counters A’s Faithless Looting'))!;
+  assert.deepEqual(counter.table[0].graveyard,[looting.name]);
+  assert.deepEqual(g.frames.at(-1)!.table[0].exile,[looting.name]);
+  assert.equal(g.stats[0].draws,4);
+});
+test('Four-player selection is identical with and without replay and keeps the original decks intact',()=>{
+  const seats=[coloredOpening(0,dual,undefined,brainstorm),coloredOpening(1,redLand,undefined,looting),
+    coloredOpening(2,dual,undefined,frantic),blank];
+  const before=structuredClone(seats);
+  const game=simulate(seats,42,0,true,5);
+  for(const c of [brainstorm,looting,frantic]) assert.ok(game.frames.some(f=>f.event.includes('casts '+c.name)));
+  assert.deepEqual({...game,frames:[]},simulate(seats,42,0,false,5));
+  assert.deepEqual(game,simulate(seats,42,0,true,5));
+  assert.deepEqual(seats,before);
 });

@@ -4,7 +4,7 @@ import { oracle, maniac, consult, approach, linden, altar, crawler, blueDevotion
 import { reactions, shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
-import { graveTargets, leave, mill, recovery, searchLibrary, tutors } from './zones.ts';
+import { graveTargets, leave, mill, recovery, searchLibrary, selectTwo, tutors } from './zones.ts';
 import { payment, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
@@ -848,7 +848,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if (count(q,'Guttersnipe')) for(const other of rivals(q)) if(!protectedPlayers.has(other)) drain(other,2,'Guttersnipe');
   }
   // A counter can itself be countered. Targeted exchanges involve the two affected seats.
-  function resolves(p:Player,c:Piece,rival?:Player) {
+  function resolves(p:Player,c:Piece,rival?:Player,flashback=false) {
     trigger(p,c);
     if (p.out || alive().length<2) return false;
     const stack=[{owner:p,card:c}];
@@ -883,7 +883,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     while(stack.length>1) {
       const answer=stack.pop()!, stopped=stack.pop()!;
-      leave(stopped.owner,stopped.card);
+      leave(stopped.owner,stopped.card,flashback && stopped.card===c?'exile':'graveyard');
       leave(answer.owner,answer.card);
       if(answer.card.name==='Swan Song') token(stopped.owner,'Bird',2,'flying');
       if(answer.card.name==="An Offer You Can't Refuse") {
@@ -1147,11 +1147,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const gisa=p.board.find(u=>u.card.name==='Gisa and Geralf' && !u.usedZombieCast);
     const zombies=p.graveyard.filter(x=>x.kind==='body' && x.subtypes.includes('Zombie') &&
       (gisa || (x.name==='Gravecrawler' && tribe(p,'Zombie')>0)));
-    const choices=(forced?zombies.filter(c=>c===forced):p.command.concat(p.hand,zombies)).map(c=>{
+    const recasts=p.graveyard.filter(c=>c.kind==='looting');
+    const choices=(forced?zombies.filter(c=>c===forced):p.command.concat(p.hand,zombies,recasts)).map(c=>{
+      // Keep the printed mana value for effects like Mana Drain.
+      const flashback=recasts.includes(c);
+      const needs=flashback?[8]:c.needs;
       const reduction=c.kind==='act'?alive().reduce((n,q)=>n+q.board.length,0):(c.kind==='equipment'||c.kind==='aura')?count(p,'Danitha Capashen, Paragon'):c.subtypes.includes('Goblin') ? count(p,'Goblin Warchief') : 0;
       const free=freeResponse(p,c);
       const mode=['rift','warp','blast'].includes(c.kind)?sweepPlan(p,c,pool):undefined;
-      const cost=mode?mode.cost:free?0:Math.max(c.needs.length,c.cost+(p.tax.get(c)??0)-reduction);
+      const cost=flashback?3:mode?mode.cost:free?0:Math.max(c.needs.length,c.cost+(p.tax.get(c)??0)-reduction);
       let value=cost+(c.cmd?3:0);
       if(removalKinds.includes(c.kind)) value=permanentTarget(p,c.kind)?8:-1;
       if(c.kind==='aura') value=auraTarget(p)?9:-1;
@@ -1182,6 +1186,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.name==='Sign in Blood' && protectedPlayers.has(p)) value=-1;
       if(c.kind==='burn' && !weakestTarget(p)) value=-1;
       if(c.kind==='oneRing') value=9;
+      if(c.kind==='brainstorm' || c.kind==='looting' || c.kind==='frantic') {
+        const draws=c.kind==='brainstorm'?3:2;
+        value=p.library.length<draws && !count(p,maniac)?-1:c.kind==='frantic'?11:flashback?4:7;
+      }
       if(c.kind==='graveExile') value=mostBuried(p)?.graveyard.length?6:-1;
       if(c.kind==='consult') value=count(p,maniac) && !p.hand.some(x=>x.name===oracle)?18:-1;
       if(c.kind==='approach' || c.name==='Felidar Sovereign' || c.name==='Test of Endurance') value=16;
@@ -1199,10 +1207,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(black<0) value=-1;
         else budget=pool.map((t,j)=>black===j?{...t,spent:true}:t);
       }
-      const plan=value>=0 ? payment(budget,free?[]:c.needs,cost) : undefined;
+      const plan=value>=0 ? payment(budget,free?[]:needs,cost) : undefined;
       const x=c.kind==='deluge' && plan?delugeCost(p,p.life-(plan.life??0)):0;
       if(c.kind==='deluge') value=x?20:-1;
-      return {c,cost,value,x,mode,held:budget!==pool,plan:value>=0?plan:undefined};
+      return {c,cost,needs,flashback,value,x,mode,held:budget!==pool,plan:value>=0?plan:undefined};
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
@@ -1211,7 +1219,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const fuel=p.board.find(u=>u.token && !u.card.colors && power(p,u)<=2);
         if(fuel) for(const x of choices) {
           if(x.value<0 || x.held || x.c.kind==='sacDraw') continue;
-          const color=[1,2,4,8,16].find(colors=>payment([...pool,{colors,amount:1,spent:false}],x.c.needs,x.cost));
+          const color=[1,2,4,8,16].find(colors=>payment([...pool,{colors,amount:1,spent:false}],x.needs,x.cost));
           if(!color) continue;
           sacrifice(p,fuel,altar);
           p.floating.push({amount:1,colors:color,spent:false});
@@ -1226,7 +1234,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
       return false;
     }
-    const {c,plan}=choice, fromGrave=zombies.includes(c);
+    const {c,plan,flashback}=choice, fromGrave=flashback || zombies.includes(c);
     const pile=c.cmd?p.command:fromGrave?p.graveyard:p.hand;
     const targets=graveTargets(p,c,p.life);
     const permanent=removalKinds.includes(c.kind)?permanentTarget(p,c.kind):undefined;
@@ -1251,10 +1259,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // The sacrifice is an additional cost, even if the draw spell gets countered.
     if(c.kind==='sacDraw') sacrifice(p,fodder(p)!,c.name);
     if(fromGrave) {
-      if(gisa && !(c.name==='Gravecrawler' && tribe(p,'Zombie')>0)) gisa.usedZombieCast=true;
+      if(!flashback && gisa && !(c.name==='Gravecrawler' && tribe(p,'Zombie')>0)) gisa.usedZombieCast=true;
       p.stats.recovered++;
       graveExit(p);
-      log(p.id+' casts '+c.name+' from the graveyard.');
+      log(p.id+' casts '+c.name+' from the graveyard'+(flashback?' with flashback':'')+'.');
     }
     p.stats.spells++;
     if (c.cmd) { p.tax.set(c,(p.tax.get(c)??0)+2); p.stats.cast ||= p.stats.turns; }
@@ -1274,7 +1282,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
       }
     }
-    if(p.out || alive().length<2 || !resolves(p,c,playerTarget??walker?.q??victim?.q??(choice.mode?.overload?undefined:choice.mode?.single?.q))) return true;
+    if(p.out || alive().length<2 || !resolves(p,c,playerTarget??walker?.q??victim?.q??(choice.mode?.overload?undefined:choice.mode?.single?.q),flashback)) return true;
     let note='';
     switch(c.kind) {
       case 'walker': {
@@ -1387,6 +1395,21 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(c.name==='Overrun') u.trample=true;
         }
         break;
+      case 'brainstorm': case 'looting': case 'frantic': {
+        const putBack=c.kind==='brainstorm';
+        draw(p,putBack?3:2);
+        if(p.out) break;
+        const moved=selectTwo(p,putBack);
+        note=putBack?' · draws three and puts two back on top':
+          ' · draws two and discards '+moved.map(x=>x.name).join(' and ');
+        if(c.kind==='frantic') {
+          const lands=p.sources.filter(s=>s.spent && s.card.kind==='land')
+            .sort((a,b)=>b.amount-a.amount || (a.lifeCost??0)-(b.lifeCost??0)).slice(0,3);
+          for(const land of lands) land.spent=false;
+          note+=' · untaps '+lands.length+(lands.length===1?' land':' lands');
+        }
+        break;
+      }
       case 'cantrip':
         if(p.lands>=5 && p.library[0]?.kind==='land') {
           const top=p.library.shift()!;
@@ -1442,7 +1465,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
         break;
     }
-    if(c.spell) leave(p,c);
+    if(c.spell) leave(p,c,flashback?'exile':'graveyard');
     log(p.id+(fromGrave?' resolves ':' casts ')+c.name+note+'.');
     return true;
   }

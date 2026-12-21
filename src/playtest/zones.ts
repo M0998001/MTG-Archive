@@ -62,3 +62,29 @@ export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   else p.hand.push(...chosen);
   return chosen.map(c => c.name);
 }
+
+// Choose from the pilot's hand only. Stable sorting breaks equal scores in hand order.
+// Re-evaluate after each pick so a second discard can preserve the last needed land.
+export function selectTwo(p: Zones & {life:number; lands:number}, putBack: boolean) {
+  const moved: Piece[]=[];
+  const {lands,life}=p;
+  while(moved.length<2 && p.hand.length) {
+    const spare=p.hand.filter(c=>c.kind==='land').length>Math.max(0,5-lands);
+    const revive=!putBack && p.hand.find(c=>c.kind==='revive');
+    function keep(c:Piece) {
+      if(c.kind==='idle') return -100;
+      if(c.kind==='land') return spare ? -5 : 30;
+      if(!putBack && (c.kind==='looting' || c.name===crawler)) return -10;
+      if(revive && c.kind==='body' && (revive.name!=='Reanimate' || c.cost<life)) return -20-c.cost;
+      if(c.kind==='revive' && (moved.some(x=>x.kind==='body') || p.graveyard.some(x=>x.kind==='body'))) return 25;
+      return 10-Math.max(0,c.cost-lands-1);
+    }
+    const card=p.hand.slice().sort((a,b)=>keep(a)-keep(b))[0];
+    p.hand.splice(p.hand.indexOf(card),1);
+    moved.push(card);
+  }
+  // Redraw the more useful of the two first. A later search can shuffle both away.
+  if(putBack) p.library.unshift(...moved.reverse());
+  else p.graveyard.push(...moved);
+  return moved;
+}

@@ -98,3 +98,11 @@ A resolved cast protects the player until their next turn starts, even if the Ri
 Attacks and attack triggers still happen. Protection prevents damage to the player, including commander damage, infect and damage from pain lands. Blockers and planeswalkers can still take damage. Pilots skip protected players when choosing targets. Untargeted life loss, life payments, and effects that give poison directly still apply.
 
 Pilots tap the Ring in their main phase, adding a counter before drawing. They avoid drawing past an empty library unless Laboratory Maniac is present. They keep the newest Ring under the legend rule and proliferate existing burdens on opposing Rings. These choices can lead to lethal upkeep loss. Pilots do not plan an end-step activation or respond to removal by tapping the Ring.
+
+## Drawing and choosing cards
+
+Brainstorm draws three and puts two cards from the pilot's whole hand on top of its library. The pilot puts the preferred redraw first. A later search shuffles those cards normally. The replay reports the action without revealing the returned cards.
+
+Faithless Looting and Frantic Search draw two and discard two into the graveyard. Look for the discarded names in the replay and inspect the graveyard before a reanimation spell. Pilots can cast Faithless Looting from there for two generic and one red mana. A flashback cast goes to exile on resolution or when countered. Frantic Search untaps up to three of the pilot's tapped lands, favoring higher mana output. Mana rocks stay tapped.
+
+Pilots cast these spells in their main phase. They try to keep enough lands for the first five land drops, favor affordable plays, and can discard a creature for a reanimation spell in hand. Ties follow hand order. Pilots skip draws that would exceed the library unless they control Laboratory Maniac. They do not plan around a future shuffle or hold an instant specifically for an opponent's end step.
