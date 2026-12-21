@@ -40,6 +40,19 @@ try {
       await p.getByRole('button',{name:'New game'}).click();
     }
     console.log('Playtest: five Elf vs Goblin matchups with the full card catalog');
+    await p.getByLabel('Strategy A').selectOption({label:'Zombie revival'});
+    await p.getByLabel('Strategy B').selectOption({label:'Empty libraries'});
+    for (let bracket=1;bracket<=5;bracket++) {
+      for (const seat of ['A','B']) await p.getByLabel('Bracket '+seat).selectOption(String(bracket));
+      assert.equal(await p.getByText('100/100 cards supported · No substitutions').count(),2);
+      await p.getByRole('button',{name:'Simulate game'}).click();
+      await p.getByRole('button',{name:'Skip to report'}).click();
+      await p.getByRole('heading',{name:'Game report'}).waitFor();
+      assert.equal(await p.locator('summary').filter({hasText:/^Graveyard/}).count(),2);
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await p.getByRole('button',{name:'New game'}).click();
+    }
+    console.log('Playtest: five Zombie vs mill matches with graveyard replay');
     await p.getByRole('navigation').getByRole('button',{name:'Collection'}).click();
   }
   if (video) {

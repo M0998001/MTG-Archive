@@ -45,6 +45,11 @@ export function piece(c: Card, cmd = false): Piece {
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : '' };
 }
 
+const substitute: Record<string,string> = {
+  idle: 'No effect', body: 'Basic creature stats and supported keywords', land: 'Estimated mana source',
+  draw2: 'Draw two cards', rock: 'Mana source', wipe: 'Destroy all creatures', destroy: 'Destroy one creature',
+};
+
 export function prepare(db: CardDB, list: List): Setup {
   const cards = list.cards.filter(c => c.board !== 'maybe');
   if (cards.some(c => c.board === 'side' || !Number.isSafeInteger(c.qty) || c.qty < 1 || c.qty > 100))
@@ -57,7 +62,7 @@ export function prepare(db: CardDB, list: List): Setup {
   for (const { card, qty, board } of resolve(db, { cards })) {
     const item = piece(card, board === 'command');
     if (item.cmd) seat.identity |= card.identity;
-    if (item.proxy) seat.gaps.push(item.name + ' → ' + item.kind);
+    if (item.proxy) seat.gaps.push(item.name + ' → ' + (substitute[item.kind] ?? 'No effect'));
     for (let i = 0; i < qty; i++) (item.cmd ? seat.command : seat.library).push(item);
   }
   return { seat };
@@ -74,6 +79,8 @@ export const plans = [
     support:['Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Priest of Titania','Elvish Archdruid','Imperious Perfect','Elvish Visionary','Llanowar Tribe','Beast Whisperer','Elven Ambush','Elvish Promenade','Overrun','Cultivate',"Kodama's Reach",'Rampant Growth','Murder','Sign in Blood',"Night's Whisper","Hero's Downfall",'Doom Blade','Llanowar Visionary','Birds of Paradise']},
   {name:'Goblin uprising', leader:'Krenko, Mob Boss', land:'Mountain', core:'',
     support:['Goblin Instigator','Goblin Warchief','Goblin Chieftain','Krenko, Tin Street Kingpin','Dragon Fodder',"Krenko's Command",'Hordeling Outburst','Goblin Rally','Lightning Bolt','Lightning Strike','Incinerate','Searing Spear','Shock','Young Pyromancer','Guttersnipe']},
+  {name:'Zombie revival', leader:'Gisa and Geralf', land:'Swamp', core:'',
+    support:["Stitcher's Supplier",'Gravecrawler','Tormod, the Desecrator','Death Baron','Gravedigger','Armored Skaab','Crow of Dark Tidings','Victimize','Zombify','Buried Alive','Diabolic Tutor','Diregraf Ghoul','Reanimate','Bojuka Bog','Raise Dead','Walking Corpse','Murder','Doom Blade','Negate','Counterspell',"Night's Whisper",'Sign in Blood','Consider','Rise Again']},
 ];
 
 // Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
@@ -103,16 +110,21 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
     return true;
   }
   const lands = 43 - 2 * bracket + Math.floor(rnd() * 3);
-  if (!add(plan.leader, 1, 'command') || !add(plan.land, plan.land==='Forest' ? lands-14 : lands)) return { error: 'Missing commander or lands. Try a different strategy.' };
+  const undead = plan.leader==='Gisa and Geralf';
+  if (!add(plan.leader, 1, 'command') || !add(plan.land, (undead || plan.land==='Forest') ? lands-14 : lands)) return { error: 'Missing commander or lands. Try a different strategy.' };
   const identity = db.byName(plan.leader)!.identity;
   if (!plan.core) {
     const green=plan.land==='Forest';
+    if(undead && !add('Island',14)) return {error:'Missing Island.'};
     if(green && !add('Swamp',14)) return {error:'Missing Swamp.'};
     add('Command Tower');
     if (bracket>=2) add('Arcane Signet');
     if (bracket>=3) add('Sol Ring');
-    for(const name of shuffle(plan.support,rnd).slice(0,8+bracket*3)) add(name);
-    const preferred=green?'Elf':'Goblin';
+    for(const name of shuffle(plan.support,rnd).slice(0,8+bracket*3)) {
+      const card=db.byName(name);
+      if(card && !(bracket<3 && (card.flags&2))) add(name);
+    }
+    const preferred=undead?'Zombie':green?'Elf':'Goblin';
     const candidates=shuffle(pool(db,identity),rnd);
     const score=(c:Card)=>Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
       Math.abs(c.mv-(bracket>=3?2:4));

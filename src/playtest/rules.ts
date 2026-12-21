@@ -10,6 +10,18 @@ register('body','Lathril, Blade of the Elves|Elvish Archdruid|Elvish Mystic|Llan
 register('body','Krenko, Mob Boss|Krenko, Tin Street Kingpin|Goblin Chieftain|Goblin Warchief|Goblin Instigator');
 register('body','Murmuring Mystic|Young Pyromancer|Guttersnipe|Soul Warden|Soul’s Attendant|Soul\'s Attendant|Essence Warden|Llanowar Visionary');
 register('body','Alela, Artful Provocateur|Tatyova, Benthic Druid|Aesi, Tyrant of Gyre Strait|Toski, Bearer of Secrets');
+register('body',"Gisa and Geralf|Tormod, the Desecrator|Gravecrawler|Stitcher's Supplier|Gravedigger|Eternal Witness|Archaeomancer|Mnemonic Wall");
+register('body','Death Baron|Diregraf Ghoul|Walking Corpse|Armored Skaab|Crow of Dark Tidings');
+register('revive','Reanimate|Zombify|Resurrection|Breath of Life|False Defeat|Rise Again');
+register('victimize','Victimize');
+register('returnBody','Raise Dead|Disentomb');
+register('regrow','Regrowth');
+register('returnSpell','Call to Mind|Relearn');
+register('tutor','Demonic Tutor|Diabolic Tutor|Grim Tutor');
+register('topTutor','Vampiric Tutor|Worldly Tutor|Mystical Tutor|Enlightened Tutor');
+register('bury','Entomb|Buried Alive');
+register('graveExile','Tormod\'s Crypt');
+register('land','Bojuka Bog');
 register('rock','Arcane Signet');
 register('ring','Sol Ring');
 register('draw2','Divination|Counsel of the Soratami|Inspiration|Weave Fate');
@@ -47,6 +59,7 @@ const slow = new Set('Deserted Beach|Shipwreck Marsh|Haunted Ridge|Rockfall Vale
 const crowd = new Set('Sea of Clouds|Morphic Pool|Luxury Suite|Spire Garden|Bountiful Promenade|Vault of Champions|Training Center|Undergrowth Stadium|Spectator Seating|Rejuvenating Springs'.split('|'));
 const gain = new Set('Blossoming Sands|Dismal Backwater|Scoured Barrens|Bloodfell Caves|Jungle Hollow|Rugged Highlands|Swiftwater Cliffs|Thornwood Falls|Tranquil Cove|Wind-Scarred Crag'.split('|'));
 function landEntry(c: Card,raw: string) {
+  if (c.name==='Bojuka Bog') return 'tapped';
   if (shocks.has(c.name)) return 'shock';
   if (checks.has(c.name)) return 'check';
   if (fast.has(c.name)) return 'fast';
@@ -85,6 +98,11 @@ export function rules(c: Card) {
   if (body && (!text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
   if (normal && type === 'Artifact' && raw === rest && (fixed(tap) || any)) kind = 'rock';
   if (normal && /^(Instant|Sorcery)$/.test(type)) {
+    if (text === 'return target creature card from your graveyard to your hand.') kind = 'returnBody';
+    if (text === 'return target creature card from your graveyard to the battlefield.') kind = 'revive';
+    if (text === 'return target card from your graveyard to your hand.') kind = 'regrow';
+    if (text === 'return target instant or sorcery card from your graveyard to your hand.') kind = 'returnSpell';
+    if (text === 'search your library for a card, put that card into your hand, then shuffle.') kind = 'tutor';
     if (text === 'draw two cards.') kind = 'draw2';
     if (text === 'draw three cards.') kind = 'draw3';
     if (text === 'destroy target creature.') kind = 'destroy';

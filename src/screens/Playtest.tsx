@@ -108,7 +108,7 @@ export function Playtest() {
           </> : <button className="link" onClick={() => go('deck/' + x.id)}>Open deck</button>}
           {s.error && <p role="alert">{s.error}</p>}
           {s.seat && <Contents seat={s.seat} />}
-          {!!s.seat?.gaps.length && <b>{s.seat.gaps.length} simplifications required</b>}
+          {!!s.seat?.gaps.length && <b>{s.seat.gaps.length} {s.seat.gaps.length === 1 ? 'simplification' : 'simplifications'} required</b>}
         </section>;
       })}</div>
       {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
@@ -130,7 +130,7 @@ export function Playtest() {
       </section>}
       <section className="pt-box">
         <h3>Before you run</h3>
-        <p>Five experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
+        <p>Six experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
         <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. Only selected spells and abilities are modeled. No table politics or general combo detection. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
         {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, some lands use estimated mana sources, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
@@ -198,6 +198,10 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
         <b>{letter(i)} · {seats[i].name}</b><strong>{p.out ? 'Out' : p.life + ' life'}</strong>
         <span>{p.lands} lands · {p.hand} in hand · {p.left} left</span>
         <details><summary>{p.creatures} creatures · {p.power} power</summary>{p.board.map(x => <div key={x}>{x}</div>)}</details>
+        <details><summary>Graveyard · {p.graveyard.length}</summary>
+          {p.graveyard.length ? p.graveyard.slice().reverse().map((x,j) => <div key={j}>{x}</div>) : 'Empty'}
+        </details>
+        {!!p.exile.length && <details><summary>Exile · {p.exile.length}</summary>{p.exile.map((x,j) => <div key={j}>{x}</div>)}</details>}
       </div>)}</div>
       <p aria-live={playing && !end ? 'off' : 'polite'}>{f.event}</p>
     </section>
@@ -217,7 +221,8 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
       {game.exits.map(x => <p key={x}>{x}</p>)}
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
-        <p>{s.tokens} tokens created · {s.blocked} turns short on the right mana color</p>
+        <p>{s.tokens} tokens created · {s.blocked} {s.blocked === 1 ? 'turn' : 'turns'} short on the right mana color</p>
+        <p>{s.recovered} cards played or returned from the graveyard · {s.searched} found with tutors</p>
         <p>{s.cast ? 'First commander cast on turn ' + s.cast : 'Commander never cast'} · {s.damage} combat damage to players · {s.milled} cards milled · {s.draws} drawn</p>
       </details>)}
       {game.frames.map((x,i) => x.event.includes(' is out · ') && <button key={i} className="btn" onClick={() => { jump(Math.max(0,i-2)); window.scrollTo(0,0); }}>Review round {x.round} · {x.event.split(' · ')[0]}</button>)}
@@ -231,6 +236,7 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
   const valid = results.filter(t => t.a.winner !== null && t.b?.winner !== null);
   const misses = valid.filter(t => t.a.stats[0].early > 0).length;
   const stalled = valid.filter(t => t.a.stats[0].blocked > 0).length;
+  const recovered = valid.filter(t => t.a.stats[0].recovered > 0).length;
   const absent = valid.filter(t => !t.a.stats[0].cast).length;
   return <>
     <Banner title={run.variant ? 'Compare lists' : 'Table results'} sub={'Playtest Lab / ' + s.n + ' complete'} />
@@ -247,6 +253,7 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
       }))}
       {!!s.n && <><h3>What to test next</h3>
         <p>Seat A missed a land drop within its first four turns in {misses} of {s.n} completed games and never cast its commander in {absent}.</p>
+        {!!recovered && <p>Seat A reused cards from its graveyard in {recovered} of {s.n} completed games. Try another run against a deck with graveyard removal.</p>}
         <p>Seat A had enough total mana but lacked the right color in {stalled} of {s.n} games.</p>
         <p>{stalled > s.n/3 ? 'Try more sources of the colors your early spells need. Compare the results with this list.' : absent > s.n/3 ? 'Compare a version with cheaper mana sources. Check the replays for counterspells and short games too.' : 'Try changing one opponent strategy while keeping the other seats fixed.'}</p></>}
       {run.variant && <details><summary>Review alternative games</summary><div className="pt-log">{results.map(({b},i) => b && <button className="link" key={i} onClick={() => watch(i,true)}>Game {i+1} · {b.winner === null ? 'Incomplete' : letter(b.winner) + ' wins'} · Round {b.round}</button>)}</div></details>}

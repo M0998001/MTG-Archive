@@ -153,13 +153,13 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
 test('Singleton generation at every bracket uses exactly 100 cards with no substitutions',()=>{
   const fixture=[...cards];
   for(const [i,plan] of plans.slice(3).entries()) {
-    const green=i===0,color=green?16:8;
+    const green=i===0,undead=i===2,color=undead?4:green?16:8;
     const add=(name:string,type:string,identity=color,mv=2,text='')=>{
-      fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(green?'{1}{G}':'{1}{R}'):'',text,produces:0});
+      fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(undead?'{1}{B}':green?'{1}{G}':'{1}{R}'):'',text,produces:0});
     };
-    add(plan.leader,green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',green?20:8,4,green?'Menace':'');
+    add(plan.leader,undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',undead?6:green?20:8,4,green?'Menace':'');
     add(plan.land,'Basic Land — '+plan.land,color,0);
-    for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(green?'Elf':'Goblin'),color,2+k%5);
+    for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
   }
   const get=(name:string)=>fixture.find(c=>c.name===name);
   const catalog={...db,cards:fixture,byName:get,card:get} as unknown as CardDB;
@@ -175,9 +175,11 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
   };
   let activated=false;
   for(let b=1;b<=5;b++) for(let i=0;i<100;i++) {
-    const elves=seat(3,b,i), goblins=seat(4,b,i);
+    const elves=seat(3,b,i), goblins=seat(4,b,i), undead=seat(5,b,i);
     if(i===0) {
       const game=simulate([elves,goblins],b);
+      const zombies=simulate([undead,goblins],b);
+      assert.ok(zombies.frames.some(f=>f.table[0].graveyard.length>0));
       assert.ok(game.stats.some(s=>s.cast));
       activated ||= game.frames.some(f=>f.event.includes("activates Krenko"));
     }
@@ -255,4 +257,85 @@ test('Landfall, extra land plays, cast triggers and combat draws update the tabl
   alela.library=alela.library.map((c,i)=>i%2?fixture('Glorious Anthem','{G}',1):c);
   const g=simulate([alela,blank],2,0,true,3);
   assert.ok(g.stats[0].tokens>0);
+});
+
+import {graveTargets,leave,mill,searchLibrary,type Zones} from '../src/playtest/zones.ts';
+import {random} from '../src/playtest/decks.ts';
+
+const giant=fixture('Giant','{6}',6,'Creature — Giant');
+const raise=fixture('Reanimate','{B}',1,'Sorcery');
+const graveFixture=():Zones=>({
+  library:[giant,one,raise],graveyard:[],hand:[],exile:[],command:[],rnd:random(31)
+});
+
+test('Mill preserves card identities and exile is separate from the graveyard',()=>{
+  const p=graveFixture();
+  assert.equal(mill(p,2),2);
+  assert.deepEqual(p.graveyard,[giant,one]);
+  assert.deepEqual(p.library,[raise]);
+  assert.equal(graveTargets(p,raise,6)[0],one);
+  assert.equal(graveTargets(p,raise,7)[0],giant);
+  leave(p,p.graveyard.shift()!,'exile');
+  assert.equal(graveTargets(p,raise,40)[0],one);
+  assert.equal(p.exile[0],giant);
+  leave(p,{...one,cmd:true},'exile');
+  assert.equal(p.command.length,1);
+  assert.equal(p.exile.length,1);
+});
+
+test('Tutor destinations and search restrictions preserve all library cards',()=>{
+  for(const [name,hand,grave,top] of [
+    ['Demonic Tutor',1,0,''],['Buried Alive',0,2,''],['Entomb',0,1,''],
+    ['Worldly Tutor',0,0,'Giant'],['Mystical Tutor',0,0,'Reanimate'],['Enlightened Tutor',0,0,'']
+  ] as const) {
+    const p=graveFixture();
+    searchLibrary(p,fixture(name,'{B}',1,'Instant'),7);
+    assert.equal(p.hand.length,hand);
+    assert.equal(p.graveyard.length,grave);
+    if(top) assert.equal(p.library[0].name,top);
+    assert.deepEqual(p.library.concat(p.graveyard,p.hand).map(c=>c.name).sort(),['Giant','Pilot','Reanimate']);
+  }
+});
+
+test('Gisa and Geralf mill four and cast only one non-Gravecrawler Zombie per turn',()=>{
+  const zombie=fixture('Walking Corpse','{B}',1,'Creature — Zombie');
+  const p=fixedSeat('Undead',fixture('Swamp','',0,'Basic Land — Swamp'),fixture('Gisa and Geralf','{B}',1,'Legendary Creature — Human Wizard'));
+  p.library=p.library.map((c,i)=>i%2?zombie:c);
+  let seen=false;
+  for(let seed=0;seed<20;seed++){
+    const g=simulate([p,blank],seed,0,true,5);
+    assert.ok(g.frames.some(f=>f.event.includes('mills 4 with Gisa')));
+    const casts=g.frames.filter(f=>f.event.includes('from the graveyard'));
+    assert.equal(new Set(casts.map(f=>f.round)).size,casts.length);
+    seen ||= casts.length>0;
+    assert.deepEqual(g.stats,simulate([p,blank],seed,0,false,5).stats);
+  }
+  assert.ok(seen);
+});
+
+test('A reanimated creature leaves the graveyard, costs life and triggers Tormod',()=>{
+  const swamp=fixture('Swamp','',0,'Basic Land — Swamp');
+  const p=fixedSeat('Revival',swamp,fixture('Tormod, the Desecrator','{B}',1,'Legendary Creature — Zombie Wizard'));
+  p.library=p.library.map((_,i)=>[swamp,swamp,fixture('Entomb','{B}',1,'Instant'),raise,giant][i%5]);
+  let verified=false;
+  for(let seed=0;seed<50&&!verified;seed++){
+    const g=simulate([p,blank],seed,0,true,5);
+    const event=g.frames.find(f=>f.event.includes('Reanimate · returns Giant'));
+    if(!event || !event.table[0].board.some(x=>x.includes('Zombie'))) continue;
+    assert.ok(event.table[0].board.some(x=>x.includes('Giant')));
+    assert.ok(event.table[0].graveyard.includes('Reanimate'));
+    assert.ok(event.table[0].life<=34);
+    verified=true;
+  }
+  assert.ok(verified);
+});
+
+test('Bojuka Bog exiles the opposing graveyard and old replay frames do not change',()=>{
+  const target=fixedSeat('Mill',blank.library[0],fixture("Stitcher's Supplier",'{G}',1,'Creature — Zombie'));
+  const bog=fixedSeat('Bog',fixture('Bojuka Bog','',0,'Land','',4));
+  const g=simulate([target,bog],1,0,true,1);
+  assert.equal(g.frames.find(f=>f.event.includes("mills 3"))!.table[0].graveyard.length,3);
+  const final=g.frames.at(-1)!.table[0];
+  assert.equal(final.graveyard.length,0);
+  assert.equal(final.exile.length,3);
 });
