@@ -112,13 +112,13 @@ export function Playtest() {
       {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
       {!multi && <section className="pt-box">
         <h3>Playtest Lab</h3>
-        <label>Games<select value={games} onChange={e => { setGames(+e.target.value); setSimple(false); }}>
+        <label>Games<select aria-label="Games" value={games} onChange={e => { setGames(+e.target.value); setSimple(false); }}>
           {[1,10,50,100].map(n => <option key={n} value={n}>{n === 1 ? '1 · Watch a game' : n + ' · Test this table'}</option>)}
         </select></label>
         <label>{games === 1 ? 'First player' : 'First player · rotates each game'}<select value={first} onChange={e => setFirst(+e.target.value)}>
           <option value={-1}>Random</option>{setup.map((_,i) => <option key={i} value={i}>{letter(i)}</option>)}
         </select></label>
-        {games > 1 && <><label>Compare seat A with<select value={compare} onChange={e => { setCompare(e.target.value); setSimple(false); }}>
+        {games > 1 && <><label>Compare seat A with<select aria-label="Compare seat A with" value={compare} onChange={e => { setCompare(e.target.value); setSimple(false); }}>
           <option value="">No comparison</option>
           {versions.map(v => <option key={v.at} value={'v'+v.at}>Version · {v.name}</option>)}
           {saved.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
