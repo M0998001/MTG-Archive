@@ -1,0 +1,76 @@
+import type {Piece} from './decks.ts';
+import {payment,type Payment,type Source} from './mana.ts';
+
+export const cavern='Cavern of Souls';
+export const courtyard='Secluded Courtyard';
+export const territory='Unclaimed Territory';
+export const city='Three Tree City';
+export const horn="Herald's Horn";
+export const incubator="Urza's Incubator";
+export const patch='Patchwork Banner';
+export const banner="Vanquisher's Banner";
+export const discovery='Kindred Discovery';
+export const nexus='Maskwood Nexus';
+export const rhythm='Rhythm of the Wild';
+export const halfling='Delighted Halfling';
+export const ghalta='Ghalta, Primal Hunger';
+export const tribalLands=[cavern,courtyard,territory];
+export const tribalArtifacts=[horn,incubator,banner];
+export const chooseType=new Set([...tribalLands,...tribalArtifacts,city,patch,discovery]);
+
+type State={artifacts:Piece[];chosen:Map<Piece,string>};
+export const allTypes=(p:State)=>p.artifacts.some(x=>x.name===nexus);
+export const belongs=(p:State,c:Piece,type:string|undefined)=>!!type && c.kind==='body' &&
+  (c.subtypes.includes(type) || c.text==='changeling' || allTypes(p));
+
+// Rank the player's known deck list without looking at its shuffled order.
+export function preferredType(deck:Piece[],hand:Piece[],leaders:Piece[],board:{card:Piece}[]) {
+  const scores=new Map<string,number>();
+  function add(c:Piece,n:number) {
+    if(c.kind==='body') for(const type of c.subtypes) scores.set(type,(scores.get(type)??0)+n);
+  }
+  for(const c of deck) add(c,1);
+  for(const c of hand) add(c,3);
+  for(const c of leaders) add(c,4);
+  for(const u of board) add(u.card,3);
+  return [...scores].sort(([a,x],[b,y])=>y-x || a.localeCompare(b,'en'))[0]?.[0]??'Human';
+}
+
+type PoolItem=Source & {card?:Piece;unit?:{card:Piece}};
+export type SpellPayment=Payment & {protectedBy?:string};
+
+// Reserve restricted mana directly for the spell. It cannot feed a Signet,
+// pay a colorless symbol, or become unrestricted floating mana.
+export function tribalPayment(p:State,pool:PoolItem[],spell:Piece,needs:number[],total:number,ability=false):SpellPayment|undefined {
+  if(!total || (!ability && spell.kind!=='body' && !spell.legendary)) return payment(pool,needs,total);
+  const candidates:number[]=[];
+  pool.forEach((s,i)=>{
+    if(s.spent) return;
+    if(!ability && s.unit?.card.name===halfling && spell.legendary) candidates.unshift(i);
+    if(!s.card || !p.chosen.has(s.card) || !tribalLands.includes(s.card.name)) return;
+    if(ability && s.card.name!==courtyard) return;
+    if(!belongs(p,spell,p.chosen.get(s.card))) return;
+    if(s.card.name===cavern) candidates.unshift(i);
+    else candidates.push(i);
+  });
+  function tryPlan(start:number,pips:number[],cost:number,used:number[],protectedBy?:string):SpellPayment|undefined {
+    if(cost>0) for(let k=start;k<candidates.length;k++) {
+      const i=candidates[k], name=pool[i].card?.name??halfling;
+      const shield=protectedBy??(name===cavern || name===halfling?name:undefined);
+      const seen=new Set<number>();
+      for(let j=0;j<pips.length;j++) {
+        if(!(pips[j]&31) || seen.has(pips[j])) continue;
+        seen.add(pips[j]);
+        const plan=tryPlan(k+1,pips.filter((_,index)=>index!==j),cost-1,[...used,i],shield);
+        if(plan) return plan;
+      }
+      if(cost>pips.length) {
+        const plan=tryPlan(k+1,pips,cost-1,[...used,i],shield);
+        if(plan) return plan;
+      }
+    }
+    const plan=payment(used.length?pool.map((s,i)=>used.includes(i)?{...s,spent:true}:s):pool,pips,cost);
+    return plan && {...plan,used:[...used,...plan.used],protectedBy};
+  }
+  return candidates.length?tryPlan(0,needs,total,[]):payment(pool,needs,total);
+}

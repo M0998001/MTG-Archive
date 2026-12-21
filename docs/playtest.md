@@ -200,3 +200,13 @@ Medallions, Foundry Inspector and Etherium Sculptor reduce generic mana while ke
 Pilots choose Treasure for Tireless Provisioner and prefer a missing color for Lotus Cobra. Storm-Kiln Artist and Archmage Emeritus trigger on an instant or sorcery cast even if countered. The Artist gains power from artifacts. Spell copying remains outside these cast triggers. Guardian Project checks other creature names in play and in the graveyard. Welcoming Vampire checks entry power before triggered counters. Impact Tremors includes tokens and respects player protection.
 
 Pitiless Plunderer counts other friendly creatures that die, including tokens in the same wipe. Morbid Opportunist also sees opposing creatures die. Both it and Welcoming Vampire track one draw per permanent per turn. Viscera Seer can sacrifice an expendable creature to scry. Ashnod's Altar and Skirk Prospector try a single sacrifice to fund a play with the correct mana. These policies may miss chains of sacrifices, better choices of mana color and unusual timing windows. They do not model arbitrary infinite loops.
+
+## Creature types and restricted mana
+
+The pilot chooses a type when each relevant permanent enters. The replay records that choice. Each printed creature subtype scores one point per card in the starting library, four per commander, and three per card in hand or creature on the battlefield. Ties go alphabetically, with Human as the fallback. The pilot cannot see the order of future draws.
+
+Cavern of Souls, Unclaimed Territory and Secluded Courtyard can pay colored costs for matching creatures. Courtyard can also help pay supported activated abilities of matching creatures. Cavern and Delighted Halfling protect spells only when their restricted mana is spent. Three Tree City can spend two other mana to unlock a spell with a single color. The pilot tries ordinary payments first and can miss a better sequence.
+
+Herald's Horn puts a matching upkeep reveal in hand and discounts its controller's spells. Urza's Incubator also discounts opponents' matching spells. Ghalta, Primal Hunger uses total power. These discounts preserve colored requirements. Patchwork Banner and Vanquisher's Banner boost matching creatures while present. Vanquisher's Banner draws on cast even if the spell is countered. Kindred Discovery draws on entry and attack.
+
+Maskwood Nexus grants every creature type for supported interactions and can make a changeling with spare mana. Rhythm of the Wild protects creature spells and grants riot to nontoken creatures. The pilot favors haste for untapped creatures that lack it on its turn and takes a counter otherwise, including for defenders.

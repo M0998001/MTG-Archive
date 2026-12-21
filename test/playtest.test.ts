@@ -2971,3 +2971,98 @@ test('Search and sacrifice a countered Rotation cannot trigger landfall for the 
   assert.equal(g.stats[0].tokens,1);
   assert.equal(g.frames.at(-1)!.table[0].lands,1);
 });
+
+import {tribalPayment} from '../src/playtest/tribal.ts';
+const tribeLand=(name:string)=>fixture(name,'',0,'Land');
+const halflingDork=witness('Delighted Halfling',1,'Creature — Halfling Citizen');
+const primal=fixture('Ghalta, Primal Hunger','{10}{G}{G}',12,'Legendary Creature — Elder Dinosaur','Trample');
+test('Tribal lands spend restricted mana only for the chosen type and Courtyard abilities',()=>{
+  for(const name of ['Cavern of Souls','Secluded Courtyard','Unclaimed Territory']) {
+    const card=tribeLand(name), pool=[{card,colors:32,spent:false,amount:1}];
+    const state={artifacts:[],chosen:new Map([[card,'Knight']])};
+    assert.equal(card.proxy,false);
+    assert.equal(tribalPayment(state,pool,goblinMaker,[8],1),undefined);
+    assert.equal(tribalPayment(state,pool,quick('Raise the Alarm'),[1],1),undefined);
+    assert.equal(!!tribalPayment(state,pool,oneWhite(),[1],1,true),name==='Secluded Courtyard');
+    assert.equal(tribalPayment(state,pool,oneWhite(),[32],1)?.protectedBy,undefined);
+    assert.equal(tribalPayment(state,pool,oneWhite(),[],1)?.protectedBy,name==='Cavern of Souls'?name:undefined);
+    const b=position(opening(1,undefined,testBody('Green Knight',1,[16])),1,3,card);
+    const game=simulate([opening(0,undefined,quick('Essence Scatter')),b],42,0,true,1);
+    assert.ok(game.frames.some(f=>f.event.includes('B chooses Knight for '+name)));
+    assert.equal(game.stats[1].spells,1);
+    assert.equal(game.frames.at(-1)!.table[1].creatures,name==='Cavern of Souls'?1:0);
+  }
+  assert.ok(fixture('Secluded Courtyard','{1}',1,'Sorcery').proxy);
+});
+test('Tribal Halfling protects a legendary spell and cannot fix a nonlegendary one',()=>{
+  for(const legendary of [false,true]) {
+    const a=opening(0,undefined,halflingDork,{...testBody('Green Knight',2,[1,16]),legendary});
+    const g=simulate([a,opening(1,undefined,quick('Counterspell'))],42,0,true,2);
+    assert.equal(resolveTurn(g,'Green Knight'),legendary?2:undefined);
+    assert.equal(g.frames.at(-1)!.table[0].creatures,legendary?2:1);
+  }
+});
+test('Tribal Three Tree City spends two other mana for a single color counted from creatures and tokens',()=>{
+  for(const needs of [[16,16,16,16],[16,16,16,8],[16,16,16,16,16]]) {
+    const big={...testBody('Big Goblin',needs.length,needs),subtypes:['Goblin']};
+    const a=position(opening(0,undefined,goblinMaker,goblinMaker,big),0,5,legendLand('Three Tree City'));
+    const g=simulate([a,blank],42,0,true,3);
+    const legal=needs.length===4 && !needs.includes(8);
+    assert.equal(resolveTurn(g,big.name),legal?3:undefined);
+    assert.equal(g.frames.some(f=>f.event.includes('taps Three Tree City for 4 G')),legal);
+    assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,3));
+  }
+});
+test('Tribal Incubator discounts opposing creatures but preserves colored requirements',()=>{
+  for(const needs of [[1],[1,1,1]]) {
+    const a=opening(0,testBody('Leader',9,[1]),relic("Urza's Incubator",1));
+    const b=opening(1,undefined,testBody('Rival',3,needs));
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(g.frames.find(f=>f.event.includes('B casts Rival'))?.round,needs.length);
+  }
+});
+test('Tribal Horn puts a hit in hand without drawing and discounts its own creature',()=>{
+  const a=opening(0,undefined,relic("Herald's Horn",1));
+  drawAt(a,7,testBody('Hit',3,[1]));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Hit'),2);
+  assert.ok(g.frames.some(f=>f.event.includes('reveals Hit')));
+  assert.equal(g.stats[0].draws,1);
+});
+test('Tribal Banner draws on a countered cast, Discovery only on entry and attack',()=>{
+  const a=opening(0,undefined,relic("Vanquisher's Banner",1),fixture('Kindred Discovery','{2}',2),testBody('Visitor',3,[1]));
+  for(const counter of [true,false]) {
+    const g=simulate([a,counter?opening(1,undefined,quick('Essence Scatter')):blank],42,0,true,4);
+    assert.equal(g.frames.filter(f=>f.event.includes("draws with Vanquisher's Banner")).length,1);
+    assert.equal(g.frames.filter(f=>f.event.includes('with Kindred Discovery on')).length,counter?0:2);
+    assert.equal(g.frames.at(-1)!.table[0].power,counter?0:2);
+  }
+});
+test('Tribal Patchwork Banner fixes mana and loses its bonus on removal',()=>{
+  const a=opening(0,undefined,relic('Patchwork Banner',1),testBody('Visitor',3,[16]));
+  for(const remove of [true,false]) {
+    const g=simulate([a,remove?opening(1,undefined,quick("Nature's Claim",2)):blank],42,0,true,2);
+    assert.equal(resolveTurn(g,'Visitor'),2);
+    assert.equal(g.frames.at(-1)!.table[0].power,remove?1:2);
+  }
+});
+test('Tribal Nexus includes off-type creatures and makes a changeling with spare mana',()=>{
+  const a=opening(0,testBody('Knight leader',12,[1]),relic('Maskwood Nexus',1),relic('Patchwork Banner',1),goblinMaker);
+  position(a,0,20,oneWhite());
+  const g=simulate([a,blank],42,0,true,3);
+  assert.ok(g.frames.some(f=>f.event.includes('chooses Knight for Patchwork Banner')));
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.frames.at(-1)!.table[0].power,goblinMaker.p+1+2+3);
+});
+test('Tribal Rhythm protects creatures and gives riot only to nontokens',()=>{
+  const a=opening(0,undefined,fixture('Rhythm of the Wild','{1}',1),{...goblinMaker,cost:2});
+  const g=simulate([a,opening(1,undefined,quick('Essence Scatter'))],42,0,true,2);
+  assert.equal(g.frames.filter(f=>f.event.includes('with riot')).length,1);
+  assert.equal(g.stats[0].damage,goblinMaker.p);
+});
+test('Tribal Ghalta counts total power but still requires two green mana',()=>{
+  for(const land of [forestLand,plainsLand]) {
+    const a=coloredOpening(0,land,primal,{...blocker,needs:[],p:10});
+    assert.equal(resolveTurn(simulate([a,blank],42,0,true,2),primal.name),land===forestLand?2:undefined);
+  }
+});
