@@ -130,7 +130,7 @@ export function Playtest() {
       </section>}
       <section className="pt-box">
         <h3>Before you run</h3>
-        <p>Six experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
+        <p>{plans.length} experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
         <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. Only selected spells and abilities are modeled. No table politics or general combo detection. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
         {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, some lands use estimated mana sources, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
@@ -222,6 +222,7 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
         <p>{s.tokens} tokens created · {s.blocked} {s.blocked === 1 ? 'turn' : 'turns'} short on the right mana color</p>
+        <p>{s.deaths} creatures died · {s.sacrifices} sacrificed · {s.drained} life drained from opponents</p>
         <p>{s.recovered} cards played or returned from the graveyard · {s.searched} found with tutors</p>
         <p>{s.cast ? 'First commander cast on turn ' + s.cast : 'Commander never cast'} · {s.damage} combat damage to players · {s.milled} cards milled · {s.draws} drawn</p>
       </details>)}

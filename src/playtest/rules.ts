@@ -11,6 +11,8 @@ register('body','Krenko, Mob Boss|Krenko, Tin Street Kingpin|Goblin Chieftain|Go
 register('body','Murmuring Mystic|Young Pyromancer|Guttersnipe|Soul Warden|Soul’s Attendant|Soul\'s Attendant|Essence Warden|Llanowar Visionary');
 register('body','Alela, Artful Provocateur|Tatyova, Benthic Druid|Aesi, Tyrant of Gyre Strait|Toski, Bearer of Secrets');
 register('body',"Gisa and Geralf|Tormod, the Desecrator|Gravecrawler|Stitcher's Supplier|Gravedigger|Eternal Witness|Archaeomancer|Mnemonic Wall");
+register('body','Ayara, First of Locthwain|Blood Artist|Falkenrath Noble|Zulaport Cutthroat|Vindictive Vampire|Carrion Feeder|Doomed Dissenter|Nested Shambler');
+register('sacDraw','Village Rites|Corrupted Conviction');
 register('body','Death Baron|Diregraf Ghoul|Walking Corpse|Armored Skaab|Crow of Dark Tidings');
 register('revive','Reanimate|Zombify|Resurrection|Breath of Life|False Defeat|Rise Again');
 register('victimize','Victimize');

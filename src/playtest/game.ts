@@ -8,12 +8,12 @@ export type Frame = {
   round: number; active: number; event: string;
   table: { graveyard:string[]; exile:string[]; life: number; hand: number; lands: number; creatures: number; power: number; left: number; out: boolean; board: string[] }[];
 };
-export type Stats = { recovered:number; searched:number; tokens:number; blocked:number; turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
+export type Stats = { sacrifices:number; deaths:number; drained:number; recovered:number; searched:number; tokens:number; blocked:number; turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
 export type Game = { winner: number | null; reason: string; frames: Frame[]; stats: Stats[]; round: number; starter: number; exits: string[]; seed: number; simplified: boolean };
 export const letter = (i: number) => 'ABCD'[i];
 function player(seat: Seat, index: number, seed: number, free: number) {
   const rnd = random(seed + Math.imul(index + 1, 104729));
-  const stats: Stats = { recovered:0, searched:0, tokens:0, blocked:0, turns: 0, mulligans: 0, misses: 0, early: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
+  const stats: Stats = { sacrifices:0, deaths:0, drained:0, recovered:0, searched:0, tokens:0, blocked:0, turns: 0, mulligans: 0, misses: 0, early: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
   let library: Piece[], hand: Piece[];
   for (;;) {
     library = shuffle(seat.library, rnd).map(c=>({...c}));
@@ -59,15 +59,6 @@ function remove(p: Player, u: Unit, to: 'graveyard'|'hand'|'exile'='graveyard') 
   if(to==='graveyard' && u.card.name==="Stitcher's Supplier") mill(p,3);
   if(to==='graveyard' && u.card.name==='Crow of Dark Tidings') mill(p,2);
 }
-function casualties(p: Player) {
-  // Losing a lord can also make previously nonlethal damage lethal.
-  while (true) {
-    const dead = p.board.filter(u => tough(p,u) <= 0 ||
-      (!has(u,'indestructible') && (u.fatal || u.damage >= tough(p,u))));
-    if (!dead.length) return;
-    dead.forEach(u => remove(p,u));
-  }
-}
 function source(p:Player,c:Piece,opponents:number,tapped=false) {
   const colors = c.name === 'Command Tower' || c.name === 'Arcane Signet' ? p.identity :
     c.kind === 'ring' ? 32 : c.colors || (c.proxy ? 31 : 0);
@@ -99,6 +90,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     })) });
   }
   function lose(p: Player, why: string) {
+    if(p.out) return;
     p.out = true;
     reason = why;
     const event = p.id + ' is out · ' + why;
@@ -127,10 +119,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     p.board.push({card,token,sick:true,tapped:tapped || card.name==='Diregraf Ghoul',damage:0,plus:0,boost:0,defense:0,fatal:false,trample:false});
     if (token) p.stats.tokens++;
+    if(card.black) siphon(p,count(p,ayara),ayara);
   }
   function token(p:Player,name:string,size=1,text='') {
     enter(p,{name,colors:0,needs:[],typed:0,entry:'ready',basic:false,subtypes:[name],cost:0,p:size,t:size,
-      kind:'body',text,cmd:false,craft:false,black:false,proxy:false},true);
+      kind:'body',text,cmd:false,craft:false,black:name==='Zombie',proxy:false},true,name==='Squirrel');
   }
   function make(p:Player,n:number,name:string) {
     for(let i=0;i<n;i++) token(p,name);
@@ -204,7 +197,81 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     q.life-=n;
     if (q.life<=0) lose(q,why);
   }
+  const ayara='Ayara, First of Locthwain';
+  function siphon(p:Player,n:number,why:string,target?:Player) {
+    if(!n || p.out || alive().length<2) return;
+    p.life+=n;
+    for(const q of target?[target]:rivals(p)) {
+      p.stats.drained+=n;
+      drain(q,n,why);
+    }
+    log(p.id+' gains '+n+' life with '+why+' · '+(target?target.id:'each opponent')+' loses '+n+'.');
+  }
+  // Capture observers and last known power before moving any simultaneous deaths.
+  function deaths(batch:{p:Player;u:Unit}[]) {
+    const observers=alive().map(p=>({p,watch:p.board.filter(u=>['Blood Artist','Falkenrath Noble','Zulaport Cutthroat','Vindictive Vampire'].includes(u.card.name))}));
+    const fallen=batch.map(({p,u})=>({p,u,size:power(p,u)}));
+    for(const {p,u} of fallen) { p.stats.deaths++; remove(p,u); }
+    return () => {
+      for(const {p,watch} of observers) for(const u of watch) {
+        if(p.out || alive().length<2) continue;
+        const name=u.card.name;
+        if(name==='Blood Artist' || name==='Falkenrath Noble') {
+          const target=rivals(p).sort((a,b)=>a.life-b.life)[0];
+          siphon(p,fallen.length,name,target);
+        } else {
+          siphon(p,fallen.filter(d=>d.p===p && (name==='Zulaport Cutthroat'||d.u!==u)).length,name);
+        }
+      }
+      for(const {p,u,size} of fallen) if(!p.out && alive().length>1) {
+        if(u.card.name==='Doomed Dissenter') token(p,'Zombie',2);
+        if(u.card.name==='Nested Shambler') make(p,size,'Squirrel');
+      }
+    };
+  }
+  function casualties(initial:{p:Player;u:Unit}[]=[],combatTarget?:Player) {
+    const pending=initial.length?[deaths(initial)]:[];
+    // Losing a lord can make previously nonlethal damage lethal.
+    while(true) {
+      const dead=alive().flatMap(p=>p.board.filter(u=>tough(p,u)<=0 ||
+        (!has(u,'indestructible') && (u.fatal || u.damage>=tough(p,u)))).map(u=>({p,u})));
+      if(!dead.length) break;
+      pending.push(deaths(dead));
+    }
+    if(combatTarget) {
+      if([...combatTarget.taken.values()].some(n=>n>=21)) lose(combatTarget,'21 commander damage');
+      else if(combatTarget.life<=0) lose(combatTarget,'combat damage');
+    }
+    for(const resolve of pending) resolve();
+  }
+  function fodder(p:Player,black=false) {
+    const score=(u:Unit)=>['Doomed Dissenter','Nested Shambler','Gravecrawler',"Stitcher's Supplier"].includes(u.card.name)?-3:
+      u.token?-1:power(p,u)+tough(p,u);
+    return p.board.filter(u=>!u.card.cmd && (!black || u.card.black) &&
+      ![ayara,'Blood Artist','Zulaport Cutthroat','Vindictive Vampire','Falkenrath Noble','Carrion Feeder'].includes(u.card.name))
+      .sort((a,b)=>score(a)-score(b))[0];
+  }
+  function sacrifice(p:Player,u:Unit,why:string) {
+    p.stats.sacrifices++;
+    casualties([{p,u}]);
+    log(p.id+' sacrifices '+u.card.name+' for '+why+'.');
+  }
   function activate(p:Player) {
+    const queen=p.board.find(u=>u.card.name===ayara && ready(p,u));
+    const fuel=fodder(p,true);
+    if(queen && fuel && p.library.length && (fuel.sick || fuel.token || power(p,fuel)<=2)) {
+      queen.tapped=true;
+      sacrifice(p,fuel,ayara);
+      if(!p.out && alive().length>1) draw(p,1);
+    }
+    if(alive().length<2 || p.out) return;
+    const feeder=p.board.find(u=>u.card.name==='Carrion Feeder');
+    const snack=fodder(p);
+    if(feeder && snack && ['Gravecrawler','Nested Shambler','Doomed Dissenter'].includes(snack.card.name) && alive().length>1) {
+      sacrifice(p,snack,feeder.card.name);
+      feeder.plus++;
+    }
+    if(alive().length<2 || p.out) return;
     const lathril=p.board.find(u=>u.card.name==='Lathril, Blade of the Elves' && ready(p,u));
     const elves=p.board.filter(u=>u!==lathril && !u.tapped && is(u,'Elf'));
     if (lathril && elves.length>=10) {
@@ -285,6 +352,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if (['ring','rock','ramp'].includes(c.kind)) value=10;
       if (removal.includes(c.kind)) value=target(p,c)?8:-1;
       if (c.kind==='boost') value=p.board.filter(u=>ready(p,u)).length>=3?12:-1;
+      if(c.kind==='sacDraw') value=fodder(p) && p.library.length>=2?6:-1;
       if (c.kind==='wipe') value=rivals(p).some(q=>strength(q)>strength(p)+6)?20:-1;
       if (counterKinds.includes(c.kind) || ['idle','land'].includes(c.kind) || (c.kind==='blood' && p.life<=2)) value=-1;
       if(recovery.has(c.kind)) {
@@ -312,6 +380,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const victim=removal.includes(c.kind)?target(p,c):undefined;
     pile.splice(pile.indexOf(c),1);
     spend(p,pool,plan);
+    // The sacrifice is an additional cost, even if the draw spell gets countered.
+    if(c.kind==='sacDraw') sacrifice(p,fodder(p)!,c.name);
     if(fromGrave) {
       if(gisa && !(c.name==='Gravecrawler' && tribe(p,'Zombie')>0)) gisa.usedZombieCast=true;
       p.stats.recovered++;
@@ -376,11 +446,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       case 'revive': case 'returnBody': case 'returnSpell': case 'regrow':
         note=recover(p,c,targets,c.kind==='revive');
         break;
+      case 'sacDraw': draw(p,2); break;
       case 'victimize': {
         const fodder=p.board.slice().sort((a,b)=>power(p,a)+Number(a.card.cmd)*10-power(p,b)-Number(b.card.cmd)*10)[0];
         if(fodder && targets.some(x=>p.graveyard.includes(x))) {
-          remove(p,fodder);
-          casualties(p);
+          sacrifice(p,fodder,c.name);
           note=' · sacrifices '+fodder.card.name+recover(p,c,targets,true,true);
         }
         break;
@@ -430,17 +500,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         drain(q,n,c.name); break;
       }
       case 'wipe':
-        for(const q of alive()) {
-          for(const u of q.board.slice()) if(!has(u,'indestructible')) remove(q,u);
-          casualties(q);
-        }
+        casualties(alive().flatMap(p=>p.board.filter(u=>!has(u,'indestructible')).map(u=>({p,u}))));
         break;
       case 'exile': case 'duel': case 'destroy': case 'path': case 'bounce':
         if(victim && !victim.q.out) {
           const {q,u}=victim;
           note=' on '+q.id+'’s '+u.card.name;
           if(c.kind==='exile') q.life+=power(q,u);
-          remove(q,u,c.kind==='bounce'?'hand':['exile','path'].includes(c.kind)?'exile':'graveyard');
+          if(c.kind==='destroy'||c.kind==='duel') casualties([{p:q,u}]);
+          else remove(q,u,c.kind==='bounce'?'hand':'exile');
           if(c.kind==='path') findBasics(q,1);
           casualties(q);
           p.stats.kills++;
@@ -466,7 +534,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const attack = p.board.filter(u=>ready(p,u) && !has(u,'defender') && power(p,u)>0 && u.card.name!=='Persistent Petitioners')
       .sort((a,b)=>power(p,b)-power(p,a));
     if(!attack.length) return;
-    const blockers=q.board.filter(u=>!u.tapped && u.card.name!=='Gravecrawler');
+    const blockers=q.board.filter(u=>!u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
     const fights=attack.map(u=>{
       if(!has(u,'vigilance')) u.tapped=true;
       if(u.card.name==='Krenko, Tin Street Kingpin') {
@@ -514,10 +582,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
       q.life-=hit;
       p.stats.damage+=hit;
-      casualties(p); casualties(q);
+      casualties([],q);
       log(p.id+' attacks '+q.id+' with '+attack.length+' · '+fights.filter(f=>f.defenders.length).length+' blocked · '+hit+(fast?' first-strike':'')+' damage.');
-      if([...q.taken.values()].some(n=>n>=21)) lose(q,'21 commander damage');
-      else if(q.life<=0) lose(q,'combat damage');
       if(elves && alive().length>1) { make(p,elves,'Elf'); log(p.id+' creates '+elves+' Elves with Lathril.'); }
       if(toski && hits && alive().length>1) {
         draw(p,hits);

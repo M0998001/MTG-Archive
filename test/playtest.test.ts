@@ -153,11 +153,11 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
 test('Singleton generation at every bracket uses exactly 100 cards with no substitutions',()=>{
   const fixture=[...cards];
   for(const [i,plan] of plans.slice(3).entries()) {
-    const green=i===0,undead=i===2,color=undead?4:green?16:8;
+    const green=i===0,undead=i>=2,color=undead?4:green?16:8;
     const add=(name:string,type:string,identity=color,mv=2,text='')=>{
       fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(undead?'{1}{B}':green?'{1}{G}':'{1}{R}'):'',text,produces:0});
     };
-    add(plan.leader,undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',undead?6:green?20:8,4,green?'Menace':'');
+    add(plan.leader,undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',i===3?4:undead?6:green?20:8,4,green?'Menace':'');
     add(plan.land,'Basic Land — '+plan.land,color,0);
     for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
   }
@@ -176,6 +176,7 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
   let activated=false;
   for(let b=1;b<=5;b++) for(let i=0;i<100;i++) {
     const elves=seat(3,b,i), goblins=seat(4,b,i), undead=seat(5,b,i);
+    seat(6,b,i);
     if(i===0) {
       const game=simulate([elves,goblins],b);
       const zombies=simulate([undead,goblins],b);
@@ -338,4 +339,57 @@ test('Bojuka Bog exiles the opposing graveyard and old replay frames do not chan
   const final=g.frames.at(-1)!.table[0];
   assert.equal(final.graveyard.length,0);
   assert.equal(final.exile.length,3);
+});
+
+const swampLand=fixture('Swamp','',0,'Basic Land — Swamp');
+const blackBody=(name:string)=>({...fixture(name,'{B}',1,'Creature — Human'),black:true});
+test('Ayara drains all rivals on entry but gains only one life, then draws for a sacrifice',()=>{
+  const a=fixedSeat('A',swampLand,blackBody('Ayara, First of Locthwain'));
+  a.library=a.library.map((c,i)=>i%2?blackBody('Doomed Dissenter'):c);
+  const game=simulate([a,blank,blank],17,0,true,4);
+  const first=game.frames.find(f=>f.event.includes('gains 1 life with Ayara'))!;
+  assert.deepEqual(first.table.map(t=>t.life),[41,39,39]);
+  const paid=game.frames.find(f=>f.event.includes('sacrifices Doomed Dissenter for Ayara'))!;
+  assert.ok(paid.round>1);
+  assert.ok(paid.table[0].board.includes('1 × Zombie'));
+  assert.ok(paid.table[0].graveyard.includes('Doomed Dissenter'));
+  assert.ok(game.stats[0].draws>game.stats[0].turns);
+  assert.equal(game.stats[0].deaths,game.stats[0].sacrifices);
+  assert.ok(!game.frames.at(-1)!.table[0].graveyard.includes('Zombie'));
+});
+test('Blood Artist sees both sides in simultaneous lethal combat, Cutthroat sees only its own',()=>{
+  for(const [name,n] of [['Blood Artist',2],['Zulaport Cutthroat',1],['Vindictive Vampire',0]] as const) {
+    const a=fixedSeat('A',swampLand,blackBody(name));
+    const b=fixedSeat('B',swampLand,blackBody('Walking Corpse'));
+    const game=simulate([a,b],17,0,true,2);
+    assert.deepEqual(game.stats.map(s=>s.deaths),[1,1]);
+    assert.equal(game.stats[0].drained,n);
+    assert.deepEqual(game.frames.at(-1)!.table.map(t=>t.life),[40+n,40-n]);
+  }
+});
+test('Village Rites requires a creature and sacrifices it even when countered',()=>{
+  const rites=fixture('Village Rites','{B}',1,'Instant');
+  const a=fixedSeat('A',swampLand);
+  a.library=a.library.map((c,i)=>i%2?rites:c);
+  assert.equal(simulate([a,blank],11,0,true,5).stats[0].spells,0);
+  a.library=a.library.map((c,i)=>i%3?c:blackBody('Doomed Dissenter'));
+  const b=fixedSeat('B',fixture('Island','',0,'Basic Land — Island'));
+  b.library=b.library.map((c,i)=>i%2?fixture('Negate','{U}',1,'Instant'):c);
+  const game=simulate([a,b],11,0,true,8);
+  const stopped=game.frames.find(f=>f.event.includes('counters A’s Village Rites'))!;
+  assert.ok(stopped.table[0].graveyard.includes('Village Rites'));
+  assert.ok(stopped.table[0].graveyard.includes('Doomed Dissenter'));
+  assert.ok(stopped.table[0].board.some(n=>n.includes('Zombie')));
+});
+test('A wipe counts the entire board and leaves newly created Zombies alive',()=>{
+  const a=fixedSeat('Artist',swampLand,blackBody('Blood Artist'));
+  const b=fixedSeat('Wipe',swampLand);
+  b.library=b.library.map((c,i)=>i%2?fixture('Damnation','{B}',1,'Sorcery'):c);
+  a.library=a.library.map((c,i)=>i%2?{...blackBody('Doomed Dissenter'),p:8}:c);
+  const game=simulate([a,b],17,0,true,2);
+  const wipe=game.frames.find(f=>f.event.includes('casts Damnation'))!;
+  assert.equal(game.stats[0].drained,game.stats[0].deaths);
+  assert.ok(game.stats[0].deaths>=2);
+  assert.ok(wipe.table[0].board.some(x=>x.includes('Zombie')));
+  assert.equal(wipe.table[0].life,40+game.stats[0].deaths);
 });

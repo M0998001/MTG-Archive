@@ -81,6 +81,8 @@ export const plans = [
     support:['Goblin Instigator','Goblin Warchief','Goblin Chieftain','Krenko, Tin Street Kingpin','Dragon Fodder',"Krenko's Command",'Hordeling Outburst','Goblin Rally','Lightning Bolt','Lightning Strike','Incinerate','Searing Spear','Shock','Young Pyromancer','Guttersnipe']},
   {name:'Zombie revival', leader:'Gisa and Geralf', land:'Swamp', core:'',
     support:["Stitcher's Supplier",'Gravecrawler','Tormod, the Desecrator','Death Baron','Gravedigger','Armored Skaab','Crow of Dark Tidings','Victimize','Zombify','Buried Alive','Diabolic Tutor','Diregraf Ghoul','Reanimate','Bojuka Bog','Raise Dead','Walking Corpse','Murder','Doom Blade','Negate','Counterspell',"Night's Whisper",'Sign in Blood','Consider','Rise Again']},
+  {name:'Sacrifice and drain', leader:'Ayara, First of Locthwain', land:'Swamp', core:'',
+    support:['Blood Artist','Falkenrath Noble','Zulaport Cutthroat','Vindictive Vampire','Carrion Feeder','Doomed Dissenter','Nested Shambler','Village Rites','Corrupted Conviction','Gravecrawler',"Stitcher's Supplier",'Victimize','Gravedigger','Death Baron','Reanimate','Raise Dead','Damnation','Murder','Doom Blade','Diabolic Tutor','Walking Corpse','Zombify','Diregraf Ghoul']},
 ];
 
 // Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
@@ -120,11 +122,15 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
     add('Command Tower');
     if (bracket>=2) add('Arcane Signet');
     if (bracket>=3) add('Sol Ring');
-    for(const name of shuffle(plan.support,rnd).slice(0,8+bracket*3)) {
+    const sacrifice=plan.leader==='Ayara, First of Locthwain';
+    const support=sacrifice
+      ? plan.support.slice(0,10).concat(shuffle(plan.support.slice(10),rnd).slice(0,bracket*2))
+      : shuffle(plan.support,rnd).slice(0,8+bracket*3);
+    for(const name of support) {
       const card=db.byName(name);
       if(card && !(bracket<3 && (card.flags&2))) add(name);
     }
-    const preferred=undead?'Zombie':green?'Elf':'Goblin';
+    const preferred=undead || sacrifice?'Zombie':green?'Elf':'Goblin';
     const candidates=shuffle(pool(db,identity),rnd);
     const score=(c:Card)=>Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
       Math.abs(c.mv-(bracket>=3?2:4));
