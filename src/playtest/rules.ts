@@ -1,0 +1,77 @@
+import type { Card } from '../core/cards.ts';
+import { basicMask, mask } from './mana.ts';
+
+const named = new Map<string,string>();
+function register(kind: string, names: string) {
+  for (const name of names.split('|')) named.set(name,kind);
+}
+register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
+register('body','Lathril, Blade of the Elves|Elvish Archdruid|Elvish Mystic|Llanowar Elves|Fyndhorn Elves|Birds of Paradise|Priest of Titania|Elvish Visionary|Beast Whisperer|Imperious Perfect|Llanowar Tribe');
+register('body','Krenko, Mob Boss|Krenko, Tin Street Kingpin|Goblin Chieftain|Goblin Warchief|Goblin Instigator');
+register('body','Murmuring Mystic|Young Pyromancer|Guttersnipe|Soul Warden|Soul’s Attendant|Soul\'s Attendant|Essence Warden|Llanowar Visionary');
+register('rock','Arcane Signet');
+register('ring','Sol Ring');
+register('draw2','Divination|Counsel of the Soratami|Inspiration|Weave Fate');
+register('blood',"Night's Whisper|Sign in Blood");
+register('destroy',"Murder|Hero's Downfall");
+register('exile','Swords to Plowshares');
+register('path','Path to Exile');
+register('wipe','Wrath of God|Damnation|Day of Judgment');
+register('counter','Counterspell|Cancel');
+register('noncreature','Negate');
+register('creatureCounter','Essence Scatter|Remove Soul');
+register('anthem','Glorious Anthem');
+register('boost','Inspired Charge|Fortify|Overrun');
+register('token','Raise the Alarm');
+register('goblins',"Dragon Fodder|Krenko's Command|Hordeling Outburst|Goblin Rally");
+register('elves',"Elvish Promenade|Elven Ambush");
+register('duel','Doom Blade');
+register('draw3','Concentrate');
+register('ramp','Rampant Growth|Cultivate|Kodama\'s Reach|Explosive Vegetation');
+register('burn','Lightning Bolt|Shock|Lightning Strike|Searing Spear|Incinerate');
+register('bounce','Unsummon');
+register('cantrip','Opt|Consider');
+register('land','Command Tower|Wastes');
+
+const shocks = new Set('Blood Crypt|Breeding Pool|Godless Shrine|Hallowed Fountain|Overgrown Tomb|Sacred Foundry|Steam Vents|Stomping Ground|Temple Garden|Watery Grave'.split('|'));
+const checks = new Set('Clifftop Retreat|Dragonskull Summit|Drowned Catacomb|Glacial Fortress|Hinterland Harbor|Isolated Chapel|Rootbound Crag|Sulfur Falls|Sunpetal Grove|Woodland Cemetery'.split('|'));
+const words = /\b(flying|reach|vigilance|trample|haste|lifelink|deathtouch|first strike|double strike|menace|defender|indestructible|hexproof)\b/g;
+const activation = /^\{T\}: Add (.+?)\.$/;
+const fixed = (s:string) => /^\{[WUBRGC]\}(?:,? (?:or )?\{[WUBRGC]\})*$/.test(s);
+export function rules(c: Card) {
+  const type = c.type, land = /\bLand\b/.test(type), creature = /\bCreature\b/.test(type);
+  const raw = c.text.replace(/\([^()]*\)/g,'').trim();
+  const text = raw.toLowerCase();
+  const abilities = [...new Set(text.match(words) ?? [])].join('|');
+  const subtypes = type.split(' — ')[1]?.split(' ') ?? [];
+  const typed = basicMask(type);
+  const entry = shocks.has(c.name) ? 'shock' : checks.has(c.name) ? 'check' :
+    /enters (?:the battlefield )?tapped\./i.test(raw) ? 'tapped' : 'ready';
+  const rest = raw.replace(/^(?:This land|This artifact) enters (?:the battlefield )?tapped\.\s*/,'').trim();
+  const tap = activation.exec(rest)?.[1] ?? '';
+  const any = tap === 'one mana of any color';
+  let colors = c.produces || typed || (fixed(tap) ? mask(tap) : 0);
+  if (['Elvish Archdruid','Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Llanowar Tribe','Priest of Titania','Llanowar Visionary'].includes(c.name)) colors=16;
+  if (any || c.name === 'Birds of Paradise') colors = 31;
+  if (c.name === 'Wastes') colors = 32;
+  let kind = named.get(c.name);
+  if (land && c.layout === 'normal' && !creature && !/Artifact|Enchantment/.test(type)) {
+    if (checks.has(c.name) || shocks.has(c.name) || (colors && ((!rest && typed) || fixed(tap) || any))) kind = 'land';
+  }
+  // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
+  const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
+  const body = normal && creature && /^\d+$/.test(c.power ?? '') && /^[1-9]\d*$/.test(c.toughness ?? '') && !land;
+  if (body && (!text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
+  if (normal && type === 'Artifact' && raw === rest && (fixed(tap) || any)) kind = 'rock';
+  if (normal && /^(Instant|Sorcery)$/.test(type)) {
+    if (text === 'draw two cards.') kind = 'draw2';
+    if (text === 'draw three cards.') kind = 'draw3';
+    if (text === 'destroy target creature.') kind = 'destroy';
+    if (text === 'destroy all creatures.') kind = 'wipe';
+    if (text === 'counter target spell.') kind = 'counter';
+    if (text === 'counter target noncreature spell.') kind = 'noncreature';
+    if (text === 'counter target creature spell.') kind = 'creatureCounter';
+    if (/^return target creature to its owner['’]s hand\.$/.test(text)) kind = 'bounce';
+  }
+  return { kind, colors, typed, entry, abilities, subtypes };
+}

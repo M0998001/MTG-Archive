@@ -23,10 +23,12 @@ function Banner({ title, sub, art = 'meridian' }: { title: string; sub: string; 
 function Contents({ seat }: { seat: Seat }) {
   const counts = new Map<string, number>();
   for (const c of seat.library) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
-  return <details><summary>{seat.command.map(c => c.name).join(' + ')} · 100 cards</summary>
+  const missing=seat.library.concat(seat.command).filter(c=>c.proxy).length;
+  return <><span className="hint">{100-missing}/100 cards supported{!missing && ' · No substitutions'}</span>
+  <details><summary>{seat.command.map(c => c.name).join(' + ')} · 100 cards</summary>
     <ul>{[...counts].map(([name,n]) => <li key={name}>{n} × {name}</li>)}</ul>
     {!!seat.gaps.length && <><b>Simplifications</b><ul>{seat.gaps.map((x,i) => <li key={i}>{x}</li>)}</ul></>}
-  </details>;
+  </details></>;
 }
 
 export function Playtest() {
@@ -128,9 +130,9 @@ export function Playtest() {
       </section>}
       <section className="pt-box">
         <h3>Before you run</h3>
-        <p>Three experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
-        <details><summary>How the pilots play</summary><p>They prioritise mana, answers and creatures, usually attack one vulnerable opponent and assign one blocker per attacker. Only selected spells and abilities are modelled. No table politics or general combo detection. Games stop after 60 rounds.</p></details>
-        {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, lands share colours, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
+        <p>Five experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
+        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures, usually attack one vulnerable opponent and use two blockers for menace. Only selected spells and abilities are modeled. No table politics or general combo detection. Games stop after 60 rounds or if a player would exceed 250 creatures.</p></details>
+        {!!gaps && <><p>Check the deck lists above. Unsupported creatures use basic stats, some lands use estimated mana sources, some effects use substitutes and idle cards do nothing. Important commander abilities may be missing.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
         <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Simulate game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
       </section>
@@ -215,6 +217,7 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
       {game.exits.map(x => <p key={x}>{x}</p>)}
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
+        <p>{s.tokens} tokens created · {s.blocked} turns short on the right mana color</p>
         <p>{s.cast ? 'First commander cast on turn ' + s.cast : 'Commander never cast'} · {s.damage} combat damage to players · {s.milled} cards milled · {s.draws} drawn</p>
       </details>)}
       {game.frames.map((x,i) => x.event.includes(' is out · ') && <button key={i} className="btn" onClick={() => { jump(Math.max(0,i-2)); window.scrollTo(0,0); }}>Review round {x.round} · {x.event.split(' · ')[0]}</button>)}
@@ -227,23 +230,25 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
   const s = summary(results);
   const valid = results.filter(t => t.a.winner !== null && t.b?.winner !== null);
   const misses = valid.filter(t => t.a.stats[0].early > 0).length;
+  const stalled = valid.filter(t => t.a.stats[0].blocked > 0).length;
   const absent = valid.filter(t => !t.a.stats[0].cast).length;
   return <>
     <Banner title={run.variant ? 'Compare lists' : 'Table results'} sub={'Playtest Lab / ' + s.n + ' complete'} />
     <section className="pt-box">
-      <p>{s.excluded} {run.variant ? 'pairs' : 'games'} excluded at the round limit. Fixed opponents, rotating starts from {letter(run.first)}.</p>
+      <p>{s.excluded} {run.variant ? 'pairs' : 'games'} excluded because a game reached a simulation limit. Fixed opponents, rotating starts from {letter(run.first)}.</p>
       {!!s.n && (run.variant ? <>
         <b>Original · {run.seats[0].name} · {pct(s.a/s.n)}</b><b>Alternative · {run.variant.name} · {pct(s.b/s.n)}</b>
         <p>{s.a-s.both} original only · {s.b-s.both} alternative only · {s.both} both · {s.n-s.a-s.b+s.both} neither</p>
         <h3>{s.uncertain ? 'Too close to call' : 'Observed difference'} · {(s.delta*100).toFixed(1)} points</h3>
-        {s.n >= 50 && <p>Approximate paired 95% margin ±{(100*s.margin).toFixed(1)} points. This covers random draws, not modelling errors.</p>}
+        {s.n >= 50 && <p>Approximate paired 95% margin ±{(100*s.margin).toFixed(1)} points. This covers random draws, not modeling errors.</p>}
       </> : run.seats.map((seat,i) => {
         const wins = valid.filter(t => t.a.winner === i).length;
         return <div key={i}><b>{letter(i)} · {seat.name} · {wins} wins ({pct(wins/s.n)})</b><progress value={wins} max={s.n} aria-label={letter(i)+' wins'} /></div>;
       }))}
       {!!s.n && <><h3>What to test next</h3>
         <p>Seat A missed a land drop within its first four turns in {misses} of {s.n} completed games and never cast its commander in {absent}.</p>
-        <p>{absent > s.n/3 ? 'Compare a version with cheaper mana sources. Check the replays for counterspells and short games too.' : 'Try changing one opponent strategy while keeping the other seats fixed.'}</p></>}
+        <p>Seat A had enough total mana but lacked the right color in {stalled} of {s.n} games.</p>
+        <p>{stalled > s.n/3 ? 'Try more sources of the colors your early spells need. Compare the results with this list.' : absent > s.n/3 ? 'Compare a version with cheaper mana sources. Check the replays for counterspells and short games too.' : 'Try changing one opponent strategy while keeping the other seats fixed.'}</p></>}
       {run.variant && <details><summary>Review alternative games</summary><div className="pt-log">{results.map(({b},i) => b && <button className="link" key={i} onClick={() => watch(i,true)}>Game {i+1} · {b.winner === null ? 'Incomplete' : letter(b.winner) + ' wins'} · Round {b.round}</button>)}</div></details>}
       <details><summary>Review original games</summary><div className="pt-log">{results.map(({a},i) => <button className="link" key={i} onClick={() => watch(i)}>Game {i+1} · {a.winner === null ? 'Incomplete' : letter(a.winner) + ' wins'} · Round {a.round}</button>)}</div></details>
     </section>

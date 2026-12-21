@@ -1,3 +1,5 @@
+import { rules } from './rules.ts';
+import { requirements } from './mana.ts';
 import type { Card, CardDB } from '../core/cards.ts';
 import { checkDeck, resolve } from '../core/formats.ts';
 import { bracketFloor } from '../core/power.ts';
@@ -5,10 +7,10 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
-  name: string; pips: number; cost: number; p: number; t: number; kind: string;
+  name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; rat: boolean; black: boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
-export type Seat = { name: string; library: Piece[]; command: Piece[]; gaps: string[] };
+export type Seat = { name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
 
 export function random(seed: number) {
@@ -29,41 +31,18 @@ export function shuffle<T>(cards: T[], rnd: () => number) {
   return a;
 }
 
-// A positive allowlist. Never infer full rules support from a tag or a partial text match.
-const effects = new Map<string, string>();
-function register(kind: string, names: string) {
-  for (const name of names.split('|')) effects.set(name, kind);
-}
-register('land', 'Plains|Swamp|Island|Forest|Mountain|Command Tower');
-register('body', 'Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Persistent Petitioners|Talrand, Sky Summoner');
-register('rock', 'Arcane Signet');
-register('ring', 'Sol Ring');
-register('draw2', 'Divination|Counsel of the Soratami|Inspiration|Weave Fate');
-register('blood', "Night's Whisper|Sign in Blood");
-register('destroy', 'Murder|Hero\'s Downfall');
-register('exile', 'Swords to Plowshares');
-register('wipe', 'Wrath of God|Damnation|Day of Judgment');
-register('counter', 'Counterspell|Cancel');
-register('anthem', 'Glorious Anthem');
-register('boost', 'Inspired Charge|Fortify');
-register('token', 'Raise the Alarm');
-register('duel', 'Doom Blade');
-register('draw3', 'Concentrate');
-
 export function piece(c: Card, cmd = false): Piece {
   const creature = /\bCreature\b/.test(c.type);
   const numeric = /^\d+$/.test(c.power ?? '') && /^\d+$/.test(c.toughness ?? '');
   const text = c.text.trim().toLowerCase();
-  const basicBody = creature && numeric && c.layout === 'normal' && !/artifact|enchantment|land/i.test(c.type)
-    && !text.replace(/\([^()]*\)/g, '').replace(/\b(flying|reach|vigilance|trample|haste|lifelink)\b|[,\s.]/g, '');
-  const known = effects.get(c.name) ?? (basicBody ? 'body' : undefined);
+  const {kind:known, colors, typed, entry, subtypes, abilities} = rules(c);
   const cost = Math.max(0, Math.ceil(c.mv));
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { name: c.name, rat: c.type.split(' ').includes('Rat'), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), pips: (c.mana.match(/[WUBRG]/g) ?? []).length, cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { name: c.name, rat: c.type.split(' ').includes('Rat'), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
-    text: basicBody || !known && creature ? c.keywords.join(' ').toLowerCase() : '' };
+    text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : '' };
 }
 
 export function prepare(db: CardDB, list: List): Setup {
@@ -73,15 +52,14 @@ export function prepare(db: CardDB, list: List): Setup {
   const check = checkDeck(db, cards, 'commander');
   if (!check.legal || check.count !== 100 || check.unknown)
     return { error: check.issues.filter(i => i.level === 'error').map(i => i.text).slice(0, 3).join(' ') || 'Choose a legal 100-card Commander list.' };
-  const seat: Seat = { name: list.name, library: [], command: [], gaps: [] };
-  let colors = 0;
+  const seat: Seat = { name: list.name, identity: 0, library: [], command: [], gaps: [] };
+
   for (const { card, qty, board } of resolve(db, { cards })) {
     const item = piece(card, board === 'command');
-    if (item.cmd) colors |= card.identity;
+    if (item.cmd) seat.identity |= card.identity;
     if (item.proxy) seat.gaps.push(item.name + ' → ' + item.kind);
     for (let i = 0; i < qty; i++) (item.cmd ? seat.command : seat.library).push(item);
   }
-  if ((colors & (colors - 1)) !== 0) seat.gaps.push('Multiple colours → pooled mana');
   return { seat };
 }
 
@@ -92,7 +70,25 @@ export const plans = [
     support: ['Murder', "Night's Whisper", 'Sign in Blood', 'Doom Blade', "Hero's Downfall", 'Damnation'] },
   { name: 'Empty libraries', leader: 'Talrand, Sky Summoner', land: 'Island', core: 'Persistent Petitioners',
     support: ['Counterspell', 'Divination', 'Cancel', 'Concentrate', 'Inspiration', 'Weave Fate', 'Counsel of the Soratami'] },
+  {name:'Elf alliance', leader:'Lathril, Blade of the Elves', land:'Forest', core:'',
+    support:['Llanowar Elves','Elvish Mystic','Fyndhorn Elves','Priest of Titania','Elvish Archdruid','Imperious Perfect','Elvish Visionary','Llanowar Tribe','Beast Whisperer','Elven Ambush','Elvish Promenade','Overrun','Cultivate',"Kodama's Reach",'Rampant Growth','Murder','Sign in Blood',"Night's Whisper","Hero's Downfall",'Doom Blade','Llanowar Visionary','Birds of Paradise']},
+  {name:'Goblin uprising', leader:'Krenko, Mob Boss', land:'Mountain', core:'',
+    support:['Goblin Instigator','Goblin Warchief','Goblin Chieftain','Krenko, Tin Street Kingpin','Dragon Fodder',"Krenko's Command",'Hordeling Outburst','Goblin Rally','Lightning Bolt','Lightning Strike','Incinerate','Searing Spear','Shock','Young Pyromancer','Guttersnipe']},
 ];
+
+// Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
+const pools = new WeakMap<CardDB,Map<number,Card[]>>();
+function pool(db:CardDB,identity:number) {
+  let byColor=pools.get(db);
+  if(!byColor) { byColor=new Map(); pools.set(db,byColor); }
+  let cards=byColor.get(identity);
+  if(!cards) {
+    cards=db.cards.filter(c=>!(c.identity & ~identity) && c.mv>=1 && c.mv<=7 &&
+      /Creature/.test(c.type) && !(c.flags & 2) && db.legality(c,'commander')==='legal' && !piece(c).proxy);
+    byColor.set(identity,cards);
+  }
+  return cards;
+}
 
 // Brackets are requested construction limits, never a damage bonus or a strength prediction.
 export function generate(db: CardDB, bracket: number, seed: number, strategy: number): Setup {
@@ -102,13 +98,32 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
   const cards: DeckCard[] = [];
   function add(name: string, qty = 1, board: 'main' | 'command' = 'main') {
     const c = db.byName(name);
-    if (!c || db.legality(c, 'commander') !== 'legal') return false;
+    if (!c || db.legality(c, 'commander') !== 'legal' || cards.some(d=>d.oid===c.oid)) return false;
     cards.push({ oid: c.oid, qty, board });
     return true;
   }
   const lands = 43 - 2 * bracket + Math.floor(rnd() * 3);
-  if (!add(plan.leader, 1, 'command') || !add(plan.land, lands)) return { error: 'Missing commander or lands. Try a different strategy.' };
+  if (!add(plan.leader, 1, 'command') || !add(plan.land, plan.land==='Forest' ? lands-14 : lands)) return { error: 'Missing commander or lands. Try a different strategy.' };
   const identity = db.byName(plan.leader)!.identity;
+  if (!plan.core) {
+    const green=plan.land==='Forest';
+    if(green && !add('Swamp',14)) return {error:'Missing Swamp.'};
+    add('Command Tower');
+    if (bracket>=2) add('Arcane Signet');
+    if (bracket>=3) add('Sol Ring');
+    for(const name of shuffle(plan.support,rnd).slice(0,8+bracket*3)) add(name);
+    const preferred=green?'Elf':'Goblin';
+    const candidates=shuffle(pool(db,identity),rnd);
+    const score=(c:Card)=>Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
+      Math.abs(c.mv-(bracket>=3?2:4));
+    candidates.sort((a,b)=>score(b)-score(a));
+    let needed=100-cards.reduce((n,c)=>n+c.qty,0);
+    for(const card of candidates) {
+      if(!needed) break;
+      if(add(card.name)) needed--;
+    }
+    if(needed) return {error:'The catalog lacks enough supported creatures for this strategy.'};
+  } else {
   const fillers = db.cards.filter(c => c.identity === identity &&
     c.layout === 'normal' && /^Creature /.test(c.type) && !c.text && c.mv >= 2 && c.mv <= 7 &&
     c.name !== plan.core && db.legality(c, 'commander') === 'legal' && piece(c).kind === 'body');
@@ -117,6 +132,8 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
   if (bracket >= 2) add('Arcane Signet');
   for (const n of shuffle(plan.support, rnd).slice(0, bracket + 1)) add(n);
   if (!add(plan.core, 100 - cards.reduce((n, d) => n + d.qty, 0))) return { error: 'The strategy card is unavailable.' };
+  }
   if (bracketFloor(db, resolve(db, { cards }), []).most > bracket) return { error: 'List exceeds the requested bracket. Reroll this seat.' };
-  return prepare(db, { name: plan.name + ' · B' + bracket, cards });
+  const result=prepare(db, { name: plan.name + ' · B' + bracket, cards });
+  return result.seat?.gaps.length ? {error:'This template needs a card update. Try another strategy.'} : result;
 }

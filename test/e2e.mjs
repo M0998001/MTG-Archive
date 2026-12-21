@@ -668,7 +668,7 @@ await step('a recovered search looks in the recovered deck, and a deck says whic
 await step('Playtest runs a saved Commander mirror and compares matched games without making edits', async () => {
   const q = await phone();
   await q.goto(`http://localhost:${APP}/#/import?to=deck`);
-  await q.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n99 Forest');
+  await q.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n49 Forest\n50 Swamp');
   await q.getByLabel('Deck name').fill('Test elves');
   await btn(q, /^Create deck with/).click();
   await q.getByRole('heading', { name: 'Test elves' }).first().waitFor();
@@ -681,15 +681,15 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await nav(q, 'Playtest');
   await btn(q, '2', { exact: true }).click();
   await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
-  assert.ok(await btn(q, 'Simulate game').isDisabled());
-  await q.getByLabel(/Use simplified mode/).check();
+  assert.equal(await q.getByText('100/100 cards supported · No substitutions').count(), 2);
+  assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
   await btn(q, 'Simulate game').click();
   await btn(q, 'Skip to report').click();
   await q.getByRole('heading', { name: 'Game report' }).waitFor();
   await btn(q, 'New game').click();
   await q.getByLabel('Games', { exact: true }).selectOption('10');
   await q.getByLabel('Compare seat A with').selectOption({ label: 'Test elves' });
-  await q.getByLabel(/Use simplified mode/).check();
+  assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
   await btn(q, 'Compare lists').click();
   await q.getByText('Too close to call · 0.0 points', { exact: true }).waitFor();
   await q.context().close();

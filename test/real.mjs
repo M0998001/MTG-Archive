@@ -24,6 +24,24 @@ const finish = async (code) => { await browser.close(); server.kill(); process.e
 try {
   await p.goto('http://localhost:8092/');
   await p.getByRole('navigation').waitFor({ timeout: 60000 });
+  if (!video && !process.argv.includes('--make-video')) {
+    // These commanders and their supported singleton pools are absent from the tiny app fixture.
+    await p.getByRole('navigation').getByRole('button', { name: 'Playtest' }).click();
+    await p.getByRole('button',{name:'2',exact:true}).click();
+    await p.getByLabel('Strategy A').selectOption({label:'Elf alliance'});
+    await p.getByLabel('Strategy B').selectOption({label:'Goblin uprising'});
+    for (let bracket=1;bracket<=5;bracket++) {
+      for (const seat of ['A','B']) await p.getByLabel('Bracket '+seat).selectOption(String(bracket));
+      await p.getByRole('button',{name:'Reroll B'}).click();
+      assert.equal(await p.getByText('100/100 cards supported · No substitutions').count(),2);
+      await p.getByRole('button',{name:'Simulate game'}).click();
+      await p.getByRole('button',{name:'Skip to report'}).click();
+      await p.getByRole('heading',{name:'Game report'}).waitFor();
+      await p.getByRole('button',{name:'New game'}).click();
+    }
+    console.log('Playtest: five Elf vs Goblin matchups with the full card catalog');
+    await p.getByRole('navigation').getByRole('button',{name:'Collection'}).click();
+  }
   if (video) {
     await p.getByRole('navigation').getByRole('button', { name: 'Search' }).click(); await p.getByRole('button', { name: 'Scan cards' }).first().click();
     const t = Date.now();

@@ -7,12 +7,12 @@ import { trial, summary, schedule } from '../src/playtest/lab.ts';
 
 // Small, deterministic catalogue. No network or downloaded card bulk required.
 const cards: Card[] = [];
-for (const [i, plan] of plans.entries()) {
+for (const [i, plan] of plans.slice(0,3).entries()) {
   const color = ['W','B','U'][i];
   for (const name of [plan.leader, plan.land, plan.core, ...plan.support]) {
     const land = name === plan.land, cmd = name === plan.leader, core = name === plan.core;
     const mv = cmd ? [1,5,4][i] : land ? 0 : core ? 2 : 3;
-    cards.push({ name, oid: name, layout:'normal', colors: 1 << i, identity: 1 << i, keywords: [], tags: [], flags: 0,
+    cards.push({ name, oid: name, layout:'normal', colors: [1,4,2][i], identity: [1,4,2][i], keywords: [], tags: [], flags: 0,
       mana: land ? '' : '{' + color + '}', mv, text: core ? 'A deck can have any number of cards named ' + name + '.' : '',
       type: land ? 'Basic Land — ' + name : cmd ? 'Legendary Creature — Beast' : core ? 'Creature — ' + ['Rabbit','Rat','Human Advisor'][i] : 'Instant',
       power: cmd ? ['2','9','2'][i] : i === 2 ? '1' : '2', toughness: '2' } as unknown as Card);
@@ -78,16 +78,23 @@ test('Paired scoring ignores a half-finished pair and flags weak evidence', () =
   assert.deepEqual([s.n,s.excluded,s.a,s.b,s.both,s.delta,s.uncertain],[100,1,25,29,15,.04,true]);
 });
 
-test('Archived Lathril list can play an explicitly simplified mirror with the real sample catalogue', async () => {
+test('Lathril needs black mana and produces Elves in a supported multicolor mirror', async () => {
   const {sampleDB}=await import('./sample.ts');
   const catalogue=sampleDB();
   const list={name:'Test elves',cards:[{board:'command' as const,oid:catalogue.byName('Lathril, Blade of the Elves')!.oid,qty:1},
     {board:'main' as const,oid:catalogue.byName('Forest')!.oid,qty:99}]};
   const before=structuredClone(list);
   const seat=prepare(catalogue,list).seat!;
-  assert.equal(seat.gaps.length,2);
-  const result=simulate([seat,seat],73,0,true,60,true);
-  assert.equal(result.reason,'21 commander damage');
+  assert.equal(seat.gaps.length,0);
+  const stranded=simulate([seat,seat],73);
+  assert.equal(stranded.winner,null);
+  assert.equal(stranded.stats[0].cast,0);
+  assert.ok(stranded.stats[0].blocked>0);
+  const mixed=prepare(catalogue,{...list,cards:[list.cards[0],{...list.cards[1],qty:49},{...list.cards[1],oid:catalogue.byName('Swamp')!.oid,qty:50}]}).seat!;
+  assert.deepEqual(mixed.gaps,[]);
+  const result=simulate([mixed,mixed],73);
+  assert.notEqual(result.winner,null);
+  assert.ok(result.stats.some(x=>x.tokens>0));
   assert.deepEqual(list,before);
 });
 
@@ -118,4 +125,62 @@ test('Countermagic, wipes, combat and milling all appear in recorded matches', (
     }
   }
   assert.equal(seen.size,4);
+});
+
+import {payment, requirements} from '../src/playtest/mana.ts';
+import {piece} from '../src/playtest/decks.ts';
+
+test('Payment reassigns dual lands, reserves each source once and honors colorless and hybrid costs',()=>{
+  const mana=(...m:number[])=>m.map(colors=>({colors,amount:1,spent:false}));
+  assert.equal(payment(mana(20),[4,16],2),undefined);
+  assert.ok(payment(mana(20,4),[4,16],2));
+  assert.equal(payment(mana(16,16,16),[4],3),undefined);
+  assert.ok(payment(mana(16,4,32),requirements('{B/G}{G}{C}'),3));
+  assert.equal(payment(mana(31),requirements('{C}'),1),undefined);
+  assert.deepEqual(payment([{colors:32,amount:2,spent:false}],[],1),{used:[0],excess:1});
+  assert.equal(payment([{colors:31,amount:1,spent:true}],[],1),undefined);
+});
+
+test('Recognize complete abilities without accepting unrelated rules or unsupported costs',()=>{
+  const c=cards.find(c=>c.name==='Hare Apparent')!;
+  const make=(text:string,mana='{G}')=>piece({...c,name:'Fixture',text,mana});
+  assert.equal(make('Flying, double strike, trample').proxy,false);
+  assert.equal(make('Flying\nWhenever this creature attacks, draw a card.').proxy,true);
+  assert.equal(make('First strike','{G/P}').proxy,true);
+  assert.equal(make('{T}: Add {G}.').colors,16);
+});
+
+test('Singleton generation at every bracket uses exactly 100 cards with no substitutions',()=>{
+  const fixture=[...cards];
+  for(const [i,plan] of plans.slice(3).entries()) {
+    const green=i===0,color=green?16:8;
+    const add=(name:string,type:string,identity=color,mv=2,text='')=>{
+      fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(green?'{1}{G}':'{1}{R}'):'',text,produces:0});
+    };
+    add(plan.leader,green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',green?20:8,4,green?'Menace':'');
+    add(plan.land,'Basic Land — '+plan.land,color,0);
+    for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(green?'Elf':'Goblin'),color,2+k%5);
+  }
+  const get=(name:string)=>fixture.find(c=>c.name===name);
+  const catalog={...db,cards:fixture,byName:get,card:get} as unknown as CardDB;
+  const seat=(plan:number,b:number,seed:number)=>{
+    const {seat,error}=generate(catalog,b,seed,plan);
+    assert.ok(seat,error);
+    assert.equal(seat.command.length,1);
+    assert.equal(seat.library.length,99);
+    assert.deepEqual(seat.gaps,[]);
+    const names=seat.library.filter(c=>!c.basic).map(c=>c.name);
+    assert.equal(new Set(names).size,names.length);
+    return seat;
+  };
+  let activated=false;
+  for(let b=1;b<=5;b++) for(let i=0;i<100;i++) {
+    const elves=seat(3,b,i), goblins=seat(4,b,i);
+    if(i===0) {
+      const game=simulate([elves,goblins],b);
+      assert.ok(game.stats.some(s=>s.cast));
+      activated ||= game.frames.some(f=>f.event.includes("activates Krenko"));
+    }
+  }
+  assert.ok(activated);
 });
