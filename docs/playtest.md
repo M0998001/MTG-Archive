@@ -157,6 +157,14 @@ Feed the Swarm pilots avoid visibly lethal life loss. A countered spell or a tar
 
 Deflecting Swat can be cast for free with a commander on the battlefield or paid for normally. The replay shows the response and the new target if it resolves. The pilot checks the original controller's targeting restrictions again after responses. Supported opportunities include targeted creature removal, burn aimed at players, Feed the Swarm, channel, Rogue's Passage, and a direct counter that can legally target Swat. Overloaded spells have no target to change. This is a selection of response windows. It does not simulate arbitrary stack priority, every triggered ability, or changing several targets at once. Protection of a noncreature is modeled for the current exchange.
 
+## Life gain and group draws
+
+Watch the hand and life columns through a wheel. Sheoldred, the Apocalypse gains two life for each friendly draw and costs opponents two for each of theirs. Psychosis Crawler uses its controller’s current hand size. A temporary empty hand during a wheel does not kill it. Faerie Mastermind counts the second card each opponent draws each turn, including cards drawn outside that opponent’s turn. Pilots cast it in their own main phase. With spare mana they can activate it for a group draw or use Geier Reach Sanitarium to draw and discard.
+
+Gray Merchant of Asphodel counts black symbols on permanents, including itself. Exsanguinate chooses the largest payable positive X while keeping both black symbols. Each gains the combined life lost across opponents. Vito and Sanguine Bond target an eligible opponent with the lowest life. The pilot can spend five mana before combat to give its team lifelink. Ohran Frostfang grants deathtouch to attackers and draws for each creature that hits a player.
+
+Aetherflux Reservoir counts spells cast earlier in the turn. The pilot spends 50 life only when it has more than 50 and can eliminate an eligible opponent. Idol of Oblivion favors drawing after token creation and otherwise considers its eight-mana sacrifice. The Great Henge reduces its cost using the greatest friendly power, gains life when tapped for mana, and rewards nontoken creatures. As elsewhere, repeated triggers can be grouped and the simulator uses a fixed order for simultaneous effects.
+
 ## Library selection, lands and group draws
 
 Ponder ranks the top three cards, then shuffles if all the cards it sees look poor. Preordain can put either or both cards on the bottom. Opt, Consider, Path of Ancestry, Temples and typed surveil lands use the same selection policy. The pilot looks only at the permitted cards, favors early land drops and may surveil a creature for reanimation. A fetch or search finishes shuffling before the land's selection trigger. Replays show counts for private choices and show names when cards are actually revealed or moved to a public zone.

@@ -2648,3 +2648,136 @@ test('Token engines Bats see a creature token sacrificed to Viscera Seer separat
   assert.equal(g.stats[0].drained,3);
   assert.ok(g.frames.some(f=>f.event.includes('sacrifices Soldier for Viscera Seer')));
 });
+
+const sheoldred={...witness('Sheoldred, the Apocalypse',1,'Legendary Creature — Phyrexian Praetor','Deathtouch'),text:'defender'};
+const mastermind={...witness('Faerie Mastermind',1,'Creature — Faerie Rogue','Flash, flying'),text:'defender'};
+const psychosis={...piece({...cards[0],name:'Psychosis Crawler',type:'Artifact Creature — Phyrexian Horror',mana:'{1}',mv:1,power:'*',toughness:'*',text:"Psychosis Crawler's power and toughness are each equal to the number of cards in your hand."}),text:'defender'};
+const merchant=fixture('Gray Merchant of Asphodel','{B}{B}',2,'Creature — Zombie','When this creature enters, each opponent loses X life.');
+const exsanguinate=fixture('Exsanguinate','{X}{B}{B}',2,'Sorcery');
+const reservoir=relic('Aetherflux Reservoir',1);
+const idol=relic('Idol of Oblivion',1);
+const sanitarium=legendLand('Geier Reach Sanitarium');
+const henge=fixture('The Great Henge','{7}{G}{G}',9,'Legendary Artifact','{T}: Add {G}{G}. You gain 2 life.',16);
+const frostfang=witness('Ohran Frostfang',1,'Snow Creature — Snake','Attacking creatures you control have deathtouch.');
+const vito=witness('Vito, Thorn of the Dusk Rose',1,'Legendary Creature — Vampire Cleric','Creatures you control gain lifelink until end of turn.');
+const bond=fixture('Sanguine Bond','{W}',1);
+test('Draw engines match supported types and distinguish granted keywords from printed ones',()=>{
+  for(const card of [sheoldred,mastermind,psychosis,merchant,exsanguinate,reservoir,idol,sanitarium,henge,frostfang,vito,bond]) {
+    assert.equal(card.proxy,false,card.name);
+    assert.ok(quick(card.name).proxy,card.name);
+  }
+  assert.ok(!vito.text.includes('lifelink'));
+  assert.ok(!frostfang.text.includes('deathtouch'));
+  assert.ok(fixture('Exsanguinate','{X}{B}',1,'Sorcery').proxy);
+  assert.ok(fixture('Other variable','{X}{B}{B}',2,'Sorcery').proxy);
+});
+test('Draw engines finish all wheel draws before applying Sheoldred life changes',()=>{
+  const a=opening(0,undefined,sheoldred,{...fortune,needs:[1]});
+  const seats=[a,opening(1,undefined),opening(2,undefined)];
+  const g=simulate(seats,42,0,true,3);
+  const i=g.frames.findIndex(f=>f.event.startsWith('Wheel of Fortune ·'));
+  const trigger=g.frames.slice(i).find(f=>f.event.includes('Sheoldred'))!;
+  assert.deepEqual(trigger.table.map(t=>t.hand),[7,7,7]);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[58,20,20]);
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,3));
+});
+test('Draw engines Crawler uses current hand size and survives an empty hand within a wheel',()=>{
+  const a=opening(0,undefined,psychosis,{...fortune,needs:[1]});
+  const g=simulate([a,blank],42,0,true,3);
+  const refill=g.frames.find(f=>f.event.includes('Psychosis Crawler · each opponent loses 7'))!;
+  assert.equal(refill.table[0].power,7);
+  assert.equal(refill.table[0].creatures,1);
+  assert.equal(g.stats[0].deaths,0);
+  assert.equal(g.frames.at(-1)!.table[1].life,31);
+});
+test('Draw engines Mastermind counts each opposing second draw once per turn, including on another turn',()=>{
+  const a=opening(0,undefined,mastermind,{...fortune,needs:[1]});
+  const b=opening(1,undefined,quick('Revitalize',2),quick('Revitalize',3));
+  const g=simulate([a,b,blank],42,0,true,3);
+  const triggers=g.frames.filter(f=>f.event.includes('draws with Faerie Mastermind'));
+  assert.deepEqual(triggers.map(f=>f.round),[2,3,3]);
+  const paid=simulate([coloredOpening(0,{...plainsLand,colors:3},undefined,mastermind),blank],42,0,true,4);
+  assert.equal(paid.frames.filter(f=>f.event.includes('activates Faerie Mastermind')).length,1);
+  assert.deepEqual(paid.stats.map(s=>s.draws),[4,5]);
+});
+test('Draw engines Geier Reach draws and discards once per seat with two other mana sources',()=>{
+  const a=position(opening(0,undefined,mastermind),0,3,sanitarium);
+  const g=simulate([a,opening(1,undefined)],42,0,true,3);
+  assert.equal(g.frames.find(f=>f.event.includes('activates Geier Reach'))?.round,3);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.graveyard.length),[1,1]);
+  assert.deepEqual(g.stats.map(s=>s.draws),[3,4]);
+});
+test('Draw engines Gray Merchant includes its own symbols and gains the total lost across opponents',()=>{
+  const a=coloredOpening(0,swampLand,undefined,merchant,{...blocker,needs:[5]});
+  const g=simulate([a,opening(1,undefined),opening(2,undefined)],42,0,true,2);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[46,37,37]);
+  assert.equal(g.stats[0].drained,6);
+});
+test('Draw engines Exsanguinate spends maximum X with two black sources and respects countermagic',()=>{
+  for(const counter of [true,false]) {
+    const a=coloredOpening(0,swampLand,undefined);
+    drawAt(a,9,exsanguinate);
+    const b=opening(1,undefined,...counter?[quick('Mana Drain')]:[]);
+    const g=simulate([a,b],42,0,true,4);
+    assert.ok(g.frames.some(f=>f.event.includes('X = 2 for Exsanguinate')));
+    assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),counter?[40,40]:[42,38]);
+    if(counter) assert.ok(g.frames.some(f=>f.event.includes('gets 4 colorless mana from Mana Drain')));
+  }
+  const wrong=simulate([opening(0,undefined,exsanguinate),blank],42,0,true,5);
+  assert.equal(wrong.stats[0].spells,0);
+});
+test('Draw engines targeted life loss respects protection while untargeted draw loss passes through',()=>{
+  for(const source of [bond,{...vito,text:'defender'}]) {
+    const a=opening(0,undefined,source,quick('Revitalize',2));
+    const b=opening(1,undefined,earlyRing);
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[0].drained,0);
+    const h=simulate([a,blank],42,0,true,2);
+    assert.equal(h.stats[0].drained,3);
+    assert.deepEqual(h.frames.at(-1)!.table.map(t=>t.life),[43,37]);
+  }
+  const g=simulate([opening(0,undefined,sheoldred),opening(1,undefined,earlyRing)],42,0,true,1);
+  assert.equal(g.frames.at(-1)!.table[1].life,36);
+});
+test('Draw engines Vito pays five mana for team lifelink and gains life on damage',()=>{
+  const a=coloredOpening(0,{...plainsLand,colors:5},undefined,{...vito,p:2});
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(g.frames.find(f=>f.event.includes('grants lifelink with Vito'))?.round,5);
+  assert.equal(g.stats[0].drained,2);
+  assert.equal(g.frames.at(-1)!.table[0].life,42);
+});
+test('Draw engines Reservoir counts spells cast before it entered and resets on a new turn',()=>{
+  const a=opening(0,undefined,reservoir,blocker,blocker);
+  drawAt(a,8,blocker);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.frames.at(-1)!.table[0].life,44);
+  const b=opening(0,undefined,reservoir,fixture(approach,'{1}{W}',2,'Sorcery'),quick('Revitalize',3));
+  const h=simulate([b,blank],42,0,true,3);
+  assert.ok(h.frames.some(f=>f.event.includes('pays 50 life')));
+  assert.equal(h.winner,0);
+});
+test('Draw engines Idol draws once after tokens and can sacrifice for a colorless Eldrazi',()=>{
+  const a=opening(0,undefined,idol,quick('Raise the Alarm',2));
+  const g=simulate([a,blank],42,0,true,8);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('draws with Idol')).map(f=>f.round),[2]);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Eldrazi'));
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(idol.name));
+});
+test('Draw engines Henge discounts generic mana, taps for two green and triggers only for nontokens',()=>{
+  const a=coloredOpening(0,{...plainsLand,colors:17},undefined,{...testBody('Giant',1,[1],8),text:'defender'},henge,testBody('Follow',2,[16,16]));
+  drawAt(a,8,quick('Raise the Alarm',3));
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(resolveTurn(g,henge.name),2);
+  assert.equal(resolveTurn(g,'Follow'),2);
+  assert.equal(g.frames.at(-1)!.table[0].life,44);
+  assert.equal(g.stats[0].draws,3);
+  assert.deepEqual(g.frames.at(-1)!.table[0].counters,['Follow · 1 × +1/+1']);
+});
+test('Draw engines Frostfang gives attacking creatures deathtouch and draws per player hit',()=>{
+  const a=opening(0,undefined,{...frostfang,p:1,t:4});
+  const blocked=simulate([a,opening(1,undefined,blocker)],42,0,true,2);
+  assert.equal(blocked.stats[1].deaths,1);
+  assert.equal(blocked.stats[0].draws,1);
+  const unblocked=simulate([a,blank],42,0,true,2);
+  assert.equal(unblocked.stats[0].draws,2);
+});

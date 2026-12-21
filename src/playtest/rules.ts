@@ -1,3 +1,4 @@
+import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
 import { field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
 import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
 import { pain, signets, tymna, kraum } from './staples.ts';
@@ -160,6 +161,7 @@ export function rules(c: Card) {
     if(reveal && basicMask(reveal[1]+' '+reveal[2])===mask(reveal[3])) {
       kind='land'; entry='reveal'; colors=mask(reveal[3]);
     }
+    if(type==='Legendary Land' && c.name===sanitarium) { kind='land'; colors=32; }
     if(type==='Land') {
       if(c.name===field) { kind='land'; colors=32; entry='tapped'; }
       const bounce=/^This land enters tapped\. When this land enters, return a land you control to its owner's hand\. \{T\}: Add \{([WUBRG])\}\{([WUBRG])\}\.$/.exec(lines);
@@ -193,6 +195,10 @@ export function rules(c: Card) {
   // Only consume entire supported rules texts. A keyword followed by an unrelated ability must still show a gap.
   const normal = c.layout === 'normal' && /^(?:\{(?:[0-9]+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+$/.test(c.mana);
   if(c.layout==='normal' && type==='Land' && c.name==='War Room') { kind='land'; colors=32; }
+  if(c.layout==='normal' && c.name==='Exsanguinate' && type==='Sorcery' && c.mana==='{X}{B}{B}') kind='exsanguinate';
+  if(normal && type==='Enchantment' && c.name===bond) kind='enchantment';
+  if(normal && type==='Legendary Artifact' && c.name===henge) { kind='rock'; colors=16; }
+  if(normal && type==='Artifact' && [idol,reservoir].includes(c.name)) kind='engine';
   if(normal && type==='Artifact') {
     if(c.name==='Chrome Mox' || c.name==='Mox Diamond') { kind='rock'; colors=c.name==='Mox Diamond'?31:0; }
     if(medallions.has(c.name) || c.name===ashnod || c.name===bauble) kind='engine';
@@ -235,7 +241,10 @@ export function rules(c: Card) {
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
   const drawOnEntry=body && /^when this creature enters(?: the battlefield)?, draw a card\.$/.test(stripped);
   if (body && (drawOnEntry || !text.replace(words,'').replace(/[,\s.]/g,'') || ((any || fixed(tap)) && raw === rest))) kind = 'body';
-  if(body && [...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(normal && creature && type.includes('Artifact') && c.name===psychosis && c.power==='*' && c.toughness==='*') {
+    kind='body'; colors=0;
+  }
+  if(body && [...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.
@@ -273,5 +282,7 @@ export function rules(c: Card) {
     if (text === 'counter target creature spell.') kind = 'creatureCounter';
     if (/^return target creature to its owner['’]s hand\.$/.test(text)) kind = 'bounce';
   }
-  return { drawOnEntry, kind, colors, typed, entry, abilities, subtypes };
+  // These abilities are granted to a group, not printed keywords of the source.
+  const keywords=c.name===vito || c.name===frostfang?'':abilities;
+  return { drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
 }
