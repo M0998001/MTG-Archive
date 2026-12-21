@@ -1,3 +1,4 @@
+import { fox, whiteAuras } from '../src/playtest/auras.ts';
 import { gear, balan } from '../src/playtest/equipment.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -154,11 +155,12 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
 test('Singleton generation at every bracket uses exactly 100 cards with no substitutions',()=>{
   const fixture=[...cards];
   for(const [i,plan] of plans.slice(3).entries()) {
-    const green=i===0,knight=i===4,undead=i===2 || i===3,color=knight?1:undead?4:green?16:8;
+    const green=i===0,knight=i>=4,undead=i===2 || i===3,color=knight?1:undead?4:green?16:8;
     const add=(name:string,type:string,identity=color,mv=2,text='')=>{
       fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(knight?'{1}{W}':undead?'{1}{B}':green?'{1}{G}':'{1}{R}'):'',text,produces:0});
     };
-    if(knight) for(const name of gear.keys()) add(name,'Artifact — Equipment',0);
+    if(i===5) for(const name of whiteAuras) add(name,'Enchantment — Aura',1);
+    if(i===4) for(const name of gear.keys()) add(name,'Artifact — Equipment',0);
     add(plan.leader,knight?'Legendary Creature — Cat Knight':undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',knight?1:i===3?4:undead?6:green?20:8,4,green?'Menace':'');
     add(plan.land,'Basic Land — '+plan.land,color,0);
     for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(knight?'Knight':undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
@@ -179,6 +181,8 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
   for(let b=1;b<=5;b++) for(let i=0;i<100;i++) {
     const elves=seat(3,b,i), goblins=seat(4,b,i), undead=seat(5,b,i);
     seat(6,b,i);
+    const enchanted=seat(8,b,i);
+    assert.equal(enchanted.library.filter(c=>c.kind==='aura').length,14+b);
     const armored=seat(7,b,i);
     assert.equal(armored.library.filter(c=>c.kind==='equipment').length,15+b);
     if(i===0) {
@@ -457,4 +461,74 @@ test('Sram draws on cast and Danitha reduces only the casting cost',()=>{
   const first=simulate([d,blank],42,0,true,1);
   assert.deepEqual(first.frames.at(-1)!.table[0].equipment,['Bonesplitter · unattached']);
   assert.equal(first.stats[0].attachments,0);
+});
+
+const aura=(name:string,mv=1)=>fixture(name,mv===1?'{W}':'{'+(mv-1)+'}{W}',mv,'Enchantment — Aura');
+const lightPaws=fixture(fox,'{W}',1,'Legendary Creature — Fox Advisor');
+test('Light-Paws searches once, using mana value and excluding names already attached',()=>{
+  const a=opening(0,lightPaws,aura('Holy Strength'));
+  const order=shuffle(Array.from({length:99},(_,i)=>i),random(42+104729));
+  for(const [i,c] of [aura('Holy Strength'),aura('Spirit Mantle',2),aura('Hyena Umbra'),aura('Ethereal Armor')].entries())
+    a.library[order[20+i]]=c;
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(g.stats[0].spells,2);
+  assert.equal(g.stats[0].auras,2);
+  assert.deepEqual(g.frames.at(-1)!.table[0].auras,['Holy Strength → '+fox,'Hyena Umbra → '+fox]);
+  assert.equal(g.frames.find(f=>f.event.includes('enchants'))!.table[0].auras.length,1);
+});
+test('Umbra armor replaces destruction, but exile removes the creature and all attached Auras',()=>{
+  const a=opening(0,{...oneWhite(),p:8},aura('Hyena Umbra'),aura('Holy Strength'));
+  for(const name of ['Murder','Wrath of God','Swords to Plowshares']) {
+    const b=opening(1,undefined,fixture(name,'{1}{W}',2,'Instant'));
+    const g=simulate([a,b],42,0,true,2);
+    const t=g.frames.at(-1)!.table[0];
+    assert.ok(g.frames.some(f=>f.event.includes('B casts '+name)));
+    const exile=name==='Swords to Plowshares';
+    assert.equal(t.creatures,exile?0:1);
+    assert.equal(g.stats[0].saved,exile?0:1);
+    assert.equal(g.stats[0].deaths,0);
+    assert.equal(t.auras.length,exile?0:1);
+    assert.ok(t.graveyard.includes('Hyena Umbra'));
+  }
+});
+test('Disenchant removes a single Aura and Ethereal Armor immediately recalculates',()=>{
+  const a=opening(0,oneWhite(),aura('Ethereal Armor'),aura('Divine Favor',2));
+  const b=opening(1,undefined,fixture('Disenchant','{2}{W}',3,'Instant','Destroy target artifact or enchantment.'));
+  const g=simulate([a,b],42,0,true,3);
+  const before=g.frames.find(f=>f.event.includes('with Divine Favor'))!.table[0];
+  assert.equal(before.life,43);
+  assert.equal(before.power,5);
+  const after=g.frames.at(-1)!.table[0];
+  assert.equal(after.power,3);
+  assert.deepEqual(after.graveyard,['Divine Favor']);
+});
+test('Sram draws on casting a countered Aura, while Angelic Gift only draws on entry',()=>{
+  const a=opening(0,fixture('Sram, Senior Edificer','{W}',1,'Legendary Creature — Dwarf Advisor'),aura('Angelic Gift',2));
+  const b=opening(1,undefined,fixture('Negate','{W}',1,'Instant'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].draws,2);
+  assert.equal(g.stats[0].auras,0);
+  assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,['Angelic Gift']);
+  assert.equal(simulate([a,blank],42,0,true,2).stats[0].draws,3);
+});
+test('Protection from creatures gets through blockers and prevents damage when blocking',()=>{
+  const a=opening(0,oneWhite(),aura('Spirit Mantle'));
+  const b=opening(1,{...oneWhite(),p:8,t:8});
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].damage,3);
+  const defender=opening(0,oneWhite(),aura('Spirit Mantle'),aura('Marked by Honor'));
+  const block=simulate([defender,b],42,0,true,2);
+  assert.ok(block.frames.some(f=>f.event.includes('B attacks A with 1 · 1 blocked')));
+  assert.equal(block.stats[0].deaths,0);
+  assert.equal(block.stats[1].damage,0);
+});
+test('Sacrifice bypasses umbra armor and puts the Aura in the graveyard',()=>{
+  const a=opening(0,undefined,oneWhite(),aura('Hyena Umbra'),fixture('Village Rites','{W}',1,'Instant'));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].auras,1);
+  assert.equal(g.stats[0].saved,0);
+  assert.equal(g.stats[0].deaths,1);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes('Hyena Umbra'));
 });

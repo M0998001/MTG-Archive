@@ -1,0 +1,30 @@
+export const fox="Light-Paws, Emperor's Voice";
+export const auras = new Map<string,{power:number; toughness:number; keywords:string[]}>();
+function add(name:string,power=0,toughness=0,...keywords:string[]) {
+  auras.set(name,{power,toughness,keywords});
+}
+add('Ethereal Armor',0,0,'first strike');
+add('All That Glitters');
+add("Sage's Reverie");
+add('Hyena Umbra',1,1,'first strike','umbra armor');
+add('Eland Umbra',0,4,'umbra armor');
+add('Mammoth Umbra',3,3,'vigilance','umbra armor');
+add('Spirit Mantle',1,1,'protection from creatures');
+add('Holy Mantle',2,2,'protection from creatures');
+add('Battle Mastery',0,0,'double strike');
+add('Angelic Gift',0,0,'flying');
+add("Serra's Embrace",2,2,'flying','vigilance');
+add('Holy Strength',1,2);
+add('Divine Favor',1,3);
+add('Cartouche of Solidarity',1,1,'first strike');
+add('Knightly Valor',2,2,'vigilance');
+add('Marked by Honor',2,2,'vigilance');
+add('Lifelink',0,0,'lifelink');
+add('Timely Ward',0,0,'indestructible');
+add('Armored Ascension',0,0,'flying');
+export const whiteAuras=[...auras.keys()];
+add('Spider Umbra',1,1,'reach','umbra armor');
+add('Rancor',2,0,'trample');
+add('Spectral Flight',2,2,'flying');
+add('Alpha Authority',0,0,'hexproof','single blocker');
+add('Unflinching Courage',2,2,'trample','lifelink');

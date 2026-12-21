@@ -198,6 +198,9 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
         <b>{letter(i)} · {seats[i].name}</b><strong>{p.out ? 'Out' : p.life + ' life'}</strong>
         <span>{p.lands} lands · {p.hand} in hand · {p.left} left</span>
         <details><summary>{p.creatures} creatures · {p.power} power</summary>{p.board.map(x => <div key={x}>{x}</div>)}</details>
+        {!!p.auras.length && <details><summary>Auras · {p.auras.length}</summary>
+          {p.auras.map((x,j) => <div key={j}>{x}</div>)}
+        </details>}
         {!!p.equipment.length && <details><summary>Equipment · {p.equipment.length}</summary>
           {p.equipment.map((x,j) => <div key={j}>{x}</div>)}
         </details>}
@@ -225,7 +228,8 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
       {game.stats.map((s,i) => <details key={i} open={!i}><summary>{letter(i)} · {seats[i].name}</summary>
         <p>{s.turns} turns · {s.mulligans} mulligans · {s.misses} missed land drops · {s.spells} casts</p>
         <p>{s.tokens} tokens created · {s.blocked} {s.blocked === 1 ? 'turn' : 'turns'} short on the right mana color</p>
-        <p>{s.attachments} attachments · {s.equippedDamage} combat damage to players from equipped creatures</p>
+        <p>{s.attachments} Equipment attachments · {s.equippedDamage} combat damage to players from equipped creatures</p>
+        {!!s.auras && <p>{s.auras} Auras attached · {s.saved} saves from umbra armor</p>}
         <p>{s.deaths} creatures died · {s.sacrifices} sacrificed · {s.drained} life drained from opponents</p>
         <p>{s.recovered} cards played or returned from the graveyard · {s.searched} found with tutors</p>
         <p>{s.cast ? 'First commander cast on turn ' + s.cast : 'Commander never cast'} · {s.damage} combat damage to players · {s.milled} cards milled · {s.draws} drawn</p>

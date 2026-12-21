@@ -1,3 +1,4 @@
+import { fox, whiteAuras } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import { rules } from './rules.ts';
 import { requirements } from './mana.ts';
@@ -8,7 +9,7 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
-  artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
+  enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
 export type Seat = { name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
@@ -41,7 +42,7 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { name: c.name, artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { name: c.name, enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : '' };
 }
@@ -85,7 +86,9 @@ export const plans = [
   {name:'Sacrifice and drain', leader:'Ayara, First of Locthwain', land:'Swamp', core:'',
     support:['Blood Artist','Falkenrath Noble','Zulaport Cutthroat','Vindictive Vampire','Carrion Feeder','Doomed Dissenter','Nested Shambler','Village Rites','Corrupted Conviction','Gravecrawler',"Stitcher's Supplier",'Victimize','Gravedigger','Death Baron','Reanimate','Raise Dead','Damnation','Murder','Doom Blade','Diabolic Tutor','Walking Corpse','Zombify','Diregraf Ghoul']},
   {name:'Armored knight', leader:balan, land:'Plains', core:'',
-    support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Swords to Plowshares','Path to Exile','Raise the Alarm','Wrath of God','Soul Warden','Glorious Anthem']},
+    support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Disenchant','Swords to Plowshares','Path to Exile','Raise the Alarm','Wrath of God','Soul Warden','Glorious Anthem']},
+  {name:'Aura mastery', leader:fox, land:'Plains', core:'',
+    support:['Sram, Senior Edificer','Danitha Capashen, Paragon','Kor Spiritdancer','Mesa Enchantress','Disenchant','Swords to Plowshares','Path to Exile','Glorious Anthem']},
 ];
 
 // Cache only immutable catalog data. The caller gets a fresh shuffled array for each seat.
@@ -126,6 +129,14 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
     if (bracket>=2) add('Arcane Signet');
     if (bracket>=3) add('Sol Ring');
     const sacrifice=plan.leader==='Ayara, First of Locthwain';
+    if(plan.leader===fox) {
+      const staples=['Hyena Umbra','Spirit Mantle','Ethereal Armor','All That Glitters','Battle Mastery'];
+      const options=shuffle(whiteAuras.filter(n=>!staples.includes(n)),rnd);
+      for(const name of staples.concat(options.slice(0,9+bracket))) {
+        const card=db.byName(name);
+        if(card && !(bracket<3 && (card.flags&2))) add(name);
+      }
+    }
     if(plan.leader===balan) {
       const staples=['Swiftfoot Boots','Blackblade Reforged','Loxodon Warhammer','Bonesplitter','Colossus Hammer'];
       const options=shuffle([...gear.keys()].filter(n=>!staples.includes(n)),rnd);
@@ -141,7 +152,7 @@ export function generate(db: CardDB, bracket: number, seed: number, strategy: nu
       const card=db.byName(name);
       if(card && !(bracket<3 && (card.flags&2))) add(name);
     }
-    const preferred=plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
+    const preferred=plan.leader===fox?'Cleric':plan.leader===balan?'Knight':undead || sacrifice?'Zombie':green?'Elf':'Goblin';
     const candidates=shuffle(pool(db,identity),rnd);
     const score=(c:Card)=>Number(c.type.split(' ').includes(preferred))*10 + Number(c.identity!==0)*3 -
       Math.abs(c.mv-(bracket>=3?2:4));
