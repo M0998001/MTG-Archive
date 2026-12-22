@@ -8,6 +8,7 @@ import { beacon, gemstone, removalLands, restoration, village, cave, dryad, fair
 import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
 import { throne, throneText, bowmasters, bowText, city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
+import { animateDead, animateText, ragavan, ragavanText, etali, etaliText, riseRealms, riseText, livingDeath, livingText } from './zones.ts';
 import { braids, braidsText, konrad, konradText, closet, recommission, recoveryBodies, sevinne, takenuma, academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
 import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
 import { adeline, creation, expertise, ignition, mondrak, shift, field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
@@ -388,6 +389,12 @@ export function rules(c: Card) {
     (c.name===konrad && type==='Legendary Creature — Human Knight' && oracleLine===konradText.replace('\n',' ')))) {
     kind='body'; colors=0;
   }
+  if(body && ((c.name===ragavan && type==='Legendary Creature — Monkey Pirate' && raw===ragavanText) ||
+    (c.name===etali && type==='Legendary Creature — Elder Dinosaur' && raw===etaliText))) {
+    kind='body'; colors=0;
+  }
+  if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
+    (c.name===livingDeath && raw===livingText))) kind='massReturn';
   const immune=body && !kind?protectionMask(text):0;
   if(immune) kind='body';
   const pump=normal && !kind && (type==='Instant' || type==='Sorcery')?pumpEffect(text):undefined;
@@ -397,7 +404,8 @@ export function rules(c: Card) {
     kind=body?'body':type==='Artifact'?'engine':type==='Enchantment'?'enchantment':'select';
     colors=0;
   }
-  const aura=normal && !kind && type==='Enchantment — Aura'?simpleAura(raw):undefined;
+  const aura=normal && !kind && type==='Enchantment — Aura'?
+    c.name===animateDead && raw===animateText?{power:-1,toughness:0,keywords:[],draw:false}:simpleAura(raw):undefined;
   if(aura) kind='aura';
   const benefit=normal && !kind?simpleBenefit(body?stripped:text,body,type):undefined;
   if(benefit) {

@@ -399,3 +399,15 @@ Orcish Bowmasters can flash in before supported draw spells and wheels when mana
 Braids, Arisen Nightmare favors tokens and low-value permanents. The pilot can decline to sacrifice and keeps commanders. Opponents decide separately based on the types of the offered permanent, the value of their matching permanents and their life total. Each opponent who declines loses two life and gives the controller one draw.
 
 Syr Konrad, the Grim counts other creatures dying, including tokens, separately from creature cards milled, discarded, countered or otherwise put into graveyards from outside play. A creature card leaving the controller's graveyard also counts. The pilot uses spare mana including one black to mill each player while it has more than three cards left in its library, avoiding Treasures and painful mana for that activation.
+
+### Ragavan and Etali
+
+Ragavan, Nimble Pilferer creates a Treasure and exiles a card from the damaged player's library for each combat hit. The pilot tries to cast those cards in the following main phase using available mana, including Treasures. Normal colored costs still apply. Unused permissions expire at the end of the turn. With an open attack and enough mana, the pilot can pay dash, including commander tax when applicable. Only the same creature still in play returns at the end step. The pilot chooses the command zone for a returning commander.
+
+Etali, Primal Storm triggers on attack, even if it is blocked. Each remaining player exiles the top card before any casts. The pilot tries eligible spells in seat order without paying their mana costs and pays required additional costs. It resolves one spell at a time and skips choices outside the free-cast pilot's repertoire, including variable-cost spells. Both effects leave lands and declined cards in exile. A borrowed spell or permanent goes back to its owner's zone when countered, destroyed, exiled or returned to hand.
+
+### Returning creatures from graveyards
+
+Animate Dead chooses a creature card from any graveyard, favoring high mana value and large bodies. The creature gets −1/−0. If the Aura leaves while that creature remains, the pilot sacrifices it even through indestructible. The link ends when the creature changes zones.
+
+Living Death sets aside the creatures already in each graveyard before everyone sacrifices their creatures. Only the set-aside cards return under their owners' control. Rise of the Dark Realms puts creatures from every graveyard under the caster's control. The pilot favors Living Death when the expected change in creature power helps its side and casts Rise when there are creatures to recover. Returning creatures are placed together before entry triggers resolve. Pilots use a fixed trigger order and do not evaluate every possible ordering.

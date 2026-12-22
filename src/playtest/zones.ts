@@ -6,7 +6,19 @@ export const braids='Braids, Arisen Nightmare', konrad='Syr Konrad, the Grim';
 export const braidsText="At the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker. If you do, each opponent may sacrifice a permanent of their choice that shares a card type with it. For each opponent who doesn't, that player loses 2 life and you draw a card.";
 export const konradText='Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card.';
 
+export const animateDead='Animate Dead';
+export const animateText=`Enchant creature card in a graveyard
+When this Aura enters, if it's on the battlefield, it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with this Aura." Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.
+Enchanted creature gets -1/-0.`;
+export const ragavan='Ragavan, Nimble Pilferer', etali='Etali, Primal Storm';
+export const riseRealms='Rise of the Dark Realms', livingDeath='Living Death';
+export const ragavanText="Whenever Ragavan deals combat damage to a player, create a Treasure token and exile the top card of that player's library. Until end of turn, you may cast that card.\nDash {1}{R}";
+export const etaliText="Whenever Etali attacks, exile the top card of each player's library, then you may cast any number of spells from among those cards without paying their mana costs.";
+export const riseText='Put all creature cards from all graveyards onto the battlefield under your control.';
+export const livingText='Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield.';
+
 export type Zones = {
+  ownerOf?:(c:Piece)=>Zones|undefined;
   onBuried?:(n:number)=>void;
   library: Piece[]; hand: Piece[]; graveyard: Piece[]; exile: Piece[]; command: Piece[];
   rnd: () => number;
@@ -29,6 +41,7 @@ export function mill(p: Zones, amount: number) {
 export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'library' = 'graveyard') {
   if(c.kind==='resource') return;
   c=c.front??c;
+  p=p.ownerOf?.(c)??p;
   if (c.cmd) p.command.push(c);
   else if(to==='graveyard' && c.kind==='body') buryCards(p,[c]);
   else p[to].push(c);

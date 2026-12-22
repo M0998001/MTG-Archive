@@ -5476,3 +5476,202 @@ test('Konrad mill needs black mana and counts each creature card plus its return
     }
   }
 });
+
+import {ragavan,ragavanText,etali,etaliText,riseRealms,riseText,livingDeath,livingText} from '../src/playtest/zones.ts';
+const pilferer=piece({...cards[0],name:ragavan,mana:'{R}',mv:1,colors:8,power:'2',toughness:'1',
+  type:'Legendary Creature — Monkey Pirate',text:ragavanText+' (You may cast this spell for its dash cost.)'});
+const stormDino=piece({...cards[0],name:etali,mana:'{4}{R}{R}',mv:6,colors:8,power:'6',toughness:'6',
+  type:'Legendary Creature — Elder Dinosaur',text:etaliText});
+const earlyStorm={...stormDino,cost:1,needs:[8],text:'haste'};
+const realms=fixture(riseRealms,'{7}{B}{B}',9,'Sorcery',riseText);
+const exchangeDead=fixture(livingDeath,'{3}{B}{B}',5,'Sorcery',livingText);
+const fastReturn=(c:Piece)=>({...c,cost:2,needs:[1,1],printedColors:4});
+const tombSeat=(index:number,spell:Piece|undefined,...buried:Piece[])=>{
+  const a=opening(index,undefined,{...millStart,text:'defender'},...(spell?[spell]:[]));
+  buried.forEach((c,i)=>position(a,index,7+Number(index>0)+i,c));
+  return a;
+};
+test('Borrowed cards recognize complete instructions and preserve printed mana',()=>{
+  assert.deepEqual([pilferer,stormDino,realms,exchangeDead].map(c=>[c.proxy,c.cost,c.needs]),[
+    [false,1,[8]],[false,6,[8,8]],[false,9,[4,4]],[false,5,[4,4]]]);
+  assert.equal(pilferer.text,'');
+  assert.equal(stormDino.printedColors,8);
+  assert.ok(fixture(etali,'{4}{R}{R}',6,'Legendary Creature — Elder Dinosaur',etaliText+' Draw a card.').proxy);
+  assert.ok(fixture(livingDeath,'{3}{B}{B}',5,'Sorcery',livingText+' Draw a card.').proxy);
+});
+test('Borrowed cards Ragavan uses Treasure to pay a foreign pip and returns a spell to its owner',()=>{
+  const a=coloredOpening(0,redLand,undefined,pilferer);
+  const lesson=fixture('Foreign lesson','{U}',1,'Sorcery','Draw two cards.');
+  const b=position(opening(1,undefined),1,8,lesson);
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(modalLast(g,1).life,38);
+  assert.ok(!modalLast(g).board.some(c=>c.includes('Treasure')));
+  assert.ok(modalLast(g,1).graveyard.includes(lesson.name));
+  assert.ok(!modalLast(g).graveyard.includes(lesson.name));
+  assert.deepEqual(modalLast(g,1).exile,[]);
+});
+test('Borrowed cards Ragavan leaves lands and unaffordable spells in exile after the turn',()=>{
+  for(const card of [forestLand,testBody('Too early',4,[],8),testBody('Wrong pips',2,[2,2])]) {
+    const a=coloredOpening(0,redLand,undefined,pilferer);
+    const b=position(opening(1,undefined),1,8,card);
+    const g=simulate([a,b],42,0,true,4);
+    assert.equal(g.stats[0].spells,1);
+    assert.equal(g.stats[0].tokens,3);
+    assert.equal(modalLast(g,1).exile[0],card.name);
+    assert.equal(modalLast(g).lands,4);
+  }
+});
+test('Borrowed cards Ragavan deals no player damage when blocked',()=>{
+  const g=battle(coloredOpening(0,redLand,undefined,pilferer),2,testBody('Guard',1,[],3));
+  assert.equal(g.stats[0].tokens,0);
+  assert.deepEqual(modalLast(g,1).exile,[]);
+});
+test('Borrowed cards dash grants haste, returns the same card and can be paid again',()=>{
+  const a=position(coloredOpening(0,redLand,undefined),0,7,pilferer);
+  const g=runLibrary(a,3);
+  assert.equal(g.stats[0].spells,2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(modalLast(g).creatures,0);
+  assert.equal(modalLast(g,1).life,36);
+  assert.equal(eventsOf(g).filter(x=>x.includes('to hand after dash')).length,2);
+});
+test('Borrowed cards Etali exiles every seat first and casts off-color cards for free',()=>{
+  const a=position(coloredOpening(0,redLand,undefined,earlyStorm),0,7,forestLand);
+  const b=position(opening(1,undefined),1,7,testBody('Visitor',9,[2,2,2],6));
+  const c=position(opening(2,undefined),2,7,fixture('Study abroad','{3}{G}',4,'Sorcery','Draw two cards.'));
+  const d=position(opening(3,undefined),3,7,plainsLand);
+  const seats=[a,b,c,d],before=structuredClone(seats);
+  const g=simulate(seats,42,0,true,1);
+  const events=eventsOf(g);
+  const indices=events.flatMap((s,i)=>s.startsWith(etali+' exiles')?[i]:[]);
+  assert.equal(indices.length,4);
+  assert.ok(indices[3]<events.findIndex(x=>x.includes('from exile without paying')));
+  assert.equal(g.stats[0].spells,3);
+  assert.ok(modalLast(g).board.includes('1 × Visitor'));
+  assert.ok(modalLast(g,2).graveyard.includes('Study abroad'));
+  assert.deepEqual(modalLast(g,3).exile,['Plains']);
+  assert.deepEqual(seats,before);
+});
+test('Borrowed cards Etali creates no land plays and borrowed creatures die into the owner’s graveyard',()=>{
+  const a=coloredOpening(0,redLand,undefined,earlyStorm);
+  const b=position(opening(1,undefined,instantKill),1,7,testBody('Foreign giant',9,[4],10));
+  const g=simulate([a,b],42,0,true,1);
+  assert.equal(modalLast(g).lands,1);
+  assert.ok(modalLast(g,1).graveyard.includes('Foreign giant'));
+  assert.ok(!modalLast(g).graveyard.includes('Foreign giant'));
+  assert.equal(g.stats[0].deaths,1);
+});
+test('Mass return Living Death exchanges only the original creature cards and sacrifices tokens',()=>{
+  const a=tombSeat(0,fastReturn(exchangeDead),testBody('Returned',8,[],8),plainsLand);
+  const b=opening(1,undefined,goblinMaker);
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[1].sacrifices,2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.deepEqual(modalLast(g).board,['1 × Returned']);
+  assert.ok(modalLast(g).graveyard.includes(millStart.name));
+  assert.ok(modalLast(g).graveyard.includes('Plains'));
+  assert.ok(modalLast(g,1).graveyard.includes(goblinMaker.name));
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.deepEqual(modalLast(g).exile,[]);
+});
+test('Mass return Living Death places the other player’s creatures under their own control',()=>{
+  const a=tombSeat(0,fastReturn(exchangeDead),testBody('My return',7,[],7));
+  const b=tombSeat(1,undefined,{...testBody('Their return',2,[],2),text:'defender'});
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(modalLast(g,0).board.includes('1 × My return'));
+  assert.ok(modalLast(g,1).board.includes('1 × Their return'));
+  assert.equal(g.stats[0].spells,2);
+});
+test('Mass return Rise takes every graveyard and simultaneous watchers see earlier entries',()=>{
+  const a=tombSeat(0,fastReturn(realms),testBody('First',4,[],3));
+  const b=tombSeat(1,undefined,testBody('Second',5,[],4),witness('Soul Warden'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(modalLast(g).life,42);
+  assert.equal(g.stats[0].recovered,3);
+  assert.equal(g.stats[0].spells,2);
+  assert.ok(modalLast(g).board.includes('1 × Second'));
+  assert.equal(modalLast(g,1).creatures,1);
+});
+
+import {animateDead,animateText} from '../src/playtest/zones.ts';
+const deathAura=piece({...cards[0],name:animateDead,type:'Enchantment — Aura',text:animateText,mana:'{1}{B}',mv:2,colors:4});
+const buriedGiant={...testBody('Dormant giant',7,[],8),text:'shroud|indestructible'};
+test('Animate Dead needs a graveyard target and never enchants a creature already in play',()=>{
+  assert.equal(deathAura.proxy,false);
+  assert.equal(deathAura.printedColors,4);
+  assert.ok(fixture(animateDead,'{1}{B}',2,'Enchantment — Aura',animateText+' Draw a card.').proxy);
+  const g=runLibrary(coloredOpening(0,swampLand,undefined,deathAura,earlyOrcs),2);
+  assert.equal(g.stats[0].auras,0);
+  assert.equal(g.stats[0].spells,1);
+});
+test('Animate Dead borrows a shrouded creature, reducing its power by one',()=>{
+  const a=coloredOpening(0,swampLand,undefined,deathAura);
+  const b=tombSeat(1,undefined,buriedGiant);
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(modalLast(g).power,7);
+  assert.deepEqual(modalLast(g).auras,[animateDead+' → Dormant giant']);
+  assert.equal(g.stats[0].recovered,1);
+  assert.ok(!modalLast(g,1).graveyard.includes(buriedGiant.name));
+});
+test('Animate Dead leaving sacrifices an indestructible creature to its original graveyard',()=>{
+  const a=coloredOpening(0,swampLand,undefined,deathAura);
+  const b=tombSeat(1,fixture('Disenchant','{1}{W}',2,'Instant','Destroy target artifact or enchantment.'),buriedGiant);
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(modalLast(g).creatures,0);
+  assert.ok(modalLast(g).graveyard.includes(animateDead));
+  assert.ok(modalLast(g,1).graveyard.includes(buriedGiant.name));
+  assert.ok(!modalLast(g).graveyard.includes(buriedGiant.name));
+});
+test('Animate Dead cannot stay attached through protection from black',()=>{
+  const a=tombSeat(0,fastReturn(deathAura),{...buriedGiant,immune:4});
+  const g=runLibrary(a,2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.ok(modalLast(g).graveyard.includes(animateDead));
+  assert.ok(modalLast(g).graveyard.includes(buriedGiant.name));
+});
+test('Borrowed cards double strike grants two separate Ragavan permissions',()=>{
+  const a=coloredOpening(0,redLand,undefined,{...pilferer,text:'double strike'});
+  const b=position(opening(1,undefined),1,8,testBody('First hit',1,[2]));
+  position(b,1,9,testBody('Second hit',1,[4]));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.stats[0].spells,3);
+  assert.equal(modalLast(g).creatures,3);
+  assert.equal(modalLast(g,1).life,36);
+});
+test('Borrowed cards a countered spell goes to its owner and consumes the permission',()=>{
+  const a=coloredOpening(0,redLand,undefined,pilferer);
+  const b=position(opening(1,undefined,quick('Negate')),1,8,fixture('Prize','{U}',1,'Sorcery','Draw two cards.'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].draws,1);
+  assert.ok(modalLast(g,1).graveyard.includes('Prize'));
+  assert.ok(modalLast(g,1).graveyard.includes('Negate'));
+  assert.ok(!modalLast(g,1).exile.includes('Prize'));
+});
+test('Borrowed cards dash never returns a Ragavan that died earlier',()=>{
+  const a=position(coloredOpening(0,redLand,undefined),0,7,{...pilferer,p:4});
+  const g=battle(a,2,{...instantKill,instant:true});
+  assert.ok(modalLast(g).graveyard.includes(ragavan));
+  assert.ok(!eventsOf(g).some(x=>x.includes('to hand after dash')));
+});
+test('Mass return Rise keeps ownership when a later board wipe kills the borrowed creatures',()=>{
+  const a=tombSeat(0,fastReturn(realms),testBody('Home',7,[],8));
+  const b=tombSeat(1,{...wrath,cost:2},testBody('Away',8,[],9));
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(modalLast(g).graveyard.includes('Home'));
+  assert.ok(modalLast(g,1).graveyard.includes('Away'));
+  assert.ok(!modalLast(g).graveyard.includes('Away'));
+  assert.equal(modalLast(g).creatures,0);
+});
+test('Mass return Living Death bypasses indestructible and resolves death and entry triggers',()=>{
+  const a=tombSeat(0,fastReturn(exchangeDead),{...goblinMaker,p:7});
+  const b=opening(1,undefined,{...deathFuel,text:'indestructible'});
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[1].sacrifices,1);
+  assert.equal(g.stats[1].tokens,1);
+  assert.equal(g.stats[0].tokens,1);
+  assert.ok(modalLast(g,1).graveyard.includes(deathFuel.name));
+});
