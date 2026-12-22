@@ -3849,3 +3849,113 @@ test('Combat payoffs no combat draw for blocked damage or attacks on planeswalke
   assert.ok(eventsOf(walkerGame).some(e=>e.includes('attacks '+ajani)));
   assert.equal(walkerGame.stats[0].draws,1);
 });
+
+import { abolisher, dosan, dromoka, flail, herald, kutzil, myrel, silence, solitude, voice } from '../src/playtest/timing.ts';
+const timingGuard=(name:string)=>({...witness(name,1,name===myrel?'Legendary Creature — Human Soldier':'Creature — Human',
+  name===dromoka?'Flying, lifelink':'Your opponents cannot cast spells during your turn.'),p:1,t:3});
+test('Timing recognizes ten card types and keeps unrelated types unsupported',()=>{
+  for(const name of [abolisher,dosan,dromoka,herald,kutzil,myrel,voice]) assert.equal(timingGuard(name).proxy,false,name);
+  assert.equal(defense(solitude).kind,'enchantment');
+  assert.equal(item(flail,2).kind,'equipment');
+  assert.equal(quick(silence).kind,'silence');
+  assert.ok(defense(silence).proxy && defense(flail).proxy && quick(solitude).proxy);
+});
+for(const guard of [abolisher,myrel,kutzil,voice,dromoka,dosan,solitude]) test('Timing '+guard+' prevents Fog on the protected attack',()=>{
+  const a=opening(0,undefined,guard===solitude?defense(guard):timingGuard(guard),freeAttacker(7));
+  const g=simulate([a,opening(1,undefined,quick('Fog'))],42,0,true,2);
+  assert.equal(g.stats[1].responses,0);
+  assert.ok(g.stats[0].damage>=7);
+});
+test('Timing only symmetric restrictions prevent counters on the other player’s turn',()=>{
+  for(const guard of [abolisher,dosan,solitude]) {
+    const a=opening(0,undefined,guard===solitude?defense(guard):{...timingGuard(guard),cost:0,needs:[]},quick('Negate'));
+    const g=simulate([a,opening(1,undefined,quick('Lightning Bolt'))],42,0,true,1);
+    assert.equal(g.stats[0].responses,Number(guard===abolisher),guard);
+  }
+});
+test('Timing Dromoka cannot be countered but Grand Abolisher can be stopped before it resolves',()=>{
+  for(const guard of [abolisher,dromoka]) {
+    const g=simulate([opening(0,undefined,quick('Essence Scatter')),opening(1,undefined,timingGuard(guard))],42,0,true,1);
+    assert.equal(g.stats[0].responses,Number(guard===abolisher));
+    assert.equal(g.frames.at(-1)!.table[1].creatures,Number(guard===dromoka));
+  }
+});
+test('Timing Gaea’s Herald protects opposing creature spells but leaves instants vulnerable',()=>{
+  const a=opening(0,undefined,{...timingGuard(herald),cost:0,needs:[]},quick('Counterspell'));
+  const b=opening(1,undefined,freeAttacker(2),quick('Lightning Bolt'));
+  const g=simulate([a,b],42,0,true,1);
+  assert.ok(eventsOf(g).some(e=>e.includes('thanks to '+herald)));
+  assert.ok(eventsOf(g).some(e=>e.includes('counters B’s Lightning Bolt')));
+});
+test('Timing Silence can be countered and closes responses only after resolution',()=>{
+  for(const counter of [true,false]) {
+    const a=opening(0,undefined,quick(counter?'Negate':'Essence Scatter'));
+    const b=opening(1,undefined,quick(silence),freeAttacker(2));
+    const g=simulate([a,b],42,0,true,1);
+    assert.equal(g.stats[0].responses,Number(counter));
+    assert.ok(eventsOf(g).some(e=>e.includes(counter?'counters B’s Silence':'opponents cannot cast spells')));
+    assert.equal(g.frames.at(-1)!.table[1].creatures,1);
+  }
+});
+test('Timing Silence expires before the next turn',()=>{
+  const a=opening(0,undefined,quick(silence),freeAttacker(2));
+  const b=opening(1,undefined,quick('Negate'));
+  position(a,0,7,quick('Lightning Bolt'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('casts Silence')));
+  assert.ok(eventsOf(g).some(e=>e.includes('counters A’s Lightning Bolt')));
+});
+test('Timing attached Flail counts distinct colors and prevents Fog only once equipped',()=>{
+  for(const cost of [0,2]) {
+    const a=opening(0,undefined,{...item(flail,cost),printedColors:0},{...freeAttacker(6),printedColors:3});
+    const g=simulate([a,opening(1,undefined,quick('Fog'))],42,0,true,2);
+    assert.equal(g.stats[1].responses,Number(cost===2));
+    assert.equal(g.stats[0].damage,cost===2?0:8);
+  }
+});
+test('Timing Myrel counts Soldiers and makes nonattacking artifacts that double on the next attack',()=>{
+  const g=simulate([opening(0,undefined,timingGuard(myrel)),blank],42,0,true,3);
+  assert.equal(g.stats[0].tokens,3);
+  assert.equal(g.stats[0].damage,3);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,4);
+});
+test('Timing mobilize skips declarations, doubles tokens and sacrifices only surviving Warriors',()=>{
+  const a=opening(0,undefined,timingGuard(voice),defense(intelligence),defense('Parallel Lives'));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].tokens,4);
+  assert.equal(g.stats[0].damage,5);
+  assert.equal(g.stats[0].draws,1);
+  assert.equal(g.stats[0].sacrifices,4);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,1);
+  const h=simulate([a,opening(1,undefined,freeAttacker(1,'defender'),freeAttacker(1,'defender'))],42,0,true,2);
+  assert.equal(h.stats[0].sacrifices,3);
+  assert.equal(h.stats[0].deaths,4);
+});
+test('Timing Kutzil draws once per damage step for enhanced creatures only',()=>{
+  for(const boost of [true,false]) {
+    const a=opening(0,undefined,timingGuard(kutzil),freeAttacker(3,'double strike'),boost?defense(unnatural):freeAttacker(4));
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.stats[0].draws,boost?3:1);
+  }
+});
+test('Timing City stops land abilities while Grand Abolisher allows Vault of the Archangel',()=>{
+  for(const guard of [abolisher,solitude]) {
+    const a=position(coloredOpening(0,{...plainsLand,colors:5},undefined,blocker),0,3,tribeLand(archangel));
+    const b=opening(1,undefined,guard===solitude?defense(guard):timingGuard(guard),freeAttacker(1));
+    const g=simulate([a,b],42,0,true,5);
+    assert.equal(eventsOf(g).some(e=>e.includes('with '+archangel)),guard===abolisher);
+  }
+});
+test('Timing Grand Abolisher stops Bident activation while spell-only restrictions allow it',()=>{
+  for(const guard of [abolisher,kutzil]) {
+    const a=opening(0,undefined,freeAttacker(0),timingGuard(guard));
+    const b=coloredOpening(1,{...plainsLand,colors:2},undefined,thassaBident);
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(eventsOf(g).some(e=>e.includes('activates '+bident)),guard===kutzil);
+  }
+});
+test('Timing Myrel’s artifact Soldiers add power to Storm-Kiln Artist',()=>{
+  const a=opening(0,undefined,timingGuard(myrel),{...witness('Storm-Kiln Artist'),p:1,cost:0,needs:[]});
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].damage,3);
+});

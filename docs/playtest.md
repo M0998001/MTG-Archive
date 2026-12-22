@@ -270,3 +270,13 @@ Sword of the Animist costs two to equip, grants +1/+1 and can find a tapped basi
 Coastal Piracy and Bident of Thassa reward each creature dealing combat damage to a player. Double strike can earn two draws. Edric, Spymaster of Trest rewards the attacking player when the player hit is an opponent of Edric’s controller. The pilot takes optional draws up to the number of cards left in the library.
 
 The pilot spends {1}{U} and taps Bident when it sees a potential attacker the opponent would normally hold back or an enchantment that punishes attacks. Forced attacks still respect defenders, summoning sickness and attack limits. The simulator chooses a single defending player or planeswalker for the group and can decline to pay attack taxes.
+
+## Spells and abilities during other players’ turns
+
+The pilot can cast Silence in its main phase before an affordable follow-up spell or an attack. Opponents can counter Silence itself. Once it resolves, they cannot cast spells for the rest of the turn. The pilot does not cast Silence during an opponent’s upkeep.
+
+Grand Abolisher, Myrel, Kutzil, Voice of Victory and Dragonlord Dromoka stop opponents from casting spells during their controller’s turn. Conqueror’s Flail does so only while attached. Its bonus counts distinct colors among its controller’s permanents. Grand Abolisher and Myrel also stop opponents from activating abilities of artifacts, creatures and enchantments, including mana abilities. Ordinary lands can still activate. These restrictions leave triggered abilities intact.
+
+Dosan the Falling Leaf restricts everyone to casting spells on their own turns. City of Solitude applies the same restriction to spells and activated abilities. Dragonlord Dromoka itself cannot be countered. Gaea’s Herald makes every player’s creature spells uncounterable once it is on the battlefield.
+
+Kutzil draws once per combat damage step if at least one creature with power above its base power hits a player. Myrel counts Soldiers on attack and creates colorless Soldier artifact creatures that do not join the attack. Voice of Victory mobilizes two tapped red Warriors against the same defender. They enter attacking after declaration triggers and attack taxes. The pilot sacrifices the surviving mobilized Warriors together at the end step.
