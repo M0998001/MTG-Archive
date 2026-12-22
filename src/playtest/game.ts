@@ -14,7 +14,7 @@ import { amberColors, artifactCount, artist, ashnod, bauble, discounted, doubleM
 import { pain, signets, unlimited, tymna, kraum } from './staples.ts';
 import { atraxa, ajani, jace, fynn, growth, loyalty, poisonLimit, toxicValue, type Walker } from './counters.ts';
 import { oracle, maniac, consult, approach, linden, altar, crawler, blueDevotion, oracleSelection } from './finishes.ts';
-import { charm, truce, formation, temple, rootborn, escapeSpell, answersByName, reactions, shields, sweepChoices, type Mode } from './responses.ts';
+import { bend, counterTaxes, deflect, fluster, lightning, lofty, pact, snap, snare, charm, truce, formation, temple, rootborn, escapeSpell, answersByName, reactions, shields, sweepChoices, type Mode } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import { academy, bombardment, hall, intent, mapName, marauder, market, recoveryCard, rotation, ruin, sanctuary, searchLands, tax, tower, trader, arrangeTop, graveTargets, leave, mill, recovery, searchLibrary, selectCards, tutors } from './zones.ts';
@@ -1442,6 +1442,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return false;
   }
   const ages=new WeakMap<Piece,number>();
+  const pacts=new Map<Player,number>();
   const denials:{caster:Player; target:Player}[]=[];
   function recharge(p:Player,vault:boolean) {
     for(const s of p.sources) {
@@ -1457,6 +1458,18 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
   }
   function upkeep(p:Player) {
+    const due=pacts.get(p)??0;
+    pacts.delete(p);
+    for(let i=0;i<due;i++) {
+      const pool=available(p), plan=payment(pool,[2,2],5);
+      if(!plan) {
+        lose(p,pact);
+        return;
+      }
+      spend(p,pool,plan);
+      log(p.id+' pays {3}{U}{U} for '+pact+'.');
+      if(p.out || alive().length<2) return;
+    }
     if(artifactCount(p)>=3 && p.sources.some(s=>s.card.name===fair)) {
       gainLife(p,1);
       log(p.id+' gains 1 life from '+fair+'.');
@@ -1575,6 +1588,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   // A counter can itself be countered. Targeted exchanges involve the two affected seats.
   function counterPayment(q:Player,x:Piece,sources:Source[]):{plan:Payment;pitch?:Piece;life?:number}|undefined {
+    if(x.name===pact) {
+      // Forecast from visible resources. Floating mana expires and some
+      // artifacts skip the normal untap. Recheck the real board at upkeep.
+      const next=available(q).filter(s=>!q.floating.includes(s)).map(s=>
+        s.card && (monoliths.has(s.card.name) || s.card.name==='Mana Vault')?s:{...s,spent:false});
+      const due=(pacts.get(q)??0)+1;
+      if(!payment(next,Array(2*due).fill(2),5*due)) return;
+    }
     const misstep=x.kind==='misstep';
     const plan=freeResponse(q,x)?payment(sources,[],0):misstep?payment(sources,[2],1):payment(sources,x.needs,discounted(q,x));
     if(plan) return {plan};
@@ -1601,7 +1622,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(c.name+' cannot be countered thanks to '+(protectedBy??rhythm)+'.');
       return true;
     }
-    const stack=[{owner:p,card:c}];
+    // Copies share the original target. Keep them separate from the physical
+    // card for counter wars, cast triggers, and graveyard destinations.
+    type StackItem={owner:Player;card:Piece;copies:number;original:boolean};
+    const stack:StackItem[]=[{owner:p,card:c,copies:0,original:true}];
     let last=p;
     while (!['Toski, Bearer of Secrets','Supreme Verdict',"Dovin's Veto"].includes(stack[stack.length-1].card.name)) {
       let found=false;
@@ -1613,10 +1637,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const sources=available(q);
         const top=stack[stack.length-1].card;
         const pay=(x:Piece)=>counterPayment(q,x,sources);
-        const response=q.hand.find(x=>x.instant && (x.kind==='counter' ||
+        const manaValue=top.cost+(top===c?stackX:0);
+        const legal=(x:Piece)=>x.instant && (x.kind==='counter' ||
           (x.kind==='answer' && answersByName.get(x.name)?.target==='blue' && ((top.printedColors??0)&2)) ||
-          (x.kind==='misstep' && top.cost===1) || x.kind===(body?'creatureCounter':'noncreature'))
-          && (x.name!=='Swan Song' || top.spell || top.enchantment) && pay(x));
+          (x.kind==='misstep' && manaValue===1) || x.kind===(body?'creatureCounter':'noncreature'))
+          && (x.name!==snare || manaValue===2) && (x.name!==fluster || top.spell)
+          && (x.name!=='Swan Song' || top.spell || top.enchantment) && pay(x);
+        const response=q.hand.find(x=>x.name!==pact && legal(x))??q.hand.find(x=>x.name===pact && legal(x));
         if(!response) continue;
         const {plan,pitch,life}=pay(response)!;
         q.hand.splice(q.hand.indexOf(response),1);
@@ -1631,9 +1658,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         log(q.id+' casts '+response.name+' targeting '+top.name+
           (pitch?' · exiles '+pitch.name:'')+(life?' · pays '+life+' life':'')+'.',true);
         checkHandSize(q);
+        const copies=response.name===fluster?all.reduce((sum,seat)=>sum+seat.spellsThisTurn,0):0;
         trigger(q,response);
+        if(copies) log(q.id+' creates '+copies+' storm copies of '+fluster+' targeting '+top.name+'.');
         if(p.out || alive().length<2) return false;
-        stack.push({owner:q,card:response});
+        stack.push({owner:q,card:response,copies,original:true});
         last=q;
         found=true;
         break;
@@ -1642,18 +1671,39 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     // A counter that can target a noncreature spell can be pointed at the
     // resolving Swat. Its new target has left the stack when it tries to resolve.
-    if(stack.length===2 && !['creatureCounter','misstep'].includes(stack[1].card.kind) && c.kind!=='swat') {
-      const swat=p.hand.find(x=>x.kind==='swat');
-      if(swat && (stack[1].card.name!=='Red Elemental Blast' || ((swat.printedColors??0)&2)) && react(p,swat,stack[1].owner)) {
-        const counter=stack.pop()!;
-        leave(counter.owner,counter.card);
-        log(p.id+' redirects '+counter.card.name+' to Deflecting Swat. The counter loses its target.');
+    if(stack.length===2 && stack[1].card.kind!=='creatureCounter' && c.kind!=='swat') {
+      const counter=stack[1];
+      const swat=redirection(p,x=>(counter.card.name!=='Red Elemental Blast' || !!((x.printedColors??0)&2)) &&
+        (counter.card.kind!=='misstep' || x.cost===1) && (counter.card.name!==snare || x.cost===2));
+      if(swat && react(p,swat,counter.owner)) {
+        if(counter.copies) counter.copies--;
+        else {
+          stack.pop();
+          leave(counter.owner,counter.card);
+        }
+        log(p.id+' redirects '+counter.card.name+' to '+swat.name+'. The counter loses its target.');
       }
     }
     while(stack.length>1) {
-      const answer=stack.pop()!, stopped=stack.pop()!;
-      leave(stopped.owner,stopped.card,answer.card.name==='Force of Negation' || (flashback && stopped.card===c)?'exile':'graveyard');
-      leave(answer.owner,answer.card);
+      const answer=stack.pop()!, stopped=stack[stack.length-1];
+      const name=answer.card.name;
+      const price=name===lofty && answer.owner.board.some(u=>has(u,'flying'))?4:counterTaxes.get(name);
+      if(answer.original) leave(answer.owner,answer.card);
+      if(price) {
+        const n=answer.copies+Number(answer.original);
+        const pool=available(stopped.owner), plan=payment(pool,[],price*n);
+        if(plan) {
+          spend(stopped.owner,pool,plan);
+          log(stopped.owner.id+' pays '+price*n+' mana for '+name+' to keep '+stopped.card.name+'.');
+          continue;
+        }
+      }
+      if(name===pact) pacts.set(answer.owner,(pacts.get(answer.owner)??0)+1);
+      if(stopped.original) {
+        leave(stopped.owner,stopped.card,name==='Force of Negation' || (flashback && stopped.card===c)?'exile':'graveyard');
+        stopped.original=false;
+      } else stopped.copies--;
+      if(!stopped.copies) stack.pop();
       if(answer.card.name==='Swan Song') token(stopped.owner,'Bird',2,'flying');
       if(answer.card.name==="An Offer You Can't Refuse") {
         createTreasure(stopped.owner,2);
@@ -1665,18 +1715,34 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return stack.length>0;
   }
   function freeResponse(p:Player,c:Piece) {
-    return (c.kind==='swat' || c.name==='Deadly Rollick' || c.name==='Fierce Guardianship' || c.name==='Flawless Maneuver') && p.board.some(u=>u.card.cmd);
+    return (c.name===deflect || c.name==='Deadly Rollick' || c.name==='Fierce Guardianship' || c.name==='Flawless Maneuver') && p.board.some(u=>u.card.cmd);
+  }
+  function responseBill(p:Player,c:Piece,pool:Source[],overloaded=false) {
+    if(freeResponse(p,c)) return {plan:payment(pool,[],0),life:0};
+    if(c.name===lightning) {
+      const full=payment(pool,c.needs,discounted(p,c,c.cost+2));
+      if(full) return {plan:full,life:0};
+      const plan=payment(pool,c.needs,discounted(p,c));
+      return {plan:!lifeLocked.has(p) && p.life>5+(plan?.life??0)?plan:undefined,life:5};
+    }
+    const reduction=c.name===bend && p.board.some(u=>power(p,u)>=4)?3:0;
+    return {plan:payment(pool,c.needs,discounted(p,c,overloaded?7:c.cost-reduction)),life:0};
+  }
+  function redirection(p:Player,legal:(c:Piece)=>boolean=()=>true) {
+    if(!mayCast(p)) return;
+    return p.hand.find(c=>c.kind==='swat' && legal(c) && responseBill(p,c,available(p)).plan);
   }
   function react(p:Player,c:Piece,rival?:Player,overloaded=false) {
     if(!mayCast(p)) return false;
     const pool=available(p);
-    const plan=freeResponse(p,c)?payment(pool,[],0):payment(pool,c.needs,discounted(p,c,overloaded?7:c.cost));
+    const {plan,life}=responseBill(p,c,pool,overloaded);
     if(!plan || !p.hand.includes(c) || !c.instant) return false;
     p.hand.splice(p.hand.indexOf(c),1);
     spend(p,pool,plan);
     p.stats.spells++;
     p.stats.responses++;
-    log(p.id+' responds with '+c.name+(overloaded?' with overload':'')+'.',true);
+    if(life) p.life-=life;
+    log(p.id+' responds with '+c.name+(overloaded?' with overload':'')+(life?' · pays '+life+' life':'')+'.',true);
     if(!resolves(p,c,rival)) return false;
     leave(p,c);
     return true;
@@ -1798,6 +1864,12 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.name==='Pongify') token(q,'Ape',3);
     if(c.name==='Rapid Hybridization') token(q,'Frog Lizard',3);
   }
+  function untapLands(p:Player,n:number) {
+    const lands=p.sources.filter(s=>s.spent && s.card.kind==='land')
+      .sort((a,b)=>b.amount-a.amount || (a.lifeCost??0)-(b.lifeCost??0)).slice(0,n);
+    for(const land of lands) land.spent=false;
+    return 'untaps '+lands.length+(lands.length===1?' land':' lands');
+  }
   function removeTarget(p:Player,c:Piece,q:Player,u:Unit) {
     if(!q.board.includes(u) || q.out) return;
     if(q!==p) shield(q,u,p,c);
@@ -1815,6 +1887,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.name==='Swords to Plowshares') gainLife(q,power(q,u));
     if(c.kind==='destroy'||c.kind==='duel') casualties(destroyed([{p:q,u}]));
     else remove(q,u,c.kind==='bounce'||c.kind==='rift'?'hand':'exile');
+    if(c.name===snap) log(p.id+' '+untapLands(p,2)+' with '+snap+'.');
     if(c.kind==='path') findBasics(q,1);
     compensate(q,c);
     casualties();
@@ -1947,7 +2020,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   // after Swat survives counters. Restrictions belong to the original controller.
   function redirect(p:Player,c:Piece,t:ObjectRef):ObjectRef {
     const defender=t.q;
-    const swat=defender.hand.find(x=>x.kind==='swat');
+    const swat=redirection(defender);
     if(!swat || defender.out || defender===p || p.out) return t;
     const choices=()=>{
       const normal=optionsFor(p,c,rivals(defender));
@@ -2795,10 +2868,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         note=putBack?' · draws three and puts two back on top':
           ' · draws two and discards '+moved.map(x=>x.name).join(' and ');
         if(c.kind==='frantic') {
-          const lands=p.sources.filter(s=>s.spent && s.card.kind==='land')
-            .sort((a,b)=>b.amount-a.amount || (a.lifeCost??0)-(b.lifeCost??0)).slice(0,3);
-          for(const land of lands) land.spent=false;
-          note+=' · untaps '+lands.length+(lands.length===1?' land':' lands');
+          note+=' · '+untapLands(p,3);
         }
         break;
       }
@@ -2869,7 +2939,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const n=c.name===charm?4:c.name==='Shock'?2:3;
         let q=playerTarget;
         if(!q || q.out) break;
-        const swat=q.hand.find(x=>x.kind==='swat');
+        const swat=redirection(q);
         if(swat && !protectedPlayers.has(p) && !playerHex.has(p) && react(q,swat,p)) {
           log(q.id+' redirects '+c.name+' to '+p.id+'.');
           q=p;
@@ -3215,7 +3285,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     let slips:Unit|undefined;
     if(passage && tapLand(p,"Rogue's Passage",4)) {
       slips=passage;
-      const swat=q.hand.find(c=>c.kind==='swat');
+      const swat=redirection(q);
       const alternate=()=>q.board.find(u=>!has(u,'shroud') && !has(u,'hexproof'));
       if(swat && alternate() && react(q,swat,p)) {
         slips=alternate()??passage;

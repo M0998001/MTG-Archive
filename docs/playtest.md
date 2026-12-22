@@ -290,3 +290,15 @@ The pilot prioritizes Command Beacon when a commander in the command zone has ac
 Entish Restoration sacrifices a land when it resolves. It finds up to two tapped basics, or three if the controller has a creature with power at least four after the sacrifice. Harrow and Crop Rotation still sacrifice a land as an additional casting cost.
 
 The pilot uses spare mana for land removal, favors nonbasics and skips indestructible targets. Strip Mine and Ghost Quarter can hit basic lands. Wasteland and Tectonic Edge require a nonbasic, and Edge waits until an opponent controls four lands. Ghost Quarter lets the targeted land’s controller search for a replacement basic. Demolition Field gives that choice to both involved players. Field of Ruin has everyone search. If the target gains hexproof in response, the sacrificed land stays in the graveyard and no one searches.
+
+## Counter payments, storm and redirection
+
+The pilot pays for Force Spike, Quench, Mana Leak or Spell Pierce when it can keep the targeted spell on the stack. Spell Pierce requires a noncreature spell. Lofty Denial checks for flying at resolution and asks for four mana with a flier or one without. Spell Snare checks mana value two, including X on the stack. Discounts and commander tax do not change mana value.
+
+Flusterstorm targets instants and sorceries. The simulator counts previous spells cast by all seats this turn. The pilot points all storm copies at the same spell and pays for the group only when it can cover every surviving copy and the original. Countering the original leaves the copies in place. Copies add no cast triggers or cards to the graveyard.
+
+The pilot prefers an available alternative to Pact of Negation. It estimates whether it can pay {3}{U}{U} after untapping, excluding floating mana. Only a resolved Pact creates an upkeep payment. Losing mana sources before the next upkeep can lose the game.
+
+Bolt Bend and Redirect Lightning use the existing redirection windows for single targets, including removal, burn and counters. Bolt Bend costs three less with a creature of power four or greater. Redirect Lightning prefers paying two extra mana and otherwise spends five life if it can survive. A counter does not refund that cost. Only Deflecting Swat gets the free cast for controlling a commander.
+
+Snap untaps up to two of the caster’s lands after a successful bounce. A countered Snap or an illegal target leaves the lands tapped.

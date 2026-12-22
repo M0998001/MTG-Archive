@@ -11,7 +11,7 @@ import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector,
 import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
-import { answersByName, shields } from './responses.ts';
+import { bend, counterTaxes, deflect, lightning, pact, pierce, snap, snare, answersByName, shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import type { Card } from '../core/cards.ts';
@@ -266,7 +266,9 @@ export function rules(c: Card) {
     if(shields.has(c.name) && c.name!=='Inspiring Call') kind='guard';
     if(escapes.has(c.name)) kind='escape';
     if(c.name==='Aetherize') kind='aetherize';
-    if(c.name==='Force of Will') kind='counter';
+    if(c.name==='Force of Will' || c.name===pact || c.name===snare || counterTaxes.has(c.name))
+      kind=c.name===pierce?'noncreature':'counter';
+    if(c.name===snap) kind='bounce';
     if(c.name==='Force of Negation' || c.name==="Dovin's Veto") kind='noncreature';
   }
   if(c.layout==='normal' && type==='Instant' && c.name==='Mental Misstep' && c.mana==='{U/P}') kind='misstep';
@@ -274,7 +276,7 @@ export function rules(c: Card) {
   if(normal && type==='Sorcery' && ['Austere Command','Farewell'].includes(c.name)) kind='sweep';
   if(normal && type==='Sorcery' && c.name==='Supreme Verdict') kind='wipe';
   if(normal && type==='Sorcery' && c.name==='Feed the Swarm') kind='feed';
-  if(normal && type==='Instant' && c.name==='Deflecting Swat') kind='swat';
+  if(normal && type==='Instant' && [deflect,bend,lightning].includes(c.name)) kind='swat';
   if(normal && type==='Legendary Artifact' && c.name==='The One Ring') kind='oneRing';
   const body = normal && creature && /^\d+$/.test(c.power ?? '') && /^[1-9]\d*$/.test(c.toughness ?? '') && !land;
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');

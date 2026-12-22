@@ -67,3 +67,10 @@ export function sweepChoices(farewell:boolean) {
   }
   return choices;
 }
+
+export const pact='Pact of Negation', fluster='Flusterstorm', snare='Spell Snare';
+export const lofty='Lofty Denial', pierce='Spell Pierce', snap='Snap';
+export const bend='Bolt Bend', lightning='Redirect Lightning', deflect='Deflecting Swat';
+export const counterTaxes=new Map([
+  ['Mana Leak',3],['Quench',2],['Force Spike',1],[pierce,2],[lofty,1],[fluster,1]
+]);

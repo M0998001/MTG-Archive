@@ -4074,3 +4074,132 @@ test('Land interactions Mistrise cannot pay its own blue activation cost',()=>{
   assert.equal(g.stats[1].responses,1);
   assert.ok(!eventsOf(g).some(e=>e.includes('activates '+village)));
 });
+
+import { bend, counterTaxes, fluster, lightning, lofty, pact, pierce, snap, snare } from '../src/playtest/responses.ts';
+const negatePact=fixture(pact,'{0}',0,'Instant');
+const redBend=fixture(bend,'{3}{R}',4,'Instant');
+const redRedirect=fixture(lightning,'{R}',1,'Instant');
+const blueSnap=fixture(snap,'{1}{U}',2,'Instant');
+test('Stack responses require supported instant types and preserve mana values',()=>{
+  assert.equal(negatePact.kind,'counter');
+  assert.equal(redBend.cost,4);
+  assert.equal(redRedirect.kind,'swat');
+  assert.equal(blueSnap.kind,'bounce');
+  assert.equal(quick(snare).kind,'counter');
+  for(const name of counterTaxes.keys()) assert.equal(quick(name).kind,name===pierce?'noncreature':'counter');
+  for(const name of [pact,bend,lightning,snap,snare,...counterTaxes.keys()]) assert.ok(defense(name).proxy,name);
+});
+for(const [name,tax] of counterTaxes) if(name!==fluster) test('Stack responses '+name+' charges exactly the required mana',()=>{
+  for(const paid of [true,false]) {
+    const turn=tax+2;
+    const a=drawAt(opening(0,undefined),turn+5,quick('Lightning Bolt',paid?2:3));
+    const g=simulate([a,opening(1,undefined,quick(name))],42,0,true,turn);
+    assert.equal(g.frames.at(-1)!.table[1].life,paid?37:40);
+    assert.equal(eventsOf(g).some(e=>e.includes('pays '+tax+' mana for '+name)),paid);
+    assert.equal(g.stats[1].responses,1);
+  }
+});
+test('Stack responses Lofty Denial increases its price with a flier',()=>{
+  const a=drawAt(opening(0,undefined),9,quick('Lightning Bolt',2));
+  const b=opening(1,undefined,quick(lofty),freeAttacker(0,'flying'));
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.frames.at(-1)!.table[1].life,40);
+  assert.ok(eventsOf(g).some(e=>e.includes('counters A’s Lightning Bolt')));
+});
+test('Stack responses Spell Pierce and Flusterstorm skip creatures, Spell Snare checks mana value',()=>{
+  for(const [name,cost,stop] of [[pierce,2,false],[fluster,2,false],[snare,2,true],[snare,3,false]] as const) {
+    const a=opening(0,undefined,testBody('Body',cost,[1]));
+    const g=simulate([a,opening(1,undefined,quick(name))],42,0,true,cost);
+    assert.equal(g.stats[1].responses,Number(stop));
+    assert.equal(g.frames.at(-1)!.table[0].creatures,Number(!stop));
+  }
+});
+test('Stack responses paying for a counter on a counter still lets the first counter resolve',()=>{
+  const a=opening(0,undefined,quick('Lightning Bolt',3),{...quick('Force Spike'),needs:[],cost:0});
+  const b=opening(1,undefined,quick('Negate'));
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(eventsOf(g).some(e=>e.includes('pays 1 mana for Force Spike to keep Negate')));
+  assert.equal(g.frames.at(-1)!.table[1].life,40);
+});
+test('Stack responses storm counts earlier casts, not copies, and allows payment for all',()=>{
+  const a=drawAt(opening(0,undefined),9,quick('Lightning Bolt'));
+  const b=opening(1,undefined,quick(fluster));
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(eventsOf(g).some(e=>e.includes('pays 2 mana for '+fluster)));
+  assert.equal(g.stats[1].spells,1);
+  assert.equal(g.frames.at(-1)!.table[1].life,37);
+});
+test('Stack responses countering Flusterstorm itself leaves the storm copy and one physical card',()=>{
+  const a=opening(0,undefined,quick('Lightning Bolt',2),{...quick('Negate'),needs:[],cost:0});
+  const b=opening(1,undefined,quick(fluster));
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('counters B’s Flusterstorm')));
+  assert.equal(g.frames.at(-1)!.table[1].life,40);
+  assert.equal(g.frames.at(-1)!.table[1].graveyard.filter(n=>n===fluster).length,1);
+});
+test('Stack responses Pact forecasts two blue and five total before committing',()=>{
+  for(const land of [islandLand,plainsLand]) {
+    const a=coloredOpening(0,land,undefined,negatePact);
+    const b=position(opening(1,undefined),1,11,quick('Lightning Bolt'));
+    const g=simulate([a,b],42,0,true,6);
+    assert.equal(g.stats[0].responses,Number(land===islandLand));
+    assert.equal(g.frames.some(f=>f.round===6 && f.event.includes('pays {3}{U}{U}')),land===islandLand);
+  }
+});
+test('Stack responses losing mana after a Pact can lose the game during upkeep',()=>{
+  const a=coloredOpening(0,islandLand,undefined,negatePact);
+  const b=position(position(opening(1,undefined),1,7,tribeLand(stripMine)),1,11,{...quick('Lightning Bolt'),needs:[]});
+  const g=simulate([a,b],42,0,true,6);
+  assert.equal(g.reason,pact);
+  assert.equal(g.winner,1);
+});
+test('Stack responses a countered Pact creates no debt',()=>{
+  const a=coloredOpening(0,islandLand,undefined,negatePact);
+  const b=position(opening(1,undefined,quick('Negate')),1,11,quick('Lightning Bolt'));
+  const g=simulate([a,b],42,0,true,6);
+  assert.ok(eventsOf(g).some(e=>e.includes('counters A’s Pact')));
+  assert.ok(!eventsOf(g).some(e=>e.includes('pays {3}{U}{U}')));
+});
+test('Stack responses Bolt Bend checks power and never borrows the free commander cost',()=>{
+  for(const power of [3,4]) {
+    const a=drawAt(opening(0,undefined),7,quick('Lightning Bolt'));
+    const b=coloredOpening(1,redLand,{...blocker,p:power,cost:0,needs:[]},redBend);
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[1].responses,Number(power===4));
+    assert.equal(g.frames.at(-1)!.table[0].life,power===4?37:40);
+  }
+});
+test('Stack responses Redirect Lightning prefers mana and pays life even if countered',()=>{
+  for(const turn of [2,4]) for(const counter of [true,false]) {
+    const a=drawAt(opening(0,undefined,...counter?[quick('Negate')]:[]),turn+5,quick('Lightning Bolt'));
+    const b=coloredOpening(1,redLand,undefined,redRedirect);
+    const g=simulate([a,b],42,0,true,turn);
+    assert.equal(g.frames.at(-1)!.table[1].life,40-(turn===2?5:0)-(counter?3:0));
+    assert.equal(g.frames.at(-1)!.table[0].life,counter?40:37);
+  }
+});
+test('Stack responses Snap untaps two lands only on a successful bounce',()=>{
+  for(const guard of ['', 'Negate','Snakeskin Veil']) {
+    const a=coloredOpening(0,islandLand,undefined,blueSnap);
+    position(a,0,7,testBody('Follow-up',2,[2,2]));
+    const b=opening(1,undefined,freeAttacker(4,'defender'),...guard?[quick(guard)]:[]);
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(eventsOf(g).some(e=>e.includes('untaps 2 lands with Snap')),!guard);
+    assert.equal(resolveTurn(g,'Follow-up'),guard?undefined:2);
+  }
+});
+test('Stack responses storm includes a creature cast earlier in the turn',()=>{
+  // Use the second seat so the first player has mana for the counter.
+  const caster=opening(1,freeAttacker(1),quick('Lightning Bolt'));
+  const g=simulate([opening(0,undefined,quick(fluster)),caster],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('creates 2 storm copies')));
+});
+test('Stack responses no redirection is free with a commander except Deflecting Swat',()=>{
+  for(const answer of [redRedirect,redBend,swat]) {
+    const a=drawAt(opening(0,undefined),7,quick('Lightning Bolt'));
+    const b=opening(1,{...blocker,p:4},answer);
+    const g=simulate([a,b],42,0,true,2);
+    assert.equal(g.stats[1].responses,Number(answer===swat));
+    assert.equal(g.frames.at(-1)!.table[1].life,answer===swat?40:37);
+  }
+});
