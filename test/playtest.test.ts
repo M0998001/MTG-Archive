@@ -4078,12 +4078,13 @@ test('Land interactions Mistrise cannot pay its own blue activation cost',()=>{
 import { bend, counterTaxes, fluster, lightning, lofty, pact, pierce, snap, snare } from '../src/playtest/responses.ts';
 const negatePact=fixture(pact,'{0}',0,'Instant');
 const redBend=fixture(bend,'{3}{R}',4,'Instant');
-const redRedirect=fixture(lightning,'{R}',1,'Instant');
+const redRedirect=fixture(lightning,'{R}',1,'Instant — Lesson');
 const blueSnap=fixture(snap,'{1}{U}',2,'Instant');
 test('Stack responses require supported instant types and preserve mana values',()=>{
   assert.equal(negatePact.kind,'counter');
   assert.equal(redBend.cost,4);
   assert.equal(redRedirect.kind,'swat');
+  assert.ok(redRedirect.instant && redRedirect.spell && redRedirect.subtypes.includes('Lesson'));
   assert.equal(blueSnap.kind,'bounce');
   assert.equal(quick(snare).kind,'counter');
   for(const name of counterTaxes.keys()) assert.equal(quick(name).kind,name===pierce?'noncreature':'counter');

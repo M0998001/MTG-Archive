@@ -276,7 +276,8 @@ export function rules(c: Card) {
   if(normal && type==='Sorcery' && ['Austere Command','Farewell'].includes(c.name)) kind='sweep';
   if(normal && type==='Sorcery' && c.name==='Supreme Verdict') kind='wipe';
   if(normal && type==='Sorcery' && c.name==='Feed the Swarm') kind='feed';
-  if(normal && type==='Instant' && [deflect,bend,lightning].includes(c.name)) kind='swat';
+  if(normal && type==='Instant' && [deflect,bend].includes(c.name)) kind='swat';
+  if(normal && type==='Instant — Lesson' && c.name===lightning) kind='swat';
   if(normal && type==='Legendary Artifact' && c.name==='The One Ring') kind='oneRing';
   const body = normal && creature && /^\d+$/.test(c.power ?? '') && /^[1-9]\d*$/.test(c.toughness ?? '') && !land;
   const stripped=text.replace(c.name.toLowerCase(),'this creature').replace(words,'').replace(/^[,\s.]+/,'');
