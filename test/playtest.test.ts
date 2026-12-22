@@ -3618,3 +3618,150 @@ test('Acceleration a second spell can spend Bloom Tender’s unused colors, but 
   drawAt(a,7,testBody('Second',1,[2]));
   assert.equal(resolveTurn(simulate([a,blank],42,0,true,2),'Second'),undefined);
 });
+
+import {archangel,cave,dryad,fair,fertile,haven,karnLand,landAuras,minas,muse,sprawl,treasureVault,wolfRun} from '../src/playtest/landEffects.ts';
+const groveDryad=witness(dryad,1,'Enchantment Creature — Nymph Dryad');
+const untapSpirit=witness(muse,1,'Creature — Spirit');
+const treasureLand=fixture(treasureVault,'',0,'Artifact Land');
+const searchCave=fixture(cave,'',0,"Land — Urza's Cave");
+test('Land effects require the supported types and layouts',()=>{
+  for(const c of [groveDryad,untapSpirit,treasureLand,searchCave,legendLand(fair),legendLand(minas),
+    tribeLand(wolfRun),tribeLand(archangel),tribeLand(karnLand),...landAuras.map(n=>aura(n))]) {
+    assert.equal(c.proxy,false,c.name);
+    assert.ok(fixture(c.name,'{1}',1,'Instant').proxy,c.name);
+    assert.ok(piece({...cards[0],layout:'split',name:c.name,type:'Enchantment — Aura',mana:'{W}',text:''}).proxy);
+  }
+  assert.ok(tribeLand(treasureVault).proxy);
+  assert.ok(fixture(sprawl,'{G}',1,'Enchantment').proxy);
+});
+test('Land effects account for each Aura output once, leaving other colors in the pool',()=>{
+  const land={...fixedMana(1),bonus:[16,16]};
+  assert.deepEqual(payment([land],[1],1)?.floating,[16,16]);
+  assert.deepEqual(payment([land],[16,16],2)?.floating,[1]);
+  assert.equal(payment([land],[1,1],2),undefined);
+  assert.equal(payment([land],[],4),undefined);
+  assert.equal(payment([{...land,spent:true}],[],1),undefined);
+  assert.equal(payment([{...land,lifeCost:2}],[16,16],2)?.life,2);
+  assert.equal(payment([{...land,colors:0}],[16],1),undefined);
+  const filter={...fixedMana(3),signet:3,bonus:[16]};
+  assert.equal(payment([filter],[16],1),undefined);
+  assert.deepEqual(payment([filter,fixedMana(32)],[2,16],2)?.floating,[1]);
+});
+test('Land effects Wild Growth and Overgrowth grant additional green, Fertile Ground chooses as needed',()=>{
+  for(const [name,needs] of [['Wild Growth',[1,1,16]],['Overgrowth',[1,1,16,16]],[fertile,[1,1,4]]] as const) {
+    const a=opening(0,undefined,aura(name),testBody('Payoff',needs.length,[...needs]));
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(resolveTurn(g,'Payoff'),2,name);
+    assert.deepEqual(g.frames.at(-1)!.table[0].auras,[name+' → Plains']);
+    assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,2));
+  }
+});
+test('Land effects Sprawl needs a Forest and commits to a single color',()=>{
+  const spell=fixture(sprawl,'{G}',1,'Enchantment — Aura');
+  for(const land of [forestLand,{...plainsLand,colors:16}]) {
+    const seat=coloredOpening(0,land,undefined,spell,testBody('Red',3,[8,16,16]));
+    const g=simulate([seat,blank],42,0,true,2);
+    assert.equal(resolveTurn(g,'Red'),land===forestLand?2:undefined);
+    assert.equal(eventsOf(g).some(x=>x.includes('chooses red')),land===forestLand);
+  }
+});
+test('Land effects Dryad grants an extra land play and Forest status until removal',()=>{
+  for(const remove of [true,false]) {
+    const a=opening(0,undefined,groveDryad,aura(sprawl),testBody('Rainbow',4,[1,2,8,16]));
+    const g=simulate([a,remove?opening(1,undefined,quick('Terminate')):blank],42,0,true,2);
+    assert.equal(g.frames.find(f=>f.event.includes('A casts Utopia Sprawl'))!.table[0].lands,2);
+    assert.equal(g.frames.at(-1)!.table[0].graveyard.includes(sprawl),remove);
+    assert.equal(resolveTurn(g,'Rainbow'),remove?undefined:2);
+    assert.equal(plainsLand.typed,1);
+  }
+});
+test('Land effects bounce sends the land to hand and its Aura to the graveyard',()=>{
+  const a=position(opening(0,undefined,aura('Wild Growth')),0,4,chamber);
+  const g=simulate([a,blank],42,0,true,2);
+  const end=g.frames.at(-1)!.table[0];
+  assert.ok(end.graveyard.includes('Wild Growth'));
+  assert.equal(end.auras.length,0);
+  assert.equal(end.lands,1);
+});
+test('Land effects Wolfwillow Haven can use its own additional mana to create a Wolf',()=>{
+  const a=opening(0,undefined,aura(haven));
+  const g=simulate([a,blank],42,0,true,4);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('1 × Wolf'));
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(haven));
+});
+test('Land effects Seedborn Muse restores mana for a response on an opponent’s turn',()=>{
+  const a=opening(0,untapSpirit,quick('Negate'));
+  const g=simulate([a,opening(1,undefined,quick('Lightning Bolt'))],42,0,true,1);
+  assert.equal(g.stats[0].responses,1);
+  assert.equal(g.frames.at(-1)!.table[0].life,40);
+  assert.ok(eventsOf(g).some(e=>e.includes('untaps permanents with Seedborn Muse')));
+});
+test('Land effects Karn’s Bastion pays four other mana to proliferate an existing poison counter',()=>{
+  const a=position(opening(0,undefined,quick('Prologue to Phyresis')),0,3,tribeLand(karnLand));
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(g.stats[0].proliferations,1);
+  assert.equal(g.frames.at(-1)!.table[1].poison,2);
+});
+test('Land effects Kessig Wolf Run spends red and green separately and grants trample through a blocker',()=>{
+  const a=position(coloredOpening(0,{...forestLand,colors:24},undefined,freeAttacker(3)),0,3,tribeLand(wolfRun));
+  const g=simulate([a,opening(1,undefined,{...blocker,t:3,cost:3})],42,0,true,4);
+  assert.ok(eventsOf(g).some(e=>e.includes('+1/+0 and trample')));
+  assert.equal(g.stats[0].damage,7);
+  assert.equal(g.stats[1].deaths,1);
+});
+test('Land effects Vault of the Archangel grants lifelink and deathtouch after blockers',()=>{
+  const a=position(coloredOpening(0,{...plainsLand,colors:5},undefined,freeAttacker(2)),0,3,tribeLand(archangel));
+  const g=simulate([a,opening(1,undefined,blocker)],42,0,true,5);
+  assert.equal(g.frames.at(-1)!.table[0].life,42);
+  assert.equal(g.stats[1].deaths,1);
+});
+test('Land effects Minas Tirith checks legendary creatures on entry and draws after two attackers',()=>{
+  for(const legendary of [true,false]) {
+    const a=position(opening(0,undefined,{...freeAttacker(1),legendary},freeAttacker(1),testBody('On curve',2,[1,1])),0,4,legendLand(minas));
+    const g=simulate([a,blank],42,0,true,3);
+    assert.equal(resolveTurn(g,'On curve'),legendary?2:3);
+    assert.equal(eventsOf(g).some(e=>e.includes('draws with Minas Tirith')),legendary);
+  }
+});
+test('Land effects Inventors’ Fair gains life and searches only with three artifacts',()=>{
+  for(const enough of [false,true]) {
+    const a=position(opening(0,undefined,relic('Crawlspace',0),relic('Crawlspace',0),...(enough?[relic('Crawlspace',0)]:[])),0,3,legendLand(fair));
+    drawAt(a,30,relic('Sol Ring',1));
+    const g=simulate([a,blank],42,0,true,5);
+    assert.equal(g.stats[0].searched,Number(enough));
+    assert.equal(g.frames.at(-1)!.table[0].life,enough?44:40);
+    assert.equal(eventsOf(g).some(e=>e.includes('reveals Sol Ring')),enough);
+  }
+});
+test('Land effects Treasure Vault sacrifices itself once and doubles the resulting Treasures',()=>{
+  const a=position(opening(0,undefined,procession),0,3,treasureLand);
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.frames.at(-1)!.table[0].lands,4);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('4 × Treasure'));
+});
+test('Land effects Urza’s Cave puts the searched land onto the battlefield tapped',()=>{
+  const a=position(opening(0,undefined,testBody('Green',1,[16])),0,3,searchCave);
+  drawAt(a,40,{...forestLand,basic:false,name:'Forest copy'});
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(resolveTurn(g,'Green'),5);
+  assert.equal(g.frames.at(-1)!.table[0].lands,5);
+});
+test('Land effects Cavern pays a restricted pip and produces independent Aura mana',()=>{
+  const card=tribeLand('Cavern of Souls');
+  const state={artifacts:[],chosen:new Map([[card,'Knight']])};
+  const pool=[{card,...fixedMana(32),bonus:[16]}];
+  const plan=tribalPayment(state,pool,oneWhite(),[1,16],2);
+  assert.equal(plan?.protectedBy,card.name);
+  assert.deepEqual(plan?.used,[0]);
+  assert.deepEqual(tribalPayment(state,pool,oneWhite(),[1],1)?.floating,[16]);
+});
+test('Land effects Seedborn Muse leaves a fresh mana creature summoning sick',()=>{
+  const a=opening(0,untapSpirit,{...manaBody(tender),cost:0,needs:[],printedColors:1},quick('Negate',2));
+  const g=simulate([a,opening(1,undefined,quick('Lightning Bolt'))],42,0,true,1);
+  assert.equal(g.stats[0].responses,0);
+  assert.equal(g.frames.at(-1)!.table[0].life,37);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,2);
+});

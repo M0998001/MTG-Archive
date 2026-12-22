@@ -1,3 +1,5 @@
+import { archangel, cave, dryad, fair, haven, karnLand, linkLand, minas, muse, sprawl,
+  treasureVault, wolfRun, type LandLink } from './landEffects.ts';
 import { acolyte, circle, coffers, colorsInPlay, devotionTo, elder, filterAbility, filters, hues,
   kami, marwyn, nykthos, permanents, sanctum, stronghold, swampCount, tender } from './acceleration.ts';
 import { blink, conceal, convoke, ghostway, interlude, protection, rebound, slip } from './evasion.ts';
@@ -16,7 +18,7 @@ import { academy, bombardment, hall, intent, mapName, marauder, market, recovery
 import { capacity, payment, unspentColors, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
-type Unit = { portal?:boolean; vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
+type Unit = { deadly?:boolean; portal?:boolean; vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
 type Player = ReturnType<typeof player>;
 export type Frame = {
   round: number; active: number; event: string; response:boolean;
@@ -42,7 +44,7 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     library.push(...hand.splice(hand.indexOf(bottom), 1));
   }
   return { index, id: letter(index), stats, library, hand, graveyard:[] as Piece[], exile:[] as Piece[], command: seat.command.map(c => ({ ...c })), tax: new Map<Piece, number>(),
-    chosen:new Map<Piece,string>(), leaders:seat.command.slice(), noncreatureCast:false, extraPlays:0, spellsThisTurn:0, drawsThisTurn:0, startingTokens:0, bank:0, connected:false, poison:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
+    landLinks:new Map<Piece,LandLink>(), chosen:new Map<Piece,string>(), leaders:seat.command.slice(), noncreatureCast:false, extraPlays:0, spellsThisTurn:0, drawsThisTurn:0, startingTokens:0, bank:0, connected:false, poison:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
     taken: new Map<Piece, number>(), out: false };
 }
 function has(u:Unit,k:string):boolean {
@@ -69,7 +71,7 @@ function auraBonus(p:Player,u:Unit,stat:'power'|'toughness') {
   let n=u.card.name==='Kor Spiritdancer'?2*u.auras.length:0;
   for(const c of u.auras) {
     n+=auras.get(c.name)![stat];
-    if(c.name==='Armored Ascension') n+=p.sources.filter(s=>s.card.typed&1).length;
+    if(c.name==='Armored Ascension') n+=count(p,dryad)?p.lands:p.sources.filter(s=>s.card.typed&1).length;
     if(c.name==="Sage's Reverie") n+=auraCount(p);
     if(c.name==='Ethereal Armor' || c.name==='All That Glitters') {
       const both=c.name==='All That Glitters';
@@ -91,7 +93,7 @@ const is = (p:Player,u:Unit,t:string) => belongs(p,u.card,t);
 const count = (p: Player,name: string) => p.board.filter(u => u.card.name === name).length;
 const tribe = (p: Player,t: string) => p.board.filter(u => is(p,u,t)).length;
 const baron = (p:Player,u:Unit) => (is(p,u,'Skeleton') || (is(p,u,'Zombie') && u.card.name!=='Death Baron')) && count(p,'Death Baron')>0;
-const venom = (p:Player,u:Unit) => has(u,'deathtouch') || baron(p,u);
+const venom = (p:Player,u:Unit) => !!u.deadly || has(u,'deathtouch') || baron(p,u);
 const lord = (p: Player,u: Unit) => {
   let n = Number(baron(p,u));
   if(u.card.name===elder && !u.card.proxy) {
@@ -108,7 +110,7 @@ const lord = (p: Player,u: Unit) => {
   return n;
 };
 const ready = (p:Player,u:Unit) => !u.tapped && (!u.sick || u.riotHaste || has(u,'haste') ||
-  ((p.types&8)!==0 && p.graveyard.some(c=>c.name==='Anger' && !c.proxy)) ||
+  (((p.types&8)!==0 || (p.lands>0 && count(p,dryad)>0)) && p.graveyard.some(c=>c.name==='Anger' && !c.proxy)) ||
   (is(p,u,'Goblin') && !!(count(p,'Goblin Chieftain') + count(p,'Goblin Warchief'))));
 function power(p: Player, u: Unit) {
   const extra=u.card.name===artist?artifactCount(p):0;
@@ -347,7 +349,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     frames.push({ round, active, event, response, table: all.map(p => ({
       poison:p.poison, walkers:p.walkers.map(w=>w.card.name+' · '+w.loyalty+' loyalty'),
       counters:p.board.filter(u=>u.plus!==0).map(u=>u.card.name+' · '+Math.abs(u.plus)+' × '+(u.plus>0?'+1/+1':'−1/−1')),
-      auras:p.board.flatMap(u=>u.auras.map(c=>c.name+' → '+u.card.name)),
+      auras:p.board.flatMap(u=>u.auras.map(c=>c.name+' → '+u.card.name)).concat(
+        p.enchantments.filter(c=>p.landLinks.has(c)).map(c=>c.name+' → '+p.landLinks.get(c)!.land.name)),
       equipment:p.loose.map(c=>c.name+' · unattached').concat(
         p.board.flatMap(u=>u.equipment.map(c=>c.name+' → '+u.card.name))),
       graveyard:p.graveyard.map(x=>x.name), exile:p.exile.map(x=>x.name),
@@ -358,7 +361,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           return state?c.name+' · '+state.burden+' burden · '+(state.tapped?'tapped':'untapped'):c.name;
         }),p.sources.filter(s=>s.card.kind==='rock' || s.card.kind==='ring')
           .map(s=>s.card.name+' · '+(s.spent?'tapped':'untapped')),protectedPlayers.has(p)?['Protection from everything']:[],
-            phased.has(p)?['Phased out until untap']:[],lifeLocked.has(p)?['Life total locked']:[],p.enchantments.map(c=>c.name), p.treasures ? [p.treasures+' × Treasure'] : [])
+            phased.has(p)?['Phased out until untap']:[],lifeLocked.has(p)?['Life total locked']:[],p.enchantments.filter(c=>c.kind!=='landAura').map(c=>c.name), p.treasures ? [p.treasures+' × Treasure'] : [])
     })) });
   }
   // End immediately, including when a win replaces a draw inside another effect.
@@ -624,6 +627,36 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return types;
   }
+  function landTypes(p:Player) {
+    return count(p,dryad)?31:globalTypes();
+  }
+  function landTarget(p:Player,aura:Piece) {
+    const forest=landTypes(p)&16;
+    const rank=(s:Player['sources'][number])=>Number(s.card.basic)+Number(!s.spent)+
+      2*Number(!!s.colors && !s.signet && !s.lifeCost && !s.pain)+Number(!!(s.card.typed&16));
+    return p.sources.filter(s=>s.card.kind==='land' && (aura.name!==sprawl || forest || (s.card.typed&16)))
+      .sort((a,b)=>rank(b)-rank(a))[0]?.card;
+  }
+  function enchantLand(p:Player,c:Piece,land:Piece) {
+    const colors=p.sources.reduce((n,s)=>n|s.colors,0);
+    const link=linkLand(c,land,p.command.concat(p.hand),colors);
+    p.landLinks.set(c,link);
+    p.enchantments.push(c);
+    p.stats.auras++;
+    log(p.id+' enchants '+land.name+' with '+c.name+
+      (c.name===sprawl?' · chooses '+['white','blue','black','red','green'][Math.log2(link.mana[0])]:'')+'.');
+  }
+  function shedAuras(p:Player,leaving?:Piece) {
+    if(!p.landLinks.size) return;
+    for(const [aura,link] of p.landLinks) {
+      if(!p.enchantments.includes(aura)) continue;
+      if(leaving!==link.land && (aura.name!==sprawl || ((link.land.typed|landTypes(p))&16))) continue;
+      p.landLinks.delete(aura);
+      p.enchantments.splice(p.enchantments.indexOf(aura),1);
+      leave(p,aura);
+      log(aura.name+' falls off '+link.land.name+'.');
+    }
+  }
   function source(p:Player,c:Piece,opponents:number,tapped=false) {
     if(c.kind==='rock' && c.name==='Mox Diamond') {
       const land=moxFuel(p.hand,c.name);
@@ -640,13 +673,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const old=p.sources.find(s=>s.card.name===c.name);
       if(old) takeSource(p,old,'graveyard');
     }
-    if(c.entry==='sanctuary' && p.sources.filter(s=>s.card.kind==='land' && (s.card.typed&2)).length<3) tapped=true;
+    if(c.name===minas && !p.board.some(u=>u.card.legendary)) tapped=true;
+    if(c.entry==='sanctuary' && p.sources.filter(s=>s.card.kind==='land' && ((s.card.typed|landTypes(p))&2)).length<3) tapped=true;
     if(!tapped && c.entry==='reveal') {
       const shown=p.hand.find(x=>x.kind==='land' && (x.typed & c.colors));
       if(shown) log(p.id+' reveals '+shown.name+' for '+c.name+'.');
       else tapped=true;
     }
-    addSource(p,c,opponents,tapped,p.lands?globalTypes():0);
+    addSource(p,c,opponents,tapped,p.lands?landTypes(p):0);
     choose(p,c);
     if(c.entry==='gain') gainLife(p,1);
     if(c.kind==='rock' && c.name==='Chrome Mox') {
@@ -681,6 +715,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   // Follow copy effects only as far as a real source, including colorless.
   function potential(p:Player,types:number,seen=new Set<Player>()):number {
     if(seen.has(p)) return 0;
+    types=landTypes(p);
     seen.add(p);
     let colors=0;
     for(const s of p.sources) {
@@ -698,7 +733,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return colors;
   }
   function available(p: Player) {
-    const types=globalTypes(), extra=granted(p,types);
+    const types=landTypes(p), extra=granted(p,types);
     const pool: (Source & {unit?:Unit; original?:Source; treasure?:boolean; card?:Piece})[] = [...p.floating];
     let risk=0;
     for(const s of p.sources) {
@@ -795,6 +830,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       pool.push({colors:u.card.colors,amount,spent:false,unit:u});
     }
     for(let i=0;i<Math.min(100,p.treasures);i++) pool.push({colors:31,amount:1,spent:false,treasure:true});
+    if(p.landLinks.size) for(let i=0;i<pool.length;i++) {
+      const s=pool[i];
+      if(s.spent || s.card?.kind!=='land') continue;
+      const bonus:number[]=[];
+      for(const [aura,link] of p.landLinks) if(s.card===link.land && p.enchantments.includes(aura)) bonus.push(...link.mana);
+      if(bonus.length) pool[i]={...s,original:s.original??s,bonus};
+    }
     const price=(s:typeof pool[number])=>s.lifeCost || (s.pain?0.5:0);
     if(risk) pool.sort((a,b)=>price(a)-price(b));
     return pool;
@@ -973,6 +1015,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const pending=initial.length?[deaths(initial)]:[];
     // Losing a lord can make previously nonlethal damage lethal.
     while(true) {
+      for(const q of alive()) if(q.landLinks.size) shedAuras(q);
       const dead=alive().flatMap(p=>p.board.filter(u=>tough(p,u)<=0 ||
         (!has(u,'indestructible') && (u.fatal || u.damage>=tough(p,u)))).map(u=>({p,u})));
       if(!dead.length) break;
@@ -1315,6 +1358,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     q.sources.splice(i,1);
     if(mana.card.kind==='land') {
       q.lands--;
+      shedAuras(q,mana.card);
       q.types=q.sources.reduce((mask,s)=>s.card.kind==='land'?mask|s.card.typed:mask,0);
     }
     leave(q,mana.card,to);
@@ -1387,6 +1431,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
   }
   function upkeep(p:Player) {
+    if(artifactCount(p)>=3 && p.sources.some(s=>s.card.name===fair)) {
+      gainLife(p,1);
+      log(p.id+' gains 1 life from '+fair+'.');
+    }
     for(const item of p.artifacts) if(item.name===horn) {
       const top=p.library[0];
       if(top && belongs(p,top,p.chosen.get(item))) {
@@ -1470,11 +1518,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     if(spell.enchantment) {
       const optional=count(q,'Mesa Enchantress')+count(q,'Verduran Enchantress')+
-        (spell.kind==='aura'?count(q,'Kor Spiritdancer'):0);
+        (spell.kind==='aura' || spell.kind==='landAura'?count(q,'Kor Spiritdancer'):0);
       draw(q,count(q,'Satyr Enchanter')+Number(controls(q,"Enchantress's Presence")));
       if(!q.out) draw(q,Math.min(optional,q.library.length));
     }
-    if((spell.kind==='equipment'||spell.kind==='aura') && count(q,'Sram, Senior Edificer')) {
+    if((spell.kind==='equipment'||spell.kind==='aura'||spell.kind==='landAura') && count(q,'Sram, Senior Edificer')) {
       draw(q,1);
       log(q.id+' draws with Sram for casting '+spell.name+'.');
     }
@@ -1753,6 +1801,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
             if(i<0) return false;
             pile.splice(i,1);
             if(card.kind==='anthem') q.anthem--;
+            if(card.kind==='landAura') q.landLinks.delete(card);
             if(card.kind==='aura' && to==='graveyard') dropAura(q,card);
             else leave(q,card,to);
             return true;
@@ -2102,6 +2151,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(!top) return;
     log(q.id+' reveals '+top.name+' with Chaos Warp.');
     if(top.spell) return;
+    const host=top.kind==='landAura'?landTarget(q,top):undefined;
+    if(top.kind==='landAura' && !host) return;
     const wearer=top.kind==='aura'?q.board[0]:undefined;
     if(top.kind==='aura' && !wearer) return;
     q.library.shift();
@@ -2110,6 +2161,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     switch(top.kind) {
       case 'land': putLand(q,top); break;
       case 'body': enter(q,top); onEntry(q,top); break;
+      case 'landAura': enchantLand(q,top,host!); break;
       case 'aura': attachAura(q,wearer!,top); break;
       case 'equipment': q.loose.push(top); break;
       case 'rock': case 'ring': source(q,top,rivals(q).length); break;
@@ -2257,7 +2309,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const flashback=recasts.includes(c);
       let needs=flashback?[8]:c.needs;
       const drainX=c.kind==='exsanguinate'?drainSize(pool,x=>discounted(p,c,c.cost+x)):0;
-      const reduction=c.name===henge?Math.max(0,...p.board.map(u=>power(p,u))):c.kind==='act'?alive().reduce((n,q)=>n+q.board.length,0):(c.kind==='equipment'||c.kind==='aura')?count(p,'Danitha Capashen, Paragon'):creatureDiscount(p,c);
+      const reduction=c.name===henge?Math.max(0,...p.board.map(u=>power(p,u))):c.kind==='act'?alive().reduce((n,q)=>n+q.board.length,0):(c.kind==='equipment'||c.kind==='aura'||c.kind==='landAura')?count(p,'Danitha Capashen, Paragon'):creatureDiscount(p,c);
       const free=freeResponse(p,c);
       const mode=['rift','warp','blast','damn'].includes(c.kind)?sweepPlan(p,c,pool):undefined;
       if(c.kind==='damn' && mode?.overload) needs=[1,1];
@@ -2266,6 +2318,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const cost=mode?mode.cost:free?0:discounted(p,c,flashback?3:c.cost+drainX+(p.tax.get(c)??0)-reduction);
       let value=cost+(c.cmd?3:0);
       if(removalKinds.includes(c.kind)) value=(answersByName.get(c.name)?.loss??0)<p.life && optionsFor(p,c,rivals(p)).length?8:-1;
+      if(c.kind==='landAura') value=landTarget(p,c)?10:-1;
       if(c.kind==='aura') value=auraTarget(p)?9:-1;
       if(c.cmd && c.name===fox) value=12;
       if(c.kind==='equipment') value=p.board.some(u=>u.card.name===balan)?9:4;
@@ -2420,6 +2473,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const charmTarget=c.kind==='guard' && c.name===charm && (weakestTarget(p)?.life??Infinity)>4?charmWalker(p):undefined;
     const playerTarget=c.kind==='burn' || (!charmTarget && c.kind==='guard' && [charm,temple].includes(c.name))?
       weakestTarget(p):c.kind==='graveExile'?mostBuried(p):undefined;
+    const host=c.kind==='landAura'?landTarget(p,c):undefined;
     const wearer=c.kind==='aura'?auraTarget(p):undefined;
     const victim=!choice.mode && removal.includes(c.kind)?target(p,c):undefined;
     const alternate=flexible.includes(c.name) && !victim?permanentTarget(p,c):undefined;
@@ -2592,6 +2646,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       case 'elves': make(p,tribe(p,'Elf'),'Elf'); break;
       case 'answer': case 'feed': case 'shatter': case 'disenchant': case 'eraseEnchantment':
         if(targeted) interact(p,answerMode,targeted);
+        break;
+      case 'landAura':
+        if(host && p.sources.some(s=>s.card===host)) enchantLand(p,c,host);
+        else leave(p,c);
         break;
       case 'aura':
         if(wearer && p.board.includes(wearer)) {
@@ -2809,7 +2867,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const name of ['Propaganda','Ghostly Prison']) add(name,2*copies(q,name));
       add('Windborn Muse',2*count(q,'Windborn Muse'));
       if(controls(q,'Collective Restraint')) {
-        const types=q.lands?q.types|globalTypes():0;
+        const types=q.lands?q.types|landTypes(q):0;
         add('Collective Restraint',copies(q,'Collective Restraint')*[1,2,4,8,16].filter(bit=>bit&types).length);
       }
     }
@@ -2913,6 +2971,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
     }
     discover(p,attack,'attack');
+    if(!p.out && attack.length>=2 && p.library.length && tapLand(p,minas,2,[1])) {
+      draw(p,1);
+      log(p.id+' draws with Minas Tirith after attacking with '+attack.length+' creatures.');
+    }
     if(p.out || q.out || alive().length<2) return;
     // Attack triggers have already happened. Removal can change the available blockers.
     const danger=(u:Unit)=>power(p,u)*(has(u,'double strike')?2:1);
@@ -3002,6 +3064,27 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       return {u,defenders};
     });
     if(!fights.length) return;
+    if(!attackingWalker || fights.some(f=>f.defenders.length)) {
+      for(const owner of [p,q]) {
+        if(owner===q && !fights.some(f=>f.defenders.length)) continue;
+        if(!tapLand(owner,archangel,4,[1,4])) continue;
+        for(const u of owner.board) u.linked=u.deadly=true;
+        log(owner.id+' grants deathtouch and lifelink with '+archangel+'.');
+      }
+    }
+    const wolf=p.sources.find(s=>s.card.name===wolfRun && !s.spent);
+    if(wolf) {
+      const pick=fights.find(f=>!has(f.u,'shroud'));
+      const mana=available(p).filter(s=>s.card!==wolf.card);
+      if(pick && payment(mana,[8,16],2)) {
+        const x=maxPayable(mana,[8,16],2,1);
+        if((x || pick.defenders.length) && tapLand(p,wolfRun,2+x,[8,16])) {
+          pick.u.trample=true;
+          pick.u.boost+=x;
+          log(p.id+' gives '+pick.u.card.name+' +'+x+'/+0 and trample with '+wolfRun+'.');
+        }
+      }
+    }
     const finisher=p.hand.find(c=>c.name===charm && c.kind==='guard');
     if(finisher && !attackingWalker && !protectedPlayers.has(q)) {
       const strike=fights.find(({u,defenders})=>!defenders.length && !has(u,'double strike') && !has(u,'shroud') &&
@@ -3188,7 +3271,84 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return false;
   }
+  function maxPayable(pool:Source[],needs:number[],base:number,step:number) {
+    let lo=0,hi=Math.floor((pool.reduce((n,s)=>n+capacity(s),0)-base)/step);
+    while(lo<hi) {
+      const mid=Math.ceil((lo+hi)/2);
+      if(payment(pool,needs,base+mid*step)) lo=mid;
+      else hi=mid-1;
+    }
+    return lo;
+  }
+  function utilityMana(p:Player) {
+    const live=(name:string)=>p.sources.some(s=>!s.spent && s.card.name===name);
+    if(live(karnLand) && (p.walkers.length || p.board.some(u=>u.plus>0) ||
+        rivals(p).some(q=>q.poison || q.board.some(u=>u.plus<0))) && tapLand(p,karnLand,4)) {
+      proliferate(p,karnLand);
+      return true;
+    }
+    if(live(fair) && artifactCount(p)>=3) {
+      const found=p.library.filter(c=>c.artifact && !c.proxy && c.cost<=p.lands+2)
+        .sort((a,b)=>b.cost-a.cost || a.name.localeCompare(b.name,'en'))[0];
+      const land=found && tapLand(p,fair,4);
+      if(land && found) {
+        takeSource(p,land,'graveyard');
+        p.stats.sacrifices++;
+        p.library.splice(p.library.indexOf(found),1);
+        p.hand.push(found);
+        p.library=shuffle(p.library,p.rnd);
+        p.stats.searched++;
+        log(p.id+' sacrifices '+fair+' and reveals '+found.name+' for its hand.');
+        return true;
+      }
+    }
+    if(live(cave)) {
+      const weight=landWeight(p);
+      const target=p.library.filter(c=>c.kind==='land' && !c.proxy &&
+        !['basicFetch','passage','fetch','vista','bounceLand'].includes(c.entry) && c.name!==cave &&
+        (!c.legendary || !p.sources.some(s=>s.card.name===c.name)))
+        .sort((a,b)=>Number(a.basic)-Number(b.basic) || weight(b)-weight(a) || a.name.localeCompare(b.name,'en'))[0];
+      const land=target && tapLand(p,cave,3);
+      if(land && target) {
+        takeSource(p,land,'graveyard');
+        p.stats.sacrifices++;
+        p.library.splice(p.library.indexOf(target),1);
+        p.library=shuffle(p.library,p.rnd);
+        p.stats.searched++;
+        putLand(p,target,false,cave,true);
+        return true;
+      }
+    }
+    if(p.lands>=5 && live(treasureVault)) {
+      const mana=available(p).filter(s=>s.card?.name!==treasureVault);
+      const x=maxPayable(mana,[],0,2);
+      const land=x>=2 && tapLand(p,treasureVault,2*x);
+      if(land) {
+        takeSource(p,land,'graveyard');
+        p.stats.sacrifices++;
+        const n=createTreasure(p,x);
+        log(p.id+' sacrifices '+treasureVault+' for '+n+' Treasures (X = '+x+').');
+        return true;
+      }
+    }
+    const aura=p.enchantments.find(c=>c.name===haven);
+    if(aura && p.lands>=4) {
+      const pool=available(p), plan=payment(pool,[16],5);
+      if(plan) {
+        spend(p,pool,plan);
+        p.enchantments.splice(p.enchantments.indexOf(aura),1);
+        p.landLinks.delete(aura);
+        leave(p,aura);
+        p.stats.sacrifices++;
+        token(p,'Wolf',2);
+        log(p.id+' sacrifices '+haven+' to create a Wolf.');
+        return true;
+      }
+    }
+    return false;
+  }
   function spareMana(p:Player) {
+    if(utilityMana(p)) return true;
     const mask=p.artifacts.find(c=>c.name===nexus && !tappedNexus.has(c));
     if(mask) {
       const pool=available(p), plan=payment(pool,[],3);
@@ -3339,11 +3499,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       let colors=c.colors;
       const pair=filters.get(c.name);
       if(pair && p.sources.some(s=>s.colors&pair)) colors|=pair;
-      if(c.name===coffers && (p.lands>=3 || (globalTypes()&4))) colors=4;
+      if(c.name===coffers && (p.lands>=3 || (landTypes(p)&4))) colors=4;
       if(c.entry==='reflect') colors=potential(p,globalTypes());
       if(c.entry==='industry' && !artifactCount(p)) colors=32;
-      if(c.entry==='tainted' && !((p.types|globalTypes())&4)) colors=32;
-      if(c.entry.startsWith('verge') && !((p.types|globalTypes())&colors)) colors=Number(c.entry.slice(5));
+      if(c.entry==='tainted' && !((p.types|landTypes(p))&4)) colors=32;
+      if(c.entry.startsWith('verge') && !((p.types|landTypes(p))&colors)) colors=Number(c.entry.slice(5));
       return needed.reduce((n,bit)=>n+((colors&bit)?1/(1+p.sources.filter(s=>s.colors&bit).length):0),0);
     };
   }
@@ -3378,8 +3538,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function playLand(p:Player,spiral=false) {
     const weight=landWeight(p);
     function acceleration(c:Piece) {
-      if(c.name===coffers && swampCount(p,globalTypes(),false)>=3) return 5;
-      if(c.name===stronghold && swampCount(p,globalTypes(),true)>=5) return 5;
+      if(c.name===coffers && swampCount(p,landTypes(p),false)>=3) return 5;
+      if(c.name===stronghold && swampCount(p,landTypes(p),true)>=5) return 5;
       if(c.name===nykthos && p.lands>=2) {
         const cards=permanents(p);
         if(hues.some(bit=>devotionTo(cards,bit)>=4)) return 5;
@@ -3387,7 +3547,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       return 0;
     }
     const score=(c:Piece)=>weight(c)+acceleration(c)-
-      (c.name===coffers && p.lands<2 && !(globalTypes()&4)?50:0)-(c.entry==='bounceLand' && !p.lands?200:0)-
+      (c.name===coffers && p.lands<2 && !(landTypes(p)&4)?50:0)-(c.entry==='bounceLand' && !p.lands?200:0)-
       (['filter','cradle','reflect'].includes(c.entry) && !p.lands?50:0)-((c.name===boseiju || c.name===otawara)?100:0);
     const land=p.hand.filter(c=>c.kind==='land').sort((a,b)=>score(b)-score(a))[0];
     if(land) {
@@ -3397,9 +3557,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return false;
   }
-  function putLand(p:Player,land:Piece,spiral=false,via='') {
+  function putLand(p:Player,land:Piece,spiral=false,via='',tapped=false) {
     const weight=landWeight(p);
-    let note='';
+    let note=tapped?' · tapped':'';
     // Resolve entry triggers before the pilot sacrifices the fetch. Both land
     // counts and names may change when the searched land arrives.
     const fetch=['basicFetch','passage','fetch','vista'].includes(land.entry);
@@ -3428,7 +3588,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         landfall(p);
         note=' → '+found.name;
       } else note=' · uncracked';
-    } else source(p,land,rivals(p).length);
+    } else source(p,land,rivals(p).length,tapped);
     if(land.name==='Bojuka Bog' && rivals(p).length) {
       const q=mostBuried(p);
       if(q) note=' · exiles '+clearGrave(q)+' cards from '+q.id+'’s graveyard';
@@ -3439,7 +3599,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         lands.find(s=>s.card!==land && s.card.basic) ?? lands.find(s=>s.card!==land) ?? lands[0];
       // Float a basic's mana before returning it during the pilot's main phase.
       if(!returned.spent && returned.card.basic && returned.colors && !(returned.colors&(returned.colors-1))) {
+        const slot=available(p).find(s=>s.card===returned.card);
         p.floating.push({colors:returned.colors,amount:1,spent:false});
+        for(const colors of slot?.bonus??[]) p.floating.push({colors,amount:1,spent:false});
       }
       takeSource(p,returned,'hand');
       note=' · returns '+returned.card.name+' to hand';
@@ -3465,9 +3627,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const q of alive()) for(const u of q.board) {
         u.drewThisTurn=false;
         u.damage=u.boost=u.defense=0;
-        u.portal=u.reach=u.vigilant=u.linked=u.airborne=u.twice=u.trample=u.fatal=u.hex=u.protected=false;
+        u.deadly=u.portal=u.reach=u.vigilant=u.linked=u.airborne=u.twice=u.trample=u.fatal=u.hex=u.protected=false;
       }
       p.stats.turns++;
+      for(const q of rivals(p)) if(count(q,muse)) {
+        for(const u of q.board) u.tapped=false;
+        for(const s of q.sources) s.spent=false;
+        for(const item of q.artifacts) { tappedIdols.delete(item); tappedNexus.delete(item); }
+        const ring=ringOf(q);
+        if(ring) rings.get(ring)!.tapped=false;
+        log(q.id+' untaps permanents with Seedborn Muse.');
+      }
       for(const item of p.artifacts) { tappedIdols.delete(item); tappedNexus.delete(item); }
       const ring=ringOf(p);
       if(ring) rings.get(ring)!.tapped=false;
@@ -3511,7 +3681,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(p.out || alive().length<2) break;
         if(p.artifacts.length && useEngines(p)) continue;
         if(channel(p) || cycleLand(p)) continue;
-        const allowance=1+p.extraPlays+count(p,'Aesi, Tyrant of Gyre Strait')+
+        const allowance=1+p.extraPlays+count(p,dryad)+count(p,'Aesi, Tyrant of Gyre Strait')+
           2*count(p,'Azusa, Lost but Seeking')+p.enchantments.filter(c=>c.name==='Exploration').length;
         if(plays<allowance && playLand(p)) {
           plays++;

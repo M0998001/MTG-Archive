@@ -246,3 +246,17 @@ Cabal Coffers spends two mana from other sources and counts Swamps, including la
 The ten hybrid filter lands can tap for colorless or use one mana of either matching color to produce a pair. For example, Cascade Bluffs can spend blue or red and produce two blue, one of each, or two red. The replay shows paid activations. The pilot checks ordinary taps first, tries to preserve colors needed by the spell and limits its search through chained activations. It can miss an optimal sequence.
 
 Bloom Tender and Faeburrow Elder produce one mana per distinct color among permanents, including colored tokens. Elder also gets +1/+1 per color. Karametra's Acolyte uses green devotion and Circle of Dreams Druid counts creatures. Marwyn, the Nurturer grows as other Elves enter and produces green mana equal to her power. Kami of Whispered Hopes increases +1/+1 counter placement on creatures and produces its power in one color. Unused mana retains its color until the phase ends.
+
+## Land Auras and utility lands
+
+Wild Growth and Wolfwillow Haven add one green when the enchanted land taps for mana. Overgrowth adds two. Fertile Ground supplies a color as needed. Utopia Sprawl requires a Forest and chooses one color when it enters, favoring missing colors in hand. A land can carry several Auras. Their extra mana can pay for the same spell or remain available during the phase, even when Cavern of Souls spends its own mana on a creature of the chosen type. Auras go to the graveyard when their land leaves play or becomes an illegal attachment.
+
+Dryad of the Ilysian Grove grants its controller an extra land play and gives their lands all five basic land types. Losing the Dryad can cause Utopia Sprawl to fall off. Seedborn Muse untaps permanents during opponents’ untap steps. A newly cast creature still needs haste to use its tap ability before its controller’s next turn.
+
+After blocks, Kessig Wolf Run can give an attacker trample and +X/+0. Vault of the Archangel can give attacking or defending creatures deathtouch and lifelink. Minas Tirith checks for a legendary creature when entering and can draw after its controller declares at least two attackers. Karn’s Bastion proliferates when the pilot sees useful counters, including poison on an opponent.
+
+The pilot uses the following thresholds to decide when to trade resources. These are strategy choices and can miss better plays.
+
+- With at least four lands, the pilot can pay {4}{G} and sacrifice Wolfwillow Haven for a Wolf. With at least five lands, it can sacrifice Treasure Vault for X Treasures when it can pay for X of at least two.
+- Inventors’ Fair checks for three artifacts for its upkeep life gain and its search. The pilot favors the most expensive supported artifact with mana value at most two above its land count.
+- Urza’s Cave puts the searched land onto the battlefield tapped. The pilot prefers nonbasics and skips fetch lands, bounce lands and duplicate legendary lands.

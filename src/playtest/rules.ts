@@ -1,3 +1,4 @@
+import { cave, dryad, fair, landAuras, minas, muse, treasureVault, utilityLands } from './landEffects.ts';
 import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
 import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
@@ -170,6 +171,9 @@ export function rules(c: Card) {
     if((type==='Legendary Land' && c.name===city) || (type==='Land' && tribalLands.includes(c.name))) {
       kind='land'; colors=32;
     }
+    if((type==="Land — Urza's Cave" && c.name===cave) || (type==='Land' && utilityLands.includes(c.name)) || (type==='Artifact Land' && c.name===treasureVault) ||
+        (type==='Legendary Land' && c.name===fair)) { kind='land'; colors=32; }
+    if(type==='Legendary Land' && c.name===minas) { kind='land'; colors=1; }
     if(type==='Land' && c.name===coffers) { kind='land'; colors=0; }
     if(type==='Land' && (filters.has(c.name) || c.name===stronghold)) { kind='land'; colors=32; }
     if(type==='Legendary Land' && c.name===nykthos) { kind='land'; colors=32; }
@@ -240,6 +244,7 @@ export function rules(c: Card) {
   if(normal && type==='Enchantment' && tokenEnchantments.includes(c.name)) kind='enchantment';
   if(normal && type==='Sorcery' && c.name===stampede) kind='boost';
   if(normal && type==='Sorcery' && c.name==='Shamanic Revelation') kind='revelation';
+  if(normal && type==='Enchantment — Aura' && landAuras.includes(c.name)) { kind='landAura'; colors=0; }
   if(normal && type==='Enchantment' && c.name==='Exploration') kind='enchantment';
   if(normal && type==='Sorcery' && c.name==='Explore') kind='explore';
   if(normal && type==='Instant' && c.name==='Growth Spiral') kind='spiral';
@@ -275,6 +280,8 @@ export function rules(c: Card) {
     kind='body';
     colors=[kami,tender,elder].includes(c.name)?31:16;
   }
+  if(body && ((c.name===dryad && type==='Enchantment Creature — Nymph Dryad') ||
+      (c.name===muse && type==='Creature — Spirit'))) { kind='body'; colors=0; }
   if(body && [ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';

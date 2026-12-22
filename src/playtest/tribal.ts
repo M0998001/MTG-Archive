@@ -69,8 +69,15 @@ export function tribalPayment(p:State,pool:PoolItem[],spell:Piece,needs:number[]
         if(plan) return plan;
       }
     }
-    const plan=payment(used.length?pool.map((s,i)=>used.includes(i)?{...s,spent:true}:s):pool,pips,cost);
-    return plan && {...plan,used:[...used,...plan.used],protectedBy};
+    if(!used.length) return payment(pool,pips,cost);
+    // The Aura adds unrestricted mana even when the land pays a restricted pip.
+    const sources=pool.map((s,i)=>used.includes(i)?{...s,spent:true}:s);
+    for(const i of used) for(const colors of pool[i].bonus??[]) sources.push({colors,amount:1,spent:false});
+    const plan=payment(sources,pips,cost);
+    if(!plan) return;
+    const floating=plan.floating?.slice()??[];
+    for(let i=pool.length;i<sources.length;i++) if(!plan.used.includes(i)) floating.push(sources[i].colors);
+    return {...plan,used:[...used,...plan.used.filter(i=>i<pool.length)],protectedBy,...(floating.length?{floating}:{})};
   }
   return candidates.length?tryPlan(0,needs,total,[]):payment(pool,needs,total);
 }

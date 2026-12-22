@@ -2,7 +2,7 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { activation?:Activation; pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Source = { bonus?:number[]; activation?:Activation; pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
 export type Payment = { taps?:Tap[]; chosen?:Record<number,number>; alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
@@ -71,7 +71,8 @@ export function capacity(s:Source) {
   if(s.spent) return 0;
   const a=s.activation;
   const plain=s.colors?s.amount:0;
-  return a?Math.max(plain,...a.outputs.map(o=>o.amount-a.cost)):plain;
+  const extra=s.bonus?.length??0;
+  return (a?Math.max(plain,...a.outputs.map(o=>o.amount-a.cost)):plain)+extra;
 }
 
 // Each activation consumes real sources before its output exists. Keep original
@@ -99,9 +100,10 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
       for(const index of used) next[index]={...next[index],spent:true};
       for(const colors of unspentColors(inputs,price)) next.push({colors,amount:1,spent:false});
       for(const output of ability.outputs) {
-        if(!output.amount || (output.amount<=ability.cost && !(needed&output.colors))) continue;
+        if(!output.amount || (!land.bonus && output.amount<=ability.cost && !(needed&output.colors))) continue;
         if(--budget<0) break;
         const trial=next.concat({...output,spent:false});
+        for(const colors of land.bonus??[]) trial.push({colors,amount:1,spent:false});
         const plan=search(trial);
         if(!plan || (normal && (normal.life??0)<=(price.life??0)+(plan.life??0))) continue;
         const floating=unspentColors(trial,plan);
@@ -144,19 +146,31 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
     pool[index]={...source,alternative:undefined};
     const normal=ordinary(pool,pips,total);
     if(normal && !normal.life) return normal;
-    pool[index]=source.alternative!;
+    pool[index]={...source.alternative!,bonus:source.bonus};
     const other=ordinary(pool,pips,total);
     if(!other || (normal && (normal.life??0)<=(other.life??0))) return normal;
     return {...other,alternatives:[index,...(other.alternatives??[])]};
   }
-  // A bounce land or creature taps once for distinct colors. Give each output a slot,
-  // then fold used slots back to the single source and float the other color.
-  if(sources.some(s=>s.pair && !s.spent)) {
+  // A land and its Auras tap together. Expand their outputs, then charge the
+  // source once and float only the unspent slots. Signets need a paid input first.
+  const grouped=(s:Source)=>!s.spent && !s.signet && s.colors && (s.pair || s.bonus?.length);
+  if(sources.some(grouped)) {
     const pool:Source[]=[], owners:number[]=[];
+    const base=new Map<number,number>();
     sources.forEach((s,i)=>{
-      if(!s.pair || s.spent) { pool.push(s); owners.push(i); return; }
-      for(const colors of [1,2,4,8,16]) if(colors&s.colors) {
-        pool.push({colors,spent:false,amount:1});
+      if(!grouped(s)) { pool.push(s); owners.push(i); return; }
+      base.set(i,pool.length);
+      if(s.pair) {
+        for(const colors of [1,2,4,8,16]) if(colors&s.colors) {
+          pool.push({colors,spent:false,amount:1});
+          owners.push(i);
+        }
+      } else {
+        pool.push({...s,bonus:undefined});
+        owners.push(i);
+      }
+      for(const colors of s.bonus??[]) {
+        pool.push({colors,amount:1,spent:false});
         owners.push(i);
       }
     });
@@ -164,10 +178,15 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
     if(!paid) return;
     const used=[...new Set(paid.used.map(i=>owners[i]))];
     const floating=unspentColors(pool,paid);
+    let life=paid.life??0;
     pool.forEach((slot,i)=>{
-      if(sources[owners[i]].pair && used.includes(owners[i]) && !paid.used.includes(i)) floating.push(slot.colors);
+      const owner=owners[i], source=sources[owner];
+      if(!base.has(owner) || !used.includes(owner) || paid.used.includes(i)) return;
+      if(i===base.get(owner)) life+=source.lifeCost??0;
+      const colors=slot.pain?slot.freeColors??32:slot.colors;
+      for(let n=0;n<slot.amount;n++) floating.push(colors);
     });
-    return {...paid,used,floating,excess:0};
+    return {...paid,used,floating,excess:0,...(life?{life}:{})};
   }
   const plain=direct(sources,pips,total);
   if(!sources.some(s=>s.signet && !s.spent) || (plain && !plain.life)) return plain;
@@ -176,7 +195,7 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
     const safe=sources.map(s=>s.lifeCost?{...s,spent:true}:s.pain?{...s,colors:s.freeColors??32}:s);
     return ordinary(safe,pips,total) ?? plain;
   }
-  if(sources.reduce((n,s)=>n+(s.spent||!s.colors?0:s.amount),0)<total) return;
+  if(sources.reduce((n,s)=>n+capacity(s),0)<total) return;
   let budget=256;
   function filter(pool:Source[],tapped:number[],life:number):Payment|undefined {
     if(--budget<0) return;
@@ -206,6 +225,7 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
         next[j]={...rock,spent:true};
         for(let k=1;k<input.amount;k++) next.push({colors:input.colors,amount:1,spent:false});
         for(const colors of [1,2,4,8,16]) if(rock.signet&colors) next.push({colors,amount:1,spent:false});
+        for(const colors of rock.bonus??[]) next.push({colors,amount:1,spent:false});
         const out=filter(next,tapped.concat(i<sources.length?[i,j]:[j]),life+(input.lifeCost??0));
         if(out) return out;
       }
