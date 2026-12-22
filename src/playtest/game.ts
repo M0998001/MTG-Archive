@@ -1,3 +1,4 @@
+import { asCopy, cloneCard, delirium, mimic, mirror, spark, woodland } from './copies.ts';
 import { arena, goldspan, manufactor, resource, panharmonicon } from './resources.ts';
 import { summer, akroma, finale, mother, plate, plaza, squelcher } from './combatEffects.ts';
 import { abolisher, dosan, dromoka, flail, herald, kutzil, myrel, silence, solitude, turnGuards, voice } from './timing.ts';
@@ -29,7 +30,6 @@ import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
 import { ancient, chalice, cleric, connections, disciple, guide, hagra, jwari, makindi, mammoth,
   otherLand, rebirth, stupor, witch, wizard } from './modalLands.ts';
-import { asCopy, cloneCard, delirium, mimic, mirror, spark, woodland } from './copies.ts';
 type Unit = { animation?:Piece; amassed?:boolean; identity?:number; immunity?:number; gained?:string[]; hiddenCard?:Piece; stripped?:boolean; durable?:boolean; reborn?:boolean; angelShield?:boolean; deadly?:boolean; portal?:boolean; vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
 type Player = ReturnType<typeof player>;
 export type Frame = {
@@ -415,6 +415,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function returnCards(p:Player,cards:Piece[],name:string) {
     if(p.out) return;
     const back=cards.filter(card=>(owners.get(card)??p).exile.includes(card));
+    const simultaneous=new Set(back);
     for(const card of back) {
       const owner=owners.get(card)??p;
       owner.exile.splice(owner.exile.indexOf(card),1);
@@ -422,7 +423,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         placePermanent(p,card,[card]);
         continue;
       }
-      enter(p,card);
+      enter(p,card,false,false,false,0,undefined,simultaneous);
       const u=p.board.find(u=>u.card===card || u.card.front===card);
       if(!u) continue;
       if(name==='Essence Flux' && is(p,u,'Spirit')) grow(p,u);
@@ -803,7 +804,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const options=c.name===woodland?p.graveyard:(c.name===spark?[p]:alive()).flatMap(permanents);
     const score=(x:Piece)=>x.cost+(x.kind==='body'?x.p+x.t:x.kind==='walker'?6:0);
     return options.filter(x=>!x.proxy && !exclude?.has(x) && !cloneCard(x) &&
-      (x.kind==='body' && x.t>0 || c.name===spark && x.kind==='walker' ||
+      (x.kind==='body' && x.t>0 && (c.name!==woodland || x.name!==throne) || c.name===spark && x.kind==='walker' ||
        c.name===mimic && x.artifact && ['engine','equipment','rock','ring','oneRing','altar','land'].includes(x.kind)) &&
       (c.name===spark || !x.legendary || !permanents(p).some(y=>y.legendary && y.name===x.name)))
       .sort((a,b)=>score(b)-score(a))[0];
@@ -824,7 +825,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           return;
         }
         if(card.kind!=='body') {
-          placePermanent(p,card,[card]);
+          if(tapped && (card.kind==='rock' || card.kind==='ring')) source(p,card,rivals(p).length,true);
+          else if(tapped && card.kind==='land') putLand(p,card,false,'',true);
+          else placePermanent(p,card,[card]);
           return;
         }
         if(original.name===spark) initial+=1+Number(withCounter);
@@ -1345,10 +1348,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
       }
       for(const {p,u,size,clamps} of fallen) if(!p.out && alive().length>1) {
-        if(u.reborn && p.graveyard.includes(u.hiddenCard??u.card)) {
-          const card=u.hiddenCard??u.card;
-          if(card.kind==='body') log(rebirth+recover(p,card,[card],true,true)+' tapped.');
-          else if(!card.spell) placePermanent(p,card,p.graveyard);
+        if(u.reborn) {
+          const card=u.hiddenCard??u.card.front??u.card;
+          const owner=owners.get(card)??p;
+          if(owner.graveyard.includes(card)) {
+            if(card.kind==='body') log(rebirth+recover(owner,card,[card],true,true)+' tapped.');
+            else if(card.kind==='rock' || card.kind==='land') {
+              owner.graveyard.splice(owner.graveyard.indexOf(card),1);
+              if(card.kind==='land') putLand(owner,card,false,'',true);
+              else source(owner,card,rivals(owner).length,true);
+            } else if(!card.spell) placePermanent(owner,card,owner.graveyard);
+          }
         }
         if(clamps) {
           draw(p,2*clamps);
@@ -1602,7 +1612,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // Moving both Victimize targets is one event. Check Tormod before creatures return.
     const tormods=triggerCount(p,'Tormod, the Desecrator'),watchers=triggerCount(p,konrad);
     if (battlefield) {
-      for(const x of moved) enter(p,x,false,tapped);
+      const simultaneous=new Set(moved);
+      for(const x of moved) enter(p,x,false,tapped,false,0,undefined,simultaneous);
       if(c.name==='Reanimate') drain(p,moved[0].cost,'Reanimate');
     } else p.hand.push(...moved);
     p.stats.recovered+=moved.length;
@@ -4763,7 +4774,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const land=p.sources.find(s=>s.card.name===woodland && !s.card.proxy && !s.spent && mature.has(s.card));
     if(!land || !delirium(p.graveyard) || p.board.length>=250) return false;
     const model=modelFor(p,land.card);
-    if(!model || model.name===throne) return false;
+    if(!model) return false;
     const pool=available(p).filter(s=>s!==land && s.original!==land);
     const plan=payment(pool,[16,16],4);
     if(!plan) return false;

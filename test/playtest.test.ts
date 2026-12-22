@@ -1,3 +1,4 @@
+import { asCopy, delirium, mimic, mimicText, mirror, mirrorText, spark, sparkText, woodland, woodlandText } from '../src/playtest/copies.ts';
 import { atraxa, ajani, jace } from '../src/playtest/counters.ts';
 import { fox, whiteAuras } from '../src/playtest/auras.ts';
 import { gear, balan } from '../src/playtest/equipment.ts';
@@ -5676,7 +5677,6 @@ test('Mass return Living Death bypasses indestructible and resolves death and en
   assert.ok(modalLast(g,1).graveyard.includes(deathFuel.name));
 });
 
-import { asCopy, delirium, mimic, mimicText, mirror, mirrorText, spark, sparkText, woodland, woodlandText } from '../src/playtest/copies.ts';
 const doubleCard=piece({...cards[0],name:spark,mana:'{3}{U}',mv:4,type:'Creature — Illusion',power:'0',toughness:'0',text:sparkText,colors:2});
 const metamorph=piece({...cards[0],name:mimic,mana:'{3}{U/P}',mv:4,type:'Artifact Creature — Phyrexian Shapeshifter',power:'0',toughness:'0',text:mimicText,colors:2});
 const glass=fixture(mirror,'{2}{R}',3,'Artifact',mirrorText,8);
@@ -5748,4 +5748,33 @@ test('Copies Woodland counts distinct types and copies without another entry',()
   assert.equal(modalLast(g).graveyard.length,3);
   assert.equal(modalLast(g).lands,6);
   assert.equal(modalLast(g).creatures,1);
+});
+test('Copies cannot choose another card returning in the same Living Death',()=>{
+  const g=runLibrary(tombSeat(0,fastReturn(exchangeDead),copyModel,doubleCard),2);
+  assert.deepEqual(modalLast(g).board,['1 × Model']);
+  assert.ok(modalLast(g).graveyard.includes(spark));
+  assert.ok(!eventsOf(g).some(x=>x.includes('copies Model')));
+});
+test('Copies Mirror triggers copied entry abilities and reverts untapped when unable to attack',()=>{
+  const a=coloredOpening(0,redLand,undefined,glass);
+  const b=opening(1,undefined,{...goblinMaker,needs:[],p:4,t:4,text:'defender'});
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(g.stats[0].tokens>0);
+  assert.ok(modalLast(g).board.includes('Cursed Mirror · untapped'));
+});
+test('Copies Metamorph can spend blue mana instead of life',()=>{
+  const a=coloredOpening(0,dual,undefined,metamorph);
+  const b=opening(1,undefined,{...copyModel,cost:3,text:'defender'});
+  const g=simulate([a,b],42,0,true,4);
+  assert.ok(modalLast(g).board.includes('1 × Model'));
+  assert.equal(modalLast(g).life,40);
+});
+test('Copies Rebirth finds the physical card and chooses again after removal',()=>{
+  const a=opening(0,undefined,{...metamorph,cost:1,needs:[]},modalCard('Malakir Rebirth'));
+  const b=opening(1,undefined,{...copyModel,text:'defender'},{...modalCard('Fell the Profane'),cost:2});
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[0].deaths,1);
+  assert.equal(eventsOf(g).filter(x=>x.includes('copies Model')).length,2);
+  assert.ok(modalLast(g).board.includes('1 × Model'));
+  assert.deepEqual(modalLast(g).graveyard,['Malakir Rebirth']);
 });
