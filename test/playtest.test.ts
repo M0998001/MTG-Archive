@@ -1,3 +1,4 @@
+import { saga, sagaText, voidwalker, voidText, horror, horrorText, malfunction, malfunctionText, breach, breachText } from '../src/playtest/specialists.ts';
 import { asCopy, delirium, mimic, mimicText, mirror, mirrorText, spark, sparkText, woodland, woodlandText } from '../src/playtest/copies.ts';
 import { atraxa, ajani, jace } from '../src/playtest/counters.ts';
 import { fox, whiteAuras } from '../src/playtest/auras.ts';
@@ -5777,4 +5778,104 @@ test('Copies Rebirth finds the physical card and chooses again after removal',()
   assert.equal(eventsOf(g).filter(x=>x.includes('copies Model')).length,2);
   assert.ok(modalLast(g).board.includes('1 × Model'));
   assert.deepEqual(modalLast(g).graveyard,['Malakir Rebirth']);
+});
+
+const sagaLand=piece({...cards[0],name:saga,layout:'saga',type:"Enchantment Land — Urza's Saga",mana:'',mv:0,colors:0,text:sagaText});
+const krakenCard=piece({...cards[0],name:horror,type:'Creature — Kraken Horror',power:'7',toughness:'8',mana:'{5}{U}{U}',mv:7,colors:2,text:horrorText});
+const rogueCard=piece({...cards[0],name:voidwalker,type:'Creature — Dauthi Rogue',power:'3',toughness:'2',mana:'{B}{B}',mv:2,colors:4,text:voidText});
+const modeSpell=fixture(malfunction,'{1}{R}',2,'Instant',malfunctionText);
+const gateSpell=fixture(breach,'{1}{R}',2,'Enchantment',breachText);
+const fastRogue={...rogueCard,cost:1,needs:[1]};
+const fastHorror={...krakenCard,cost:1,needs:[1]};
+const sagaSeat=()=>position(opening(0,undefined,sagaLand),0,3,{...copyModel,cost:30});
+test('Specialists match complete Oracle instructions and reject modified texts',()=>{
+  for(const x of [sagaLand,krakenCard,rogueCard,modeSpell,gateSpell]) assert.equal(x.proxy,false,x.name);
+  assert.equal(rogueCard.text,'shadow');
+  assert.equal(sagaLand.colors,32);
+  assert.ok(fixture(malfunction,'{1}{R}',2,'Instant',malfunctionText+' Draw a card.').proxy);
+  assert.ok(fixture(breach,'{1}{R}',2,'Enchantment',breachText+' Draw a card.').proxy);
+  assert.ok(piece({...cards[0],layout:'saga',name:saga,type:"Enchantment Land — Urza's Saga",text:sagaText+' Draw a card.'}).proxy);
+});
+test('Specialists Saga advances after draw, finds Sol Ring and sacrifices once',()=>{
+  const a=position(sagaSeat(),0,35,fixture('Sol Ring','{1}',1,'Artifact'));
+  const g=runLibrary(a,3);
+  assert.equal(eventsOf(g).filter(x=>x.includes('reaches chapter')).length,3);
+  assert.ok(eventsOf(g).includes("A finds Sol Ring with Urza's Saga."));
+  assert.ok(modalLast(g).graveyard.includes(saga));
+  assert.equal(modalLast(g).lands,2);
+  assert.equal(g.stats[0].searched,1);
+});
+test('Specialists Saga makes scaling Constructs and ignores artifacts with X costs',()=>{
+  const a=sagaSeat();
+  position(a,0,1,fixture('Sol Ring','{1}',1,'Artifact'));
+  position(a,0,40,fixture('Everflowing Chalice','{X}',0,'Artifact'));
+  const g=runLibrary(a,3);
+  assert.ok(modalLast(g).board.includes('2 × Construct'));
+  assert.equal(modalLast(g).power,6);
+  assert.ok(!eventsOf(g).some(x=>x.includes('finds Everflowing')));
+});
+test('Specialists shadow evades ordinary blockers and cannot block ordinary creatures',()=>{
+  const g=simulate([opening(0,undefined,fastRogue),opening(1,undefined,blocker)],42,0,true,2);
+  assert.equal(modalLast(g,1).life,37);
+  const h=simulate([opening(0,undefined,testBody('Runner',1,[],3)),opening(1,undefined,fastRogue)],42,0,true,2);
+  assert.equal(modalLast(h,1).life,37);
+});
+test('Specialists Voidwalker replaces milling and spends a marked card for free',()=>{
+  const buried={...copyModel,name:'Borrowed',cost:8,needs:[16,16]};
+  const b=tombSeat(1,undefined,buried,plainsLand,plainsLand);
+  const g=simulate([opening(0,undefined,fastRogue),b],42,0,true,2);
+  assert.deepEqual(modalLast(g,1).graveyard,[]);
+  assert.deepEqual(modalLast(g,1).exile,['Plains','Plains']);
+  assert.ok(modalLast(g).board.includes('1 × Borrowed'));
+  assert.deepEqual(modalLast(g).graveyard,[voidwalker]);
+});
+test('Specialists simultaneous destruction replaces enemy deaths but leaves tokens dying',()=>{
+  const a=opening(0,undefined,fastRogue,{...wrath,cost:2});
+  const b=opening(1,undefined,{...goblinMaker,p:12});
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(modalLast(g,1).exile.includes(goblinMaker.name));
+  assert.equal(g.stats[1].deaths,1);
+  assert.equal(g.stats[0].deaths,1);
+});
+test('Specialists Malfunction can remove an artifact',()=>{
+  const g=simulate([coloredOpening(0,redLand,undefined,modeSpell),opening(1,undefined,fixture('Sol Ring','{1}',1,'Artifact'))],42,0,true,2);
+  assert.deepEqual(modalLast(g,1).graveyard,['Sol Ring']);
+});
+test('Specialists Malfunction prevents two blocks for one turn',()=>{
+  const a=coloredOpening(0,redLand,undefined,{...copyModel,legendary:false},modeSpell);
+  const b=opening(1,undefined,blocker,{...blocker,name:'Another wall',cost:0,needs:[]});
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(modalLast(g,1).life,36);
+  assert.ok(eventsOf(g).some(x=>x.includes('prevents') && x.includes(' and ')));
+});
+test('Specialists Malfunction redirects a single-target counter',()=>{
+  const a=opening(0,undefined,{...modeSpell,cost:0,needs:[]},{...copyModel,cost:2});
+  const g=simulate([a,opening(1,undefined,quick('Counterspell'))],42,0,true,2);
+  assert.ok(eventsOf(g).some(x=>x.includes('redirects Counterspell to '+malfunction)));
+  assert.equal(modalLast(g).creatures,1);
+});
+test('Specialists Hullbreaker cannot be countered and returns a nonland on the next cast',()=>{
+  const a=opening(0,undefined,{...fastHorror,cost:2},testBody('Follow up',3,[]));
+  const b=opening(1,undefined,blocker,quick('Counterspell'));
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(eventsOf(g).includes(horror+' cannot be countered.'));
+  assert.ok(eventsOf(g).includes(horror+' returns B’s Wall.'));
+  assert.ok(eventsOf(g).some(x=>x.includes('counters A’s Follow up')));
+});
+test('Specialists Hullbreaker uses an instant to return an uncounterable spell',()=>{
+  const a=opening(0,undefined,fastHorror,{...quick('Inspiration'),cost:0,needs:[]});
+  const b=opening(1,undefined,{...wrath,name:'Supreme Verdict',cost:1,needs:[]});
+  const g=simulate([a,b],42,0,true,1);
+  assert.ok(eventsOf(g).includes(horror+' returns Supreme Verdict from the stack to hand.'));
+  assert.equal(modalLast(g).creatures,1);
+});
+test('Specialists Breach escapes a card for mana plus three others and sacrifices at end step',()=>{
+  const a=tombSeat(0,{...gateSpell,needs:[1]},copyModel,plainsLand,plainsLand);
+  position(a,0,0,{...millStart,p:8,text:'defender'});
+  const b=opening(1,undefined,{...wrath,cost:2});
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(eventsOf(g).some(x=>x.includes('casts Model from the graveyard with '+breach)));
+  assert.equal(modalLast(g).exile.length,3);
+  assert.deepEqual(modalLast(g).graveyard,[millStart.name,'Plains','Plains',breach]);
+  assert.ok(modalLast(g).board.includes('1 × Model'));
 });

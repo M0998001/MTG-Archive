@@ -19,6 +19,7 @@ export const livingText='Each player exiles all creature cards from their gravey
 
 export type Zones = {
   ownerOf?:(c:Piece)=>Zones|undefined;
+  replaceBurial?:(card:Piece)=>boolean;
   onBuried?:(n:number)=>void;
   library: Piece[]; hand: Piece[]; graveyard: Piece[]; exile: Piece[]; command: Piece[];
   rnd: () => number;
@@ -26,6 +27,7 @@ export type Zones = {
 
 // Nonbattlefield moves only. Death triggers use last-known information instead.
 export function buryCards(p:Zones,cards:Piece[]) {
+  if(p.replaceBurial) cards=cards.filter(c=>!p.replaceBurial!(c));
   p.graveyard.push(...cards);
   const n=cards.filter(c=>c.kind==='body').length;
   if(n) p.onBuried?.(n);
@@ -44,7 +46,7 @@ export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'librar
   p=p.ownerOf?.(c)??p;
   if (c.cmd) p.command.push(c);
   else if(to==='graveyard' && c.kind==='body') buryCards(p,[c]);
-  else p[to].push(c);
+  else if(to!=='graveyard' || !p.replaceBurial?.(c)) p[to].push(c);
 }
 
 export const mapName='Expedition Map';

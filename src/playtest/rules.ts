@@ -1,3 +1,4 @@
+import { specialist, voidwalker } from './specialists.ts';
 import { copyKind } from './copies.ts';
 import { panharmonicon, panText, arena, arenaText, manufactor, manufacture, goldspan, dragonText } from './resources.ts';
 import { summer, akroma, mother, plaza, squelcher, finale, protectionMask, pumpEffect } from './combatEffects.ts';
@@ -396,6 +397,11 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const special=specialist(c,raw);
+  if(special) {
+    kind=special;
+    colors=special==='land'?32:0;
+  }
   const copy=copyKind(c,raw);
   if(copy) {
     kind=copy;
@@ -424,7 +430,7 @@ export function rules(c: Card) {
   const kit=normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
-  const keywords=creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
+  const keywords=special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
   const guardDraw=kind==='colorGuard' && text.endsWith('draw a card.');
   const guardScry=kind==='colorGuard' && text.endsWith('scry 1.');
   return { pump, immune, guardDraw, guardScry, cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };

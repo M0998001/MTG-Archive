@@ -12,7 +12,7 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
-  extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
+  smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
   stored?:{plus:number;durable:boolean};
@@ -58,7 +58,7 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: c.mana==='{3}{U/P}' && known==='body'?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), smallArtifact:c.type.includes('Artifact') && /^\{[01]\}$/.test(c.mana), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: c.mana==='{3}{U/P}' && known==='body'?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : known==='land'?abilities:'' };
 }
