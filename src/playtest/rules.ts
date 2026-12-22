@@ -139,6 +139,7 @@ function landEntry(c: Card,raw: string) {
 const words = /\b(infect|wither|toxic \d+|flying|reach|vigilance|trample|haste|lifelink|deathtouch|first strike|double strike|menace|defender|indestructible|hexproof)\b/g;
 const activation = /^\{T\}: Add (.+?)\.$/;
 const fixed = (s:string) => /^\{[WUBRGC]\}(?:,? (?:or )?\{[WUBRGC]\})*$/.test(s);
+import { copyKind } from './copies.ts';
 export function rules(c: Card) {
   const type = c.type, land = /\bLand\b/.test(type), creature = /\bCreature\b/.test(type);
   const full = c.text.replace(/\([^()]*\)/g,'').trim();
@@ -395,6 +396,12 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const copy=copyKind(c,raw);
+  if(copy) {
+    kind=copy;
+    colors=copy==='land'?16:copy==='rock'?8:0;
+    if(copy==='land') entry='check';
+  }
   const immune=body && !kind?protectionMask(text):0;
   if(immune) kind='body';
   const pump=normal && !kind && (type==='Instant' || type==='Sorcery')?pumpEffect(text):undefined;

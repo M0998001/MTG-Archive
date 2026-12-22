@@ -5675,3 +5675,77 @@ test('Mass return Living Death bypasses indestructible and resolves death and en
   assert.equal(g.stats[0].tokens,1);
   assert.ok(modalLast(g,1).graveyard.includes(deathFuel.name));
 });
+
+import { asCopy, delirium, mimic, mimicText, mirror, mirrorText, spark, sparkText, woodland, woodlandText } from '../src/playtest/copies.ts';
+const doubleCard=piece({...cards[0],name:spark,mana:'{3}{U}',mv:4,type:'Creature — Illusion',power:'0',toughness:'0',text:sparkText,colors:2});
+const metamorph=piece({...cards[0],name:mimic,mana:'{3}{U/P}',mv:4,type:'Artifact Creature — Phyrexian Shapeshifter',power:'0',toughness:'0',text:mimicText,colors:2});
+const glass=fixture(mirror,'{2}{R}',3,'Artifact',mirrorText,8);
+const groveCopy=fixture(woodland,'',0,'Land',woodlandText,16);
+const copyModel={...testBody('Model',1,[],4),legendary:true,proxy:false};
+test('Copies require complete text and preserve printed costs and types',()=>{
+  assert.deepEqual([doubleCard,metamorph,glass,groveCopy].map(c=>[c.proxy,c.kind,c.needs]),[
+    [false,'body',[2]],[false,'body',[2]],[false,'rock',[8]],[false,'land',[]]]);
+  assert.equal(groveCopy.entry,'check');
+  assert.ok(fixture(mirror,'{2}{R}',3,'Artifact',mirrorText+' Draw a card.').proxy);
+  assert.ok(fixture(woodland,'',0,'Land',woodlandText+' Draw a card.').proxy);
+  const model={...copyModel,cmd:true,stamp:32,stored:{plus:2,durable:true}};
+  const first=asCopy(doubleCard,model);
+  const second=asCopy(metamorph,first);
+  assert.deepEqual([first.legendary,first.cmd,first.stored,first.stamp],[false,false,undefined,undefined]);
+  assert.deepEqual([second.artifact,second.legendary,second.front],[true,false,metamorph]);
+});
+test('Copies Spark Double enters with one counter and keeps the original commander',()=>{
+  const a=coloredOpening(0,dual,copyModel,doubleCard);
+  const g=runLibrary(a,4);
+  assert.ok(modalLast(g).board.includes('2 × Model'));
+  assert.deepEqual(modalLast(g).counters,['Model · 1 × +1/+1']);
+  assert.equal(modalLast(g).power,9);
+  assert.deepEqual(runLibrary(a,4),g);
+});
+test('Copies Spark Double will not copy an opposing creature',()=>{
+  const g=simulate([coloredOpening(0,dual,undefined,doubleCard),opening(1,copyModel)],42,0,true,5);
+  assert.equal(modalLast(g).creatures,0);
+  assert.ok(!eventsOf(g).some(x=>x.includes(spark)));
+});
+test('Copies Spark Double starts a second planeswalker with extra loyalty',()=>{
+  const g=runLibrary(coloredOpening(0,{...dual,colors:3},undefined,walkerSpell(jace),doubleCard),4);
+  assert.equal(modalLast(g).walkers.length,2);
+  assert.ok(modalLast(g).walkers.every(w=>w.startsWith(jace)));
+});
+test('Copies Metamorph pays life when blue is unavailable and dies as its physical card',()=>{
+  const g=simulate([opening(0,undefined,metamorph),opening(1,copyModel,wrath)],42,0,true,4);
+  assert.ok(eventsOf(g).includes('A pays 2 life for Phyrexian Metamorph.'));
+  assert.ok(g.frames.some(f=>f.table[0].board.includes('1 × Model')));
+  assert.deepEqual(modalLast(g).graveyard,[mimic]);
+});
+test('Copies Metamorph can enter as a mana artifact without creature entry',()=>{
+  const g=runLibrary(opening(0,undefined,fixture('Sol Ring','{1}',1,'Artifact'),metamorph),2);
+  assert.equal(modalLast(g).board.filter(x=>x.startsWith('Sol Ring')).length,2);
+  assert.equal(modalLast(g).creatures,0);
+});
+test('Copies Mirror attacks immediately and becomes a tapped mana source',()=>{
+  const g=runLibrary(coloredOpening(0,redLand,undefined,{...copyModel,legendary:false},glass),3);
+  assert.equal(modalLast(g,1).life,28);
+  assert.ok(modalLast(g).board.includes('Cursed Mirror · tapped'));
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(modalLast(g).graveyard.length,0);
+});
+test('Copies Mirror can enter without a creature',()=>{
+  const g=runLibrary(coloredOpening(0,redLand,undefined,glass),3);
+  assert.ok(modalLast(g).board.includes('Cursed Mirror · untapped'));
+});
+test('Copies Woodland counts distinct types and copies without another entry',()=>{
+  const body={...millStart,artifact:true,p:5,t:5};
+  const sorcery=wrath;
+  assert.ok(delirium([body,sorcery,forestLand]));
+  assert.ok(!delirium([body,sorcery,sorcery]));
+  const a=tombSeat(0,groveCopy,body,sorcery,forestLand);
+  position(a,0,3,{...copyModel,cost:20});
+  a.library=a.library.map(c=>c===plainsLand?{...forestLand,colors:17}:c);
+  const g=runLibrary(a,6);
+  const activations=g.frames.filter(f=>f.event.includes('activates '+woodland));
+  assert.deepEqual(activations.map(f=>f.round),[5,6]);
+  assert.equal(modalLast(g).graveyard.length,3);
+  assert.equal(modalLast(g).lands,6);
+  assert.equal(modalLast(g).creatures,1);
+});

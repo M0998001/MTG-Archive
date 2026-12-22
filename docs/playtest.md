@@ -411,3 +411,11 @@ Etali, Primal Storm triggers on attack, even if it is blocked. Each remaining pl
 Animate Dead chooses a creature card from any graveyard, favoring high mana value and large bodies. The creature gets −1/−0. If the Aura leaves while that creature remains, the pilot sacrifices it even through indestructible. The link ends when the creature changes zones.
 
 Living Death sets aside the creatures already in each graveyard before everyone sacrifices their creatures. Only the set-aside cards return under their owners' control. Rise of the Dark Realms puts creatures from every graveyard under the caster's control. The pilot favors Living Death when the expected change in creature power helps its side and casts Rise when there are creatures to recover. Returning creatures are placed together before entry triggers resolve. Pilots use a fixed trigger order and do not evaluate every possible ordering.
+
+### Copying permanents
+
+Spark Double chooses one of its controller’s creatures or planeswalkers. The copy loses legendary and starts with one extra +1/+1 or loyalty counter. Phyrexian Metamorph can choose a creature or a supported artifact on either side, including mana sources, Equipment and engines. It remains an artifact. The pilot prefers blue mana and can pay two life when short. Copies use printed or copied characteristics and leave counters, damage, Equipment and commander status with the original.
+
+Cursed Mirror can enter as a creature with haste, including its entry abilities, then return to producing red mana at cleanup. The replay shows whether it stayed tapped. Shifting Woodland checks for a Forest on entry. With four card types in the graveyard, the pilot spends spare mana on a creature it can attack with, keeping the land untapped to activate and leaving the card in the graveyard. This change skips entry triggers. Both temporary effects expire without a death.
+
+The pilot ranks supported choices by mana value and creature size, avoids duplicate legends and skips proxies. Woodland focuses on creatures, skips Roaming Throne and waits until the land has started a turn under its control. It does not try noncreature combos or activate in response. Metamorph skips resource tokens and unusual artifacts outside the supported permanent types. These choices limit the lines a replay explores.
