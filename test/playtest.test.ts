@@ -5226,7 +5226,7 @@ test('Resources Goldspan triggers separately on attack and removal, then loses t
 });
 test('Resources existing Treasures pay two of one color while Goldspan is present',()=>{
   for(const needs of [[2,2],[2,4]]) {
-    const a=coloredOpening(0,redLand,undefined,provision,{...dragon,cost:1,needs:[8],text:"defender"},testBody('Visitor',4,needs));
+    const a=coloredOpening(0,redLand,undefined,provision,{...dragon,cost:2,text:'defender'},testBody('Visitor',2,needs));
     const g=runLibrary(a,2);
     assert.equal(resolveTurn(g,'Visitor'),needs[1]===2?2:undefined);
   }
@@ -5244,4 +5244,63 @@ test('Resources Arena uses a separate red payment, grants haste and skips only o
   assert.equal(modalLast(runLibrary(a,2),1).life,37);
   assert.equal(resolveTurn(g,'Later'),4);
   assert.equal(eventsOf(g).filter(x=>x.includes('skips untapping')).length,1);
+});
+
+import {panharmonicon,panText} from '../src/playtest/resources.ts';
+const pan=fixture(panharmonicon,'{4}',4,'Artifact',panText);
+const freePan={...pan,cost:0};
+test('Entry repeats give one additional trigger per Panharmonicon and only one artifact',()=>{
+  assert.equal(pan.proxy,false);
+  assert.ok(fixture(panharmonicon,'{4}',4,'Artifact',panText+' Draw a card.').proxy);
+  const bauble=fixture('Lens','{1}',1,'Artifact','When this artifact enters, you gain 2 life.');
+  const g=runLibrary(opening(0,undefined,freePan,{...freePan},bauble));
+  assert.equal(modalLast(g).life,46);
+  assert.equal(modalLast(g).board.filter(x=>x==='Lens').length,1);
+  assert.equal(g.stats[0].spells,3);
+});
+test('Entry repeats copy the creature trigger and each Tremors trigger independently',()=>{
+  const a=opening(0,undefined,freePan,fixture('Impact Tremors','{W}',1),goblinMaker);
+  const g=runLibrary(a,2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(modalLast(g).creatures,3);
+  assert.equal(modalLast(g,1).life,34);
+});
+test('Entry repeats use the controller of the watching permanent for opposing creatures',()=>{
+  for(const own of [true,false]) {
+    const a=opening(0,undefined,witness('Soul Warden'),...(own?[freePan]:[]));
+    const g=battle(a,1,...(own?[]:[freePan]),testBody('Opponent',1,[]));
+    assert.equal(modalLast(g).life,own?42:41);
+    assert.equal(modalLast(g,1).creatures,1);
+  }
+});
+test('Entry repeats exclude enchantment entry and respect once-per-turn limits',()=>{
+  const a=opening(0,undefined,freePan,fixture('Prayer','{W}',1,'Enchantment','When this enchantment enters, you gain 2 life.'));
+  assert.equal(modalLast(runLibrary(a)).life,42);
+  const b=opening(0,undefined,freePan,{...witness('Welcoming Vampire'),cost:0,needs:[],p:5},{...goblinMaker,cost:2});
+  assert.equal(eventsOf(runLibrary(b,2)).filter(x=>x.includes('draws with Welcoming Vampire')).length,1);
+});
+test('Entry repeats landfall for an artifact land only',()=>{
+  for(const artifact of [true,false]) {
+    const land=artifact?fixture('Treasure Vault','',0,'Artifact Land'):plainsLand;
+    const a=coloredOpening(0,land,undefined,freePan,provision);
+    assert.equal(runLibrary(a,2).stats[0].tokens,artifact?2:1);
+  }
+});
+test('Resources Arena can split its two red mana between two creature spells',()=>{
+  const a=coloredOpening(0,redLand,undefined,testBody('Setup',1,[8],1),testBody('One',1,[8],2),testBody('Two',1,[8],3));
+  position(a,0,4,glory);
+  const g=runLibrary(a,2);
+  assert.equal(g.stats[0].spells,3);
+  assert.equal(modalLast(g,1).life,34);
+  assert.equal(eventsOf(g).filter(x=>x.includes('exerts Arena')).length,1);
+});
+test('Resources Goldspan triggers on a targeted pump but not a team boost',()=>{
+  for(const team of [true,false]) {
+    const trick=boostSpell((team?'Creatures you control get':'Target creature gets')+' +2/+2 until end of turn.');
+    assert.equal(trick.proxy,false);
+    const a=opening(0,undefined,{...dragon,cost:0,needs:[]},trick);
+    const g=runLibrary(a,1);
+    assert.equal(g.stats[0].spells,2);
+    assert.equal(g.stats[0].tokens,team?1:2);
+  }
 });

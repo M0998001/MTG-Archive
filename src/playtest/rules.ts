@@ -1,4 +1,4 @@
-import { arena, arenaText, manufactor, manufacture, goldspan, dragonText } from './resources.ts';
+import { panharmonicon, panText, arena, arenaText, manufactor, manufacture, goldspan, dragonText } from './resources.ts';
 import { summer, akroma, mother, plaza, squelcher, finale, protectionMask, pumpEffect } from './combatEffects.ts';
 import { breaker, citadel, cyclingCost, divining, forge, jeska, mosswort, selection, sylvan } from './selection.ts';
 import { ancient, chalice, connections, guide, rakdos } from './modalLands.ts';
@@ -371,6 +371,7 @@ export function rules(c: Card) {
   if(c.layout==='normal' && type==='Sorcery' && c.name===finale && c.mana==='{X}{G}{G}') kind='finale';
   if(c.layout==='normal' && type==='Land' && c.name===plaza) { kind='land'; colors=32; }
   if(body && [mother,squelcher].includes(c.name)) { kind='body'; colors=0; }
+  if(normal && type==='Artifact' && c.name===panharmonicon && raw===panText) kind='engine';
   if(body && type==='Artifact Creature — Assembly-Worker' && c.name===manufactor && raw===manufacture) { kind='body'; colors=0; }
   if(body && type==='Creature — Dragon' && c.name===goldspan &&
     raw.replaceAll(goldspan,'this creature').replace('Sacrifice this token','Sacrifice this artifact')===dragonText) { kind='body'; colors=0; }

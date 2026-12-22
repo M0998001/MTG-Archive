@@ -383,3 +383,7 @@ Academy Manufactor replaces each supported Treasure event once per copy. One cop
 Goldspan Dragon makes a Treasure on attack and when targeted by a spell, including a spell that gets countered. Each Treasure can pay two mana of one color while the Dragon is present, regardless of when it was created. Removing the Dragon ends this bonus.
 
 Arena of Glory checks for a Mountain before entering. The pilot normally taps it for red and prefers exertion for a creature without haste or defender when it can pay a separate red mana. Only a creature paid for with that output gains haste for the turn. Unused red can fund another spell in the same phase. The next controller untap skips the exerted land. The pilot does not deliberately exert for noncreature spells.
+
+### Panharmonicon
+
+Each Panharmonicon adds one resolution of eligible entry triggers on permanents controlled by the same player, including a Soul Warden watching another player's creature. The simulator resolves a supported creature's own entry effects separately from watchers such as Impact Tremors. For example, Goblin Instigator creates two Goblins with one Panharmonicon. The Instigator and those two tokens cause six Tremors triggers altogether. An artifact land can also repeat landfall. Casting a spell, replacing token creation, choosing a creature type as something enters, and putting a permanent onto the battlefield happen only once. Welcoming Vampire retains its once-per-turn limit. The pilot resolves effects in a fixed order and chooses targets as effects resolve.

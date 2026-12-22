@@ -9,3 +9,6 @@ export function resource(name:'Clue'|'Food'):Piece {
   return {name,kind:'resource',artifact:true,craft:true,subtypes:[name],printedColors:0,
     needs:[],colors:0,typed:0,entry:'',basic:false,cost:0,p:0,t:0,text:'',black:false,cmd:false,proxy:false};
 }
+
+export const panharmonicon='Panharmonicon';
+export const panText='If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.';
