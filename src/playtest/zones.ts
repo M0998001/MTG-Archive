@@ -149,7 +149,7 @@ export function selectCards(p: Zones & {life:number; lands:number}, putBack: boo
 }
 
 // Rank only the cards the pilot may look at. Ties preserve library order.
-export function arrangeTop(p:Zones & {lands:number}, action:'scry'|'surveil'|'ponder', n:number, allowEmpty=false) {
+export function arrangeTop(p:Zones & {lands:number}, action:'scry'|'surveil'|'ponder'|'order', n:number, allowEmpty=false) {
   const viewed=p.library.splice(0,n);
   const mana=p.lands+p.hand.filter(c=>c.kind==='land').length;
   let needed=Math.max(0,5-mana);
@@ -160,9 +160,9 @@ export function arrangeTop(p:Zones & {lands:number}, action:'scry'|'surveil'|'po
       (card.kind==='body' && p.hand.some(x=>x.kind==='revive')))) value=-5;
     return {card,value};
   }).sort((a,b)=>b.value-a.value);
-  if(action==='ponder') {
+  if(action==='ponder' || action==='order') {
     p.library.unshift(...scored.map(x=>x.card));
-    const mix=scored.length>0 && scored[0].value<0;
+    const mix=action==='ponder' && scored.length>0 && scored[0].value<0;
     if(mix) p.library=shuffle(p.library,p.rnd);
     return {moved:0,mix};
   }

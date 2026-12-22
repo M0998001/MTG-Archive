@@ -354,3 +354,14 @@ The simulator reads complete, simple instructions to create a fixed number of cr
 ## Simple Auras and fixed effects
 
 The pilot can attach a friendly Aura with fixed positive bonuses, supported keywords, umbra armor or an accompanying entry draw. These effects also work with Light-Paws searches. The simulator recognizes simple fixed amounts of life gain, opponent life loss and card draw on spells and supported entry, death, attack and upkeep triggers. Additional conditions or costs require separate rules.
+
+## Playing from the library and exile
+
+The pilot tracks temporary permission on each exiled card. Unused cards remain in exile when the permission expires. A land played from exile or the library uses a land play. Spells cast this way trigger cast abilities and can be countered. They do not count as casts from hand.
+
+- Jeska’s Will can target the opponent with the largest hand for red mana, exile three cards for this turn, or choose both with a commander in play. Professional Face-Breaker makes Treasure once per opponent hit in each combat damage step. The pilot may trade one Treasure per main phase for access to the top card that turn.
+- Mosswort Bridge hides one of four cards and puts the rest on the bottom in random order. The pilot can tap the Bridge and pay green with ten total creature power to play its linked card. It saves the land play when the hidden card is a land.
+- Mystic Forge permits artifact and colorless spells at their normal costs. Its tap ability pays one life to exile a card blocking the next cast. Bolas’s Citadel allows land plays and uses life to pay for spells from the top. The pilot may sacrifice ten nonland permanents to finish an opponent.
+- Sensei’s Divining Top orders up to three cards without shuffling. The pilot can draw and put the Top back, limiting that exchange to once per physical copy per turn even if it is recast. Sylvan Library considers only cards actually drawn that turn. The pilot pays four life per useful card it chooses to keep while above sixteen life, returning the others to the top.
+
+The simulator considers these plays in its normal main phase. It skips variable costs and some alternative-cost choices when casting for free, and does not search postcombat or opposing-turn lines from exile. The catalog also recognizes complete instructions for fixed scry, surveil, top-card selection, combat draws, temporary exile and cycling. Cycling discards from hand as an ability. Typecycling searches for the specified land type and can find a nonbasic land with that type.

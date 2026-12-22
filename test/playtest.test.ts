@@ -4843,3 +4843,210 @@ test('Mana and counters Ozolith preserves counters across exile and transfers th
   assert.deepEqual(modalLast(g).exile,[ballista]);
   assert.equal(modalLast(g).power,5);
 });
+
+import { breaker, citadel as blackCitadel, divining, forge as mysticForge, jeska, mosswort, sylvan } from '../src/playtest/selection.ts';
+const willCard=squad('',jeska);
+const reckless=squad('Exile the top two cards of your library. Until the end of your next turn, you may play those cards.', 'Reckless Impulse');
+const hideLand=fixture(mosswort,'',0,'Land','Hideaway 4\nThis land enters tapped.\n{T}: Add {G}.');
+const runLibrary=(a:Seat,n=1)=>simulate([a,blank],42,0,true,n);
+test('Library access recognizes whole effects and refuses extra costs and riders',()=>{
+  assert.equal(reckless.select?.n,2);
+  assert.equal(reckless.select?.nextTurn,true);
+  assert.equal(squad('Surveil 2. Draw a card.').select?.draw,1);
+  assert.equal(squad('Scry 2. Draw a card. Discard a card.').proxy,true);
+  assert.equal(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.').proxy,true);
+  assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever you cycle a card, scry 1.\nCycling {U}').proxy,true);
+  assert.equal(witness('Flying',4,'Creature — Bird','Flying\nCycling {1}').proxy,false);
+});
+test('Library access normal cycling costs mana, discards and draws without casting',()=>{
+  const c=witness('Drake',5,'Creature — Drake','Flying\nCycling {U}');
+  for(const land of [plainsLand,fixture('Island','',0,'Basic Land — Island')]) {
+    const g=runLibrary(coloredOpening(0,land,undefined,c));
+    assert.equal(g.stats[0].draws,Number(land.colors===2));
+    assert.equal(g.stats[0].spells,0);
+    assert.equal(modalLast(g).graveyard.includes('Drake'),land.colors===2);
+  }
+});
+test('Library access typecycling finds a nonbasic of the right type instead of drawing',()=>{
+  const c=witness('Big forest creature',6,'Creature — Beast','Trample\nForestcycling {1}');
+  const a=position(opening(0,undefined,c),0,17,{...forestLand,name:'Woodland',basic:false});
+  const g=runLibrary(a);
+  assert.equal(g.stats[0].draws,0);
+  assert.equal(g.stats[0].searched,1);
+  assert.ok(eventsOf(g).some(x=>x.includes('cycles Big forest creature for Woodland')));
+});
+test('Library access surveil, scry and selection move cards to different zones',()=>{
+  const spell=testBody('Selected',1,[1]);
+  for(const text of ['Surveil 1.\nDraw a card.','Scry 1.\nDraw a card.',
+    'Look at the top two cards of your library. Put one of them into your hand and the other on the bottom of your library.']) {
+    const a=opening(0,undefined,squad(text));
+    position(a,0,7,{...spell,name:'Skip',kind:'idle'});
+    position(a,0,8,spell);
+    const g=runLibrary(a,2);
+    assert.ok(eventsOf(g).some(e=>e.includes('casts Selected')));
+    assert.equal(g.stats[0].draws,text.startsWith('Look')?1:2);
+    assert.equal(modalLast(g).graveyard.includes('Skip'),text.startsWith('Surveil'));
+  }
+});
+test('Library access entry and hit triggers preserve creature keywords and draw timing',()=>{
+  const body=witness('Scout',1,'Creature — Bird','Flying\nWhen this creature enters, scry 2.');
+  assert.equal(body.text,'flying');
+  assert.ok(eventsOf(modalGame(body)).some(e=>e.includes('scry 2')));
+  const thief=witness('Thief',1,'Creature — Human','Double strike\nWhenever this creature deals combat damage to a player, draw a card.');
+  assert.equal(modalGame(thief,2).stats[0].draws,3);
+});
+test('Library access one-turn exile expires without moving unused cards to the graveyard',()=>{
+  const c=squad('Exile the top two cards of your library. You may play them this turn.');
+  const a=position(opening(0,undefined,c),0,7,testBody('Later',2,[1]));
+  position(a,0,8,freeAttacker(3));
+  const g=runLibrary(a,3);
+  assert.equal(modalLast(g).creatures,1);
+  assert.deepEqual(modalLast(g).exile,['Later']);
+  assert.equal(g.stats[0].draws,2);
+});
+test('Library access next-turn permissions expire after exactly one extra turn',()=>{
+  const a=position(opening(0,undefined,reckless),0,7,testBody('Next',2,[1]));
+  position(a,0,8,testBody('Too late',3,[1]));
+  const g=runLibrary(a,4);
+  assert.deepEqual(modalLast(g).exile,['Too late']);
+  assert.ok(eventsOf(g).some(e=>e.includes('casts Next from exile')));
+  assert.equal(modalLast(g).creatures,1);
+});
+test('Library access playing an exiled land consumes a land play and pays no spell cost',()=>{
+  const a=opening(0,undefined,reckless);
+  const g=runLibrary(a,2);
+  assert.equal(modalLast(g).lands,2);
+  assert.equal(modalLast(g).exile.length,1);
+  assert.equal(g.stats[0].spells,1);
+  assert.ok(eventsOf(g).some(e=>e.includes('plays Plains from exile')));
+});
+test('Library access Jeska chooses mana for a follow-up without a commander',()=>{
+  const a=opening(0,undefined,willCard,testBody('Red',5,[8,8]));
+  const g=simulate([a,opening(1,undefined)],42,0,true,1);
+  assert.equal(modalLast(g).creatures,1);
+  assert.deepEqual(modalLast(g).exile,[]);
+  assert.ok(eventsOf(g).some(e=>e.includes('adds 7 red mana')));
+});
+test('Library access Jeska uses both modes with a commander on the battlefield',()=>{
+  const a=opening(0,{...freeAttacker(2),cmd:true},{...willCard,cost:2});
+  position(a,0,8,testBody('Exiled red',5,[8]));
+  const g=simulate([a,opening(1,undefined)],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('casts Exiled red from exile')));
+  assert.equal(modalLast(g).exile.length,2);
+  assert.equal(modalLast(g).creatures,2);
+});
+test('Library access Forge pays normal costs and cannot cast an artifact land',()=>{
+  const a=opening(0,undefined,relic(mysticForge,0));
+  position(a,0,7,{...plainsLand,name:'Artifact land',artifact:true});
+  position(a,0,8,relic('Sol Ring',1));
+  position(a,0,9,{...testBody('Colored',1,[1]),printedColors:1});
+  const g=runLibrary(a);
+  assert.deepEqual(modalLast(g).exile,['Artifact land']);
+  assert.equal(modalLast(g).life,39);
+  assert.equal(modalLast(g).lands,1);
+  assert.ok(eventsOf(g).some(e=>e.includes('casts Sol Ring from the library with Mystic Forge')));
+  assert.equal(modalLast(g).creatures,0);
+});
+test('Library access Forge can cast colorless creatures but cannot skip their costs',()=>{
+  const a=opening(0,undefined,relic(mysticForge,0));
+  position(a,0,7,{...testBody('Colorless',2,[]),printedColors:0});
+  assert.equal(modalLast(runLibrary(a)).creatures,0);
+  position(a,0,7,{...testBody('Cheap',1,[]),printedColors:0});
+  assert.equal(modalLast(runLibrary(a)).creatures,1);
+});
+test('Library access Citadel spends life and leaves unplayable cards on top',()=>{
+  const a=opening(0,undefined,relic(blackCitadel,1,true));
+  position(a,0,7,testBody('Off color',6,[8,4]));
+  position(a,0,8,testBody('Unaffordable',34,[8]));
+  const g=runLibrary(a);
+  assert.equal(modalLast(g).life,34);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(modalLast(g).hand,5);
+  assert.equal(g.stats[0].spells,2);
+});
+test('Library access Citadel can play the top land without adding a second land drop',()=>{
+  const a=opening(0,undefined,relic(blackCitadel,0,true));
+  position(a,0,8,forestLand);
+  const g=runLibrary(a,2);
+  assert.equal(modalLast(g).lands,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('plays Forest from the library')));
+});
+test('Library access Top orders three and can draw before returning to the library',()=>{
+  const a=opening(0,undefined,relic(divining,0));
+  position(a,0,7,{...testBody('Unwanted',10,[]),kind:'idle'});
+  position(a,0,8,testBody('Expensive',12,[]));
+  position(a,0,9,freeAttacker(3));
+  const g=runLibrary(a);
+  assert.equal(g.stats[0].draws,1);
+  assert.equal(modalLast(g).creatures,1);
+  assert.ok(!modalLast(g).board.includes(divining));
+  assert.deepEqual(modalLast(g).graveyard,[]);
+});
+test('Library access Sylvan pays only for cards drawn this turn',()=>{
+  const a=opening(0,undefined,defense(sylvan));
+  const g=runLibrary(a,2);
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(modalLast(g).life,32);
+  const b=opening(0,undefined,defense(sylvan));
+  for(const i of [7,8,9]) position(b,0,i,{...testBody('Useless',10,[]),kind:'idle'});
+  const h=runLibrary(b,2);
+  assert.equal(modalLast(h).life,40);
+  assert.equal(modalLast(h).left,91);
+});
+test('Library access Bridge keeps the hidden card linked and requires ten power',()=>{
+  for(const size of [9,10]) {
+    const a=coloredOpening(0,forestLand,undefined,freeAttacker(size));
+    position(a,0,3,hideLand);
+    position(a,0,9,testBody('Hidden giant',9,[8],6));
+    const g=runLibrary(a,2);
+    assert.equal(modalLast(g).creatures,size===10?2:1);
+    assert.equal(modalLast(g).exile.length,size===10?0:1);
+  }
+});
+test('Library access Face-Breaker rewards a player hit once per damage step',()=>{
+  const c=witness(breaker,1,'Creature — Human Warrior','Menace');
+  const g=runPower(1,c,freeAttacker(2,'haste|double strike'),freeAttacker(3,'haste'));
+  assert.equal(g.stats[0].tokens,2);
+  assert.ok(modalLast(g).board.some(x=>x.includes('2 × Treasure')));
+});
+test('Library access Bridge plays a hidden land in place of the normal land drop',()=>{
+  const a=coloredOpening(0,forestLand,undefined,freeAttacker(10));
+  position(a,0,3,hideLand);
+  const g=runLibrary(a,3);
+  assert.equal(modalLast(g).lands,3);
+  assert.equal(modalLast(g).exile.length,0);
+  assert.ok(eventsOf(g).some(e=>e.includes('puts into play with Mosswort Bridge')));
+});
+test('Library access Face-Breaker exchanges one treasure for a playable card',()=>{
+  const a=opening(0,undefined,witness(breaker),freeAttacker(2,'haste'));
+  position(a,0,8,testBody('Exiled',1,[1]));
+  const g=runLibrary(a,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('casts Exiled from exile')));
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(modalLast(g).creatures,3);
+});
+test('Library access Citadel can sacrifice ten tokens for lethal life loss',()=>{
+  const a=opening(0,undefined,freeAttacker(30,'haste'),squad('Create ten 1/1 white Soldier creature tokens.'),{...relic(blackCitadel,2,true)});
+  const g=runLibrary(a,2);
+  assert.equal(g.winner,0);
+  assert.equal(g.stats[0].sacrifices,10);
+  assert.equal(g.stats[0].deaths,10);
+  assert.ok(eventsOf(g).some(x=>x.includes('sacrifices ten nonland permanents')));
+});
+test('Library access Citadel pays life before a counter and the spell goes to the graveyard',()=>{
+  const a=opening(0,undefined,relic(blackCitadel,2,true));
+  position(a,0,8,testBody('Countered',6,[4]));
+  const b=opening(1,undefined,fixture('Essence Scatter','{W}',1,'Instant','Counter target creature spell.'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(modalLast(g).life,34);
+  assert.equal(modalLast(g).creatures,0);
+  assert.deepEqual(modalLast(g).graveyard,['Countered']);
+});
+test('Library access Top can be recast through Citadel without an unbounded loop',()=>{
+  const a=opening(0,undefined,relic(divining,0),relic(blackCitadel,0,true));
+  for(const i of [7,8,9]) position(a,0,i,{...freeAttacker(1),kind:'idle'});
+  const g=runLibrary(a);
+  assert.equal(g.stats[0].draws,1);
+  assert.equal(g.stats[0].spells,3);
+  assert.ok(modalLast(g).board.includes(divining));
+});

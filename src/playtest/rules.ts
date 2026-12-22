@@ -1,3 +1,4 @@
+import { breaker, citadel, cyclingCost, divining, forge, jeska, mosswort, selection, sylvan } from './selection.ts';
 import { ancient, chalice, connections, guide, rakdos } from './modalLands.ts';
 import { flail, silence, solitude, timingBodies } from './timing.ts';
 import { animist, attackPumps, bident, combatEnchantments, edric } from './combat.ts';
@@ -137,7 +138,9 @@ const activation = /^\{T\}: Add (.+?)\.$/;
 const fixed = (s:string) => /^\{[WUBRGC]\}(?:,? (?:or )?\{[WUBRGC]\})*$/.test(s);
 export function rules(c: Card) {
   const type = c.type, land = /\bLand\b/.test(type), creature = /\bCreature\b/.test(type);
-  const raw = c.text.replace(/\([^()]*\)/g,'').trim();
+  const full = c.text.replace(/\([^()]*\)/g,'').trim();
+  const cycle=c.layout==='normal' && !land?cyclingCost(full):undefined;
+  const raw=cycle?.text??full;
   const text = raw.toLowerCase();
   // Balan's double strike is conditional, even though both keywords occur in the rules text.
   const abilities = c.name==='Blighted Agent'?'infect|unblockable':c.name===balan?'first strike':c.name==='Danitha Capashen, Paragon'?'first strike|vigilance|lifelink': [...new Set(text.match(words) ?? [])].join('|');
@@ -355,6 +358,16 @@ export function rules(c: Card) {
   if(normal && type==='Legendary Artifact' && c.name===ozolith) kind='engine';
   if(c.layout==='normal' && type==='Legendary Land' && c.name===eiganjo) { kind='land'; colors=1; }
   if(c.layout==='normal' && creature && c.name===ballista && c.mana==='{X}{X}') { kind='body'; colors=0; }
+  if(normal && type==='Sorcery' && c.name===jeska) kind='jeska';
+  if(normal && type==='Enchantment' && c.name===sylvan) kind='enchantment';
+  if(normal && (type==='Artifact' || type==='Legendary Artifact') && [divining,forge,citadel].includes(c.name)) kind='engine';
+  if(body && c.name===breaker) { kind='body'; colors=0; }
+  if(c.layout==='normal' && type==='Land' && c.name===mosswort) { kind='land'; colors=16; entry='tapped'; }
+  const select=normal && !kind?selection(body?stripped:text,body,type):undefined;
+  if(select) {
+    kind=body?'body':type==='Artifact'?'engine':type==='Enchantment'?'enchantment':'select';
+    colors=0;
+  }
   const aura=normal && !kind && type==='Enchantment — Aura'?simpleAura(raw):undefined;
   if(aura) kind='aura';
   const benefit=normal && !kind?simpleBenefit(body?stripped:text,body,type):undefined;
@@ -368,5 +381,5 @@ export function rules(c: Card) {
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
   const keywords=creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
-  return { aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
+  return { cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
 }
