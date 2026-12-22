@@ -1,3 +1,4 @@
+import { profane, rebirth, repast } from './modalLands.ts';
 // Response policies use public battlefield state and the responding player's hand.
 export const charm='Boros Charm', truce="Dawn's Truce", formation='Unbreakable Formation';
 export const temple='Your Temple Is Under Attack', rootborn='Rootborn Defenses', escapeSpell="Loran's Escape";
@@ -7,6 +8,7 @@ export type Shield = {
   counter?:boolean; power?:number; toughness?:number; life?:number;
 };
 export const shields=new Map<string,Shield>([
+  [repast,{counter:true,indestructible:true}],[rebirth,{}],
   ['Inspiring Call',{team:true,indestructible:true}],
   ['Flawless Maneuver',{team:true,indestructible:true}],
   ['Heroic Intervention',{team:true,hex:true,indestructible:true,permanents:true}],
@@ -34,10 +36,11 @@ export const shields=new Map<string,Shield>([
 export const reactions=['escape','guard','fog','aetherize'];
 
 type Answer = {
-  target:'blue'|'artifactOrCreature'|'creature'|'nonartifact'|'creatureOrEnchantment'|'nonland'|'large'|'artifactCreatureWalker'|'artifactOrEnchantment';
+  target:'creatureWalker'|'blue'|'artifactOrCreature'|'creature'|'nonartifact'|'creatureOrEnchantment'|'nonland'|'large'|'artifactCreatureWalker'|'artifactOrEnchantment';
   exile?:boolean; loss?:number; gain?:number; human?:boolean;
 };
 export const answersByName=new Map<string,Answer>([
+  [profane,{target:'creatureWalker'}],
   ['Abrade',{target:'artifactOrCreature'}],
   ['Putrefy',{target:'artifactOrCreature'}],
   ['Pyroblast',{target:'blue'}],

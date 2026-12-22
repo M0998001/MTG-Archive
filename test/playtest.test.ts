@@ -4349,3 +4349,195 @@ test('Permanent recovery Sun Titan attaches a returned Aura and leaves equipment
   assert.equal(g.stats[0].recovered,2);
   assert.ok(g.frames.some(f=>f.table[0].equipment.includes('Bonesplitter · unattached')));
 });
+
+import {otherLand} from '../src/playtest/modalLands.ts';
+function modalCard(name:string,type='Instant',back='Example Mire',text='This land enters tapped.\n{T}: Add {B}.',mv=1,mana='{W}') {
+  const front={name,type,mana,power:'2',toughness:'3',colors:1,text:type==='Land'?'{T}: Add {U}.':''};
+  return piece({...cards[0],layout:'modal_dfc',name:name+' // '+back,type:type+' // Land',mv,
+    faces:[front,{name:back,type:'Land',text,mana:'',colors:0}]});
+}
+const modalGame=(card:Piece,n=1)=>simulate([opening(0,undefined,card),blank],42,0,true,n);
+const modalLast=(g:GameForModal,i=0)=>g.frames.at(-1)!.table[i];
+type GameForModal=ReturnType<typeof simulate>;
+test('Modal lands recognize the 22 spell fronts and preserve unknown layouts as gaps',()=>{
+  for(const [type,names] of Object.entries({
+    Instant:['Sink into Stupor','Fell the Profane','Malakir Rebirth','Jwari Disruption','Hagra Mauling','Silundi Vision',
+      'Valakut Awakening','Revitalizing Repast','Waterlogged Teachings','Beyeen Veil'],
+    Sorcery:['Bala Ged Recovery','Sea Gate Restoration',"Emeria's Call",'Makindi Stampede','Zof Consumption'],
+    'Creature — Human':['Witch Enchanter','Disciple of Freyalise','Tangled Florahedron','Kazandu Mammoth','Skyclave Cleric','Umara Wizard','Akoum Warrior']
+  })) for(const name of names) {
+    const c=modalCard(name,type);
+    assert.equal(c.proxy,false,name);
+    assert.equal(c.back?.entry,'tapped',name);
+    assert.equal(c.spell,type==='Instant'||type==='Sorcery',name);
+    assert.equal(c.name,name);
+  }
+  assert.equal(modalCard('Unknown Ritual').back,undefined);
+  assert.equal(modalCard('Fell the Profane','Instant','Bog','{T}: Add {B}. Draw a card.').back,undefined);
+});
+test('Modal lands use a Pathway back to pay for a missing color and revert when leaving play',()=>{
+  const c=modalCard('Clearwater Pathway','Land','Murkwater Pathway','{T}: Add {B}.',0,'');
+  const a=position(opening(0,undefined,testBody('Black spell',1,[4],3)),0,3,c);
+  const g=simulate([a,blank],42,0,true,1);
+  assert.ok(eventsOf(g).some(x=>x.includes('plays Murkwater Pathway')));
+  assert.equal(modalLast(g).creatures,1);
+  const z=graveFixture();
+  for(const dest of ['graveyard','hand','library','exile'] as const) {
+    leave(z,otherLand(c),dest);
+    assert.equal(z[dest].at(-1),c);
+  }
+});
+test('Modal lands keep one land plus a spell land and pay three life for immediate mana',()=>{
+  const c=modalCard('Fell the Profane','Instant','Fell Mire',"As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",4,'{2}{B}{B}');
+  const a=opening(0,undefined,c,testBody('Black spell',2,[4,1]));
+  for(let i=4;i<8;i++) position(a,0,i,testBody('Late',12,[]));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].mulligans,0);
+  assert.equal(modalLast(g).life,37);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(modalLast(g).lands,2);
+});
+test('Modal lands support hybrid backs and limit Teachings searches to instants and flash',()=>{
+  const c=modalCard('Waterlogged Teachings','Instant','Inundated Archive','This land enters tapped.\n{T}: Add {U} or {B}.',4,'{3}{U/B}');
+  assert.equal(c.back?.colors,6);
+  assert.deepEqual(c.needs,[6]);
+  const z=graveFixture();
+  z.library=[giant,raise,witness('Flash body',3,'Creature — Elf','Flash')];
+  assert.deepEqual(searchLibrary(z,c,4),['Flash body']);
+  assert.deepEqual(searchLibrary(z,c,4),[]);
+});
+test('Modal lands Sea Gate draws after casting and removes cleanup hand limit',()=>{
+  const g=modalGame(modalCard('Sea Gate Restoration','Sorcery'));
+  assert.equal(modalLast(g).hand,11);
+  assert.deepEqual(modalLast(g).graveyard,['Sea Gate Restoration']);
+});
+test('Modal lands Valakut puts cards on the bottom without discarding',()=>{
+  const g=modalGame(modalCard('Valakut Awakening'));
+  assert.equal(modalLast(g).hand,6);
+  assert.deepEqual(modalLast(g).graveyard,['Valakut Awakening']);
+  assert.ok(eventsOf(g).some(e=>e.includes('puts 2 on the bottom')));
+});
+test('Modal lands Silundi reveals one spell and bottoms the rest',()=>{
+  const a=position(opening(0,undefined,modalCard('Silundi Vision')),0,12,raise);
+  const g=simulate([a,blank],42,0,true,1);
+  assert.ok(eventsOf(g).some(e=>e.includes('reveals Reanimate')));
+  assert.equal(modalLast(g).hand,6);
+});
+test('Modal lands Zof drains all opponents and gains four once',()=>{
+  const g=simulate([opening(0,undefined,modalCard('Zof Consumption','Sorcery')),blank,blank],42,0,true,1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[44,36,36]);
+});
+test('Modal lands Emeria makes two 4/4 Angels and Cleric gains two life',()=>{
+  const g=modalGame(modalCard("Emeria's Call",'Sorcery'));
+  assert.equal(modalLast(g).power,8);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(modalLast(modalGame(modalCard('Skyclave Cleric','Creature — Cleric'))).life,42);
+});
+test('Modal lands landfall grows the Mammoth for combat',()=>{
+  const g=modalGame(modalCard('Kazandu Mammoth','Creature — Elephant'),2);
+  assert.equal(modalLast(g,1).life,36);
+});
+test('Modal lands Sink returns an uncounterable spell to hand',()=>{
+  const a=opening(0,undefined,modalCard('Sink into Stupor'));
+  const b=opening(1,undefined,testBody('Toski, Bearer of Secrets',1,[1]));
+  const g=simulate([a,b],42,0,true,1);
+  assert.ok(eventsOf(g).some(x=>x.includes('returns to hand') && x.includes('Toski')));
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.deepEqual(modalLast(g,1).graveyard,[]);
+});
+test('Modal lands Jwari counters only if the caster cannot pay one',()=>{
+  for(const price of [0,1]) {
+    const g=simulate([opening(0,undefined,modalCard('Jwari Disruption')),opening(1,undefined,testBody('Victim',price,[]))],42,0,true,1);
+    assert.equal(modalLast(g,1).creatures,1-price);
+    assert.equal(g.stats[0].responses,1);
+  }
+});
+test('Modal lands Rebirth returns a destroyed creature while Repast keeps it alive',()=>{
+  for(const name of ['Malakir Rebirth','Revitalizing Repast']) {
+    const a=opening(0,undefined,freeAttacker(6),modalCard(name));
+    const b=opening(1,undefined,modalCard('Fell the Profane'));
+    const g=simulate([a,b],42,0,true,1);
+    assert.equal(modalLast(g).creatures,1,name);
+    assert.equal(g.stats[0].deaths,Number(name==='Malakir Rebirth'),name);
+    assert.equal(modalLast(g).life,name==='Malakir Rebirth'?38:40);
+    assert.equal(modalLast(g).counters.length,Number(name==='Revitalizing Repast'));
+  }
+});
+test('Modal lands Beyeen reduces opposing attack power for the turn',()=>{
+  const g=simulate([opening(0,undefined,modalCard('Beyeen Veil')),opening(1,undefined,freeAttacker(6,'haste'))],42,0,true,1);
+  assert.equal(modalLast(g).life,36);
+});
+test('Modal lands support cards trigger on first main and spell casts',()=>{
+  const g=modalGame(defense('Black Market Connections'),2);
+  assert.equal(modalLast(g).life,34);
+  assert.equal(modalLast(g).power,3);
+  assert.equal(g.stats[0].tokens,2);
+  const a=opening(0,undefined,witness('Forgotten Ancient'));
+  const b=opening(1,undefined,defense('Propaganda'));
+  const h=simulate([a,b],42,0,true,1);
+  assert.ok(modalLast(h).counters.some(x=>x.includes('Forgotten Ancient')));
+});
+test('Modal lands support cards exile Spirit Guide only to fund a spell',()=>{
+  const spirit=witness('Simian Spirit Guide',3);
+  const a=opening(0,undefined,spirit,testBody('Red spell',2,[8]));
+  const g=simulate([a,blank],42,0,true,1);
+  assert.deepEqual(modalLast(g).exile,['Simian Spirit Guide']);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(g.stats[0].spells,1);
+  assert.equal(modalLast(modalGame(spirit,3)).creatures,1);
+});
+test('Modal lands support cards Chalice spends two mana per counter',()=>{
+  const a=position(opening(0,undefined),0,9,relic('Everflowing Chalice',0));
+  const g=simulate([a,blank],42,0,true,4);
+  assert.ok(eventsOf(g).some(e=>e.includes('Everflowing Chalice · 2 charge counters')));
+});
+test('Modal lands support cards Rakdos Charm chooses only one mode',()=>{
+  const a=opening(0,undefined,freeAttacker(1),relic('Sol Ring',1));
+  const b=opening(1,undefined,quick('Rakdos Charm'));
+  const g=simulate([a,b],42,0,true,1);
+  assert.deepEqual(modalLast(g).graveyard,['Sol Ring']);
+  assert.equal(modalLast(g).life,40);
+  const h=simulate([opening(0,undefined,freeAttacker(1)),b],42,0,true,1);
+  assert.equal(modalLast(h).life,39);
+});
+test('Modal lands Witch destroys a rock and Disciple trades another creature for life and cards',()=>{
+  const a=opening(0,undefined,relic('Sol Ring',1));
+  const b=opening(1,undefined,modalCard('Witch Enchanter','Creature — Human'));
+  assert.deepEqual(modalLast(simulate([a,b],42,0,true,1)).graveyard,['Sol Ring']);
+  const c=opening(0,undefined,freeAttacker(4),modalCard('Disciple of Freyalise','Creature — Elf',undefined,undefined,2));
+  const g=simulate([c,blank],42,0,true,2);
+  assert.equal(modalLast(g).life,44);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].draws,5);
+});
+test('Modal lands Florahedron supplies green after untapping and Makindi boosts a pair',()=>{
+  const a=opening(0,undefined,modalCard('Tangled Florahedron','Creature — Elemental'),testBody('Green spell',3,[16],4));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(modalLast(g).creatures,2);
+  const b=opening(0,undefined,freeAttacker(2),freeAttacker(2),modalCard('Makindi Stampede','Sorcery'));
+  const h=simulate([b,blank],42,0,true,2);
+  assert.equal(modalLast(h,1).life,32);
+});
+test('Modal lands Hagra costs less against nonbasic lands and Recovery retrieves a spell',()=>{
+  const hagra=modalCard('Hagra Mauling','Instant',undefined,undefined,4);
+  for(const basic of [false,true]) {
+    const a=coloredOpening(0,{...plainsLand,basic},undefined,freeAttacker(4));
+    const b=opening(1,undefined,hagra);
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(modalLast(g).creatures,Number(basic));
+  }
+  const c=opening(0,undefined,modalCard('Zof Consumption','Sorcery'),modalCard('Bala Ged Recovery','Sorcery'));
+  const h=simulate([c,blank],42,0,true,2);
+  assert.equal(h.stats[0].recovered,1);
+  assert.equal(modalLast(h,1).life,32);
+});
+test('Modal lands Rakdos Charm can exile a graveyard and Forgotten Ancient moves counters at upkeep',()=>{
+  const a=opening(0,undefined,modalCard('Zof Consumption','Sorcery'));
+  const b=opening(1,undefined,quick('Rakdos Charm'));
+  const g=simulate([a,b],42,0,true,1);
+  assert.deepEqual(modalLast(g).exile,['Zof Consumption']);
+  const c=opening(0,undefined,witness('Forgotten Ancient'),freeAttacker(1,'flying'));
+  const d=opening(1,undefined,defense('Propaganda'));
+  const h=simulate([c,d],42,0,true,2);
+  assert.ok(eventsOf(h).some(x=>x.includes('Forgotten Ancient moves')));
+});

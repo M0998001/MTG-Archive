@@ -2,6 +2,7 @@ import { atraxa, coreCounters, dualLands, fynn } from './counters.ts';
 import { linden, approach, oracle, consult, altar, maniac } from './finishes.ts';
 import { fox, whiteAuras } from './auras.ts';
 import { balan, gear } from './equipment.ts';
+import { modalFaces } from './modalLands.ts';
 import { rules } from './rules.ts';
 import { requirements } from './mana.ts';
 import type { Card, CardDB } from '../core/cards.ts';
@@ -11,6 +12,7 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
+  back?:{name:string;colors:number;entry:string}; front?:Piece; flash?:boolean;
   printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
@@ -36,6 +38,13 @@ export function shuffle<T>(cards: T[], rnd: () => number) {
 }
 
 export function piece(c: Card, cmd = false): Piece {
+  const modal=modalFaces(c);
+  if(modal) {
+    const {front,land,kind,colors}=modal;
+    const card=piece({...c,...front,layout:'normal',faces:undefined,produces:colors},cmd);
+    return {...card,back:land,kind,colors,proxy:false,entry:'ready',
+      text:front.name==='Akoum Warrior'?'trample':''};
+  }
   const creature = /\bCreature\b/.test(c.type);
   const numeric = /^\d+$/.test(c.power ?? '') && /^\d+$/.test(c.toughness ?? '');
   const text = c.text.trim().toLowerCase();
@@ -44,7 +53,7 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : known==='land'?abilities:'' };
 }

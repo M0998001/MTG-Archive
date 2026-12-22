@@ -1,3 +1,4 @@
+import { ancient, chalice, connections, guide, rakdos } from './modalLands.ts';
 import { flail, silence, solitude, timingBodies } from './timing.ts';
 import { animist, attackPumps, bident, combatEnchantments, edric } from './combat.ts';
 import { beacon, gemstone, removalLands, restoration, village, cave, dryad, fair, landAuras, minas, muse, treasureVault, utilityLands } from './landEffects.ts';
@@ -222,6 +223,9 @@ export function rules(c: Card) {
   if(normal && type==='Enchantment' && [tax,bombardment].includes(c.name)) kind='enchantment';
   if(normal && type==='Artifact' && (tribalArtifacts.includes(c.name) || c.name===nexus)) kind='engine';
   if(normal && type==='Artifact' && c.name===patch) { kind='rock'; colors=31; }
+  if(normal && type==='Artifact' && c.name===chalice) { kind='rock'; colors=32; }
+  if(normal && type==='Enchantment' && c.name===connections) kind='enchantment';
+  if(normal && type==='Instant' && c.name===rakdos) kind='rakdos';
   if(normal && type==='Instant' && c.name===silence) kind='silence';
   if(normal && type==='Enchantment' && c.name===solitude) kind='enchantment';
   if(normal && type==='Artifact — Equipment' && c.name===flail) kind='equipment';
@@ -299,7 +303,7 @@ export function rules(c: Card) {
   }
   if(body && ((c.name===dryad && type==='Enchantment Creature — Nymph Dryad') ||
       (c.name===muse && type==='Creature — Spirit'))) { kind='body'; colors=0; }
-  if(body && [...recoveryBodies,...timingBodies,edric,...attackPumps,ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && [ancient,guide,...recoveryBodies,...timingBodies,edric,...attackPumps,ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.

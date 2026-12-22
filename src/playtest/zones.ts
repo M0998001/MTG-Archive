@@ -1,3 +1,4 @@
+import { teachings } from './modalLands.ts';
 import { oracle, consult, maniac, altar, crawler } from './finishes.ts';
 import { shuffle, type Piece } from './decks.ts';
 
@@ -14,6 +15,7 @@ export function mill(p: Zones, amount: number) {
 
 // Pilots always opt to move their commander back to the command zone.
 export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'library' = 'graveyard') {
+  c=c.front??c;
   if (c.cmd) p.command.push(c);
   else p[to].push(c);
 }
@@ -89,6 +91,7 @@ export const tutors = new Set(['tutor','topTutor','bury']);
 export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   const bury = spell.kind === 'bury';
   const eligible = p.library.filter(c => {
+    if (spell.name===teachings) return c.instant || c.flash;
     if (spell.name==='Fabricate') return !!c.artifact;
     if (bury || spell.name === 'Worldly Tutor') return c.kind === 'body';
     if (spell.name === 'Mystical Tutor') return c.spell;

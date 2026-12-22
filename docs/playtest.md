@@ -314,3 +314,21 @@ Takenuma, Abandoned Mire can tap for black or channel from hand. Channel costs {
 Treasure Hunter can recover an artifact on entry. Auramancer and Monk Idealist recover enchantments. Myr Retriever and Junk Diver can recover another artifact when they die. All five return the card to hand.
 
 Loran of the Third Path can destroy an opposing artifact or enchantment on entry. After combat the pilot may tap a ready Loran so both players draw, choosing a targetable opponent with the largest hand. At its controller’s end step, Conjurer’s Closet can blink a creature with a useful entry ability, including a commander. The pilot avoids tokens, creatures with counters and creatures carrying attachments.
+
+## Modal double-faced lands
+
+The pilot can choose either side of all ten Pathway pairs from hand. It weighs missing colors and existing sources, and the chosen face stays fixed on the battlefield. A spell with a supported land back can help keep a starting hand. The pilot usually saves the spell when it has another land, favors a missing color for an imminent cast, and pays three life for an untapped back when above eight life and able to pay. Growth Spiral and library searches see only the front. A land back leaving the battlefield reverts to the original card.
+
+The supported spell fronts include the following groups.
+
+- Sink into Stupor returns a spell or an opposing nonland permanent. Returning a spell can work even when it cannot be countered. Jwari Disruption asks for one mana. Fell the Profane can destroy a creature or planeswalker. Hagra Mauling costs one less if any opponent has no basic lands.
+- Malakir Rebirth can bring a dying creature back tapped. Revitalizing Repast grants a counter and temporary indestructibility. Beyeen Veil reduces opposing power after blocks. Makindi Stampede gives the team +2/+2.
+- Bala Ged Recovery retrieves a card. Silundi Vision looks at six for an instant or sorcery. Waterlogged Teachings finds an instant or a card with flash. Valakut Awakening puts spare cards on the bottom before drawing. Sea Gate Restoration removes the hand limit for the rest of the game.
+- Emeria’s Call creates two Angel Warriors and protects existing non-Angels until the next turn. Zof Consumption takes four life from each opponent and gains four once.
+- Tangled Florahedron supplies green mana. Kazandu Mammoth grows with landfall. Umara Wizard gains flying on instant and sorcery casts. Akoum Warrior has trample. Skyclave Cleric gains life, Witch Enchanter destroys an opposing artifact or enchantment, and Disciple of Freyalise can sacrifice another creature for life and cards.
+
+## Mana, counters and modal choices
+
+Black Market Connections chooses Treasure at the start of the first main phase, adding a card and a Shapeshifter when life and library size allow. Forgotten Ancient grows on spells from any seat and can move counters to an evasive ally or commander during upkeep. Everflowing Chalice spends available pairs of mana on multikicker and can gain charge counters through proliferation.
+
+The pilot uses Simian Spirit Guide from hand for a main-phase cast it could otherwise miss, or casts the creature. Rakdos Charm chooses one mode before resolution, favoring lethal creature damage, artifact removal, graveyard exile, then favorable creature damage. These are pilot priorities. The simulator does not explore every possible sequence of land plays, response windows or modes.
