@@ -2,7 +2,7 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { bonus?:number[]; activation?:Activation; pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Source = { arenaMana?:boolean; bonus?:number[]; activation?:Activation; pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
 export type Payment = { taps?:Tap[]; chosen?:Record<number,number>; alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
@@ -128,6 +128,33 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
   const lotus=sources.findIndex(s=>s.oneColor && !s.spent);
   if(lotus>=0) {
     let best:Payment|undefined;
+    // Identical doubled Treasures are interchangeable. Try color multisets,
+    // not every permutation, and don't branch on colors absent from the cost.
+    const coins=sources.map((s,i)=>({s,i})).filter(({s})=>s.oneColor && !s.spent && s.amount===2 &&
+      s.colors===31 && !s.alternative && !s.bonus && !s.lifeCost && !s.pain);
+    if(coins.length>1 && coins[0].i===lotus) {
+      const pool=sources.slice();
+      const colors=[1,2,4,8,16].filter(bit=>pips.some(mask=>mask&bit));
+      const assign=(start:number,k:number):Payment|undefined=>{
+        if(k===colors.length || start===coins.length) {
+          const chosen:Record<number,number>={};
+          for(let j=start;j<coins.length;j++) pool[coins[j].i]={...coins[j].s,colors:1,oneColor:false};
+          for(const {i} of coins) chosen[i]=pool[i].colors;
+          const plan=ordinary(pool,pips,total);
+          return plan && {...plan,chosen:{...plan.chosen,...chosen}};
+        }
+        const color=colors[k], max=Math.ceil(pips.filter(mask=>mask&color).length/2);
+        let result:Payment|undefined;
+        for(let n=Math.min(max,coins.length-start);n>=0;n--) {
+          for(let j=start;j<start+n;j++) pool[coins[j].i]={...coins[j].s,colors:color,oneColor:false};
+          const plan=assign(start+n,k+1);
+          if(plan && (!result || (plan.life??0)<(result.life??0))) result=plan;
+          if(result && !result.life) break;
+        }
+        return result;
+      };
+      return assign(0,0);
+    }
     for(const colors of [1,2,4,8,16]) {
       const pool=sources.slice();
       pool[lotus]={...pool[lotus],colors,oneColor:false};

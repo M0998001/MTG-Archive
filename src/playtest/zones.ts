@@ -15,6 +15,7 @@ export function mill(p: Zones, amount: number) {
 
 // Pilots always opt to move their commander back to the command zone.
 export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'library' = 'graveyard') {
+  if(c.kind==='resource') return;
   c=c.front??c;
   if (c.cmd) p.command.push(c);
   else p[to].push(c);

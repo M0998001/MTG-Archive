@@ -1,3 +1,4 @@
+import { arena, arenaText, manufactor, manufacture, goldspan, dragonText } from './resources.ts';
 import { summer, akroma, mother, plaza, squelcher, finale, protectionMask, pumpEffect } from './combatEffects.ts';
 import { breaker, citadel, cyclingCost, divining, forge, jeska, mosswort, selection, sylvan } from './selection.ts';
 import { ancient, chalice, connections, guide, rakdos } from './modalLands.ts';
@@ -370,6 +371,13 @@ export function rules(c: Card) {
   if(c.layout==='normal' && type==='Sorcery' && c.name===finale && c.mana==='{X}{G}{G}') kind='finale';
   if(c.layout==='normal' && type==='Land' && c.name===plaza) { kind='land'; colors=32; }
   if(body && [mother,squelcher].includes(c.name)) { kind='body'; colors=0; }
+  if(body && type==='Artifact Creature — Assembly-Worker' && c.name===manufactor && raw===manufacture) { kind='body'; colors=0; }
+  if(body && type==='Creature — Dragon' && c.name===goldspan &&
+    raw.replaceAll(goldspan,'this creature').replace('Sacrifice this token','Sacrifice this artifact')===dragonText) { kind='body'; colors=0; }
+  if(c.layout==='normal' && type==='Land' && c.name===arena &&
+    raw.replace(arena+' enters','This land enters').replace('Exert '+arena,'Exert this land').replace('If that mana','If any of that mana')===arenaText) {
+    kind='land'; colors=8; entry='check';
+  }
   const immune=body && !kind?protectionMask(text):0;
   if(immune) kind='body';
   const pump=normal && !kind && (type==='Instant' || type==='Sorcery')?pumpEffect(text):undefined;

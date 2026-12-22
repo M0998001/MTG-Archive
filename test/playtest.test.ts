@@ -5180,3 +5180,68 @@ test('Combat expansion Finale at ten grants the new arrival haste and power',()=
   position(a,0,22,testBody('Runner',3,[8],4));
   assert.equal(modalLast(runLibrary(a,12),1).life,26);
 });
+
+import {arena, arenaText, goldspan, dragonText, manufactor, manufacture} from '../src/playtest/resources.ts';
+const maker=piece({...cards[0],name:manufactor,mana:'{3}',mv:3,type:'Artifact Creature — Assembly-Worker',
+  power:'1',toughness:'3',text:manufacture,colors:0});
+const dragon=piece({...cards[0],name:goldspan,mana:'{3}{R}{R}',mv:5,type:'Creature — Dragon',
+  power:'4',toughness:'4',text:dragonText,colors:8});
+const glory={...fixture(arena,'',0,'Land',arenaText,8),printedColors:0};
+const provision={...witness('Tireless Provisioner'),cost:0,needs:[],text:'defender'};
+const earlyMaker={...maker,cost:0};
+test('Resources recognize exact instructions, types and colors',()=>{
+  assert.deepEqual([maker,dragon,glory].map(c=>[c.proxy,c.printedColors,c.colors]),[[false,0,0],[false,8,0],[false,0,8]]);
+  assert.ok(maker.artifact);
+  assert.equal(dragon.text,'flying|haste');
+  assert.ok(fixture(arena,'',0,'Land',arenaText+' Draw a card.',8).proxy);
+  assert.ok(fixture(manufactor,'{3}',3,'Artifact Creature — Assembly-Worker',manufacture+' Draw a card.').proxy);
+});
+test('Resources replace a Treasure once per Manufactor and preserve separate artifacts',()=>{
+  for(const n of [1,2]) {
+    const a=opening(0,undefined,provision,...Array.from({length:n},()=>({...earlyMaker})));
+    const g=runLibrary(a,2), amount=n===1?1:3;
+    assert.equal(g.stats[0].tokens,3*amount);
+    assert.ok(modalLast(g).board.includes(amount+' × Treasure'));
+    assert.equal(modalLast(g).board.filter(x=>x==='Food').length,amount);
+    assert.equal(modalLast(g).board.filter(x=>x==='Clue').length,amount-1);
+    assert.equal(g.stats[0].sacrifices,1);
+    assert.ok(!modalLast(g).graveyard.includes('Clue'));
+  }
+});
+test('Resources replace both Big Score Treasures and spend spare mana on Food after damage',()=>{
+  const a=coloredOpening(0,redLand,undefined,earlyMaker,bigScore);
+  const g=battle(a,8,freeAttacker(2,'flying'));
+  assert.equal(g.stats[0].tokens,6);
+  assert.ok(eventsOf(g).some(x=>x.includes('sacrifices a Food')));
+  assert.ok(!modalLast(g).graveyard.includes('Food'));
+});
+test('Resources Goldspan triggers separately on attack and removal, then loses the mana bonus',()=>{
+  const a=coloredOpening(0,redLand,undefined,dragon,testBody('Nine',9,[]));
+  const g=battle(a,5,battleKill(5));
+  assert.equal(modalLast(g,1).life,36);
+  assert.equal(modalLast(g).creatures,0);
+  assert.equal(g.stats[0].tokens,2);
+  assert.ok(modalLast(g).board.includes('2 × Treasure'));
+  assert.equal(resolveTurn(battle(a,7,battleKill(5)),'Nine'),7);
+});
+test('Resources existing Treasures pay two of one color while Goldspan is present',()=>{
+  for(const needs of [[2,2],[2,4]]) {
+    const a=coloredOpening(0,redLand,undefined,provision,{...dragon,cost:1,needs:[8],text:"defender"},testBody('Visitor',4,needs));
+    const g=runLibrary(a,2);
+    assert.equal(resolveTurn(g,'Visitor'),needs[1]===2?2:undefined);
+  }
+});
+test('Resources Arena checks Mountain on entry and spends regular red without haste',()=>{
+  const a=coloredOpening(0,glory,undefined,testBody('Runner',1,[8],3));
+  assert.equal(resolveTurn(runLibrary(a,2),'Runner'),2);
+  assert.equal(modalLast(runLibrary(a,2),1).life,40);
+});
+test('Resources Arena uses a separate red payment, grants haste and skips only one untap',()=>{
+  const a=coloredOpening(0,redLand,undefined,testBody('Runner',2,[8,8],3),testBody('Later',3,[],2));
+  position(a,0,4,glory);
+  const g=runLibrary(a,4);
+  assert.equal(resolveTurn(g,'Runner'),2);
+  assert.equal(modalLast(runLibrary(a,2),1).life,37);
+  assert.equal(resolveTurn(g,'Later'),4);
+  assert.equal(eventsOf(g).filter(x=>x.includes('skips untapping')).length,1);
+});

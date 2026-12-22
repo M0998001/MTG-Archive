@@ -375,3 +375,11 @@ Protection checks the colors of the source for targeting, blocking, combat damag
 - Finale of Devastation spends available mana on X after reserving two green. The pilot ranks eligible creatures in the library and graveyard by size and mana value, with a bonus for Craterhoof Behemoth. At X of ten or more, the new arrival shares the team boost and haste.
 
 The pilot normally casts fixed combat boosts before attacking and can hold a trick to save a blocker. It chooses one color from a multicolored threat and does not explore every possible response window or order of play. The catalog accepts complete supported boost and keyword instructions, including some untap and draw riders.
+
+### Treasure, Clues, Food and Arena of Glory
+
+Academy Manufactor replaces each supported Treasure event once per copy. One copy makes a matching number of Clues and Food alongside the Treasure. Each additional copy triples all three counts. The pilot still chooses Treasure with Tireless Provisioner. After casting spells it uses spare mana for Clues first, then Food below 40 life. It avoids spending Treasure or painful mana on these activations. Tokens disappear when they leave play. Extremely large replacement events above 10,000 sets stop the game as incomplete.
+
+Goldspan Dragon makes a Treasure on attack and when targeted by a spell, including a spell that gets countered. Each Treasure can pay two mana of one color while the Dragon is present, regardless of when it was created. Removing the Dragon ends this bonus.
+
+Arena of Glory checks for a Mountain before entering. The pilot normally taps it for red and prefers exertion for a creature without haste or defender when it can pay a separate red mana. Only a creature paid for with that output gains haste for the turn. Unused red can fund another spell in the same phase. The next controller untap skips the exerted land. The pilot does not deliberately exert for noncreature spells.
