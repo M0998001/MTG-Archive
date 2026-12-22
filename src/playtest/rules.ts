@@ -1,3 +1,4 @@
+import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
 import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
 import { academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
@@ -169,6 +170,10 @@ export function rules(c: Card) {
     if((type==='Legendary Land' && c.name===city) || (type==='Land' && tribalLands.includes(c.name))) {
       kind='land'; colors=32;
     }
+    if(type==='Land' && c.name===coffers) { kind='land'; colors=0; }
+    if(type==='Land' && (filters.has(c.name) || c.name===stronghold)) { kind='land'; colors=32; }
+    if(type==='Legendary Land' && c.name===nykthos) { kind='land'; colors=32; }
+    if(type==='Legendary Land' && c.name===sanctum) { kind='land'; colors=1; }
     if(type==='Legendary Land' && c.name===sanitarium) { kind='land'; colors=32; }
     if(type==='Land') {
       if(c.name===field) { kind='land'; colors=32; entry='tapped'; }
@@ -265,6 +270,11 @@ export function rules(c: Card) {
   if(body && ((c.name==='Windborn Muse' && type==='Creature — Spirit') ||
       (c.name==='Baird, Steward of Argive' && type==='Legendary Creature — Human Soldier') ||
       (c.name==='Silent Arbiter' && type==='Artifact Creature — Construct'))) kind='body';
+  if(producers.includes(c.name) && (body || (normal && creature && !land && c.name===elder &&
+      c.power==='0' && c.toughness==='0'))) {
+    kind='body';
+    colors=[kami,tender,elder].includes(c.name)?31:16;
+  }
   if(body && [ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';

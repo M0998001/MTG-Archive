@@ -3457,3 +3457,164 @@ test('Phasing Ephemerate can reuse a draw trigger and casts from exile only once
   assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,[rebound]);
   assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,4));
 });
+
+import { acolyte, circle, coffers, devotionTo, elder, filterAbility, filters, hues, kami,
+  marwyn, nykthos, producers, sanctum, stronghold, tender } from '../src/playtest/acceleration.ts';
+const manaBody=(name:string,color=16)=>({...witness(name,1,'Creature — Elf Druid',name===elder?'Vigilance':''),
+  printedColors:color,white:!!(color&1),needs:[],p:1,t:2});
+const fixedMana=(colors:number,amount=1)=>({colors,amount,spent:false});
+test('Acceleration recognizes the land cycle and producer types and handles a printed zero toughness Elder',()=>{
+  for(const name of [coffers,stronghold,...filters.keys()]) {
+    assert.equal(tribeLand(name).proxy,false,name);
+    assert.ok(legendLand(name).proxy);
+  }
+  for(const name of [nykthos,sanctum]) {
+    assert.equal(legendLand(name).proxy,false,name);
+    assert.ok(tribeLand(name).proxy);
+  }
+  for(const name of producers) {
+    assert.equal(manaBody(name).proxy,false,name);
+    assert.ok(quick(name).proxy);
+  }
+  const tree=piece({...cards[0],name:elder,mana:'{1}{G}{W}',mv:3,type:'Creature — Treefolk Druid',
+    colors:17,power:'0',toughness:'0',text:'Vigilance'});
+  assert.equal(tree.proxy,false);
+  assert.equal(tree.p,0);
+  assert.equal(tree.text,'vigilance');
+});
+test('Acceleration filters require a matching input and make any of three pairs or ordinary colorless',()=>{
+  assert.equal(filters.size,10);
+  for(const [name,mask] of filters) {
+    const [a,b]=hues.filter(bit=>mask&bit);
+    const land={...fixedMana(32),activation:filterAbility(mask)};
+    const wrong=hues.find(bit=>!(mask&bit))!;
+    assert.deepEqual(payment([land],[32],1)?.used,[0]);
+    assert.equal(payment([land],[a],1),undefined);
+    assert.equal(payment([land,fixedMana(wrong)],[a,b],2),undefined);
+    for(const needs of [[a,a],[a,b],[b,b]]) for(const color of [a,b]) {
+      const paid=payment([land,fixedMana(color)],needs,2)!;
+      assert.equal(new Set(paid.used).size,2,name);
+      assert.equal(paid.floating?.length,0);
+      assert.equal(payment([land,fixedMana(color)],needs,3),undefined);
+    }
+    const seat=position(coloredOpening(0,{...plainsLand,colors:a},undefined,testBody('Filtered',2,[b,b])),0,3,tribeLand(name));
+    const g=simulate([seat,blank],42,0,true,2);
+    assert.equal(resolveTurn(g,'Filtered'),2,name);
+    assert.ok(eventsOf(g).some(e=>e.includes('taps '+name+' for ')));
+  }
+});
+test('Acceleration filters chain without tapping twice or losing the unused color',()=>{
+  const first={...fixedMana(32),activation:filterAbility(3)};
+  const second={...fixedMana(32),activation:filterAbility(6)};
+  const pool=[fixedMana(1),first,second];
+  const pay=payment(pool,[4,4,1],3)!;
+  assert.equal(pay.taps?.length,2);
+  assert.deepEqual([...pay.used].sort(),[0,1,2]);
+  assert.equal(payment(pool,[4,4,4],3),undefined);
+  assert.deepEqual(payment([first,fixedMana(1)],[2],1)?.floating,[1]);
+  assert.deepEqual(payment([first,{...fixedMana(1),lifeCost:1}],[2,2],2)?.life,1);
+  assert.ok(pool.every(x=>!x.spent));
+});
+test('Acceleration Coffers pays two other mana, scales with Swamps and funds maximum X',()=>{
+  const a=position(coloredOpening(0,swampLand,undefined),0,3,tribeLand(coffers));
+  drawAt(a,11,exsanguinate);
+  const game=simulate([a,blank],42,0,true,6);
+  assert.ok(eventsOf(game).some(e=>e.includes('taps Cabal Coffers for 5 B')));
+  assert.ok(eventsOf(game).some(e=>e.includes('X = 6 for Exsanguinate')));
+  assert.equal(game.stats[0].drained,6);
+  assert.deepEqual({...game,frames:[]},simulate([a,blank],42,0,false,6));
+  const noSwamps=coloredOpening(0,tribeLand(coffers),undefined,testBody('Not free',1,[]));
+  assert.equal(simulate([noSwamps,blank],42,0,true,3).stats[0].spells,0);
+});
+test('Acceleration Urborg adds Swamps including Coffers itself, Stronghold only counts basics',()=>{
+  const other=position(opening(1,undefined),1,3,urborg);
+  for(const name of [coffers,stronghold]) {
+    const a=position(opening(0,undefined,testBody('Large',8,Array(8).fill(4))),0,3,tribeLand(name));
+    const game=simulate([a,other],42,0,true,6);
+    assert.equal(resolveTurn(game,'Large'),name===coffers?6:undefined);
+    if(name===coffers) assert.ok(eventsOf(game).some(e=>e.includes('taps '+name+' for 6 B')));
+    else {
+      const seven=position(opening(0,undefined,testBody('Seven',7,Array(7).fill(4))),0,3,tribeLand(stronghold));
+      const paid=simulate([seven,other],42,0,true,6);
+      assert.equal(resolveTurn(paid,'Seven'),6);
+      assert.ok(eventsOf(paid).some(e=>e.includes('taps Cabal Stronghold for 5 B')));
+    }
+  }
+});
+test('Acceleration Nykthos counts hybrid devotion once per color and cannot split an activation',()=>{
+  const hybrid={...testBody('Hybrid',1,[17]),text:'defender'};
+  const devotion={...testBody('Three symbols',3,[1,1,1]),text:'defender'};
+  assert.equal(devotionTo([hybrid,devotion],1),4);
+  assert.equal(devotionTo([hybrid,devotion],16),1);
+  for(const needs of [[1,1,1,1,1],[1,1,1,1,16]]) {
+    const a=position(opening(0,undefined,hybrid,devotion,testBody('Devoted',5,needs)),0,6,legendLand(nykthos));
+    const game=simulate([a,blank],42,0,true,4);
+    assert.equal(resolveTurn(game,'Devoted'),needs.includes(16)?undefined:4);
+  }
+});
+test('Acceleration Sanctum counts attached Auras and enchantments but cannot tap on an empty board',()=>{
+  const a=position(opening(0,oneWhite(),aura('Holy Strength'),defense('Propaganda'),testBody('Prayer',4,[1,1,1,1])),0,5,legendLand(sanctum));
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(resolveTurn(g,'Prayer'),3);
+  assert.equal(simulate([coloredOpening(0,legendLand(sanctum),undefined,oneWhite()),blank],42,0,true,2).stats[0].spells,0);
+});
+test('Acceleration Bloom Tender and Elder use distinct permanent colors, excluding offered mana and repeated colors',()=>{
+  for(const name of [tender,elder]) for(const needs of [[2,4,16],[2,2,16],[2,8,16]]) {
+    const body={...manaBody(name,name===elder?17:16),p:name===elder?0:1,text:'defender'};
+    const multi={...freeAttacker(1,'defender'),printedColors:6};
+    const seat=opening(0,undefined,body,multi,testBody('Rainbow',3,needs));
+    const game=simulate([seat,blank],42,0,true,2);
+    assert.equal(resolveTurn(game,'Rainbow'),needs[1]===4?2:undefined,name);
+    if(name===elder) assert.equal(game.frames.at(-1)!.table[0].power,5+Number(needs[1]===4));
+  }
+});
+test('Acceleration Kami increases counter placement and taps for one color based on current power',()=>{
+  for(const needs of [[8,8,8],[8,8,4]]) {
+    const a=opening(0,{...manaBody(kami),t:4},quick('Snakeskin Veil'),testBody('Burst',3,needs));
+    const g=simulate([a,lateSpell(2,quick('Terminate'))],42,0,true,3);
+    assert.equal(g.frames.at(-1)!.table[0].counters[0],kami+' · 2 × +1/+1');
+    assert.equal(resolveTurn(g,'Burst'),needs.includes(4)?undefined:3);
+  }
+});
+test('Acceleration Marwyn counts other Elves including tokens and Circle counts all creatures',()=>{
+  const elves=opening(0,undefined,manaBody(marwyn),quick('Elven Ambush',2),testBody('Two',2,[16,16]));
+  const game=simulate([elves,blank],42,0,true,2);
+  assert.equal(game.stats[0].tokens,1);
+  assert.equal(resolveTurn(game,'Two'),2);
+  for(const name of [marwyn,circle]) {
+    const a=opening(0,undefined,manaBody(name),{...goblinMaker,subtypes:['Elf']},testBody('Green payoff',3,[16,16,16]));
+    const g=simulate([a,blank],42,0,true,3);
+    assert.equal(resolveTurn(g,'Green payoff'),name===circle?2:undefined);
+    if(name===marwyn) assert.deepEqual(g.frames.at(-1)!.table[0].counters,[marwyn+' · 1 × +1/+1']);
+  }
+});
+test('Acceleration Acolyte uses green mana symbols on permanents, not green creatures or lands',()=>{
+  const a=opening(0,undefined,{...manaBody(acolyte),needs:[17]},
+    {...freeAttacker(1,'defender'),printedColors:16},testBody('Two green',2,[16,16]));
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(resolveTurn(g,'Two green'),undefined);
+  const b=opening(0,undefined,{...manaBody(acolyte),needs:[17]},oneWhite(),testBody('Two green',2,[16,16]));
+  position(b,0,1,{...oneWhite(),needs:[17]});
+  assert.equal(resolveTurn(simulate([b,blank],42,0,true,3),'Two green'),2);
+});
+test('Acceleration floating mana excludes colors already spent across multiple large producers',()=>{
+  const pool=[fixedMana(16,2),fixedMana(4,2)];
+  assert.deepEqual(payment(pool,[16,16,4],3)?.floating,[4]);
+  assert.deepEqual(payment(pool,[4,4,16],3)?.floating,[16]);
+  const city={...fixedMana(32),activation:{cost:2,outputs:[{colors:4,amount:4}]}};
+  const paying=[city,fixedMana(32,2),fixedMana(16,2)];
+  const plan=payment(paying,[16,16,4,4,4],5)!;
+  assert.deepEqual(plan.floating,[4]);
+  assert.equal(plan.used.length,3);
+  assert.equal(payment([city,fixedMana(32)],[4],1),undefined);
+  assert.equal(payment([city,fixedMana(32,2)],[32,4],2),undefined);
+});
+test('Acceleration a second spell can spend Bloom Tender’s unused colors, but cannot tap it twice',()=>{
+  const multi={...freeAttacker(1,'defender'),printedColors:6};
+  const a=opening(0,undefined,manaBody(tender),multi,testBody('First',2,[2,4]));
+  drawAt(a,7,testBody('Second',1,[16]));
+  const g=simulate([a,blank],42,0,true,2);
+  for(const name of ['First','Second']) assert.equal(resolveTurn(g,name),2);
+  drawAt(a,7,testBody('Second',1,[2]));
+  assert.equal(resolveTurn(simulate([a,blank],42,0,true,2),'Second'),undefined);
+});

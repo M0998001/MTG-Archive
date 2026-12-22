@@ -1,5 +1,5 @@
 import type {Piece} from './decks.ts';
-import {payment,type Source} from './mana.ts';
+import {capacity,payment,type Source} from './mana.ts';
 
 export const sheoldred='Sheoldred, the Apocalypse';
 export const psychosis='Psychosis Crawler';
@@ -22,7 +22,7 @@ export function blackDevotion(cards:Piece[]) {
 // Find the largest payable X while preserving both black pips. The caller
 // supplies the reduced price so the printed card and its mana value stay intact.
 export function drainSize(pool:Source[],price:(x:number)=>number) {
-  let low=0,high=pool.reduce((n,s)=>n+(s.spent?0:s.amount),0);
+  let low=0,high=pool.reduce((n,s)=>n+capacity(s),0);
   high+=Math.max(0,high+2-price(high));
   while(low<high) {
     const mid=Math.ceil((low+high)/2);

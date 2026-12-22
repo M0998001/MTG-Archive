@@ -238,3 +238,11 @@ Ghostway and Eerie Interlude return exiled creature cards at the next end step. 
 Cloudshift, Ephemerate, Essence Flux, Justiciar's Portal and Blur return the creature immediately. The pilot uses them to dodge targeted removal or reuse selected entry abilities, including card draws. Immediate returns cannot dodge a pending board wipe. Ephemerate can be cast again from exile at the next upkeep if it resolved from hand and a target is available.
 
 The pilot uses preset priorities for responses, convoke payments and rebound targets. It can miss better sequences. Multiple returning creatures are processed in a fixed order, so simultaneous entry triggers can differ from a tabletop game.
+
+## Mana from devotion, permanents and filter lands
+
+Cabal Coffers spends two mana from other sources and counts Swamps, including lands made into Swamps by Urborg. Cabal Stronghold spends three and counts only basic Swamps. Nykthos, Shrine to Nyx spends two and chooses one color based on devotion. Hybrid symbols count once for each relevant color. Serra's Sanctum counts enchantments, including attached Auras. Three Tree City now uses the same payment planner for spells and responses.
+
+The ten hybrid filter lands can tap for colorless or use one mana of either matching color to produce a pair. For example, Cascade Bluffs can spend blue or red and produce two blue, one of each, or two red. The replay shows paid activations. The pilot checks ordinary taps first, tries to preserve colors needed by the spell and limits its search through chained activations. It can miss an optimal sequence.
+
+Bloom Tender and Faeburrow Elder produce one mana per distinct color among permanents, including colored tokens. Elder also gets +1/+1 per color. Karametra's Acolyte uses green devotion and Circle of Dreams Druid counts creatures. Marwyn, the Nurturer grows as other Elves enter and produces green mana equal to her power. Kami of Whispered Hopes increases +1/+1 counter placement on creatures and produces its power in one color. Unused mana retains its color until the phase ends.

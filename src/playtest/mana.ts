@@ -2,8 +2,8 @@
 export const mask = (s: string) => [...s].reduce((bits,c) => bits | ('WUBRGC'.includes(c) ? 1 << 'WUBRGC'.indexOf(c) : 0), 0);
 export const basics = ['Plains','Island','Swamp','Mountain','Forest','Wastes'];
 export const basicMask = (type: string) => basics.reduce((bits,n,i) => type.split(/\s/).includes(n) ? bits | (1 << i) : bits, 0);
-export type Source = { pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
-export type Payment = { chosen?:Record<number,number>; alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
+export type Source = { activation?:Activation; pair?:boolean; oneColor?:boolean; freeColors?:number; alternative?:Source; signet?:number; pain?:boolean; lifeCost?:number; colors: number; amount: number; spent: boolean };
+export type Payment = { taps?:Tap[]; chosen?:Record<number,number>; alternatives?:number[]; life?:number; floating?:number[]; used: number[]; excess: number };
 export function requirements(mana: string) {
   return Array.from(mana.matchAll(/\{([WUBRGC](?:\/[WUBRG])?)\}/g), m => mask(m[1]));
 }
@@ -41,12 +41,87 @@ function direct(sources: Source[], pips: number[], total: number): Payment | und
     life+=source.lifeCost??0;
     if(source.pain && assigned.some((pip,j)=>pip>=0 && slots[j]===i && !(pips[pip]&(source.freeColors??32)))) life++;
   }
+  // When two large sources contribute different colors, an aggregate excess
+  // alone can incorrectly float a color already committed to required pips.
+  if(capacity>total && [...used].filter(i=>sources[i].amount>1).length>1) {
+    const spare=slots.filter((i,j)=>used.has(i) && assigned[j]===-1);
+    const floating=spare.slice(total-pips.length).map(i=>sources[i].colors);
+    return {used:[...used],excess:0,floating,...(life?{life}:{})};
+  }
   return { used:[...used], excess:capacity-total, ...(life?{life}:{}) };
+}
+
+export type Activation={cost:number;input?:number;outputs:{colors:number;amount:number;pair?:boolean}[]};
+type Tap={index:number;colors:number;amount:number;pair?:boolean};
+
+export function unspentColors(pool:Source[],plan:Payment) {
+  const result=plan.floating?.slice()??[];
+  let excess=plan.excess;
+  for(const i of plan.used) {
+    if(!excess) break;
+    const mode=plan.alternatives?.includes(i)?pool[i].alternative!:pool[i];
+    const amount=Math.min(excess,mode.amount-1);
+    for(let j=0;j<amount;j++) result.push(plan.chosen?.[i]??mode.colors);
+    excess-=amount;
+  }
+  return result;
+}
+
+export function capacity(s:Source) {
+  if(s.spent) return 0;
+  const a=s.activation;
+  const plain=s.colors?s.amount:0;
+  return a?Math.max(plain,...a.outputs.map(o=>o.amount-a.cost)):plain;
+}
+
+// Each activation consumes real sources before its output exists. Keep original
+// indices stable so reserving, previewing and actually paying all use the same taps.
+export function payment(sources:Source[],pips:number[],total:number):Payment|undefined {
+  if(!sources.some(s=>s.activation && !s.spent)) return ordinary(sources,pips,total);
+  if(sources.reduce((n,s)=>n+capacity(s),0)<total) return;
+  const needed=pips.reduce((mask,n)=>mask|n,0);
+  let budget=96;
+  function search(pool:Source[]):Payment|undefined {
+    const normal=ordinary(pool,pips,total);
+    if(normal && !normal.life) return normal;
+    const length=pool.length;
+    for(let i=0;i<sources.length && budget>0;i++) {
+      const land=pool[i], ability=land.activation;
+      if(land.spent || !ability) continue;
+      // Prefer paying with sources whose colors the final spell doesn't need.
+      const order=pool.map((s,index)=>({s,index,rank:Number(!!(s.colors&needed))+2*Number(!!s.activation)}))
+        .filter(x=>x.index!==i && !x.s.spent).sort((a,b)=>a.rank-b.rank);
+      const inputs=order.map(x=>x.s);
+      const price=ordinary(inputs,ability.input?[ability.input]:[],ability.cost);
+      if(!price) continue;
+      const used=[i,...price.used.map(j=>order[j].index)];
+      const next=pool.slice();
+      for(const index of used) next[index]={...next[index],spent:true};
+      for(const colors of unspentColors(inputs,price)) next.push({colors,amount:1,spent:false});
+      for(const output of ability.outputs) {
+        if(!output.amount || (output.amount<=ability.cost && !(needed&output.colors))) continue;
+        if(--budget<0) break;
+        const trial=next.concat({...output,spent:false});
+        const plan=search(trial);
+        if(!plan || (normal && (normal.life??0)<=(price.life??0)+(plan.life??0))) continue;
+        const floating=unspentColors(trial,plan);
+        for(let j=length;j<trial.length;j++) if(!plan.used.includes(j)) {
+          const s=trial[j];
+          if(s.pair) floating.push(...[1,2,4,8,16].filter(bit=>bit&s.colors));
+          else for(let n=0;n<s.amount;n++) floating.push(s.colors);
+        }
+        return {used:used.concat(plan.used.filter(j=>j<length)),floating,excess:0,
+          life:(plan.life??0)+(price.life??0),taps:[{index:i,...output},...(plan.taps??[])]};
+      }
+    }
+    return normal;
+  }
+  return search(sources);
 }
 
 // A Signet needs one real input. Enumerate activation paths without mutating the
 // caller's pool. Track each colored output separately, including leftover mana.
-export function payment(sources:Source[],pips:number[],total:number):Payment|undefined {
+function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined {
   // Choose one color for the entire activation, including unspent mana.
   const lotus=sources.findIndex(s=>s.oneColor && !s.spent);
   if(lotus>=0) {
@@ -54,7 +129,7 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
     for(const colors of [1,2,4,8,16]) {
       const pool=sources.slice();
       pool[lotus]={...pool[lotus],colors,oneColor:false};
-      const plan=payment(pool,pips,total);
+      const plan=ordinary(pool,pips,total);
       if(!plan || (best && (best.life??0)<=(plan.life??0))) continue;
       best={...plan,chosen:{...plan.chosen,[lotus]:colors}};
       if(!best.life) break;
@@ -67,14 +142,14 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
   if(index>=0) {
     const pool=sources.slice(), source=sources[index];
     pool[index]={...source,alternative:undefined};
-    const normal=payment(pool,pips,total);
+    const normal=ordinary(pool,pips,total);
     if(normal && !normal.life) return normal;
     pool[index]=source.alternative!;
-    const other=payment(pool,pips,total);
+    const other=ordinary(pool,pips,total);
     if(!other || (normal && (normal.life??0)<=(other.life??0))) return normal;
     return {...other,alternatives:[index,...(other.alternatives??[])]};
   }
-  // A bounce land taps once for two distinct colors. Give each output a slot,
+  // A bounce land or creature taps once for distinct colors. Give each output a slot,
   // then fold used slots back to the single source and float the other color.
   if(sources.some(s=>s.pair && !s.spent)) {
     const pool:Source[]=[], owners:number[]=[];
@@ -85,21 +160,21 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
         owners.push(i);
       }
     });
-    const paid=payment(pool,pips,total);
+    const paid=ordinary(pool,pips,total);
     if(!paid) return;
     const used=[...new Set(paid.used.map(i=>owners[i]))];
-    const floating=paid.floating?.slice()??[];
+    const floating=unspentColors(pool,paid);
     pool.forEach((slot,i)=>{
       if(sources[owners[i]].pair && used.includes(owners[i]) && !paid.used.includes(i)) floating.push(slot.colors);
     });
-    return {...paid,used,floating};
+    return {...paid,used,floating,excess:0};
   }
   const plain=direct(sources,pips,total);
   if(!sources.some(s=>s.signet && !s.spent) || (plain && !plain.life)) return plain;
   // Try a life-free filter before taking damage to pay directly.
   if(plain) {
     const safe=sources.map(s=>s.lifeCost?{...s,spent:true}:s.pain?{...s,colors:s.freeColors??32}:s);
-    return payment(safe,pips,total) ?? plain;
+    return ordinary(safe,pips,total) ?? plain;
   }
   if(sources.reduce((n,s)=>n+(s.spent||!s.colors?0:s.amount),0)<total) return;
   let budget=256;
@@ -109,6 +184,7 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
     if(result) {
       const original=result.used.filter(i=>i<sources.length);
       const floating=pool.slice(sources.length).filter((s,i)=>!s.spent && !result.used.includes(sources.length+i)).map(s=>s.colors);
+      floating.push(...(result.floating??[]));
       let left=result.excess;
       for(const i of original) {
         const extra=Math.min(left,pool[i].amount-1);

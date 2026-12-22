@@ -1,3 +1,5 @@
+import { acolyte, circle, coffers, colorsInPlay, devotionTo, elder, filterAbility, filters, hues,
+  kami, marwyn, nykthos, permanents, sanctum, stronghold, swampCount, tender } from './acceleration.ts';
 import { blink, conceal, convoke, ghostway, interlude, protection, rebound, slip } from './evasion.ts';
 import { allTypes, banner, belongs, chooseType, city, discovery, ghalta, horn, incubator, nexus, patch,
   preferredType, rhythm, tribalLands, tribalPayment } from './tribal.ts';
@@ -11,7 +13,7 @@ import { charm, truce, formation, temple, rootborn, escapeSpell, answersByName, 
 import { auras, fox } from './auras.ts';
 import { balan, gear } from './equipment.ts';
 import { academy, bombardment, hall, intent, mapName, marauder, market, recoveryCard, rotation, ruin, sanctuary, searchLands, tax, tower, trader, arrangeTop, graveTargets, leave, mill, recovery, searchLibrary, selectCards, tutors } from './zones.ts';
-import { payment, type Source, type Payment } from './mana.ts';
+import { capacity, payment, unspentColors, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 
 type Unit = { portal?:boolean; vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
@@ -92,6 +94,10 @@ const baron = (p:Player,u:Unit) => (is(p,u,'Skeleton') || (is(p,u,'Zombie') && u
 const venom = (p:Player,u:Unit) => has(u,'deathtouch') || baron(p,u);
 const lord = (p: Player,u: Unit) => {
   let n = Number(baron(p,u));
+  if(u.card.name===elder && !u.card.proxy) {
+    const colors=colorsInPlay(p);
+    n+=hues.filter(bit=>bit&colors).length;
+  }
   if(p.chosen.size) {
     for(const item of p.artifacts) if(item.name===banner && is(p,u,p.chosen.get(item)!)) n++;
     for(const {card} of p.sources) if(card.name===patch && is(p,u,p.chosen.get(card)!)) n++;
@@ -475,7 +481,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function grow(p:Player,u:Unit) {
     // Apply the controller's additive replacements before doubling.
-    const amount=(1+copies(p,'Hardened Scales')+count(p,'Conclave Mentor'))*growthFactor(p);
+    const amount=(1+copies(p,'Hardened Scales')+count(p,'Conclave Mentor')+count(p,kami))*growthFactor(p);
     u.plus+=amount;
     return amount;
   }
@@ -578,6 +584,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const other of rivals(p)) if(!protectedPlayers.has(other)) drain(other,1,'Impact Tremors');
       log(p.id+' triggers Impact Tremors as '+card.name+' enters.');
     }
+    if(is(p,entered,'Elf')) for(const u of p.board) if(u!==entered && u.card.name===marwyn && !u.card.proxy) {
+      grow(p,u);
+      log(p.id+' puts counters on '+marwyn+' as '+card.name+' enters.');
+    }
     for(let i=0;i<unicorns;i++) grow(p,p.board[p.board.length-1]);
     if(!token && p.sources.some(s=>s.card.name===henge)) {
       grow(p,entered);
@@ -653,6 +663,20 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function granted(p:Player,types:number) {
     return p.sources.some(s=>s.card.name==='Chromatic Lantern')?31:types;
   }
+  function manaAbility(p:Player,card:Piece,types:number) {
+    const name=card.name;
+    const mask=filters.get(name);
+    if(mask) return filterAbility(mask);
+    if(name===coffers || name===stronghold) {
+      const basic=name===stronghold;
+      return {cost:basic?3:2,outputs:[{colors:4,amount:swampCount(p,types,basic)}]};
+    }
+    if(name===nykthos || name===city) {
+      const cards=name===nykthos?permanents(p):[];
+      const n=name===city?tribe(p,p.chosen.get(card)!):0;
+      return {cost:2,outputs:hues.map(colors=>({colors,amount:name===city?n:devotionTo(cards,colors)}))};
+    }
+  }
   // Pool and Orchard inspect possible outputs, ignoring activation costs.
   // Follow copy effects only as far as a real source, including colorless.
   function potential(p:Player,types:number,seen=new Set<Player>()):number {
@@ -664,7 +688,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       colors|=granted(p,types);
       if(['reflect','basicFetch','passage','vista','fetch'].includes(s.card.entry)) continue;
       if(s.card.name===tower) colors|=4;
-      if(tribalLands.includes(s.card.name) || (s.card.name===city && tribe(p,p.chosen.get(s.card)!)>0)) colors|=31;
+      if(tribalLands.includes(s.card.name)) colors|=31;
+      if(s.card.name===sanctum && !permanents(p).some(c=>c.enchantment)) continue;
+      for(const out of manaAbility(p,s.card,types)?.outputs??[]) if(out.amount) colors|=out.colors;
       if(s.card.name==='Exotic Orchard') {
         for(const q of rivals(p)) colors|=potential(q,types,seen)&31;
       } else if(s.card.entry!=='cradle' || p.board.length) colors|=s.card.colors || s.colors;
@@ -695,9 +721,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(enabled && !s.spent) risk++;
         continue;
       }
-      if(s.card.entry==='cradle') {
-        const amount=p.board.length;
-        if(amount || grant) pool.push({...s,original:s,amount:amount||1,colors:amount?16:grant,
+      const ability=s.card.kind==='land' && !s.spent?manaAbility(p,s.card,types):undefined;
+      if(ability) {
+        pool.push({...s,original:s,colors:s.colors|grant,activation:ability});
+        continue;
+      }
+      if(s.card.entry==='cradle' || s.card.name===sanctum) {
+        const amount=s.card.name===sanctum?permanents(p).filter(c=>c.enchantment).length:p.board.length;
+        if(amount || grant) pool.push({...s,original:s,amount:amount||1,colors:amount?s.card.colors:grant,
           alternative:amount && grant?{amount:1,colors:grant,spent:s.spent}:undefined});
         continue;
       }
@@ -747,6 +778,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     for (const u of p.board) {
       if (!ready(p,u) || !u.card.colors) continue;
+      const name=u.card.name;
+      if(name===tender || name===elder) {
+        const colors=colorsInPlay(p), amount=hues.filter(bit=>bit&colors).length;
+        if(amount) pool.push({colors,amount,pair:true,spent:false,unit:u});
+        continue;
+      }
+      if(name===kami || name===marwyn || name===acolyte || name===circle) {
+        const amount=name===acolyte?devotionTo(permanents(p),16):name===circle?p.board.length:power(p,u);
+        if(amount) pool.push({colors:u.card.colors,amount,oneColor:name===kami && amount>1,spent:false,unit:u});
+        continue;
+      }
       const amount = u.card.name === 'Elvish Archdruid' ? tribe(p,'Elf') :
         u.card.name === 'Priest of Titania' ? alive().reduce((n,q)=>n+tribe(q,'Elf'),0) :
         u.card.name === 'Llanowar Tribe' ? 3 : 1;
@@ -758,16 +800,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return pool;
   }
   function leftovers(pool:Source[],plan:Payment):Source[] {
-    const result:Source[]=(plan.floating??[]).map(colors=>({colors,amount:1,spent:false}));
-    let excess=plan.excess;
-    for(const i of plan.used) {
-      if(!excess) break;
-      const mode=plan.alternatives?.includes(i)?pool[i].alternative!:pool[i];
-      const amount=Math.min(excess,mode.amount-1);
-      for(let j=0;j<amount;j++) result.push({colors:plan.chosen?.[i]??mode.colors,amount:1,spent:false});
-      excess-=amount;
-    }
-    return result;
+    return unspentColors(pool,plan).map(colors=>({colors,amount:1,spent:false}));
   }
   // No unused mana crosses a phase or turn boundary. Untapped sources remain available.
   function spend(p:Player,pool:ReturnType<typeof available>,plan:Payment) {
@@ -787,11 +820,16 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       } else s.spent=true;
     }
     batTriggers(p,spentTokens);
+    for(const tap of plan.taps??[]) {
+      const s=pool[tap.index];
+      const symbol=hues.filter(bit=>bit&tap.colors).map(bit=>'WUBRG'[Math.log2(bit)]).join('');
+      log(p.id+' taps '+s.card?.name+' for '+(tap.pair?'':tap.amount+' ')+symbol+' mana.');
+    }
   }
   function payTax(p:Player,n:number,reason='') {
     const pool=available(p);
     // Keep enough mana for a follow-up play on our own turn.
-    const usable=pool.reduce((a,s)=>a+(s.spent||!s.colors?0:s.amount),0);
+    const usable=pool.reduce((a,s)=>a+capacity(s),0);
     if (usable<n+(p.index===active ? 3 : 1)) return false;
     const plan=payment(pool,[],n);
     if(!plan) return false;
@@ -1096,8 +1134,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return ' · returns '+moved.map(x=>x.name).join(' and ')+(battlefield?' to the battlefield':' to hand');
   }
   function devotion(p:Player,black=false) {
-    return (black?blackDevotion:blueDevotion)([...p.board.flatMap(u=>[u.card,...u.auras,...u.equipment]),
-      ...p.walkers.map(w=>w.card),...p.enchantments,...p.loose,...p.artifacts,...p.sources.map(s=>s.card)]);
+    return (black?blackDevotion:blueDevotion)(permanents(p));
   }
   function emptyLibrary(p:Player) {
     const n=p.library.length;
@@ -2327,28 +2364,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
-      // The City cannot pay for its own activation. Keep the entire output one color.
-      const tree=p.sources.find(s=>s.card.name===city && !s.spent);
-      if(tree) {
-        const amount=tribe(p,p.chosen.get(tree.card)!);
-        const other=pool.filter(s=>s.card!==tree.card);
-        const input=amount?payment(other,[],2):undefined;
-        if(input) {
-          const after=other.filter((_,i)=>!input.used.includes(i)).concat(leftovers(other,input));
-          for(const x of choices) {
-            if(x.value<0 || x.held) continue;
-            for(const colors of [1,2,4,8,16]) {
-              const output={colors,amount,spent:false};
-              if(!tribalPayment(p,after.concat(output),x.c,x.needs,x.cost)) continue;
-              spend(p,other,input);
-              tree.spent=true;
-              p.floating.push(output);
-              log(p.id+' taps Three Tree City for '+amount+' '+'WUBRG'[Math.log2(colors)]+' mana.');
-              return true;
-            }
-          }
-        }
-      }
       // Try one sacrifice only when its exact output can fund a follow-up.
       const blackLand=p.sources.find(s=>s.card.name===tower && !s.spent);
       const trade=p.life>1 && count(p,trader)>0;
@@ -2389,7 +2404,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           return true;
         }
       }
-      const total=pool.reduce((n,s)=>n+(s.spent||!s.colors?0:s.amount),0);
+      const total=pool.reduce((n,s)=>n+capacity(s),0);
       const stuck=choices.find(x=>!x.held && x.value>=0 && x.cost<=total);
       if (stuck) {
         p.stats.blocked++;
@@ -3322,6 +3337,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const needed=p.command.concat(p.hand).flatMap(c=>c.needs);
     return (c:Piece)=>{
       let colors=c.colors;
+      const pair=filters.get(c.name);
+      if(pair && p.sources.some(s=>s.colors&pair)) colors|=pair;
+      if(c.name===coffers && (p.lands>=3 || (globalTypes()&4))) colors=4;
       if(c.entry==='reflect') colors=potential(p,globalTypes());
       if(c.entry==='industry' && !artifactCount(p)) colors=32;
       if(c.entry==='tainted' && !((p.types|globalTypes())&4)) colors=32;
@@ -3359,7 +3377,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function playLand(p:Player,spiral=false) {
     const weight=landWeight(p);
-    const score=(c:Piece)=>weight(c)-(c.entry==='bounceLand' && !p.lands?200:0)-
+    function acceleration(c:Piece) {
+      if(c.name===coffers && swampCount(p,globalTypes(),false)>=3) return 5;
+      if(c.name===stronghold && swampCount(p,globalTypes(),true)>=5) return 5;
+      if(c.name===nykthos && p.lands>=2) {
+        const cards=permanents(p);
+        if(hues.some(bit=>devotionTo(cards,bit)>=4)) return 5;
+      }
+      return 0;
+    }
+    const score=(c:Piece)=>weight(c)+acceleration(c)-
+      (c.name===coffers && p.lands<2 && !(globalTypes()&4)?50:0)-(c.entry==='bounceLand' && !p.lands?200:0)-
       (['filter','cradle','reflect'].includes(c.entry) && !p.lands?50:0)-((c.name===boseiju || c.name===otawara)?100:0);
     const land=p.hand.filter(c=>c.kind==='land').sort((a,b)=>score(b)-score(a))[0];
     if(land) {
