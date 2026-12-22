@@ -5050,3 +5050,133 @@ test('Library access Top can be recast through Citadel without an unbounded loop
   assert.equal(g.stats[0].spells,3);
   assert.ok(modalLast(g).board.includes(divining));
 });
+
+import {akroma,finale,mother,plate,plaza,squelcher,summer} from '../src/playtest/combatEffects.ts';
+const battle=(a:Seat,n:number,...cards:Piece[])=>simulate([a,opening(1,undefined,...cards)],42,0,true,n);
+const battleKill=(cost:number,printedColors=1)=>({...instantKill,cost,printedColors});
+const protectedKnight={...witness('Paladin',1,'Creature — Knight','First strike, protection from red'),p:4,t:3};
+const boostSpell=(text:string)=>fixture('Battle lesson','{W}',1,'Instant',text);
+const freeCounter={...quick('Counterspell'),cost:0,needs:[],printedColors:2};
+const redImp={...witness(squelcher),p:2,t:2,printedColors:8};
+const heroes={...fixture(plaza,'',0,'Land'),printedColors:0};
+const finish=fixture(finale,'{X}{G}{G}',2,'Sorcery');
+test('Combat expansion matches printed protection against any shared color',()=>{
+  assert.equal(protectedKnight.immune,8);
+  for(const color of [8,9,0,1]) {
+    const g=battle(opening(0,undefined,protectedKnight),1,battleKill(1,color));
+    assert.equal(modalLast(g).creatures,Number(!!(color&8)));
+  }
+});
+test('Combat expansion protection prevents a multicolored blocker',()=>{
+  const g=battle(opening(0,undefined,protectedKnight),2,{...freeAttacker(2,'defender'),printedColors:10});
+  assert.equal(modalLast(g,1).life,36);
+});
+test('Combat expansion recognizes only complete supported boost instructions',()=>{
+  for(const text of ['Target creature gets +3/+3 until end of turn. Draw two cards.',
+    'Target creature gains banding until end of turn.','Target creature gets +2/+2 for each Forest you control.'])
+    assert.equal(boostSpell(text).pump,undefined);
+  assert.equal(witness('Conditional',1,'Creature','Protection from red during your turn.').immune,0);
+});
+test('Combat expansion temporary power and double strike wear off',()=>{
+  const card=boostSpell('Target creature gets +3/+3 and gains double strike until end of turn.');
+  const g=runPower(2,freeAttacker(4,'haste'),card);
+  assert.equal(modalLast(g,1).life,22);
+});
+test('Combat expansion team haste includes shrouded creatures',()=>{
+  const g=runPower(1,freeAttacker(3,'shroud'),freeAttacker(2),
+    boostSpell('Creatures you control get +1/+1 and gain haste until end of turn.'));
+  assert.equal(modalLast(g,1).life,33);
+});
+test('Combat expansion a targeted boost cannot bypass shroud',()=>{
+  const g=runPower(1,freeAttacker(4,'haste|shroud'),boostSpell('Target creature gets +3/+3 until end of turn.'));
+  assert.equal(modalLast(g,1).life,36);
+});
+test('Combat expansion Mother needs to be ready to protect a teammate',()=>{
+  for(const n of [1,2]) {
+    const g=battle(opening(0,undefined,witness(mother),freeAttacker(6)),n,battleKill(n,8));
+    assert.equal(modalLast(g).creatures,n);
+    assert.equal(eventsOf(g).some(x=>x.includes('taps '+mother)),n===2);
+  }
+});
+test('Combat expansion Shelter draws and sheds matching Auras',()=>{
+  const shelter=boostSpell('Target creature you control gains protection from the color of your choice until end of turn.\nDraw a card.');
+  const g=battle(opening(0,undefined,freeAttacker(4),{...aura('Holy Strength'),cost:0,needs:[]},shelter),1,instantKill);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(g.stats[0].draws,1);
+  assert.equal(modalLast(g).graveyard.length,2);
+});
+test('Combat expansion Will without a commander doubles damage without lifelink',()=>{
+  const g=runPower(1,freeAttacker(3,'haste'),quick(akroma));
+  assert.equal(modalLast(g,1).life,34);
+  assert.equal(modalLast(g).life,40);
+});
+test('Combat expansion Will grants both modes with a commander',()=>{
+  const g=runLibrary(opening(0,freeAttacker(3),quick(akroma,2)),2);
+  assert.equal(modalLast(g).life,46);
+  assert.equal(modalLast(g,1).life,34);
+});
+test('Combat expansion Plate uses commander identity and ignores ordinary carriers',()=>{
+  const gear={...item(plate,0),printedColors:0};
+  for(const color of [1,8]) {
+    const a=opening(0,freeAttacker(3),gear);
+    a.identity=1;
+    const g=battle(a,3,battleKill(3,color));
+    assert.equal(g.stats[0].attachments,1);
+    assert.equal(modalLast(g).creatures,Number(color===8));
+  }
+  assert.equal(runPower(3,freeAttacker(4),gear).stats[0].attachments,0);
+});
+test('Combat expansion Squelcher protects itself and subsequent spells on the stack',()=>{
+  const g=battle(opening(0,undefined,redImp,testBody('Friend',2,[1])),2,freeCounter);
+  assert.equal(modalLast(g).creatures,2);
+});
+test('Combat expansion Squelcher charges ward for another creature',()=>{
+  const g=battle(opening(0,undefined,redImp,freeAttacker(5)),1,instantKill);
+  assert.equal(modalLast(g,1).life,38);
+  assert.equal(modalLast(g).creatures,1);
+});
+test('Combat expansion Veil can win a counter fight and draw once',()=>{
+  const g=battle(opening(0,undefined,freeAttacker(5),quick(summer)),1,freeCounter);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(g.stats[0].draws,1);
+});
+test('Combat expansion Veil matches blue and black removal only',()=>{
+  for(const color of [2,4,8]) {
+    const g=battle(opening(0,undefined,freeAttacker(5),quick(summer)),1,battleKill(1,color));
+    assert.equal(modalLast(g).creatures,Number(color!==8));
+    assert.equal(g.stats[0].draws,Number(color!==8));
+  }
+});
+test('Combat expansion Plaza restricts its any-color mana to legendary spells',()=>{
+  for(const legendary of [true,false]) {
+    const a=position(opening(0,undefined,{...testBody('Visitor',1,[8]),legendary}),0,3,heroes);
+    assert.equal(modalLast(runLibrary(a)).creatures,Number(legendary));
+  }
+});
+test('Combat expansion Plaza exiles itself and needs three other mana',()=>{
+  for(const n of [3,4]) {
+    const a=position(opening(0,undefined,{...freeAttacker(4),legendary:true}),0,3,heroes);
+    const g=battle(a,n,battleKill(n));
+    assert.equal(modalLast(g).creatures,Number(n===4));
+    assert.equal(modalLast(g).exile.length,Number(n===4));
+  }
+});
+test('Combat expansion Finale searches within X without casting the creature',()=>{
+  const a=coloredOpening(0,forestLand,undefined,finish);
+  position(a,0,19,testBody('Fetched',2,[8],5));
+  position(a,0,22,testBody('Too expensive',3,[8],9));
+  const g=runLibrary(a,4);
+  assert.ok(eventsOf(g).some(x=>x.includes('puts Fetched onto the battlefield from the library')));
+  assert.equal(g.stats[0].spells,1);
+});
+test('Combat expansion Finale returns a dead creature',()=>{
+  const a=coloredOpening(0,forestLand,undefined,finish,testBody('Lost',1,[16],4));
+  const g=battle(a,3,instantKill);
+  assert.ok(eventsOf(g).some(x=>x.includes('puts Lost onto the battlefield from the graveyard')));
+});
+test('Combat expansion Finale at ten grants the new arrival haste and power',()=>{
+  const a=coloredOpening(0,forestLand,undefined);
+  position(a,0,17,finish);
+  position(a,0,22,testBody('Runner',3,[8],4));
+  assert.equal(modalLast(runLibrary(a,12),1).life,26);
+});

@@ -365,3 +365,13 @@ The pilot tracks temporary permission on each exiled card. Unused cards remain i
 - Sensei’s Divining Top orders up to three cards without shuffling. The pilot can draw and put the Top back, limiting that exchange to once per physical copy per turn even if it is recast. Sylvan Library considers only cards actually drawn that turn. The pilot pays four life per useful card it chooses to keep while above sixteen life, returning the others to the top.
 
 The simulator considers these plays in its normal main phase. It skips variable costs and some alternative-cost choices when casting for free, and does not search postcombat or opposing-turn lines from exile. The catalog also recognizes complete instructions for fixed scry, surveil, top-card selection, combat draws, temporary exile and cycling. Cycling discards from hand as an ability. Typecycling searches for the specified land type and can find a nonbasic land with that type.
+
+### Color protection and combat tricks
+
+Protection checks the colors of the source for targeting, blocking, combat damage and attachments. Granting protection can send an Aura to the graveyard. A colorless source can still target through protection from all colors, and protection alone does not prevent a destroy-all effect.
+
+- Mother of Runes can defend a creature or help it past a blocker. Commander’s Plate uses the deck’s commander color identity. Plaza of Heroes can pay for legendary spells, produce colors of legendary permanents in play or exile itself to protect a legendary creature.
+- The pilot uses Akroma’s Will to attack or defend and chooses both modes when it controls a commander as it casts the spell. It uses Veil of Summer against counters and blue or black interaction. Hexing Squelcher protects spells on the stack and charges ward for targeted creature removal.
+- Finale of Devastation spends available mana on X after reserving two green. The pilot ranks eligible creatures in the library and graveyard by size and mana value, with a bonus for Craterhoof Behemoth. At X of ten or more, the new arrival shares the team boost and haste.
+
+The pilot normally casts fixed combat boosts before attacking and can hold a trick to save a blocker. It chooses one color from a multicolored threat and does not explore every possible response window or order of play. The catalog accepts complete supported boost and keyword instructions, including some untap and draw riders.

@@ -1,3 +1,4 @@
+import { summer, akroma, mother, plaza, squelcher, finale, protectionMask, pumpEffect } from './combatEffects.ts';
 import { breaker, citadel, cyclingCost, divining, forge, jeska, mosswort, selection, sylvan } from './selection.ts';
 import { ancient, chalice, connections, guide, rakdos } from './modalLands.ts';
 import { flail, silence, solitude, timingBodies } from './timing.ts';
@@ -363,6 +364,16 @@ export function rules(c: Card) {
   if(normal && (type==='Artifact' || type==='Legendary Artifact') && [divining,forge,citadel].includes(c.name)) kind='engine';
   if(body && c.name===breaker) { kind='body'; colors=0; }
   if(c.layout==='normal' && type==='Land' && c.name===mosswort) { kind='land'; colors=16; entry='tapped'; }
+  if(normal && type==='Instant' && c.name===summer) kind='summer';
+  if(normal && type==='Instant' && c.name===akroma) kind='akroma';
+  if(normal && type==='Instant' && /^target creature(?: you control)? gains protection from the color of your choice until end of turn\.(?:\s+(?:scry 1|draw a card)\.)?$/.test(text)) kind='colorGuard';
+  if(c.layout==='normal' && type==='Sorcery' && c.name===finale && c.mana==='{X}{G}{G}') kind='finale';
+  if(c.layout==='normal' && type==='Land' && c.name===plaza) { kind='land'; colors=32; }
+  if(body && [mother,squelcher].includes(c.name)) { kind='body'; colors=0; }
+  const immune=body && !kind?protectionMask(text):0;
+  if(immune) kind='body';
+  const pump=normal && !kind && (type==='Instant' || type==='Sorcery')?pumpEffect(text):undefined;
+  if(pump) kind='pump';
   const select=normal && !kind?selection(body?stripped:text,body,type):undefined;
   if(select) {
     kind=body?'body':type==='Artifact'?'engine':type==='Enchantment'?'enchantment':'select';
@@ -381,5 +392,7 @@ export function rules(c: Card) {
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
   const keywords=creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
-  return { cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
+  const guardDraw=kind==='colorGuard' && text.endsWith('draw a card.');
+  const guardScry=kind==='colorGuard' && text.endsWith('scry 1.');
+  return { pump, immune, guardDraw, guardScry, cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
 }

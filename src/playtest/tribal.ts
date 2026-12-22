@@ -1,3 +1,4 @@
+import {plaza} from './combatEffects.ts';
 import type {Piece} from './decks.ts';
 import {payment,type Payment,type Source} from './mana.ts';
 
@@ -46,6 +47,7 @@ export function tribalPayment(p:State,pool:PoolItem[],spell:Piece,needs:number[]
   const candidates:number[]=[];
   pool.forEach((s,i)=>{
     if(s.spent) return;
+    if(!ability && s.card?.name===plaza && spell.legendary) candidates.push(i);
     if(!ability && s.unit?.card.name===halfling && spell.legendary) candidates.unshift(i);
     if(!s.card || !p.chosen.has(s.card) || !tribalLands.includes(s.card.name)) return;
     if(ability && s.card.name!==courtyard) return;

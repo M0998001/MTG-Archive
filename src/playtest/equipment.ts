@@ -1,3 +1,4 @@
+import { plate } from './combatEffects.ts';
 import { flail } from './timing.ts';
 import { animist } from './combat.ts';
 // Casting costs come from the catalog. These are separate, generic equip costs.
@@ -7,6 +8,7 @@ function add(name:string,cost:number,power=0,toughness=0,...keywords:string[]) {
   gear.set(name,{cost,power,toughness,keywords});
 }
 export const balan='Balan, Wandering Knight';
+add(plate,3,3,3);
 add(flail,2);
 add(animist,2,1,1);
 add('Swiftfoot Boots',1,0,0,'hexproof','haste');
