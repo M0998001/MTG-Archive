@@ -2363,7 +2363,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(resolves(q,kraken,p)) { enter(q,kraken); onEntry(q,kraken); }
         }
       }
-      if(!q.board.some(u=>u.card.name===horror && !u.card.proxy) || q.out || p.out) continue;
+      if(!q.board.some(u=>u.card.name===horror && !u.card.proxy) || q.out || p.out || !mayCast(q)) continue;
       const drawSpell=q.hand.find(x=>!x.proxy && x.instant && x.kind==='draw2' && responseBill(q,x,available(q)).plan);
       if(!drawSpell) continue;
       const pool=available(q);
@@ -2396,7 +2396,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       flashArchers(p);
       if(p.out || alive().length<2) return false;
     }
-    if(horrorResponse(p,c,flashback)) return false;
+    if(horrorResponse(p,c,flashback) || p.out || alive().length<2) return false;
     let uncounterable=false;
     if(c.name===horror && !c.proxy) {
       uncounterable=true;
@@ -2930,6 +2930,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.name===boseiju) return p!==q && (artifact || card?.enchantment || (card?.kind==='land' && !card.basic));
     if(c.name===otawara) return artifact || !!unit || card?.enchantment || card?.kind==='walker';
     if(c.kind==='feed') return p!==q && (!!unit || card?.enchantment);
+    if(c.name===horror && c.kind==='rift') return card?.kind!=='land';
     if(c.kind==='rift') return p!==q && card?.kind!=='land';
     if(c.kind==='blast') return p!==q && artifact;
     if(c.kind==='warp') return true;
@@ -3455,10 +3456,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const u=p.board.find(x=>!x.card.proxy && x.card.name===voidwalker && ready(p,x));
     if(!u) return;
     const pick=rivals(p).flatMap(owner=>owner.exile.filter(card=>voidCards.has(card) && !card.proxy &&
-      (card.kind==='land'?canLand:alternateCost(card) && !counterKinds.includes(card.kind) &&
+      (card.kind==='land'?canLand && !p.hand.some(c=>c.kind==='land'):card.cost>=3 && alternateCost(card) && !counterKinds.includes(card.kind) &&
         !reactions.includes(card.kind) && !['idle','swat'].includes(card.kind)))
       .map(card=>({card,owner,source:voidwalker}))).sort((a,b)=>b.card.cost-a.card.cost)[0];
-    if(!pick || (pick.card.kind!=='land' && pick.card.cost<3)) return;
+    if(!pick) return;
     u.tapped=true;
     sacrifice(p,u,voidwalker);
     if(p.out || pick.owner.out || !pick.owner.exile.includes(pick.card)) return 'used';
@@ -3483,6 +3484,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const revealed=alive().flatMap(q=>revealFor(q,etali));
     for(const offer of revealed) castExiled(p,offer);
   }
+  function canEscape(c:Piece) {
+    return !c.proxy && c.kind!=='land' && c.name!==breach && alternateCost(c) &&
+      !counterKinds.includes(c.kind) && !['swat','idle'].includes(c.kind);
+  }
   function cast(p: Player,forced?:Piece,bonus=false,offer?:Permission):boolean {
     const pool=available(p);
     const reserved=reserve(p,pool);
@@ -3490,7 +3495,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const zombies=p.graveyard.filter(x=>belongs(p,x,'Zombie') &&
       (gisa || (x.name==='Gravecrawler' && tribe(p,'Zombie')>0)));
     const escaping=p.graveyard.length>=4 && controls(p,breach)?p.graveyard.filter(x=>
-      !x.proxy && x.kind!=='land' && !zombies.includes(x) && x.name!==breach && alternateCost(x)):[];
+      canEscape(x) && !zombies.includes(x)):[];
     const recasts=p.graveyard.filter(c=>!escaping.includes(c) && (c.kind==='looting' || (c.name===sevinne && c.kind==='restorePermanent')));
     const top=p.library[0];
     const fromForge=top && forgeSpell(top) && hasEngine(p,forge);
@@ -3500,6 +3505,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       c.kind!=='land' && alternateCost(c)):forced?zombies.filter(c=>c===forced):
       p.command.concat(p.hand,zombies,recasts,escaping,playableExile(p));
     if(!offer && !bonus && !forced && top && !top.proxy && top.kind!=='land' && (fromForge || payLife)) candidates.push(top);
+    // A card already moved to the stack cannot target itself in the graveyard.
+    const targetsFor=(c:Piece)=>graveTargets(escaping.includes(c)?{...p,graveyard:p.graveyard.filter(x=>x!==c)}:p,c,p.life);
     const choices=candidates.map(c=>{
       // Keep the printed mana value for effects like Mana Drain.
       const flashback=recasts.includes(c);
@@ -3517,12 +3524,12 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const drainX=c.kind==='exsanguinate' || c.kind==='finale'?
         drainSize(pool,x=>discounted(p,c,c.cost+x),c.kind==='finale'?16:4):0;
       const reduction=c.name===hagra?maulingDiscount(p,c):c.name===henge?Math.max(0,...p.board.map(u=>power(p,u))):c.kind==='act'?alive().reduce((n,q)=>n+q.board.length,0):(c.kind==='equipment'||c.kind==='aura'||c.kind==='landAura')?count(p,'Danitha Capashen, Paragon'):creatureDiscount(p,c);
-      const free=bonus || (!!offer && offer.source!==ragavan) || (c===top && !!payLife) || freeResponse(p,c);
+      const free=bonus || (!!offer && offer.source!==ragavan) || (c===top && !!payLife) || (!escaping.includes(c) && freeResponse(p,c));
       const mode=['rift','warp','blast','damn'].includes(c.kind)?sweepPlan(p,c,pool):undefined;
       if(c.kind==='damn' && mode?.overload) needs=[1,1];
       const sweep=c.kind==='sweep'?chooseSweep(p,c):undefined;
       const pump=c.kind==='wildspeaker' && p.board.filter(u=>!is(p,u,'Human') && ready(p,u) && !has(u,'defender')).length>=2;
-      const dashCost=c.name===ragavan && !c.proxy && !free && !offer && !forced &&
+      const dashCost=c.name===ragavan && !c.proxy && !free && !offer && !forced && !escaping.includes(c) &&
         rivals(p).some(q=>!q.board.some(u=>!u.tapped))?discounted(p,c,2+commandTax(p,c)-reduction):0;
       const dash=!!dashCost && !!tribalPayment(p,pool,c,c.needs,dashCost);
       let cost=dash?dashCost:mode?mode.cost:free?0:discounted(p,c,flashback?(c.name===sevinne?5:3):c.cost+2*kicks+drainX+commandTax(p,c)-reduction);
@@ -3561,7 +3568,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if (c.kind==='wipe' || c.kind==='act') value=rivals(p).some(q=>strength(q)>strength(p)+6)?20:-1;
       if (reactions.includes(c.kind) || counterKinds.includes(c.kind) || ['idle','land','swat'].includes(c.kind) || (c.kind==='blood' && p.life<=2)) value=-1;
       if(recovery.has(c.kind)) {
-        const n=c.kind==='restorePermanent'?Number(!!permanentTargetInGrave(p,c.name)):graveTargets(p,c,p.life).length;
+        const n=c.kind==='restorePermanent'?Number(!!permanentTargetInGrave(p,c.name)):targetsFor(c).length;
         value=c.kind==='victimize'?(n===2 && p.board.length?9:-1):n?8:-1;
       }
       if(tutors.has(c.kind)) value=!p.library.length || (c.name==='Grim Tutor' && p.life<=3) ||
@@ -3663,6 +3670,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
       if(c.instant && c.kind==='draw2' && p.hand.includes(c) && count(p,horror) && !bonus) value=-1;
       if(c.name===breach && !c.proxy && p.graveyard.length<4) value=-1;
+      if(escaping.includes(c) && c.name===animateDead && p.graveyard.length===4 && animationTarget()?.owner===p) value=-1;
       if(escaping.includes(c) && recovery.has(c.kind) && p.graveyard.length<4+(c.kind==='victimize'?2:1)) value=-1;
       if(cloneCard(c) && !modelFor(p,c)) value=-1;
       let phyrexian=false;
@@ -3673,6 +3681,16 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         cost=Math.max(0,cost-1);
       }
       let plan=value>=0 ? tribalPayment(p,budget,c,free?[]:needs,cost) : undefined;
+      if(plan && c.name===breach && !c.proxy) {
+        // Wait for mana to use the enchantment before the end step.
+        const paid=plan;
+        const after:Source[]=budget.filter((_,i)=>!paid.used.includes(i));
+        after.push(...leftovers(budget,paid));
+        if(!p.graveyard.some(x=>canEscape(x) && payment(after,x.needs,discounted(p,x,x.cost-creatureDiscount(p,x))))) {
+          value=-1;
+          plan=undefined;
+        }
+      }
       // Reserve both taps before committing. Keep the same source indices for
       // the spell, and avoid interfering with additional costs or drain X.
       let villageCost:Payment|undefined;
@@ -3772,7 +3790,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const redMode=manaTarget && (both || !p.library.length || p.hand.concat(p.command).some(x=>
       x!==c && x.cost>0 && x.cost<=manaTarget.hand.length && !x.proxy && x.needs.every(bit=>bit&8)));
     const exileMode=c.kind==='jeska' && (both || !redMode);
-    const targets=c.kind==='restorePermanent'?[]:graveTargets(p,c,p.life);
+    const targets=c.kind==='restorePermanent'?[]:targetsFor(c);
     const permanent=c.kind==='restorePermanent'?permanentTargetInGrave(p,c.name):undefined;
     const targeted=c.kind==='feed'?feedTarget(p,c):removalKinds.includes(c.kind)?optionsFor(p,c,rivals(p))[0]:undefined;
     const blinked=c.kind==='escape'?blinkTarget(p):undefined;
@@ -4686,6 +4704,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const picks=q.board.filter(b=>!b.tapped && !has(b,'hexproof') && !has(b,'shroud') &&
         !protectedFrom(b,trick) && attack.some(a=>has(a,'shadow')===has(b,'shadow')))
         .sort((a,b)=>power(q,b)-power(q,a)).slice(0,2);
+      if(picks.length>1 && responseBill(p,trick,available(p)).plan && mayCast(p)) spellTarget(picks[1]);
       if(picks.length && react(p,trick,q,false,picks[0])) {
         for(const u of picks) if(q.board.includes(u)) barred.add(u);
         log(malfunction+' prevents '+picks.map(u=>u.card.name).join(' and ')+' from blocking this turn.');

@@ -5879,3 +5879,38 @@ test('Specialists Breach escapes a card for mana plus three others and sacrifice
   assert.deepEqual(modalLast(g).graveyard,[millStart.name,'Plains','Plains',breach]);
   assert.ok(modalLast(g).board.includes('1 × Model'));
 });
+test('Specialists Breach waits for spare mana and a counter does not refund escape fuel',()=>{
+  const a=tombSeat(0,{...gateSpell,needs:[1]},plainsLand,{...copyModel,cost:2},plainsLand);
+  position(a,0,0,{...millStart,cost:2,p:8,text:'defender'});
+  const b=position(opening(1,undefined,{...wrath,cost:2}),1,9,quick('Essence Scatter'));
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.frames.find(f=>f.event.includes('casts Underworld Breach'))?.round,4);
+  assert.ok(eventsOf(g).some(x=>x.includes('counters A’s Model')));
+  assert.equal(modalLast(g).exile.length,3);
+  assert.ok(modalLast(g).graveyard.includes('Model'));
+  assert.ok(modalLast(g).graveyard.includes(breach));
+});
+test('Specialists Voidwalker replaces a resolved sorcery and a hand-size discard',()=>{
+  const g=simulate([opening(0,undefined,fastRogue),opening(1,undefined,fixture('Divination','{W}',1,'Sorcery'))],42,0,true,1);
+  assert.deepEqual(modalLast(g,1).exile,['Divination','Unused']);
+  assert.deepEqual(modalLast(g,1).graveyard,[]);
+  assert.ok(eventsOf(g).some(x=>x.includes('Divination with a void counter')));
+});
+test('Specialists Voidwalker can spend an available land play on a marked land',()=>{
+  const a=opening(0,undefined,fastRogue);
+  position(a,0,3,{...copyModel,cost:30});
+  position(a,0,4,{...copyModel,cost:30});
+  position(a,0,7,{...copyModel,cost:30});
+  position(a,0,8,{...copyModel,cost:30});
+  const b=tombSeat(1,undefined,redLand,redLand,redLand);
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(modalLast(g).lands,3);
+  assert.equal(modalLast(g,1).exile.length,2);
+  assert.ok(modalLast(g).graveyard.includes(voidwalker));
+});
+test('Specialists Hullbreaker flashes in on an opponent’s turn',()=>{
+  const b=opening(0,undefined,fixture('Divination','{W}',1,'Sorcery'));
+  const g=simulate([b,opening(1,undefined,{...fastHorror,cost:0,needs:[]})],42,0,true,1);
+  assert.ok(eventsOf(g).includes('B casts Hullbreaker Horror with flash.'));
+  assert.ok(modalLast(g,1).board.includes('1 × Hullbreaker Horror'));
+});
