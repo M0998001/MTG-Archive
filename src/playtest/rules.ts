@@ -4,7 +4,7 @@ import { beacon, gemstone, removalLands, restoration, village, cave, dryad, fair
 import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
 import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
-import { academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
+import { closet, recommission, recoveryBodies, sevinne, takenuma, academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
 import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
 import { field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
 import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
@@ -178,6 +178,7 @@ export function rules(c: Card) {
     if((type==='Land' && (c.name===beacon || removalLands.has(c.name))) ||
         (type==='Legendary Land' && c.name===gemstone)) { kind='land'; colors=32; }
     if(type==='Land' && c.name===village) { kind='land'; colors=2; }
+    if(type==='Legendary Land' && c.name===takenuma) { kind='land'; colors=4; }
     if(type==='Legendary Land' && c.name===minas) { kind='land'; colors=1; }
     if(type==='Land' && c.name===coffers) { kind='land'; colors=0; }
     if(type==='Land' && (filters.has(c.name) || c.name===stronghold)) { kind='land'; colors=32; }
@@ -227,6 +228,8 @@ export function rules(c: Card) {
   if(normal && type==='Enchantment' && combatEnchantments.includes(c.name)) kind='enchantment';
   if(normal && type==='Legendary Enchantment Artifact' && c.name===bident) kind='engine';
   if(normal && type==='Legendary Artifact — Equipment' && c.name===animist) kind='equipment';
+  if(normal && type==='Sorcery' && [sevinne,recommission].includes(c.name)) kind='restorePermanent';
+  if(normal && type==='Artifact' && c.name===closet) kind='engine';
   if(normal && type==='Artifact' && c.name==='Crawlspace') kind='engine';
   if(normal && type==='Enchantment' && ['Ghostly Prison','Propaganda','Sphere of Safety','Collective Restraint',
     'Blood Reckoning','Hissing Miasma','Revenge of Ravens',rhythm,discovery].includes(c.name)) kind='enchantment';
@@ -296,7 +299,7 @@ export function rules(c: Card) {
   }
   if(body && ((c.name===dryad && type==='Enchantment Creature — Nymph Dryad') ||
       (c.name===muse && type==='Creature — Spirit'))) { kind='body'; colors=0; }
-  if(body && [...timingBodies,edric,...attackPumps,ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && [...recoveryBodies,...timingBodies,edric,...attackPumps,ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.

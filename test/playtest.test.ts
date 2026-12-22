@@ -4204,3 +4204,148 @@ test('Stack responses no redirection is free with a commander except Deflecting 
     assert.equal(g.frames.at(-1)!.table[1].life,answer===swat?40:37);
   }
 });
+
+import { artifactFinders, closet, enchantmentFinders, hunter, loran, recommission, returnCandidate,
+  sevinne, smallPermanents, takenuma, titan } from '../src/playtest/zones.ts';
+const restoreSmall=fixture(sevinne,'{2}{W}',3,'Sorcery');
+const commission=fixture(recommission,'{1}{W}',2,'Sorcery');
+const sunGiant=witness(titan,2,'Creature — Giant','Vigilance');
+const thirdPath=witness(loran,1,'Legendary Creature — Human Artificer','Vigilance');
+const millStart=witness("Stitcher's Supplier",1,'Creature — Zombie');
+const blinkCabinet=relic(closet,2);
+const spareRing=relic('Sol Ring',1);
+const artifactBody=(name:string)=>witness(name,1,'Artifact Creature — Myr',name==='Junk Diver'?'Flying':'');
+function recoveryOpening(spells:Piece[],cards:Piece[]) {
+  const a=opening(0,undefined,millStart,...spells);
+  cards.forEach((c,i)=>position(a,0,7+i,c));
+  return a;
+}
+test('Permanent recovery recognizes supported types and preserves vigilance and flying',()=>{
+  assert.equal(restoreSmall.kind,'restorePermanent');
+  assert.equal(commission.kind,'restorePermanent');
+  assert.equal(sunGiant.text,'vigilance');
+  assert.equal(thirdPath.text,'vigilance');
+  assert.equal(artifactBody('Junk Diver').text,'flying');
+  assert.equal(blinkCabinet.kind,'engine');
+  assert.equal(legendLand(takenuma).colors,4);
+  assert.ok(tribeLand(takenuma).proxy && quick(sevinne).proxy && quick(recommission).proxy && defense(closet).proxy);
+  for(const name of [...artifactFinders,...enchantmentFinders,hunter]) assert.equal(witness(name,1,'Creature — Human','Custom text').proxy,false);
+});
+test('Permanent recovery distinguishes mana value, card type and destination',()=>{
+  const p=graveFixture(), rock=relic('Sol Ring',1), enchant=defense('Hardened Scales'), walker=walkerSpell(ajani);
+  p.graveyard=[quick('Murder'),plainsLand,rock,giant,enchant,walker];
+  assert.deepEqual(smallPermanents(p,recommission),[rock]);
+  assert.deepEqual(new Set(smallPermanents(p,titan)),new Set([plainsLand,rock,enchant,walker]));
+  assert.equal(returnCandidate(p,legendLand(takenuma)),giant);
+  assert.equal(returnCandidate(p,rock),undefined);
+});
+test('Permanent recovery Sun Titan returns a land on entry and another on attack without using the land play',()=>{
+  const g=simulate([recoveryOpening([sunGiant],[]),blank],42,0,true,3);
+  assert.equal(g.stats[0].recovered,2);
+  assert.equal(g.frames.at(-1)!.table[0].lands,5);
+  assert.equal(eventsOf(g).filter(e=>e.includes('returns Plains to the battlefield with Sun Titan')).length,2);
+});
+test('Permanent recovery Recommission applies the counter before checking Garruk’s Uprising',()=>{
+  const a=recoveryOpening([commission,defense('Garruk\'s Uprising')],[testBody('Three',3,[1],3)]);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].recovered,1);
+  assert.equal(g.stats[0].draws,2);
+  assert.equal(g.frames.at(-1)!.table[0].power,6);
+});
+test('Permanent recovery Recommission returns a mana rock ready to cast another spell',()=>{
+  const a=recoveryOpening([commission,testBody('Paid by Ring',2,[])],[spareRing]);
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(resolveTurn(g,'Paid by Ring'),2);
+  assert.equal(g.stats[0].recovered,1);
+  assert.equal(g.stats[0].spells,3);
+});
+test('Permanent recovery Sevinne flashes back for five, copies once and exiles the physical spell',()=>{
+  const a=recoveryOpening([],[restoreSmall,oneWhite(),testBody('Second',2,[1])]);
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(g.frames.find(f=>f.event.includes('casts '+sevinne))?.round,5);
+  assert.equal(g.stats[0].spells,2);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,3);
+  assert.equal(eventsOf(g).filter(e=>e.includes('copy of '+sevinne)).length,1);
+  assert.deepEqual(g.frames.at(-1)!.table[0].exile,[sevinne]);
+});
+test('Permanent recovery countering Sevinne on flashback prevents the copy and still exiles it',()=>{
+  const a=recoveryOpening([],[restoreSmall,oneWhite(),plainsLand]);
+  const g=simulate([a,opening(1,undefined,quick('Negate'))],42,0,true,5);
+  assert.deepEqual(g.frames.at(-1)!.table[0].exile,[sevinne]);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,1);
+  assert.equal(eventsOf(g).some(e=>e.includes('copy of '+sevinne)),false);
+});
+test('Permanent recovery Sevinne leaves an Aura in the graveyard when no host is legal',()=>{
+  const a=recoveryOpening([restoreSmall],[aura('Holy Strength'),quick('Murder'),quick('Negate')]);
+  position(a,0,0,{...millStart,p:4});
+  const g=simulate([a,opening(1,undefined,quick('Swords to Plowshares'))],42,0,true,3);
+  assert.equal(g.stats[0].auras,0);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes('Holy Strength'));
+});
+test('Permanent recovery Takenuma can choose a freshly milled planeswalker and ignores Negate',()=>{
+  const a=position(position(coloredOpening(0,swampLand,undefined),0,3,legendLand(takenuma)),0,10,walkerSpell(ajani));
+  const g=simulate([a,opening(1,undefined,quick('Negate'))],42,0,true,4);
+  assert.equal(g.stats[0].milled,3);
+  assert.equal(g.stats[0].recovered,1);
+  assert.equal(g.stats[1].responses,0);
+  assert.ok(eventsOf(g).some(e=>e.includes('returns '+ajani+' to hand')));
+});
+test('Permanent recovery Takenuma gets the legendary discount and remains a black land when needed',()=>{
+  const a=position(position(coloredOpening(0,swampLand,undefined,{...thirdPath,needs:[4]}),0,3,legendLand(takenuma)),0,9,giant);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.ok(eventsOf(g).some(e=>e.includes('channels '+takenuma+' for 3 mana')));
+  const b=position(opening(0,undefined,testBody('Black',1,[4])),0,3,legendLand(takenuma));
+  for(let i=4;i<7;i++) position(b,0,i,legendLand(takenuma));
+  assert.equal(resolveTurn(simulate([b,blank],42,0,true,1),'Black'),1);
+});
+test('Permanent recovery Loran removes an enchantment, then both players draw after a vigilant attack',()=>{
+  const g=simulate([opening(0,undefined,defense('Propaganda')),opening(1,undefined,thirdPath)],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes(loran+' destroys A’s Propaganda')));
+  assert.equal(g.stats[1].damage,2);
+  assert.equal(g.stats[0].draws,2);
+  assert.equal(g.stats[1].draws,3);
+});
+test('Permanent recovery Closet repeats a creature entry only on its controller’s end step',()=>{
+  const a=opening(0,undefined,witness('Elvish Visionary'),blinkCabinet);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].draws,5);
+  assert.equal(g.stats[0].spells,2);
+  assert.equal(eventsOf(g).filter(e=>e.includes('returns Elvish Visionary with '+closet)).length,2);
+  assert.equal(g.frames.at(-1)!.table[0].exile.length,0);
+});
+for(const name of [hunter,...enchantmentFinders]) test('Permanent recovery '+name+' returns only the matching type to hand',()=>{
+  const a=recoveryOpening([witness(name,2)],[spareRing,defense('Hardened Scales'),giant]);
+  const g=simulate([a,blank],42,0,true,2);
+  const wanted=name===hunter?'Sol Ring':'Hardened Scales';
+  assert.ok(eventsOf(g).some(e=>e.includes(name+' · returns '+wanted+' to hand')));
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes('Giant'));
+});
+for(const name of artifactFinders) test('Permanent recovery '+name+' returns a different artifact on death',()=>{
+  const a=recoveryOpening([{...artifactBody(name),p:4}],[spareRing]);
+  const b=position(opening(1,undefined),1,8,quick('Murder'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes(name+' · returns Sol Ring to hand')));
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(name));
+});
+test('Permanent recovery Sevinne from hand returns one permanent and triggers Tormod without a cast',()=>{
+  const a=recoveryOpening([restoreSmall,witness('Tormod, the Desecrator',2)],[oneWhite(),spareRing,plainsLand]);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].recovered,1);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(g.stats[0].spells,3);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(sevinne));
+});
+test('Permanent recovery Closet can blink commander Loran to destroy another permanent',()=>{
+  const a=opening(0,undefined,defense('Propaganda'),defense('Ghostly Prison'));
+  const g=simulate([a,opening(1,thirdPath,blinkCabinet)],42,0,true,2);
+  assert.equal(eventsOf(g).filter(e=>e.includes(loran+' destroys')).length,2);
+  assert.equal(g.frames.at(-1)!.table[1].creatures,1);
+  assert.equal(g.stats[1].spells,2);
+});
+test('Permanent recovery Sun Titan attaches a returned Aura and leaves equipment unattached',()=>{
+  const a=recoveryOpening([sunGiant],[aura('Holy Strength'),item('Bonesplitter',1),plainsLand]);
+  const g=simulate([a,blank],42,0,true,3);
+  assert.equal(g.stats[0].auras,1);
+  assert.equal(g.stats[0].recovered,2);
+  assert.ok(g.frames.some(f=>f.table[0].equipment.includes('Bonesplitter · unattached')));
+});

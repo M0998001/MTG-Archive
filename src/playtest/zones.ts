@@ -32,12 +32,33 @@ export const bombardment='Goblin Bombardment';
 export const marauder='Accursed Marauder';
 export const tax='Land Tax';
 
-export const recovery = new Set(['revive','victimize','returnBody','regrow','returnSpell']);
+export const takenuma='Takenuma, Abandoned Mire', titan='Sun Titan', sevinne="Sevinne's Reclamation";
+export const loran='Loran of the Third Path', closet="Conjurer's Closet", recommission='Recommission';
+export const enchantmentFinders=['Auramancer','Monk Idealist'];
+export const artifactFinders=['Myr Retriever','Junk Diver'];
+export const hunter='Treasure Hunter';
+export const recoveryBodies=[titan,loran,hunter,...enchantmentFinders,...artifactFinders];
+
+export const recovery = new Set(['revive','victimize','returnBody','regrow','returnSpell','restorePermanent']);
 const rating = (c: Piece) => c.kind === 'body' ? c.p + c.t + c.cost : c.kind === 'land' ? 0 : c.cost + 2;
+
+export function smallPermanents(p:Zones,source:string) {
+  return p.graveyard.filter(x=>!x.proxy && !x.spell && x.cost<=3 &&
+    (x.kind==='body' || x.artifact || (source!==recommission &&
+      (x.kind==='land' || x.enchantment || x.kind==='walker'))))
+    .sort((a,b)=>rating(b)-rating(a));
+}
+
+export function returnCandidate(p:Zones,source:Piece) {
+  return p.graveyard.filter(x=>x!==source && (source.name===takenuma?
+    x.kind==='body' || x.kind==='walker':enchantmentFinders.includes(source.name)?x.enchantment:x.artifact))
+    .sort((a,b)=>rating(b)-rating(a))[0];
+}
 
 // Select targets before the spell is put on the stack. Cards remain in the graveyard until resolution.
 export function graveTargets(p: Zones, c: Piece, life: number): Piece[] {
   if (!recovery.has(c.kind)) return [];
+  if(c.kind==='restorePermanent') return smallPermanents(p,c.name).slice(0,1);
   const candidates = p.graveyard.filter(x => {
     if (c.kind === 'regrow') return true;
     if (c.kind === 'returnSpell') return x.spell;

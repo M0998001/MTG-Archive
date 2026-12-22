@@ -302,3 +302,15 @@ The pilot prefers an available alternative to Pact of Negation. It estimates whe
 Bolt Bend and Redirect Lightning use the existing redirection windows for single targets, including removal, burn and counters. Bolt Bend costs three less with a creature of power four or greater. Redirect Lightning prefers paying two extra mana and otherwise spends five life if it can survive. A counter does not refund that cost. Only Deflecting Swat gets the free cast for controlling a commander.
 
 Snap untaps up to two of the caster’s lands after a successful bounce. A countered Snap or an illegal target leaves the lands tapped.
+
+## Returning permanents and repeating entry effects
+
+Sun Titan can return a permanent with mana value three or less when it enters or attacks. Sevinne’s Reclamation uses the same limit. The pilot ranks eligible cards by stats and mana value, skipping Auras without a suitable host. A land enters without using a land play and triggers landfall. Equipment returns unattached. Returning a permanent this way does not count as casting it.
+
+The pilot can cast Sevinne’s Reclamation from the graveyard for {4}{W}. After a successful return it can choose a second eligible permanent for the copy. The copy does not count as another cast. A countered flashback creates no copy and the physical spell goes to exile. Recommission returns an artifact or creature with mana value three or less. A returning creature gets its counter before entry power checks, including Garruk’s Uprising.
+
+Takenuma, Abandoned Mire can tap for black or channel from hand. Channel costs {3}{B} with one less generic mana per legendary creature. The pilot mills three before choosing a creature or planeswalker to return to hand, so a newly milled card can qualify. It favors another land play over using Takenuma as a land when it has alternatives.
+
+Treasure Hunter can recover an artifact on entry. Auramancer and Monk Idealist recover enchantments. Myr Retriever and Junk Diver can recover another artifact when they die. All five return the card to hand.
+
+Loran of the Third Path can destroy an opposing artifact or enchantment on entry. After combat the pilot may tap a ready Loran so both players draw, choosing a targetable opponent with the largest hand. At its controller’s end step, Conjurer’s Closet can blink a creature with a useful entry ability, including a commander. The pilot avoids tokens, creatures with counters and creatures carrying attachments.
