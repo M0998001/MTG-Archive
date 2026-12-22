@@ -2,6 +2,9 @@ import {plaza} from './combatEffects.ts';
 import type {Piece} from './decks.ts';
 import {payment,type Payment,type Source} from './mana.ts';
 
+export const throne='Roaming Throne', bowmasters='Orcish Bowmasters';
+export const throneText='Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.';
+export const bowText='Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.';
 export const cavern='Cavern of Souls';
 export const courtyard='Secluded Courtyard';
 export const territory='Unclaimed Territory';

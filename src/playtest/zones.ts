@@ -2,14 +2,26 @@ import { teachings } from './modalLands.ts';
 import { oracle, consult, maniac, altar, crawler } from './finishes.ts';
 import { shuffle, type Piece } from './decks.ts';
 
+export const braids='Braids, Arisen Nightmare', konrad='Syr Konrad, the Grim';
+export const braidsText="At the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker. If you do, each opponent may sacrifice a permanent of their choice that shares a card type with it. For each opponent who doesn't, that player loses 2 life and you draw a card.";
+export const konradText='Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card.';
+
 export type Zones = {
+  onBuried?:(n:number)=>void;
   library: Piece[]; hand: Piece[]; graveyard: Piece[]; exile: Piece[]; command: Piece[];
   rnd: () => number;
 };
 
+// Nonbattlefield moves only. Death triggers use last-known information instead.
+export function buryCards(p:Zones,cards:Piece[]) {
+  p.graveyard.push(...cards);
+  const n=cards.filter(c=>c.kind==='body').length;
+  if(n) p.onBuried?.(n);
+}
+
 export function mill(p: Zones, amount: number) {
   const cards = p.library.splice(0,amount);
-  p.graveyard.push(...cards);
+  buryCards(p,cards);
   return cards.length;
 }
 
@@ -18,6 +30,7 @@ export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'librar
   if(c.kind==='resource') return;
   c=c.front??c;
   if (c.cmd) p.command.push(c);
+  else if(to==='graveyard' && c.kind==='body') buryCards(p,[c]);
   else p[to].push(c);
 }
 
@@ -112,7 +125,7 @@ export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   const chosen = eligible.sort((a,b) => score(b)-score(a) || a.name.localeCompare(b.name,'en'))
     .slice(0,spell.name === 'Buried Alive' ? 3 : 1);
   for (const card of chosen) p.library.splice(p.library.indexOf(card),1);
-  if (bury) p.graveyard.push(...chosen);
+  if (bury) buryCards(p,chosen);
   else if(spell.kind!=='topTutor') p.hand.push(...chosen);
   if(spell.name==='Gamble' && p.hand.length) {
     const [lost]=p.hand.splice(Math.floor(p.rnd()*p.hand.length),1);
@@ -145,7 +158,7 @@ export function selectCards(p: Zones & {life:number; lands:number}, putBack: boo
   }
   // Redraw the more useful of the two first. A later search can shuffle both away.
   if(putBack) p.library.unshift(...moved.reverse());
-  else p.graveyard.push(...moved);
+  else buryCards(p,moved);
   return moved;
 }
 
@@ -172,7 +185,7 @@ export function arrangeTop(p:Zones & {lands:number}, action:'scry'|'surveil'|'po
   const min=action==='surveil' && !allowEmpty && !p.library.length?1:0;
   const moved=scored.splice(Math.max(keep,min)).map(x=>x.card);
   p.library.unshift(...scored.map(x=>x.card));
-  if(action==='surveil') p.graveyard.push(...moved);
+  if(action==='surveil') buryCards(p,moved);
   else p.library.push(...moved);
   return {moved:moved.length,mix:false};
 }

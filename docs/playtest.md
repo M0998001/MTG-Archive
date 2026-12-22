@@ -387,3 +387,15 @@ Arena of Glory checks for a Mountain before entering. The pilot normally taps it
 ### Panharmonicon
 
 Each Panharmonicon adds one resolution of eligible entry triggers on permanents controlled by the same player, including a Soul Warden watching another player's creature. The simulator resolves a supported creature's own entry effects separately from watchers such as Impact Tremors. For example, Goblin Instigator creates two Goblins with one Panharmonicon. The Instigator and those two tokens cause six Tremors triggers altogether. An artifact land can also repeat landfall. Casting a spell, replacing token creation, choosing a creature type as something enters, and putting a permanent onto the battlefield happen only once. Welcoming Vampire retains its once-per-turn limit. The pilot resolves effects in a fixed order and chooses targets as effects resolve.
+
+### Roaming Throne and creature triggers
+
+The pilot chooses a type from the deck, with extra weight for cards in hand, commanders and creatures in play. Roaming Throne gains that type while on the battlefield. Each Throne adds a trigger for another matching creature. For example, one Throne naming Goblin and one Panharmonicon make Goblin Instigator create three tokens. Neither effect repeats a cast or an activated ability. Once-per-turn limits still apply. Simultaneous deaths use the creatures and types present immediately before the event. A targeted answer pays ward after paying its own cost. A board wipe bypasses ward.
+
+Orcish Bowmasters can flash in before supported draw spells and wheels when mana is available. The pilot otherwise casts it during its own main phase. Each opposing draw counts except the normal draw at the start of the draw step. The pilot prefers lethal damage, then a vulnerable creature, then the weakest available opponent. It grows the first Army it controls, making a black Orc Army when needed. When token creation doubles, only one Army receives counters. Pilots resolve triggers in a fixed order and do not explore every response window or possible target.
+
+### End-step sacrifices and graveyard events
+
+Braids, Arisen Nightmare favors tokens and low-value permanents. The pilot can decline to sacrifice and keeps commanders. Opponents decide separately based on the types of the offered permanent, the value of their matching permanents and their life total. Each opponent who declines loses two life and gives the controller one draw.
+
+Syr Konrad, the Grim counts other creatures dying, including tokens, separately from creature cards milled, discarded, countered or otherwise put into graveyards from outside play. A creature card leaving the controller's graveyard also counts. The pilot uses spare mana including one black to mill each player while it has more than three cards left in its library, avoiding Treasures and painful mana for that activation.

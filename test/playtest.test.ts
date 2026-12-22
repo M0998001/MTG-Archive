@@ -5304,3 +5304,175 @@ test('Resources Goldspan triggers on a targeted pump but not a team boost',()=>{
     assert.equal(g.stats[0].tokens,team?1:2);
   }
 });
+
+import {throne, throneText, bowmasters, bowText} from '../src/playtest/tribal.ts';
+const roaming=piece({...cards[0],name:throne,mana:'{4}',mv:4,type:'Artifact Creature — Golem',
+  power:'4',toughness:'4',text:throneText,colors:0});
+const orcs=piece({...cards[0],name:bowmasters,mana:'{1}{B}',mv:2,type:'Creature — Orc Archer',
+  power:'1',toughness:'1',text:bowText,colors:4});
+const freeThrone={...roaming,cost:0,text:'defender'};
+const earlyOrcs={...orcs,cost:0,needs:[],text:'defender'};
+const shotsOf=(g:GameForModal)=>eventsOf(g).filter(x=>x.includes('triggers '+bowmasters));
+test('Throne and Bowmasters use printed types, costs and colors and reject extra conditions',()=>{
+  assert.deepEqual([roaming.proxy,roaming.artifact,roaming.printedColors,roaming.cost],[false,true,0,4]);
+  assert.deepEqual([orcs.proxy,orcs.flash,orcs.printedColors,orcs.needs],[false,true,4,[4]]);
+  assert.ok(fixture(throne,'{4}',4,'Artifact Creature — Golem',throneText+' Draw a card.').proxy);
+  assert.ok(fixture(bowmasters,'{1}{B}',2,'Creature — Orc Archer',bowText+' Draw a card.').proxy);
+  assert.ok(fixture(throne,'{4}',4,'Creature — Human',throneText).proxy);
+});
+test('Throne and Panharmonicon are additive for another matching creature',()=>{
+  for(const second of [freePan,{...freeThrone}]) {
+    const g=runLibrary(opening(0,undefined,freeThrone,second,goblinMaker));
+    assert.ok(eventsOf(g).includes('A chooses Goblin for Roaming Throne.'));
+    assert.equal(g.stats[0].tokens,3);
+    assert.equal(g.stats[0].spells,3);
+    assert.equal(modalLast(g).creatures,second===freePan?5:6);
+  }
+});
+test('Throne repeats a matching watcher, even on an opposing nonmatching entry',()=>{
+  const a=opening(0,undefined,freeThrone,witness('Soul Warden'));
+  const g=battle(a,1,goblinMaker);
+  assert.equal(modalLast(g).life,44);
+  assert.equal(g.stats[1].tokens,1);
+});
+test('Throne does not grant an extra entry trigger to an unrelated type',()=>{
+  const a=opening(0,{...testBody('Leader',10,[]),subtypes:['Elf']},freeThrone,goblinMaker);
+  const g=runLibrary(a);
+  assert.ok(eventsOf(g).includes('A chooses Elf for Roaming Throne.'));
+  assert.equal(g.stats[0].tokens,1);
+});
+test('Throne checks ward on targeted removal without charging a board wipe',()=>{
+  for(const mana of [1,3]) {
+    const a=opening(0,undefined,freeThrone);
+    const b=position(opening(1,undefined),1,6+mana,instantKill);
+    const g=simulate([a,b],42,0,true,mana);
+    assert.equal(modalLast(g).creatures,Number(mana===1));
+    assert.ok(eventsOf(g).some(x=>x.includes('ward')));
+  }
+  const g=battle(opening(0,undefined,{...freeThrone,p:7}),1,{...wrath,cost:1,needs:[1]});
+  assert.equal(modalLast(g).creatures,0);
+  assert.ok(!eventsOf(g).some(x=>x.includes('ward')));
+});
+test('Throne counts a simultaneous death trigger before either source leaves play',()=>{
+  const g=battle(opening(0,undefined,{...freeThrone,p:7},deathFuel),1,{...wrath,cost:1,needs:[1]});
+  assert.equal(g.stats[0].deaths,2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(modalLast(g).creatures,2);
+});
+test('Throne repeats attack triggers without duplicating combat damage',()=>{
+  const a=opening(0,undefined,freeThrone,{...dragon,cost:1,needs:[]});
+  const g=runLibrary(a);
+  assert.equal(modalLast(g,1).life,36);
+  assert.equal(g.stats[0].tokens,2);
+});
+test('Throne leaves once-per-turn triggers capped',()=>{
+  const a=opening(0,undefined,freeThrone,watcher,{...goblinMaker,cost:2,subtypes:['Vampire']});
+  const g=runLibrary(a,2);
+  assert.equal(eventsOf(g).filter(x=>x.includes('draws with Welcoming Vampire')).length,1);
+  assert.equal(g.stats[0].tokens,2);
+});
+test('Bowmasters normal draws are exempt but the upkeep draw is not',()=>{
+  const a=opening(0,undefined,earlyOrcs);
+  const g=battle(a,2,fixture('Phyrexian Arena','{W}',1));
+  assert.equal(shotsOf(g).length,2);
+  assert.equal(g.stats[0].tokens,1);
+  assert.ok(modalLast(g).counters.includes('Orc Army · 2 × +1/+1'));
+});
+test('Bowmasters count each card in a wheel, skipping the controller’s hand',()=>{
+  const a=opening(0,undefined,earlyOrcs);
+  const g=battle(a,1,{...fortune,cost:1,needs:[]});
+  assert.equal(shotsOf(g).length,8);
+  assert.equal(modalLast(g,1).life,32);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(modalLast(g).power,9);
+});
+test('Bowmasters with Panharmonicon and Doubling Season keep only the Army that received counters',()=>{
+  const g=runLibrary(opening(0,undefined,{...doubling,cost:0,needs:[]},freePan,{...orcs,cost:2,needs:[]}),2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.stats[0].deaths,1);
+  assert.equal(modalLast(g).creatures,2);
+  assert.ok(modalLast(g).counters.includes('Orc Army · 4 × +1/+1'));
+});
+test('Bowmasters prefer a vulnerable creature and still amass',()=>{
+  const g=battle(coloredOpening(0,swampLand,undefined,orcs),2,{...testBody('Fragile',1,[]),t:1,text:'defender'});
+  assert.equal(modalLast(g,1).life,40);
+  assert.ok(modalLast(g,1).graveyard.includes('Fragile'));
+  assert.equal(g.stats[0].tokens,1);
+});
+test('Bowmasters use flash before an opposing draw spell',()=>{
+  const b=opening(1,undefined,earlyOrcs);
+  const g=simulate([opening(0,undefined,{...brainstorm,needs:[1]}),b],42,0,true,1);
+  assert.equal(g.stats[1].responses,1);
+  assert.equal(shotsOf(g).length,4);
+  assert.equal(modalLast(g).life,32);
+});
+
+import {braids,braidsText,konrad,konradText} from '../src/playtest/zones.ts';
+const nightmare=piece({...cards[0],name:braids,type:'Legendary Creature — Nightmare',text:braidsText,
+  power:'3',toughness:'3',mana:'{1}{B}{B}',colors:4,mv:3});
+const knightGrim=piece({...cards[0],name:konrad,type:'Legendary Creature — Human Knight',text:konradText,
+  power:'5',toughness:'4',mana:'{3}{B}{B}',colors:4,mv:5});
+const earlyGrim={...knightGrim,cost:0,needs:[],text:'defender'};
+const earlyBraids={...nightmare,cost:0,needs:[],text:'defender'};
+test('Braids and Konrad recognize full text with double black and reject extra instructions',()=>{
+  for(const c of [nightmare,knightGrim]) {
+    assert.equal(c.proxy,false);
+    assert.equal(c.printedColors,4);
+    assert.deepEqual(c.needs,[4,4]);
+  }
+  assert.ok(fixture(braids,'{1}{B}{B}',3,'Legendary Creature — Nightmare',braidsText+' Draw a card.').proxy);
+  assert.ok(fixture(konrad,'{3}{B}{B}',5,'Legendary Creature — Human Knight',konradText+' Draw a card.').proxy);
+});
+test('Braids offers a token and draws for each opponent who declines',()=>{
+  const a=opening(0,undefined,earlyBraids,goblinMaker);
+  const g=simulate([a,blank,blank,blank],42,0,true,1);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].draws,4);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[40,38,38,38]);
+  assert.equal(modalLast(g).creatures,2);
+  assert.deepEqual(modalLast(g).graveyard,['Unused']);
+});
+test('Braids multi-type sacrifice lets one opponent offer a creature and another an artifact',()=>{
+  const a=opening(2,undefined,earlyBraids,{...deathFuel,artifact:true});
+  const b=opening(0,undefined,goblinMaker);
+  const c=opening(1,undefined,petal);
+  const g=simulate([b,c,a,blank],42,0,true,1);
+  assert.deepEqual(g.stats.map(x=>x.sacrifices),[1,1,1,0]);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[40,40,40,38]);
+  assert.equal(g.stats[2].draws,2);
+  assert.ok(modalLast(g,2).board.includes('1 × Zombie'));
+});
+test('Braids may skip a sacrifice when only valuable permanents remain',()=>{
+  const g=runLibrary(opening(0,undefined,earlyBraids,testBody('Giant',1,[],7)));
+  assert.equal(g.stats[0].sacrifices,0);
+  assert.equal(modalLast(g,1).life,40);
+});
+test('Konrad counts other nontokens and tokens in a simultaneous wipe exactly once each',()=>{
+  const g=battle(opening(0,undefined,earlyGrim,goblinMaker),1,{...wrath,cost:1,needs:[1]});
+  assert.equal(g.stats[0].deaths,3);
+  assert.equal(g.stats[0].drained,2);
+  assert.equal(modalLast(g,1).life,38);
+  assert.equal(modalLast(g).graveyard.length,2);
+});
+test('Konrad watches creature cards discarded by either player, ignoring lands',()=>{
+  const a=opening(0,undefined,earlyGrim,testBody('Heavy',9,[]));
+  const g=battle(a,1,{...fortune,cost:1,needs:[1]},testBody('Large',9,[]));
+  assert.equal(g.stats[0].drained,2);
+  assert.equal(modalLast(g,1).life,38);
+});
+test('Konrad mill needs black mana and counts each creature card plus its return',()=>{
+  for(const land of [plainsLand,swampLand]) {
+    const a=coloredOpening(0,land,undefined,earlyGrim,raise);
+    position(a,0,8,testBody('Milled',3,[]));
+    const b=position(opening(1,undefined),1,8,testBody('Also milled',4,[]));
+    const g=simulate([a,b],42,0,true,2);
+    const active=land===swampLand;
+    assert.equal(g.stats[0].milled,active?2:0);
+    assert.equal(g.stats[0].drained,active?2:0);
+    if(active) {
+      const h=simulate([a,b],42,0,true,3);
+      assert.equal(h.stats[0].drained,3);
+      assert.ok(modalLast(h).board.includes('1 × Milled'));
+    }
+  }
+});

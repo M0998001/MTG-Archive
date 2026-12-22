@@ -7,8 +7,8 @@ import { animist, attackPumps, bident, combatEnchantments, edric } from './comba
 import { beacon, gemstone, removalLands, restoration, village, cave, dryad, fair, landAuras, minas, muse, treasureVault, utilityLands } from './landEffects.ts';
 import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
-import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
-import { closet, recommission, recoveryBodies, sevinne, takenuma, academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
+import { throne, throneText, bowmasters, bowText, city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
+import { braids, braidsText, konrad, konradText, closet, recommission, recoveryBodies, sevinne, takenuma, academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
 import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
 import { adeline, creation, expertise, ignition, mondrak, shift, field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
 import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
@@ -378,6 +378,15 @@ export function rules(c: Card) {
   if(c.layout==='normal' && type==='Land' && c.name===arena &&
     raw.replace(arena+' enters','This land enters').replace('Exert '+arena,'Exert this land').replace('If that mana','If any of that mana')===arenaText) {
     kind='land'; colors=8; entry='check';
+  }
+  const oracleLine=raw.replace(/\s+/g,' ');
+  if(body && ((c.name===throne && type==='Artifact Creature — Golem' && oracleLine===throneText.replaceAll('\n',' ')) ||
+    (c.name===bowmasters && type==='Creature — Orc Archer' && oracleLine===bowText.replaceAll('\n',' ')))) {
+    kind='body'; colors=0;
+  }
+  if(body && ((c.name===braids && type==='Legendary Creature — Nightmare' && oracleLine===braidsText) ||
+    (c.name===konrad && type==='Legendary Creature — Human Knight' && oracleLine===konradText.replace('\n',' ')))) {
+    kind='body'; colors=0;
   }
   const immune=body && !kind?protectionMask(text):0;
   if(immune) kind='body';
