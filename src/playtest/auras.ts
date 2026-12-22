@@ -28,3 +28,28 @@ add('Rancor',2,0,'trample');
 add('Spectral Flight',2,2,'flying');
 add('Alpha Authority',0,0,'hexproof','single blocker');
 add('Unflinching Courage',2,2,'trample','lifelink');
+
+type Aura={power:number;toughness:number;keywords:string[];draw?:boolean};
+export const auraInfo=(c:{name:string;aura?:Aura}):Aura=>c.aura??auras.get(c.name)!;
+
+// Only positive, unconditional effects are safe for the friendly Aura pilot.
+export function simpleAura(raw:string):Aura|undefined {
+  const lines=raw.split('\n').map(x=>x.trim()).filter(Boolean);
+  if(!/^Enchant creature(?: you control)?$/.test(lines.shift()??'')) return;
+  const result:Aura={power:0,toughness:0,keywords:[]};
+  for(const line of lines) {
+    if(line==='Umbra armor') { result.keywords.push('umbra armor'); continue; }
+    if(line==='When this Aura enters, draw a card.' && !result.draw) { result.draw=true; continue; }
+    const m=/^Enchanted creature (?:gets \+(\d+)\/\+(\d+)(?: and )?)?(?:has ([a-z, ]+))?\.$/.exec(line);
+    if(!m || (!m[1] && !m[3])) return;
+    result.power+=Number(m[1]??0);
+    result.toughness+=Number(m[2]??0);
+    if(!m[3]) continue;
+    for(const k of m[3].split(/, (?:and )?| and /)) {
+      if(!['flying','trample','vigilance','lifelink','first strike','double strike','deathtouch',
+        'haste','reach','menace','hexproof','indestructible','shroud','infect','protection from creatures'].includes(k)) return;
+      result.keywords.push(k);
+    }
+  }
+  if(result.power || result.toughness || result.keywords.length) return result;
+}

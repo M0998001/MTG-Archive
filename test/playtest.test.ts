@@ -148,7 +148,8 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
   const c=cards.find(c=>c.name==='Hare Apparent')!;
   const make=(text:string,mana='{G}')=>piece({...c,name:'Fixture',text,mana});
   assert.equal(make('Flying, double strike, trample').proxy,false);
-  assert.equal(make('Flying\nWhenever this creature attacks, draw a card.').proxy,true);
+  assert.equal(make('Flying\nWhenever this creature attacks, draw a card.').benefit?.when,'attack');
+  assert.equal(make('Flying\nWhenever this creature attacks, draw a card, then discard a card.').proxy,true);
   assert.equal(make('First strike','{G/P}').proxy,true);
   assert.equal(make('{T}: Add {G}.').colors,16);
 });
@@ -4696,4 +4697,149 @@ test('Token expansion Expertise still allows a counter to stop the free spell',(
   assert.equal(g.stats[1].responses,1);
   assert.ok(eventsOf(g).some(x=>x.includes('counters A’s Follow-up')));
   assert.equal(modalLast(g).creatures,1);
+});
+
+import {ballista, eiganjo, fanatic, ozolith, selvala, skin, vitality} from '../src/playtest/development.ts';
+const machineCard=piece({...cards[0],name:ballista,type:'Artifact Creature — Construct',mana:'{X}{X}',mv:0,power:'0',toughness:'0',text:''});
+const channelWhite=fixture(eiganjo,'',0,'Legendary Land','{T}: Add {W}.\nChannel — Discard this card.');
+const auraSpell=(text:string)=>fixture('Simple Aura','{W}',1,'Enchantment — Aura','Enchant creature\n'+text);
+const runPower=(n:number,...cards:Piece[])=>simulate([opening(0,undefined,...cards),blank],42,0,true,n);
+test('Mana and counters friendly Auras apply their complete bonuses, granted abilities and draw',()=>{
+  const c=auraSpell('When this Aura enters, draw a card.\nEnchanted creature gets +2/+1 and has flying and lifelink.');
+  assert.equal(c.kind,'aura');
+  const g=runPower(1,freeAttacker(2,'haste'),c);
+  assert.equal(g.stats[0].draws,1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[44,36]);
+  assert.equal(auraSpell('Enchanted creature gets +2/+2.\nWhen this Aura enters, sacrifice a creature.').proxy,true);
+  assert.equal(auraSpell('Enchanted creature gets -1/-1.').proxy,true);
+});
+test('Mana and counters umbra armor saves its host and falls off after destruction',()=>{
+  const c=auraSpell('Enchanted creature gets +2/+2.\nUmbra armor');
+  const g=simulate([opening(0,undefined,freeAttacker(2),c),opening(1,undefined,instantKill)],42,0,true,1);
+  assert.equal(modalLast(g).power,2);
+  assert.deepEqual(modalLast(g).graveyard,[c.name]);
+});
+test('Mana and counters attack draws trigger on declaration, even if the creature is blocked',()=>{
+  const a=witness('Sky scout',1,'Creature — Bird','Flying\nWhenever this creature attacks, draw a card.');
+  const b=opening(1,undefined,freeAttacker(1,'reach'));
+  const g=simulate([opening(0,undefined,a),b],42,0,true,2);
+  assert.equal(g.stats[0].draws,2);
+  assert.equal(modalLast(g,1).life,40);
+});
+test('Mana and counters fixed life and draw effects preserve timing and multiplayer scope',()=>{
+  const debt=squad('You draw two cards and you lose 2 life.');
+  assert.equal(modalLast(modalGame(debt)).life,38);
+  assert.equal(modalGame(debt).stats[0].draws,2);
+  const c=witness('Visitor',1,'Creature — Bird','Flying\nWhen this creature enters, each opponent loses 3 life and you gain 3 life.');
+  const g=simulate([opening(0,undefined,c),blank,blank],42,0,true,1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[43,37,37]);
+  const engine=fixture('Fountain','{W}',1,'Artifact','At the beginning of your upkeep, you gain 2 life.');
+  assert.equal(modalLast(modalGame(engine,3)).life,44);
+  assert.equal(squad('You gain 3 life. If you control a Plains, draw a card.').proxy,true);
+  assert.equal(squad('Draw a card. Discard a card.').proxy,true);
+});
+test('Mana and counters fixed death draw does not trigger from exile',()=>{
+  const c=witness('Sad robot',1,'Artifact Creature — Construct','When this creature dies, draw a card.');
+  for(const spell of [instantKill,faceShift]) {
+    const g=simulate([opening(0,undefined,{...c,p:5}),opening(1,undefined,spell)],42,0,true,1);
+    assert.equal(g.stats[0].draws,Number(spell===instantKill));
+  }
+});
+test('Mana and counters Waterskin untaps for a response on the next opponent turn',()=>{
+  const a=opening(0,undefined,relic(skin,1),testBody('Mana user',1,[8]),{...quick('Counterspell'),needs:[2]});
+  const b=opening(1,undefined,testBody('Threat',1,[1]));
+  const g=simulate([a,b],42,0,true,1);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(g.stats[0].responses,1);
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.ok(eventsOf(g).some(x=>x.includes('untaps '+skin)));
+});
+test('Mana and counters Selvala watches every player and ties never draw',()=>{
+  const scout={...witness(selvala),p:2};
+  const a=opening(0,undefined,scout);
+  for(const power of [2,3]) {
+    const g=simulate([a,opening(1,undefined,freeAttacker(power))],42,0,true,1);
+    assert.equal(g.stats[0].draws,0);
+    assert.equal(g.stats[1].draws,power===3?2:1);
+  }
+});
+test('Mana and counters Selvala activation spends a green source and produces mixed colors',()=>{
+  for(const land of [plainsLand,forestLand]) {
+    const a=coloredOpening(0,land,undefined,{...witness(selvala),needs:[]},freeAttacker(4),testBody('Mixed',5,[1,2,4,8]));
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(modalLast(g).creatures,land===forestLand?3:2);
+  }
+});
+test('Mana and counters Fanatic uses four green only with ferocious',()=>{
+  for(const n of [3,4]) {
+    const g=runPower(2,witness(fanatic),freeAttacker(n),testBody('Demanding',6,[16,16,16,16]));
+    assert.equal(modalLast(g).creatures,n===4?3:2);
+  }
+});
+test('Mana and counters eternalize exiles the physical Fanatic and makes a 4/4 token',()=>{
+  const a=coloredOpening(0,forestLand,undefined,{...witness(fanatic),needs:[]});
+  const b=opening(1,undefined,instantKill);
+  const g=simulate([a,b],42,0,true,4);
+  assert.deepEqual(modalLast(g).exile,[fanatic]);
+  assert.equal(modalLast(g).power,4);
+  assert.equal(g.stats[0].tokens,1);
+});
+test('Mana and counters Vitality survives death as an enchantment and grants rainbow mana',()=>{
+  const a=opening(0,undefined,{...witness(vitality,1,'Enchantment Creature — Elk Glimmer'),p:5},freeAttacker(1),testBody('Red spell',3,[8]));
+  const b=opening(1,undefined,instantKill);
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('returns as a noncreature enchantment')));
+  assert.equal(modalLast(g).creatures,2);
+  assert.ok(modalLast(g).board.includes(vitality));
+  assert.deepEqual(modalLast(g).graveyard,[]);
+});
+test('Mana and counters Eiganjo channels for one white with two legends, without casting',()=>{
+  const a=opening(0,undefined,{...freeAttacker(1),legendary:true},{...freeAttacker(1),legendary:true});
+  position(a,0,3,channelWhite);
+  const b=opening(1,undefined,freeAttacker(4,'haste'));
+  const g=simulate([a,b],42,0,true,1);
+  assert.deepEqual(modalLast(g).graveyard,[eiganjo]);
+  assert.equal(g.stats[0].spells,2);
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.equal(modalLast(g).life,40);
+});
+test('Mana and counters Eiganjo respects hexproof and the printed channel cost',()=>{
+  for(const text of ['haste','haste|hexproof']) {
+    const a=position(opening(0,undefined),0,3,channelWhite);
+    const b=opening(1,undefined,freeAttacker(4,text));
+    const g=simulate([a,b],42,0,true,3);
+    assert.equal(modalLast(g,1).creatures,Number(text.includes('hexproof')));
+    assert.equal(modalLast(g).life,text.includes('hexproof')?28:32);
+  }
+});
+test('Mana and counters Ballista pays twice X and grows using spare mana',()=>{
+  assert.equal(machineCard.proxy,false);
+  assert.equal(modalLast(modalGame(machineCard)).creatures,0);
+  const g=modalGame(machineCard,4);
+  assert.equal(modalLast(g).power,2);
+  assert.ok(eventsOf(g).some(e=>e.includes('pays 4 to add a counter')));
+  const a=position(opening(0,undefined),0,9,machineCard);
+  const h=simulate([a,blank],42,0,true,4);
+  assert.equal(modalLast(h).power,2);
+  assert.ok(eventsOf(h).some(e=>e.includes('X = 2')));
+});
+test('Mana and counters Ballista pays its last counter before the damage resolves',()=>{
+  const a=opening(0,undefined,{...freeAttacker(4),t:1});
+  const g=simulate([a,opening(1,undefined,machineCard)],42,0,true,2);
+  assert.equal(modalLast(g).creatures,0);
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.deepEqual(modalLast(g,1).graveyard,[ballista]);
+});
+test('Mana and counters Ballista entry counters use additive replacements once',()=>{
+  const a=position(opening(0,undefined,defense('Hardened Scales')),0,9,machineCard);
+  const g=simulate([a,blank],42,0,true,4);
+  assert.equal(modalLast(g).power,3);
+});
+test('Mana and counters Ozolith preserves counters across exile and transfers them at combat',()=>{
+  const a=opening(0,undefined,relic(ozolith,0,true),machineCard,defense('Hardened Scales'));
+  const b=opening(1,undefined,{...faceShift,cost:2,instant:false});
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(eventsOf(g).some(e=>e.includes(ozolith+' moves its counters')));
+  assert.deepEqual(modalLast(g).exile,[ballista]);
+  assert.equal(modalLast(g).power,5);
 });

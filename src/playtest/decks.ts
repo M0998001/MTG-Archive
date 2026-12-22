@@ -12,6 +12,8 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
+  aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
+  stored?:{plus:number;durable:boolean};
   creates?:ReturnType<typeof rules>['creates']; kit?:ReturnType<typeof rules>['kit'];
   back?:{name:string;colors:number;entry:string}; front?:Piece; flash?:boolean;
   printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
@@ -49,12 +51,12 @@ export function piece(c: Card, cmd = false): Piece {
   const creature = /\bCreature\b/.test(c.type);
   const numeric = /^\d+$/.test(c.power ?? '') && /^\d+$/.test(c.toughness ?? '');
   const text = c.text.trim().toLowerCase();
-  const {creates,kit,drawOnEntry,kind:known, colors, typed, entry, subtypes, abilities} = rules(c);
+  const {aura,benefit,creates,kit,drawOnEntry,kind:known, colors, typed, entry, subtypes, abilities} = rules(c);
   const cost = Math.max(0, Math.ceil(c.mv));
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  return { aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), needs: requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : known==='land'?abilities:'' };
 }

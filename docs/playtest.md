@@ -342,3 +342,15 @@ The simulator reads complete, simple instructions to create a fixed number of cr
 - Helm of the Host copies printed characteristics and entry effects at the beginning of combat. The copies gain haste, stay in play and carry neither legendary status nor commander identity. Mithril Coat can attach to a legendary creature on entry, including in a defensive flash window. Shadowspear can strip hexproof and indestructible from opposing permanents before main-phase removal or combat.
 - Reality Shift exiles a creature and manifests the top card of its controller’s library. The hidden card is a colorless 2/2. It leaves play as the original card. The pilot can pay the printed mana cost to turn a supported creature face up during its main phase without casting it or repeating entry abilities.
 - Rishkar’s Expertise checks the greatest power on resolution and can cast one eligible card from hand, including a newly drawn card. The pilot skips variable costs, overload choices and unsupported cards for that free cast. Chandra’s Ignition uses the chosen creature as its damage source, including lifelink, deathtouch, infect and wither. This damage does not count toward the commander combat damage limit.
+
+## Mana abilities and moving counters
+
+- Bender’s Waterskin untaps on each opponent’s untap step. Selvala, Heart of the Wilds requires a green payment and a tap before producing mana in any combination of colors. When another creature enters with strictly greater power than every other creature, its controller can draw.
+- Fanatic of Rhonas supplies four green with ferocious and one otherwise. The pilot can spend spare mana to eternalize it as a 4/4 black Zombie copy. Enduring Vitality grants a rainbow tap ability to ready creatures and can return as a noncreature enchantment after dying. A creature with several tap abilities still provides only one activation.
+- Eiganjo, Seat of the Empire can be played for white mana or discarded to channel for four damage to an attacker or blocker. Legendary creatures reduce only the generic part of the cost. The pilot favors targets it can kill.
+- Walking Ballista pays twice the chosen X before reductions. Its counters are present for entry checks. The pilot can spend spare mana on counters, then use counters before combat for lethal damage, creature removal or planeswalkers. It does not search every possible instant-speed activation window.
+- The Ozolith records the simulator’s net signed power and toughness counters and indestructible counter status when a creature leaves. It can move the stored counters at the start of combat. This representation cannot distinguish separate piles of opposing counters or multiple indestructible counters.
+
+## Simple Auras and fixed effects
+
+The pilot can attach a friendly Aura with fixed positive bonuses, supported keywords, umbra armor or an accompanying entry draw. These effects also work with Light-Paws searches. The simulator recognizes simple fixed amounts of life gain, opponent life loss and card draw on spells and supported entry, death, attack and upkeep triggers. Additional conditions or costs require separate rules.

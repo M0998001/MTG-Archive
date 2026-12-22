@@ -13,7 +13,8 @@ import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
 import { bend, counterTaxes, deflect, lightning, pact, pierce, snap, snare, answersByName, shields } from './responses.ts';
-import { auras, fox } from './auras.ts';
+import { ballista, eiganjo, fanatic, ozolith, selvala, simpleBenefit, skin, vitality } from './development.ts';
+import { auras, fox, simpleAura } from './auras.ts';
 import { balan, gear, simpleGear } from './equipment.ts';
 import type { Card } from '../core/cards.ts';
 import { basicMask, mask } from './mana.ts';
@@ -347,11 +348,25 @@ export function rules(c: Card) {
   if((body && c.name===mondrak) || (normal && creature && c.name===adeline)) {
     kind='body'; colors=0;
   }
+  if(body && [fanatic,selvala,vitality].includes(c.name)) {
+    kind='body'; colors=c.name===fanatic?16:c.name===selvala?31:0;
+  }
+  if(normal && type==='Artifact' && c.name===skin) { kind='rock'; colors=31; }
+  if(normal && type==='Legendary Artifact' && c.name===ozolith) kind='engine';
+  if(c.layout==='normal' && type==='Legendary Land' && c.name===eiganjo) { kind='land'; colors=1; }
+  if(c.layout==='normal' && creature && c.name===ballista && c.mana==='{X}{X}') { kind='body'; colors=0; }
+  const aura=normal && !kind && type==='Enchantment — Aura'?simpleAura(raw):undefined;
+  if(aura) kind='aura';
+  const benefit=normal && !kind?simpleBenefit(body?stripped:text,body,type):undefined;
+  if(benefit) {
+    kind=body?'body':type==='Artifact'?'engine':type==='Enchantment'?'enchantment':'benefit';
+    colors=0;
+  }
   const creates=normal && !kind?creation(raw,body,/^(Instant|Sorcery)$/.test(type),type==='Enchantment'):undefined;
   if(creates) { kind=body?'body':type==='Enchantment'?'enchantment':'create'; colors=0; }
   const kit=normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
   const keywords=creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
-  return { creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
+  return { aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
 }
