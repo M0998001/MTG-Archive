@@ -1,3 +1,4 @@
+import { animist, attackPumps, bident, combatEnchantments, edric } from './combat.ts';
 import { cave, dryad, fair, landAuras, minas, muse, treasureVault, utilityLands } from './landEffects.ts';
 import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
@@ -36,7 +37,7 @@ register('body',[atraxa,fynn,'Thrummingbird','Grateful Apparition','Bloated Cont
 register('poisonDraw','Prologue to Phyresis|Infectious Inquiry');
 register('proliferate','Contentious Plan|Steady Progress');
 register('fog','Fog|Darkness|Holy Day');
-for(const name of gear.keys()) named.set(name,'equipment');
+for(const name of gear.keys()) if(name!==animist) named.set(name,'equipment');
 register('body','Isamaru, Hound of Konda|Yargle, Glutton of Urborg|Hare Apparent|Rat Colony|Relentless Rats|Persistent Petitioners|Talrand, Sky Summoner');
 register('body','Lathril, Blade of the Elves|Elvish Archdruid|Elvish Mystic|Llanowar Elves|Fyndhorn Elves|Birds of Paradise|Priest of Titania|Elvish Visionary|Beast Whisperer|Imperious Perfect|Llanowar Tribe');
 register('body','Krenko, Mob Boss|Krenko, Tin Street Kingpin|Goblin Chieftain|Goblin Warchief|Goblin Instigator');
@@ -216,6 +217,9 @@ export function rules(c: Card) {
   if(normal && type==='Enchantment' && [tax,bombardment].includes(c.name)) kind='enchantment';
   if(normal && type==='Artifact' && (tribalArtifacts.includes(c.name) || c.name===nexus)) kind='engine';
   if(normal && type==='Artifact' && c.name===patch) { kind='rock'; colors=31; }
+  if(normal && type==='Enchantment' && combatEnchantments.includes(c.name)) kind='enchantment';
+  if(normal && type==='Legendary Enchantment Artifact' && c.name===bident) kind='engine';
+  if(normal && type==='Legendary Artifact — Equipment' && c.name===animist) kind='equipment';
   if(normal && type==='Artifact' && c.name==='Crawlspace') kind='engine';
   if(normal && type==='Enchantment' && ['Ghostly Prison','Propaganda','Sphere of Safety','Collective Restraint',
     'Blood Reckoning','Hissing Miasma','Revenge of Ravens',rhythm,discovery].includes(c.name)) kind='enchantment';
@@ -282,7 +286,7 @@ export function rules(c: Card) {
   }
   if(body && ((c.name===dryad && type==='Enchantment Creature — Nymph Dryad') ||
       (c.name===muse && type==='Creature — Spirit'))) { kind='body'; colors=0; }
-  if(body && [ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
+  if(body && [edric,...attackPumps,ghalta,halfling,marauder,trader,'Anger',...drawBodies,...tokenBodies,'Azusa, Lost but Seeking','Rampaging Baloths','Reclamation Sage',artist,opportunist,plunderer,prospector,seer,vampire,'Tireless Provisioner','Lotus Cobra',
     'Archmage Emeritus','Etherium Sculptor','Foundry Inspector','Ornithopter of Paradise'].includes(c.name)) {
     kind='body';
     // Triggered and sacrifice mana are not ordinary tap abilities.

@@ -161,7 +161,7 @@ test('Singleton generation at every bracket uses exactly 100 cards with no subst
       fixture.push({...cards[0],name,oid:name,type,identity,colors:identity,mv,mana:mv?(knight?'{1}{W}':undead?'{1}{B}':green?'{1}{G}':'{1}{R}'):'',text,produces:0});
     };
     if(i===5) for(const name of whiteAuras) add(name,'Enchantment — Aura',1);
-    if(i===4) for(const name of gear.keys()) add(name,'Artifact — Equipment',0);
+    if(i===4) for(const name of gear.keys()) add(name,name===animist?'Legendary Artifact — Equipment':'Artifact — Equipment',0);
     add(plan.leader,plan.leader===atraxa?'Legendary Creature — Phyrexian Angel Horror':knight?'Legendary Creature — Cat Knight':undead?'Legendary Creature — Human Wizard':green?'Legendary Creature — Elf Noble':'Legendary Creature — Goblin Warrior',plan.leader===atraxa?23:knight?1:i===3?4:undead?6:green?20:8,4,green?'Menace':'');
     add(plan.land,'Basic Land — '+plan.land,color,0);
     for(let k=0;k<90;k++) add('Fixture '+i+'-'+k,'Creature — '+(knight?'Knight':undead?'Zombie':green?'Elf':'Goblin'),color,2+k%5);
@@ -3764,4 +3764,88 @@ test('Land effects Seedborn Muse leaves a fresh mana creature summoning sick',()
   assert.equal(g.stats[0].responses,0);
   assert.equal(g.frames.at(-1)!.table[0].life,37);
   assert.equal(g.frames.at(-1)!.table[0].creatures,2);
+});
+
+import { animist, attackPumps, bident, edric, intelligence, piracy, raid, unnatural } from '../src/playtest/combat.ts';
+const animistSword=fixture(animist,'{0}',0,'Legendary Artifact — Equipment');
+const thassaBident=fixture(bident,'{0}',0,'Legendary Enchantment Artifact');
+const spy=witness(edric,1,'Legendary Creature — Elf Rogue');
+test('Combat payoffs recognize the legendary types and reject unrelated printings',()=>{
+  assert.equal(animistSword.kind,'equipment');
+  assert.equal(thassaBident.kind,'engine');
+  assert.ok(thassaBident.artifact && thassaBident.enchantment);
+  assert.ok(item(animist,2).proxy);
+  assert.ok(relic(bident,4,true).proxy);
+  for(const name of [raid,piracy,intelligence,unnatural]) assert.equal(defense(name).kind,'enchantment');
+  for(const name of [edric,...attackPumps]) assert.equal(witness(name,1,'Creature — Human','Custom text').proxy,false);
+});
+test('Combat payoffs Sword searches once on attack even when blocked, and triggers landfall',()=>{
+  const a=opening(0,undefined,freeAttacker(2),animistSword,witness('Tatyova, Benthic Druid'));
+  const g=simulate([a,opening(1,undefined,freeAttacker(4,'defender'))],42,0,true,2);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(g.frames.at(-1)!.table[0].lands,3);
+  assert.ok(eventsOf(g).some(e=>e.includes('Plains tapped with '+animist)));
+  assert.equal(g.frames.at(-1)!.table[0].life,42);
+});
+test('Combat payoffs Unnatural Growth doubles both sides on each combat and resets',()=>{
+  const a=opening(0,undefined,defense(unnatural),freeAttacker(2));
+  const g=simulate([a,blank],42,0,true,3);
+  const growth=g.frames.filter(f=>f.event.includes('doubles power'));
+  assert.deepEqual(growth.map(f=>f.table[0].power),[4,4,4,4,4,4]);
+  assert.equal(g.stats[0].damage,8);
+  const h=simulate([opening(0,undefined,freeAttacker(5)),opening(1,undefined,defense(unnatural),freeAttacker(3,'defender'))],42,0,true,2);
+  assert.equal(h.frames.at(-1)!.table[1].creatures,1);
+  assert.equal(h.stats[0].deaths,1);
+});
+for(const name of attackPumps) test('Combat payoffs '+name+' boosts only other attacking creatures',()=>{
+  const a=opening(0,undefined,witness(name),freeAttacker(2),freeAttacker(2,'defender'));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].damage,5);
+  assert.equal(g.frames.find(f=>f.event.includes('other attackers'))!.table[0].power,7);
+});
+test('Combat payoffs Raid Bombardment snapshots power before two overlapping attacks boost each other',()=>{
+  const a=opening(0,undefined,defense(raid),...attackPumps.slice(0,2).map(n=>({...witness(n),cost:0,needs:[]})));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].damage,6);
+  assert.equal(g.frames.at(-1)!.table[1].life,32);
+});
+test('Combat payoffs Military Intelligence counts declarations once even if attackers are blocked',()=>{
+  for(const n of [1,2]) {
+    const a=opening(0,undefined,defense(intelligence),...Array.from({length:n},()=>freeAttacker(2)));
+    const g=simulate([a,opening(1,undefined,freeAttacker(4,'defender'))],42,0,true,2);
+    assert.equal(eventsOf(g).filter(e=>e.includes('draws 1 with '+intelligence)).length,n-1);
+  }
+});
+for(const card of [thassaBident,defense(piracy),spy]) test('Combat payoffs '+card.name+' draws per connecting creature per damage step',()=>{
+  const a=opening(0,undefined,card,freeAttacker(2,'double strike'),freeAttacker(1));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].draws,card===spy?5:4);
+  assert.equal(eventsOf(g).filter(e=>e.includes('with '+card.name+'.')).length,2);
+});
+test('Combat payoffs Bident can force an otherwise idle attacker, respecting defenders',()=>{
+  const a=opening(0,undefined,freeAttacker(0),freeAttacker(1,'defender'));
+  const b=coloredOpening(1,{...plainsLand,colors:2},undefined,thassaBident);
+  const g=simulate([a,b],42,0,true,3);
+  assert.ok(eventsOf(g).some(e=>e.includes('activates '+bident)));
+  assert.ok(eventsOf(g).some(e=>e.includes('A attacks B with 1')));
+  assert.equal(g.stats[1].draws,3);
+});
+test('Combat payoffs Edric can reward a third player but never for hitting his controller',()=>{
+  for(const own of [true,false]) {
+    const a=opening(0,undefined,freeAttacker(2,'unblockable'));
+    const b=opening(1,undefined,own?spy:freeAttacker(1,'defender'));
+    const c=opening(2,undefined,own?freeAttacker(1,'defender'):spy,freeAttacker(1,'defender'));
+    const g=simulate([a,b,c],42,0,true,2);
+    assert.ok(eventsOf(g).some(e=>e.includes('A attacks B')));
+    assert.equal(g.stats[0].draws,own?2:3);
+  }
+});
+test('Combat payoffs no combat draw for blocked damage or attacks on planeswalkers',()=>{
+  const a=opening(0,undefined,defense(piracy),freeAttacker(1));
+  const blocked=simulate([a,opening(1,undefined,freeAttacker(4,'defender'))],42,0,true,2);
+  assert.equal(blocked.stats[0].draws,1);
+  const other=opening(1,undefined,fixture(ajani,'{0}',0,'Legendary Planeswalker — Ajani'));
+  const walkerGame=simulate([a,other],42,0,true,2);
+  assert.ok(eventsOf(walkerGame).some(e=>e.includes('attacks '+ajani)));
+  assert.equal(walkerGame.stats[0].draws,1);
 });

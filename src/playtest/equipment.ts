@@ -1,3 +1,4 @@
+import { animist } from './combat.ts';
 // Casting costs come from the catalog. These are separate, generic equip costs.
 type Gear = { cost:number; power:number; toughness:number; keywords:string[] };
 export const gear = new Map<string,Gear>();
@@ -5,6 +6,7 @@ function add(name:string,cost:number,power=0,toughness=0,...keywords:string[]) {
   gear.set(name,{cost,power,toughness,keywords});
 }
 export const balan='Balan, Wandering Knight';
+add(animist,2,1,1);
 add('Swiftfoot Boots',1,0,0,'hexproof','haste');
 add('Lightning Greaves',0,0,0,'shroud','haste');
 add('Whispersilk Cloak',2,0,0,'shroud','unblockable');

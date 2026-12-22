@@ -260,3 +260,13 @@ The pilot uses the following thresholds to decide when to trade resources. These
 - With at least four lands, the pilot can pay {4}{G} and sacrifice Wolfwillow Haven for a Wolf. With at least five lands, it can sacrifice Treasure Vault for X Treasures when it can pay for X of at least two.
 - Inventors’ Fair checks for three artifacts for its upkeep life gain and its search. The pilot favors the most expensive supported artifact with mana value at most two above its land count.
 - Urza’s Cave puts the searched land onto the battlefield tapped. The pilot prefers nonbasics and skips fetch lands, bounce lands and duplicate legendary lands.
+
+## Combat triggers
+
+Unnatural Growth doubles the current power and toughness of its controller’s creatures at the beginning of each combat, including opponents’ combats. The bonus expires at the end of the turn. Creatures that enter later miss that combat’s bonus.
+
+Sword of the Animist costs two to equip, grants +1/+1 and can find a tapped basic land when its wearer attacks. The land triggers landfall even if a blocker stops the attacker. Military Intelligence draws once for declaring at least two attackers. Raid Bombardment checks power at declaration and damages the player or planeswalker being attacked. Accorder Paladin, Goblin Wardriver and Honored Crop-Captain each give the other attackers +1/+0 after that check.
+
+Coastal Piracy and Bident of Thassa reward each creature dealing combat damage to a player. Double strike can earn two draws. Edric, Spymaster of Trest rewards the attacking player when the player hit is an opponent of Edric’s controller. The pilot takes optional draws up to the number of cards left in the library.
+
+The pilot spends {1}{U} and taps Bident when it sees a potential attacker the opponent would normally hold back or an enchantment that punishes attacks. Forced attacks still respect defenders, summoning sickness and attack limits. The simulator chooses a single defending player or planeswalker for the group and can decline to pay attack taxes.
