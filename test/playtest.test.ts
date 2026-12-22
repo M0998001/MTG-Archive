@@ -4541,3 +4541,159 @@ test('Modal lands Rakdos Charm can exile a graveyard and Forgotten Ancient moves
   const h=simulate([c,d],42,0,true,2);
   assert.ok(eventsOf(h).some(x=>x.includes('Forgotten Ancient moves')));
 });
+
+import {adeline, expertise, ignition, mondrak, shift} from '../src/playtest/tokens.ts';
+import {coat, helm, spear} from '../src/playtest/equipment.ts';
+const squad=(text:string,name='Token spell')=>fixture(name,'{W}',1,'Sorcery',text);
+const trio=squad('Create three 1/1 white Soldier creature tokens.',"Captain's Call");
+const recruit=witness('Attended Knight',1,'Creature — Human Knight','First strike\nWhen this creature enters, create a 1/1 white Soldier creature token.');
+const dominus={...witness(mondrak,1,'Legendary Creature — Phyrexian Horror','Put an indestructible counter on Mondrak.'),p:4,t:4};
+const legendGear=(name:string,n:number)=>fixture(name,'{'+n+'}',n,'Legendary Artifact — Equipment',name===coat?'Flash\nIndestructible':'');
+const instantKill=fixture('Removal','{W}',1,'Sorcery','Destroy target creature.');
+const faceShift=quick(shift);
+test('Token expansion recognizes complete instructions and keeps unmatched riders as gaps',()=>{
+  assert.equal(trio.kind,'create');
+  assert.equal(recruit.text,'first strike');
+  const effect=squad('Create two tapped 1/2 white and blue Bird Soldier creature tokens with flying and vigilance.').creates!;
+  assert.deepEqual([effect.token.p,effect.token.t,effect.token.printedColors,effect.token.text,effect.tapped],[1,2,3,'flying|vigilance',true]);
+  assert.deepEqual(effect.token.subtypes,['Bird','Soldier']);
+  assert.equal(squad('Create a 1/1 colorless Thopter artifact creature token with flying.').creates?.token.artifact,true);
+  for(const text of ['Create two 1/1 white Soldier creature tokens. Draw a card.',
+    'Create a 3/3 green Beast creature token with ward {2}.','Create X 1/1 red Goblin creature tokens.']) assert.equal(squad(text).proxy,true);
+  assert.equal(witness('Complex',1,'Creature — Elf','Whenever this creature attacks, create a 1/1 green Elf creature token tapped and attacking.').proxy,true);
+});
+test('Token expansion entry and upkeep effects run at the right time',()=>{
+  assert.equal(modalLast(modalGame(recruit)).creatures,2);
+  const engine=fixture('Upkeep','{W}',1,'Enchantment','At the beginning of your upkeep, create a 2/2 black Zombie creature token.');
+  assert.equal(modalGame(engine).stats[0].tokens,0);
+  assert.equal(modalGame(engine,3).stats[0].tokens,2);
+  const producer=witness('Attack maker',1,'Creature — Human','Whenever this creature attacks, create a 1/1 white Soldier creature token.');
+  assert.equal(modalGame(producer,2).stats[0].tokens,1);
+});
+test('Token expansion death creates a token only when the original dies',()=>{
+  const maker=witness('Death maker',1,'Creature — Human','When this creature dies, create a 2/2 black Zombie creature token.');
+  for(const spell of [instantKill,faceShift]) {
+    const g=simulate([opening(0,undefined,{...maker,p:5}),opening(1,undefined,spell)],42,0,true,1);
+    assert.equal(g.stats[0].tokens,Number(spell===instantKill));
+    assert.equal(modalLast(g).power,2);
+  }
+});
+test('Token expansion simple equipment preserves stats and keywords without changing the generator',()=>{
+  const card=fixture('Test weapon','{0}',0,'Artifact — Equipment','Equipped creature gets +2/+1 and has flying and lifelink.\nEquip {1}');
+  assert.equal(card.kind,'equipment');
+  assert.equal(gear.has(card.name),false);
+  const g=simulate([opening(0,undefined,card,freeAttacker(2,'haste')),blank],42,0,true,1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[44,36]);
+  assert.equal(fixture('Other','{1}',1,'Artifact — Equipment','Equipped creature gets +1/+1.\nWhenever you attack, draw a card.\nEquip {1}').proxy,true);
+});
+test('Token expansion Mondrak doubles without starting indestructible',()=>{
+  assert.equal(dominus.text,'');
+  const a=opening(0,undefined,dominus,{...trio,cost:2});
+  assert.equal(simulate([a,blank],42,0,true,2).stats[0].tokens,6);
+  const b=opening(1,undefined,instantKill);
+  assert.equal(modalLast(simulate([a,b],42,0,true,1)).creatures,0);
+});
+test('Token expansion Mondrak sacrifices two other creatures to survive removal',()=>{
+  const a=opening(0,undefined,{...dominus,cost:0,needs:[]},{...trio,cost:0,needs:[]});
+  const b=opening(1,undefined,instantKill);
+  const g=simulate([a,b],42,0,true,1);
+  assert.equal(g.stats[0].sacrifices,2);
+  assert.equal(modalLast(g).life,36);
+  assert.ok(modalLast(g).counters.some(x=>x.includes('indestructible')));
+});
+test('Token expansion Adeline distributes Humans and counts the whole team',()=>{
+  const leader=piece({...cards[0],name:adeline,layout:'normal',type:'Legendary Creature — Human Knight',mana:'{W}',mv:1,power:'*',toughness:'4',text:'Vigilance'});
+  assert.equal(leader.proxy,false);
+  const g=simulate([opening(0,undefined,leader),blank,blank],42,0,true,2);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(modalLast(g).power,5);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[40,36,39]);
+});
+test('Token expansion Helm copies a legendary commander with haste and entry effects',()=>{
+  const leader={...recruit,cmd:true,legendary:true,p:3};
+  const a=opening(0,leader,legendGear(helm,0));
+  const g=simulate([a,blank],42,0,true,5);
+  assert.equal(g.stats[0].tokens,3);
+  assert.equal(modalLast(g).creatures,4);
+  assert.ok(eventsOf(g).some(x=>x.includes('nonlegendary copies')));
+  assert.equal(modalLast(g,1).life,21);
+});
+test('Token expansion Mithril Coat attaches on entry and has a separate equip cost',()=>{
+  const a=opening(0,undefined,{...freeAttacker(6),legendary:true},legendGear(coat,1));
+  const b=opening(1,undefined,instantKill);
+  const g=simulate([a,b],42,0,true,1);
+  assert.equal(g.stats[0].attachments,1);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(gear.get(coat)?.cost,3);
+});
+test('Token expansion Shadowspear strips opposing protections for removal',()=>{
+  const a=opening(0,undefined,freeAttacker(4,'hexproof|indestructible'));
+  const b=opening(1,undefined,legendGear(spear,0),instantKill);
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(eventsOf(g).some(x=>x.includes('activates Shadowspear')));
+  assert.equal(modalLast(g).creatures,0);
+});
+test('Token expansion manifest hides a creature then turns up without entry triggers',()=>{
+  const a=position(opening(0,undefined,freeAttacker(6)),0,7,{...recruit,p:4,t:4});
+  const b=opening(1,undefined,faceShift);
+  const g=simulate([a,b],42,0,true,2);
+  assert.ok(eventsOf(g).some(x=>x.includes('turns Attended Knight face up')));
+  assert.equal(modalLast(g).power,4);
+  assert.equal(g.stats[0].tokens,0);
+  assert.equal(g.stats[0].spells,1);
+});
+test('Token expansion a dying manifest sends the actual card to the graveyard',()=>{
+  const a=position(opening(0,undefined,freeAttacker(6)),0,7,plainsLand);
+  const b=opening(1,undefined,faceShift,{...instantKill,cost:2});
+  const g=simulate([a,b],42,0,true,2);
+  assert.deepEqual(modalLast(g).graveyard,['Plains']);
+});
+test('Token expansion Expertise casts exactly one newly drawn spell for free',()=>{
+  const a=opening(0,undefined,freeAttacker(3),squad('',expertise));
+  position(a,0,7,testBody('Too big',6,[8],7));
+  position(a,0,8,testBody('Free',5,[8],5));
+  position(a,0,9,testBody('Cheaper',4,[8],4));
+  const g=simulate([a,blank],42,0,true,1);
+  assert.equal(g.stats[0].draws,3);
+  assert.equal(g.stats[0].spells,3);
+  assert.equal(modalLast(g).power,8);
+  assert.ok(eventsOf(g).some(x=>x.includes('Free without paying')));
+});
+test('Token expansion Ignition uses its source for lifelink, damage and deathtouch',()=>{
+  const a=opening(0,undefined,{...freeAttacker(6),t:9});
+  const b=opening(1,undefined,freeAttacker(4,'lifelink|deathtouch'),squad('',ignition));
+  const g=simulate([a,b,blank],42,0,true,1);
+  assert.equal(modalLast(g).creatures,0);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[36,52,36]);
+});
+test('Token expansion Tymna counts two opponents even when one takes double strike',()=>{
+  const leader=fixture(tymna,'{W}',1,'Legendary Creature — Human Cleric','Lifelink, double strike');
+  const a=opening(0,leader,{...witness(adeline),cost:0,needs:[]});
+  const g=simulate([a,blank,blank],42,0,true,2);
+  assert.equal(eventsOf(g).filter(x=>x.includes('pays 2 life to draw with Tymna')).length,1);
+  assert.equal(g.stats[0].draws,4);
+});
+test('Token expansion Ignition can poison opponents but never deals commander combat damage',()=>{
+  const leader={...freeAttacker(5,'infect'),cmd:true};
+  const g=simulate([opening(0,leader,squad('',ignition)),blank,blank],42,0,true,1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.poison),[0,5,5]);
+  assert.equal(g.stats[0].damage,0);
+});
+test('Token expansion Shadowspear protections return on the next turn',()=>{
+  const a=opening(0,undefined,freeAttacker(4,'hexproof|indestructible'));
+  const b=opening(1,undefined,legendGear(spear,0),freeAttacker(1,'haste|shroud'));
+  const c=opening(2,undefined,instantKill);
+  const g=simulate([a,b,c],42,0,true,1);
+  assert.ok(eventsOf(g).some(x=>x.includes('activates Shadowspear')));
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(g.stats[2].spells,0);
+});
+test('Token expansion Expertise still allows a counter to stop the free spell',()=>{
+  const a=opening(0,undefined,freeAttacker(4),{...squad('',expertise),cost:2});
+  position(a,0,8,testBody('Follow-up',5,[8],5));
+  const b=opening(1,undefined,fixture('Essence Scatter','{W}',1,'Instant','Counter target creature spell.'));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(g.stats[1].responses,1);
+  assert.ok(eventsOf(g).some(x=>x.includes('counters A’s Follow-up')));
+  assert.equal(modalLast(g).creatures,1);
+});

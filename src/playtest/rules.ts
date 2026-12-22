@@ -7,14 +7,14 @@ import { escapes } from './evasion.ts';
 import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
 import { closet, recommission, recoveryBodies, sevinne, takenuma, academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
 import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
-import { field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
+import { adeline, creation, expertise, ignition, mondrak, shift, field, stampede, tokenBodies, tokenEnchantments } from './tokens.ts';
 import { artist, ashnod, bauble, medallions, opportunist, plunderer, prospector, seer, tripleMana, vampire } from './economy.ts';
 import { pain, signets, tymna, kraum } from './staples.ts';
 import { atraxa, fynn, loyalty } from './counters.ts';
 import { oracle, maniac, consult, altar, approach, linden } from './finishes.ts';
 import { bend, counterTaxes, deflect, lightning, pact, pierce, snap, snare, answersByName, shields } from './responses.ts';
 import { auras, fox } from './auras.ts';
-import { balan, gear } from './equipment.ts';
+import { balan, gear, simpleGear } from './equipment.ts';
 import type { Card } from '../core/cards.ts';
 import { basicMask, mask } from './mana.ts';
 
@@ -341,7 +341,17 @@ export function rules(c: Card) {
     if (text === 'counter target creature spell.') kind = 'creatureCounter';
     if (/^return target creature to its owner['’]s hand\.$/.test(text)) kind = 'bounce';
   }
+  if(normal && type==='Instant' && c.name===shift) kind='exile';
+  if(normal && type==='Sorcery' && c.name===expertise) kind='expertise';
+  if(normal && type==='Sorcery' && c.name===ignition) kind='ignition';
+  if((body && c.name===mondrak) || (normal && creature && c.name===adeline)) {
+    kind='body'; colors=0;
+  }
+  const creates=normal && !kind?creation(raw,body,/^(Instant|Sorcery)$/.test(type),type==='Enchantment'):undefined;
+  if(creates) { kind=body?'body':type==='Enchantment'?'enchantment':'create'; colors=0; }
+  const kit=normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
+  if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
-  const keywords=c.name===vito || c.name===frostfang?'':abilities;
-  return { drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
+  const keywords=creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
+  return { creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };
 }

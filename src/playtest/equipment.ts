@@ -32,3 +32,21 @@ add('Trusty Machete',2,2,1);
 add('Kite Shield',3,0,3);
 add('Fleetfeather Sandals',2,0,0,'flying','haste');
 add('Bladed Pinions',2,0,0,'flying','first strike');
+
+export const coat='Mithril Coat', spear='Shadowspear', helm='Helm of the Host';
+add(coat,3,0,0,'indestructible');
+add(spear,2,1,1,'trample','lifelink');
+add(helm,5);
+
+// Store parsed equipment on the card, never mutate the shared deck generator pool.
+export function simpleGear(raw:string):Gear|undefined {
+  const m=/^Equipped creature (?:(?:gets ([+-]\d+)\/([+-]\d+))(?: and )?)?(?:has ([a-z, ]+))?\.\nEquip \{(\d+)\}$/.exec(raw);
+  if(!m || (!m[1] && !m[3])) return;
+  const keywords=m[3]?.split(/, (?:and )?| and /)??[];
+  if(!keywords.every(k=>['flying','trample','vigilance','lifelink','first strike','double strike',
+    'deathtouch','haste','reach','menace','hexproof','indestructible','shroud','infect','defender'].includes(k))) return;
+  return {power:Number(m[1]??0),toughness:Number(m[2]??0),cost:Number(m[4]),keywords};
+}
+export function equipment(c:{name:string;kit?:Gear}) {
+  return c.kit??gear.get(c.name)!;
+}
