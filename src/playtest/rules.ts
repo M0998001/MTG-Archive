@@ -1,6 +1,6 @@
 import { flail, silence, solitude, timingBodies } from './timing.ts';
 import { animist, attackPumps, bident, combatEnchantments, edric } from './combat.ts';
-import { cave, dryad, fair, landAuras, minas, muse, treasureVault, utilityLands } from './landEffects.ts';
+import { beacon, gemstone, removalLands, restoration, village, cave, dryad, fair, landAuras, minas, muse, treasureVault, utilityLands } from './landEffects.ts';
 import { coffers, elder, filters, kami, nykthos, producers, sanctum, stronghold, tender } from './acceleration.ts';
 import { escapes } from './evasion.ts';
 import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
@@ -175,6 +175,9 @@ export function rules(c: Card) {
     }
     if((type==="Land — Urza's Cave" && c.name===cave) || (type==='Land' && utilityLands.includes(c.name)) || (type==='Artifact Land' && c.name===treasureVault) ||
         (type==='Legendary Land' && c.name===fair)) { kind='land'; colors=32; }
+    if((type==='Land' && (c.name===beacon || removalLands.has(c.name))) ||
+        (type==='Legendary Land' && c.name===gemstone)) { kind='land'; colors=32; }
+    if(type==='Land' && c.name===village) { kind='land'; colors=2; }
     if(type==='Legendary Land' && c.name===minas) { kind='land'; colors=1; }
     if(type==='Land' && c.name===coffers) { kind='land'; colors=0; }
     if(type==='Land' && (filters.has(c.name) || c.name===stronghold)) { kind='land'; colors=32; }
@@ -229,7 +232,7 @@ export function rules(c: Card) {
     'Blood Reckoning','Hissing Miasma','Revenge of Ravens',rhythm,discovery].includes(c.name)) kind='enchantment';
   if(normal && type==='Artifact' && c.name===mapName) kind='engine';
   if(normal && type==='Sorcery' && [intent,'Gamble','Fabricate'].includes(c.name)) kind='tutor';
-  if(normal && type==='Instant' && [rotation,'Harrow'].includes(c.name)) kind='landSearch';
+  if(normal && type==='Instant' && [rotation,'Harrow',restoration].includes(c.name)) kind='landSearch';
   if(normal && type==='Enchantment' && c.name===bond) kind='enchantment';
   if(normal && type==='Legendary Artifact' && c.name===henge) { kind='rock'; colors=16; }
   if(normal && type==='Artifact' && [idol,reservoir].includes(c.name)) kind='engine';

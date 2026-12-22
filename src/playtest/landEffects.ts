@@ -18,3 +18,9 @@ export function linkLand(aura:Piece,land:Piece,spells:Piece[],available:number):
   const color=[16,1,2,4,8].sort((a,b)=>score(b)-score(a))[0];
   return {land,mana:[color]};
 }
+
+export const beacon='Command Beacon', gemstone='Gemstone Caverns', village='Mistrise Village';
+export const restoration='Entish Restoration';
+export const demolition='Demolition Field', fieldRuin='Field of Ruin', quarter='Ghost Quarter';
+export const stripMine='Strip Mine', wasteland='Wasteland', edge='Tectonic Edge';
+export const removalLands=new Map([[stripMine,0],[wasteland,0],[quarter,0],[demolition,2],[fieldRuin,2],[edge,1]]);

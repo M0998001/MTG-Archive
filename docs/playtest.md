@@ -280,3 +280,13 @@ Grand Abolisher, Myrel, Kutzil, Voice of Victory and Dragonlord Dromoka stop opp
 Dosan the Falling Leaf restricts everyone to casting spells on their own turns. City of Solitude applies the same restriction to spells and activated abilities. Dragonlord Dromoka itself cannot be countered. Gaea’s Herald makes every player’s creature spells uncounterable once it is on the battlefield.
 
 Kutzil draws once per combat damage step if at least one creature with power above its base power hits a player. Myrel counts Soldiers on attack and creates colorless Soldier artifact creatures that do not join the attack. Voice of Victory mobilizes two tapped red Warriors against the same defender. They enter attacking after declaration triggers and attack taxes. The pilot sacrifices the surviving mobilized Warriors together at the end step.
+
+## Opening lands, commander tax and land removal
+
+After mulligans, a player who is not starting can begin with Gemstone Caverns in play by exiling another card from their opening hand. The pilot prefers an unused card or a spare land. Only this battlefield instance produces any color. Playing it normally gives colorless mana.
+
+The pilot prioritizes Command Beacon when a commander in the command zone has accrued tax. It sacrifices Beacon when the other sources can pay for a cast from hand. That cast preserves commander identity and neither pays nor increases command tax. Mistrise Village enters tapped unless its controller already has a Mountain or Forest. The pilot can tap Village and spend a separate blue mana before a main-phase spell to prevent counters. It checks for a possible opponent response using public hand sizes and can spend mana even when no opponent has a counter.
+
+Entish Restoration sacrifices a land when it resolves. It finds up to two tapped basics, or three if the controller has a creature with power at least four after the sacrifice. Harrow and Crop Rotation still sacrifice a land as an additional casting cost.
+
+The pilot uses spare mana for land removal, favors nonbasics and skips indestructible targets. Strip Mine and Ghost Quarter can hit basic lands. Wasteland and Tectonic Edge require a nonbasic, and Edge waits until an opponent controls four lands. Ghost Quarter lets the targeted land’s controller search for a replacement basic. Demolition Field gives that choice to both involved players. Field of Ruin has everyone search. If the target gains hexproof in response, the sacrificed land stays in the graveyard and no one searches.

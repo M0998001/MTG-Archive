@@ -3959,3 +3959,118 @@ test('Timing Myrel’s artifact Soldiers add power to Storm-Kiln Artist',()=>{
   const g=simulate([a,blank],42,0,true,2);
   assert.equal(g.stats[0].damage,3);
 });
+
+import { beacon, demolition, edge, fieldRuin, gemstone, quarter, removalLands, restoration, stripMine, village, wasteland } from '../src/playtest/landEffects.ts';
+const restoreSpell=fixture(restoration,'{2}{G}',3,'Instant');
+const withLand=(index:number,name:string,...spells:Piece[])=>position(opening(index,undefined,...spells),index,3,tribeLand(name));
+test('Land interactions recognize specific types and mana outputs',()=>{
+  for(const name of [beacon,...removalLands.keys()]) {
+    assert.equal(tribeLand(name).kind,'land',name);
+    assert.equal(tribeLand(name).colors,32);
+  }
+  assert.equal(tribeLand(village).colors,2);
+  assert.equal(legendLand(gemstone).colors,32);
+  assert.equal(restoreSpell.kind,'landSearch');
+  assert.ok(tribeLand(gemstone).proxy && legendLand(village).proxy && fixture(restoration,'{2}{G}',3,'Sorcery').proxy);
+});
+test('Land interactions Gemstone Caverns starts only for a nonstarter, exiles once and supplies any color',()=>{
+  for(const starter of [0,1]) {
+    const seats=[0,1].map(i=>position(opening(i,undefined,testBody('Blue',2,[1,2])),i,3,legendLand(gemstone)));
+    const g=simulate(seats,42,starter,true,1);
+    const end=g.frames.at(-1)!.table;
+    assert.equal(end[starter].exile.length,0);
+    assert.equal(end[starter].lands,1);
+    assert.equal(end[1-starter].exile.length,1);
+    assert.equal(end[1-starter].lands,2);
+    assert.equal(end[1-starter].creatures,1);
+    assert.equal(eventsOf(g).filter(e=>e.includes('luck counter')).length,1);
+  }
+});
+test('Land interactions a normally played Gemstone Caverns cannot supply colored mana',()=>{
+  const a=position(opening(0,undefined,testBody('Blue',1,[2])),0,3,legendLand(gemstone));
+  const g=simulate([a,blank],42,0,true,2);
+  assert.equal(g.stats[0].spells,0);
+  assert.ok(eventsOf(g).includes('A plays '+gemstone+'.'));
+});
+test('Land interactions Beacon recast from hand bypasses but does not increase or reset command tax',()=>{
+  const a=position(opening(0,carrier('',4)),0,4,tribeLand(beacon));
+  const b=opening(1,undefined,quick('Murder'),quick('Murder'));
+  const g=simulate([a,b],42,0,true,5);
+  assert.deepEqual(g.frames.filter(f=>f.event.includes('A casts Test knight')).map(f=>f.round),[1,2,4]);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.ok(eventsOf(g).some(e=>e.includes('sacrifices '+beacon)));
+});
+test('Land interactions Mistrise Village checks Mountain or Forest before entering',()=>{
+  for(const other of [forestLand,redLand,plainsLand]) {
+    const a=position(coloredOpening(0,other,undefined,testBody('Blue',2,[2,other.colors])),0,4,tribeLand(village));
+    const g=simulate([a,blank],42,0,true,3);
+    assert.equal(resolveTurn(g,'Blue'),other===plainsLand?3:2);
+  }
+});
+test('Land interactions Village spends a separate blue and protects only the next spell',()=>{
+  const a=position(coloredOpening(0,islandLand,undefined),0,3,tribeLand(village));
+  position(a,0,8,testBody('Protected',1,[2]));
+  position(a,0,9,testBody('Later',3,[2]));
+  const g=simulate([a,opening(1,undefined,quick('Essence Scatter'))],42,0,true,4);
+  assert.ok(eventsOf(g).some(e=>e.includes('Protected cannot be countered thanks to '+village)));
+  assert.ok(eventsOf(g).some(e=>e.includes('counters A’s Later')));
+});
+test('Land interactions Entish Restoration resolves before sacrificing and checks current power',()=>{
+  for(const power of [3,4]) for(const counter of [true,false]) {
+    const a=coloredOpening(0,forestLand,undefined,restoreSpell,freeAttacker(power));
+    const b=opening(1,undefined,...counter?[quick('Negate')]:[]);
+    const g=simulate([a,b],42,0,true,3);
+    const amount=power===4?3:2;
+    assert.equal(g.stats[0].sacrifices,counter?0:1);
+    assert.equal(g.stats[0].searched,counter?0:amount);
+    assert.equal(g.frames.at(-1)!.table[0].lands,counter?3:2+amount);
+  }
+});
+test('Land interactions Entish Restoration puts basics into play tapped',()=>{
+  const a=coloredOpening(0,forestLand,undefined,restoreSpell);
+  position(a,0,8,testBody('Delayed',2,[16,16]));
+  const g=simulate([a,blank],42,0,true,4);
+  assert.equal(resolveTurn(g,'Delayed'),4);
+});
+test('Land interactions Strip Mine can hit a basic, Wasteland cannot, and Ghost Quarter replaces it',()=>{
+  for(const name of [stripMine,wasteland,quarter]) {
+    const g=simulate([opening(0,undefined),withLand(1,name)],42,0,true,1);
+    assert.equal(g.stats[1].sacrifices,Number(name!==wasteland),name);
+    assert.equal(g.frames.at(-1)!.table[0].lands,Number(name!==stripMine),name);
+    assert.equal(g.stats[0].searched,Number(name===quarter),name);
+  }
+});
+test('Land interactions Tectonic Edge waits for four opposing lands, Wasteland activates immediately',()=>{
+  for(const name of [edge,wasteland]) {
+    const g=simulate([withLand(0,'Command Tower'),withLand(1,name)],42,0,true,4);
+    assert.equal(g.frames.find(f=>f.event.includes('sacrifices '+name))?.round,name===edge?4:1);
+    assert.ok(g.frames.at(-1)!.table[0].graveyard.includes('Command Tower'));
+  }
+});
+test('Land interactions Field of Ruin searches all seats and Demolition Field searches only two',()=>{
+  for(const name of [fieldRuin,demolition]) {
+    const g=simulate([withLand(0,'Command Tower'),withLand(1,name),opening(2,undefined)],42,0,true,3);
+    assert.deepEqual(g.stats.map(s=>s.searched),[1,1,Number(name===fieldRuin)]);
+    assert.equal(g.frames.find(f=>f.event.includes('sacrifices '+name))?.round,3);
+    assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.lands),[3,3,name===fieldRuin?4:3]);
+  }
+});
+test('Land interactions Wasteland pays the sacrifice even if a response gives its target hexproof',()=>{
+  const a=position(opening(0,undefined,quick("Tamiyo's Safekeeping")),0,3,{...tribeLand('Command Tower'),colors:31});
+  const g=simulate([a,withLand(1,wasteland)],42,0,true,2);
+  assert.equal(g.stats[1].sacrifices,1);
+  assert.equal(g.stats[0].saves,1);
+  assert.ok(!g.frames.at(-1)!.table[0].graveyard.includes('Command Tower'));
+});
+test('Land interactions the pilot skips indestructible nonbasic lands',()=>{
+  const land=fixture('Darksteel Citadel','',0,'Artifact Land','Indestructible\n{T}: Add {C}.');
+  const g=simulate([position(opening(0,undefined),0,3,land),withLand(1,wasteland)],42,0,true,2);
+  assert.equal(g.stats[1].sacrifices,0);
+});
+test('Land interactions Mistrise cannot pay its own blue activation cost',()=>{
+  const a=position(opening(0,undefined),0,3,tribeLand(village));
+  position(a,0,8,testBody('No blue left',1,[1]));
+  const g=simulate([a,opening(1,undefined,quick('Essence Scatter'))],42,0,true,3);
+  assert.equal(g.stats[1].responses,1);
+  assert.ok(!eventsOf(g).some(e=>e.includes('activates '+village)));
+});

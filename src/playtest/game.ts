@@ -1,5 +1,6 @@
 import { abolisher, dosan, dromoka, flail, herald, kutzil, myrel, silence, solitude, turnGuards, voice } from './timing.ts';
 import { animist, attackPumps, bident, edric, intelligence, piracy, raid, unnatural } from './combat.ts';
+import { beacon, demolition, edge, fieldRuin, gemstone, quarter, removalLands, restoration, stripMine, village } from './landEffects.ts';
 import { archangel, cave, dryad, fair, haven, karnLand, linkLand, minas, muse, sprawl,
   treasureVault, wolfRun, type LandLink } from './landEffects.ts';
 import { acolyte, circle, coffers, colorsInPlay, devotionTo, elder, filterAbility, filters, hues,
@@ -694,6 +695,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const old=p.sources.find(s=>s.card.name===c.name);
       if(old) takeSource(p,old,'graveyard');
     }
+    if(c.name===village && !(p.lands && ((p.types|landTypes(p))&24))) tapped=true;
     if(c.name===minas && !p.board.some(u=>u.card.legendary)) tapped=true;
     if(c.entry==='sanctuary' && p.sources.filter(s=>s.card.kind==='land' && ((s.card.typed|landTypes(p))&2)).length<3) tapped=true;
     if(!tapped && c.entry==='reveal') {
@@ -749,7 +751,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const out of manaAbility(p,s.card,types)?.outputs??[]) if(out.amount) colors|=out.colors;
       if(s.card.name==='Exotic Orchard') {
         for(const q of rivals(p)) colors|=potential(q,types,seen)&31;
-      } else if(s.card.entry!=='cradle' || p.board.length) colors|=s.card.colors || s.colors;
+      } else if(s.card.entry!=='cradle' || p.board.length) colors|=s.card.name===gemstone?s.colors:s.card.colors || s.colors;
     }
     return colors;
   }
@@ -2328,6 +2330,31 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return rivals(p).flatMap(q=>q.walkers.filter(w=>w.loyalty<=4 && !permanentHex.has(w.card)).map(w=>({q,w})))
       .sort((a,b)=>b.w.loyalty-a.w.loyalty)[0];
   }
+  function commandTax(p:Player,c:Piece) {
+    return c.cmd && p.command.includes(c)?p.tax.get(c)??0:0;
+  }
+  function retrieveCommander(p:Player) {
+    const land=p.sources.find(s=>s.card.name===beacon && !s.spent);
+    if(!land) return false;
+    const rest=available(p).filter(s=>s.card!==land.card);
+    const leader=p.command.filter(c=>commandTax(p,c)>0 && tribalPayment(p,rest,c,c.needs,discounted(p,c)))
+      .sort((a,b)=>commandTax(p,b)-commandTax(p,a))[0];
+    if(!leader) return false;
+    takeSource(p,land,'graveyard');
+    p.stats.sacrifices++;
+    p.command.splice(p.command.indexOf(leader),1);
+    p.hand.push(leader);
+    log(p.id+' sacrifices '+beacon+' to put '+leader.name+' into hand.');
+    return true;
+  }
+  function sacrificeLand(p:Player,name:string) {
+    const land=p.sources.filter(s=>s.card.kind==='land').sort((a,b)=>
+      Number(b.spent)-Number(a.spent) || Number(b.card.basic)-Number(a.card.basic))[0];
+    if(!land) return;
+    takeSource(p,land,'graveyard');
+    p.stats.sacrifices++;
+    log(p.id+' sacrifices '+land.card.name+' for '+name+'.');
+  }
   function cast(p: Player,forced?:Piece):boolean {
     const pool=available(p);
     const reserved=reserve(p,pool);
@@ -2346,7 +2373,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.kind==='damn' && mode?.overload) needs=[1,1];
       const sweep=c.kind==='sweep'?chooseSweep(p,c):undefined;
       const pump=c.kind==='wildspeaker' && p.board.filter(u=>!is(p,u,'Human') && ready(p,u) && !has(u,'defender')).length>=2;
-      const cost=mode?mode.cost:free?0:discounted(p,c,flashback?3:c.cost+drainX+(p.tax.get(c)??0)-reduction);
+      const cost=mode?mode.cost:free?0:discounted(p,c,flashback?3:c.cost+drainX+commandTax(p,c)-reduction);
       let value=cost+(c.cmd?3:0);
       if(removalKinds.includes(c.kind)) value=(answersByName.get(c.name)?.loss??0)<p.life && optionsFor(p,c,rivals(p)).length?8:-1;
       if(c.kind==='landAura') value=landTarget(p,c)?10:-1;
@@ -2414,7 +2441,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           after.push(...leftovers(pool,price));
           const follow=p.command.concat(p.hand).some(x=>x!==c &&
             !['land','idle','silence','swat',...counterKinds,...reactions].includes(x.kind) &&
-            payment(after,x.needs,discounted(p,x,x.cost+(p.tax.get(x)??0))));
+            payment(after,x.needs,discounted(p,x,x.cost+commandTax(p,x))));
           if(follow || p.board.some(u=>ready(p,u) && power(p,u)>0 && !has(u,'defender'))) value=25;
         }
       }
@@ -2431,7 +2458,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           after.push(...leftovers(pool,price));
           if(p.command.concat(p.hand).some(x=>{
             if(x===c || ['land','idle','ritual','swat',...counterKinds,...reactions].includes(x.kind)) return false;
-            const bill=discounted(p,x,x.cost+(p.tax.get(x)??0));
+            const bill=discounted(p,x,x.cost+commandTax(p,x));
             return !payment(pool,x.needs,bill) && payment(after,x.needs,bill);
           })) value=12;
         }
@@ -2451,12 +2478,29 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(black<0) value=-1;
         else budget=pool.map((t,j)=>black===j?{...t,spent:true}:t);
       }
-      const plan=value>=0 ? tribalPayment(p,budget,c,free?[]:needs,cost) : undefined;
+      let plan=value>=0 ? tribalPayment(p,budget,c,free?[]:needs,cost) : undefined;
+      // Reserve both taps before committing. Keep the same source indices for
+      // the spell, and avoid interfering with additional costs or drain X.
+      let villageCost:Payment|undefined;
+      const vi=plan && !plan.protectedBy && !paidDraw.has(c.kind) && !drainX && c.kind!=='deluge'?
+        budget.findIndex(s=>!s.spent && s.card?.name===village):-1;
+      if(vi>=0 && rivals(p).some(q=>q.hand.length && mayCast(q))) {
+        const reserved=budget.map((s,i)=>i===vi?{...s,spent:true}:s);
+        const blue=payment(reserved,[2],1);
+        if(blue) {
+          const after=reserved.map((s,i)=>blue.used.includes(i)?{...s,spent:true}:s);
+          const protectedPlan=tribalPayment(p,after,c,free?[]:needs,cost);
+          if(protectedPlan && (blue.life??0)+(protectedPlan.life??0)<p.life) {
+            villageCost=blue;
+            plan={...protectedPlan,protectedBy:village};
+          }
+        }
+      }
       const additional=plan && paidDraw.has(c.kind)?drawCost(p,c,pool,plan):undefined;
       if(paidDraw.has(c.kind) && !additional) value=-1;
       const x=c.kind==='deluge' && plan?delugeCost(p,p.life-(plan.life??0)):0;
       if(c.kind==='deluge') value=x?20:-1;
-      return {c,cost,needs,flashback,value,x,drainX,mode,sweep,pump,additional,held:budget!==pool,plan:value>=0?plan:undefined};
+      return {c,cost,needs,flashback,value,x,drainX,mode,sweep,pump,additional,villageCost,held:budget!==pool,plan:value>=0?plan:undefined};
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if (!choice?.plan) {
@@ -2509,7 +2553,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       return false;
     }
     const {c,plan,flashback}=choice, fromGrave=flashback || zombies.includes(c);
-    const pile=c.cmd?p.command:fromGrave?p.graveyard:p.hand;
+    const fromCommand=c.cmd && p.command.includes(c);
+    const pile=fromCommand?p.command:fromGrave?p.graveyard:p.hand;
     const targets=graveTargets(p,c,p.life);
     const targeted=c.kind==='feed'?feedTarget(p,c):removalKinds.includes(c.kind)?optionsFor(p,c,rivals(p))[0]:undefined;
     const blinked=c.kind==='escape'?blinkTarget(p):undefined;
@@ -2522,6 +2567,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const alternate=flexible.includes(c.name) && !victim?permanentTarget(p,c):undefined;
     const walker=flexible.includes(c.name) || c.name==="Hero's Downfall"?rivals(p).flatMap(q=>q.walkers.filter(w=>!permanentHex.has(w.card) && !permanentArmor.has(w.card)).map(w=>({q,w})))
       .sort((a,b)=>b.w.loyalty-a.w.loyalty)[0]:undefined;
+    if(choice.villageCost) {
+      p.sources.find(s=>s.card.name===village && !s.spent)!.spent=true;
+      spend(p,pool,choice.villageCost);
+      log(p.id+' activates '+village+' before casting '+c.name+'.');
+    }
     pile.splice(pile.indexOf(c),1);
     const ancestry=c.kind==='body' && plan.used.some(i=>pool[i].card?.name==='Path of Ancestry') &&
       p.leaders.some(leader=>allTypes(p) || leader.subtypes.some(t=>belongs(p,c,t)));
@@ -2537,13 +2587,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // The sacrifice is an additional cost, even if the draw spell gets countered.
     choice.additional?.();
     if(c.kind==='sacDraw' || c.name==='Culling the Weak' || c.name===intent) sacrifice(p,fodder(p)!,c.name);
-    if(c.kind==='landSearch') {
-      const land=p.sources.filter(s=>s.card.kind==='land').sort((a,b)=>
-        Number(b.spent)-Number(a.spent) || Number(b.card.basic)-Number(a.card.basic))[0];
-      takeSource(p,land,'graveyard');
-      p.stats.sacrifices++;
-      log(p.id+' sacrifices '+land.card.name+' for '+c.name+'.');
-    }
+    if(c.kind==='landSearch' && c.name!==restoration) sacrificeLand(p,c.name);
     if(fromGrave) {
       if(!flashback && gisa && !(c.name==='Gravecrawler' && tribe(p,'Zombie')>0)) gisa.usedZombieCast=true;
       p.stats.recovered++;
@@ -2551,7 +2595,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(p.id+' casts '+c.name+' from the graveyard'+(flashback?' with flashback':'')+'.');
     }
     p.stats.spells++;
-    if (c.cmd) { p.tax.set(c,(p.tax.get(c)??0)+2); p.stats.cast ||= p.stats.turns; }
+    if(fromCommand) p.tax.set(c,(p.tax.get(c)??0)+2);
+    if(c.cmd) p.stats.cast ||= p.stats.turns;
     const fromHand=pile===p.hand;
     if(c.kind==='approach') p.approaches++;
     if(forced && c.name===crawler) {
@@ -2660,15 +2705,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         break;
       }
       case 'landSearch': {
-        const rotate=c.name===rotation;
-        const lands=searchLands(p,rotate?1:2,!rotate,landWeight(p));
+        const rotate=c.name===rotation, restore=c.name===restoration;
+        if(restore) sacrificeLand(p,c.name);
+        const n=rotate?1:restore && p.board.some(u=>power(p,u)>=4)?3:2;
+        const lands=searchLands(p,n,!rotate,landWeight(p));
         p.stats.searched+=lands.length;
         if(rotate && lands.length) putLand(p,lands[0],false,c.name);
         else {
-          for(const land of lands) source(p,land,rivals(p).length);
+          for(const land of lands) source(p,land,rivals(p).length,restore);
           for(const land of lands) { selectionLand(p,land); landfall(p); }
         }
-        note=' · finds '+(lands.map(x=>x.name).join(', ')||'no land');
+        note=' · finds '+(lands.map(x=>x.name).join(', ')||'no land')+(restore && lands.length?' tapped':'');
         break;
       }
       case 'tutor': case 'topTutor': case 'bury': {
@@ -3428,7 +3475,45 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return lo;
   }
+  function destroyLand(p:Player) {
+    for(const s of p.sources) {
+      const name=s.card.name, cost=removalLands.get(name);
+      if(s.spent || cost===undefined) continue;
+      const foes=rivals(p);
+      if(name===edge && !foes.some(q=>q.lands>=4)) continue;
+      const target=objects(p,false,foes,true).filter(t=>t.card?.kind==='land' &&
+        (!t.card.basic || name===stripMine || name===quarter) && !hiddenPermanent(t) && !indestructible(t))
+        .sort((a,b)=>Number(a.card!.basic)-Number(b.card!.basic) || b.q.lands-a.q.lands ||
+          Number(b.card!.legendary)-Number(a.card!.legendary))[0];
+      if(!target || !tapLand(p,name,cost)) continue;
+      takeSource(p,s,'graveyard');
+      p.stats.sacrifices++;
+      log(p.id+' sacrifices '+name+' targeting '+target.q.id+'’s '+target.name+'.');
+      guardPermanent(p,target,true);
+      if(p.out || target.q.out || hiddenPermanent(target) || alive().length<2) return true;
+      if(!indestructible(target)) {
+        target.take!('graveyard');
+        log(name+' destroys '+target.name+'.');
+      }
+      const recipients=name===fieldRuin?alive():name===demolition?[target.q,p]:name===quarter?[target.q]:[];
+      const found:{q:Player;land:Piece}[]=[];
+      for(const q of recipients) {
+        const [land]=searchLands(q,1,true,landWeight(q));
+        if(!land) continue;
+        q.stats.searched++;
+        source(q,land,rivals(q).length);
+        found.push({q,land});
+        log(q.id+' finds '+land.name+' with '+name+'.');
+      }
+      // Finish the searches before resolving landfall triggers.
+      for(const {q,land} of found) if(!q.out) { selectionLand(q,land); landfall(q); }
+      casualties();
+      return true;
+    }
+    return false;
+  }
   function utilityMana(p:Player) {
+    if(destroyLand(p)) return true;
     const live=(name:string)=>p.sources.some(s=>!s.spent && s.card.name===name);
     if(live(karnLand) && (p.walkers.length || p.board.some(u=>u.plus>0) ||
         rivals(p).some(q=>q.poison || q.board.some(u=>u.plus<0))) && tapLand(p,karnLand,4)) {
@@ -3686,6 +3771,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function playLand(p:Player,spiral=false) {
     const weight=landWeight(p);
     function acceleration(c:Piece) {
+      if(c.name===beacon && p.command.some(x=>commandTax(p,x)>0)) return 5;
       if(c.name===coffers && swampCount(p,landTypes(p),false)>=3) return 5;
       if(c.name===stronghold && swampCount(p,landTypes(p),true)>=5) return 5;
       if(c.name===nykthos && p.lands>=2) {
@@ -3760,6 +3846,20 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function playTurns() {
     log('Opening hands kept. ' + letter(starter) + ' starts.');
+    for(let step=1;step<all.length;step++) {
+      const p=all[(starter+step)%all.length];
+      const land=p.hand.find(c=>c.name===gemstone && c.kind==='land');
+      if(!land || p.hand.length<2) continue;
+      const exile=p.hand.filter(c=>c!==land).sort((a,b)=>Number(b.kind==='idle')-Number(a.kind==='idle') ||
+        Number(b.kind==='land')-Number(a.kind==='land') || b.cost-a.cost)[0];
+      p.hand.splice(p.hand.indexOf(land),1);
+      p.hand.splice(p.hand.indexOf(exile),1);
+      p.exile.push(exile);
+      source(p,land,rivals(p).length);
+      // The luck counter belongs to this instance, not future land plays.
+      p.sources[p.sources.length-1].colors=31;
+      log(p.id+' starts with '+gemstone+' and a luck counter · exiles '+exile.name+'.');
+    }
     for (let turn = 0; turn < limit * all.length && alive().length > 1; turn++) {
       for(const q of all) { q.noncreatureCast=false; q.spellsThisTurn=0; q.drawsThisTurn=0; q.startingTokens=q.stats.tokens; q.connected=false; }
       playerHex.clear();
@@ -3835,6 +3935,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           2*count(p,'Azusa, Lost but Seeking')+p.enchantments.filter(c=>c.name==='Exploration').length;
         if(plays<allowance && playLand(p)) {
           plays++;
+        } else if(p.command.length && retrieveCommander(p)) {
+          continue;
         } else if(p.artifacts.length && useRing(p)) {
           continue;
         } else if(p.artifacts.length && repeatCrawler(p)) {
