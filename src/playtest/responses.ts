@@ -31,7 +31,7 @@ export const shields=new Map<string,Shield>([
   ['Make a Stand',{team:true,indestructible:true,power:1}],
   ['Join Shields',{team:true,indestructible:true,hex:true,untap:true}],
 ]);
-export const reactions=['guard','fog','aetherize'];
+export const reactions=['escape','guard','fog','aetherize'];
 
 type Answer = {
   target:'blue'|'artifactOrCreature'|'creature'|'nonartifact'|'creatureOrEnchantment'|'nonland'|'large'|'artifactCreatureWalker'|'artifactOrEnchantment';

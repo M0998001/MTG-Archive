@@ -3302,3 +3302,158 @@ test('Safeguards exclude creatures arriving after Formation resolves',()=>{
   assert.ok(eventsOf(game).findIndex(e=>e.includes('casts Unbreakable Formation'))<eventsOf(game).findIndex(e=>e.includes('casts Late attacker')));
   assert.ok(game.frames.at(-1)!.table[0].graveyard.includes('Late attacker'));
 });
+
+import {blink,conceal,convoke,escapes,ghostway,interlude,protection,rebound,slip} from '../src/playtest/evasion.ts';
+const phaseCaptain={...guardWall,text:"",p:2,name:'Watch captain',drawOnEntry:true};
+const lateSpell=(turn:number,c:Piece)=>position(opening(1,undefined),1,turn+6,c);
+test('Phasing and blink handlers reject mismatched types and split layouts',()=>{
+  assert.equal(escapes.size,10);
+  for(const name of escapes) {
+    assert.equal(quick(name).kind,'escape',name);
+    assert.ok(fixture(name,'{1}',1,'Enchantment').proxy);
+    assert.ok(piece({...cards[0],name,type:'Instant',mana:'{W}',layout:'split',text:''}).proxy);
+  }
+});
+test('Phasing preserves attachments, counters and commander identity without a second entry',()=>{
+  for(const name of [protection,conceal,slip]) {
+    const a=opening(0,phaseCaptain,aura('Holy Strength'),item('Bonesplitter',1),quick(name));
+    const b=lateSpell(5,quick('Swords to Plowshares'));
+    const g=simulate([a,b],42,0,true,6);
+    const off=g.frames.find(f=>f.event.includes('phases out'))!.table[0];
+    const back=g.frames.find(f=>f.event.includes('phases in'))!.table[0];
+    assert.equal(off.creatures,0);
+    assert.equal(off.auras.length+off.equipment.length,0);
+    assert.equal(off.lands,name===protection?0:5);
+    assert.equal(back.creatures,1);
+    assert.equal(back.auras.length,1);
+    assert.equal(back.equipment.length,1);
+    assert.equal(back.counters.length,Number(name===slip));
+    assert.equal(g.stats[0].draws,6);
+    assert.equal(g.stats[0].deaths,0);
+    assert.equal(g.frames.at(-1)!.table[0].exile.includes(name),name===protection);
+    assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,6));
+  }
+});
+test('Phasing survives Farewell with tokens and mana rocks, without exiling or creating them again',()=>{
+  for(const name of [protection,conceal]) {
+    const a=opening(0,undefined,goblinMaker,stone,quick(name));
+    const g=simulate([a,lateSpell(6,farewell)],42,0,true,7);
+    const off=g.frames.find(f=>f.event.includes('casts Farewell'))!.table[0];
+    assert.equal(off.creatures,0);
+    assert.ok(!off.board.some(x=>x.includes(stone.name)));
+    const back=g.frames.find(f=>f.event.includes('phases in'))!.table[0];
+    assert.equal(back.creatures,2);
+    assert.ok(back.board.some(x=>x.includes(stone.name)));
+    assert.equal(g.stats[0].tokens,1);
+    assert.equal(g.stats[0].deaths,0);
+  }
+});
+test('Phasing convokes with summoning sick white creatures but cannot use a mana creature twice',()=>{
+  const white={card:{...oneWhite(),white:true},tapped:false};
+  const green={card:{...oneWhite(),white:false,printedColors:16,colors:16},tapped:false};
+  const mana={unit:green,amount:1,colors:16,spent:false};
+  assert.equal(convoke([white,green],[mana],[1],3),undefined);
+  assert.equal(convoke([white,green],[mana],[1,1],2),undefined);
+  assert.equal(convoke([{...white,tapped:true}],[],[1],1),undefined);
+  const a=opening(0,undefined,{...freeAttacker(8,'defender'),white:true},{...freeAttacker(1,'defender'),white:true},
+    fixture(conceal,'{2}{W}{W}',4,'Instant'));
+  const g=simulate([a,lateSpell(2,{...wrath,cost:2})],42,0,true,3);
+  assert.ok(eventsOf(g).some(e=>e.includes('convokes with 2 creatures')));
+  assert.equal(g.stats[0].deaths,0);
+});
+test('Phasing protects life from lethal commander combat and expires at the next untap',()=>{
+  const a=opening(0,undefined,quick(protection));
+  const b=opening(1,carrier('',22));
+  const g=simulate([a,b],42,0,true,3);
+  const off=g.frames.find(f=>f.event.includes('phases out'))!.table[0];
+  assert.ok(off.board.includes('Life total locked'));
+  assert.equal(off.life,40);
+  assert.equal(g.stats[1].damage,22);
+  assert.equal(g.reason,'21 commander damage');
+  assert.equal(g.round,3);
+});
+test('Phasing countered protection goes to the graveyard and leaves the board exposed',()=>{
+  const a=opening(0,undefined,guardWall,quick(protection));
+  const b=position(opening(1,undefined,quick('Negate')),1,10,{...wrath,cost:3});
+  const g=simulate([a,b],42,0,true,4);
+  assert.equal(g.stats[0].saves,0);
+  assert.equal(g.stats[0].deaths,1);
+  assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(protection));
+});
+test('Phasing blink effects create new creatures, retrigger entry and detach Auras',()=>{
+  for(const name of blink) {
+    const a=opening(0,{...phaseCaptain,subtypes:['Spirit']},aura('Holy Strength'),quick(name));
+    const g=simulate([a,lateSpell(3,quick('Terminate'))],42,0,true,4);
+    const end=g.frames.at(-1)!.table[0];
+    assert.equal(end.creatures,1,name);
+    assert.equal(end.auras.length,0,name);
+    assert.ok(end.graveyard.includes('Holy Strength'));
+    assert.equal(g.stats[0].deaths,0);
+    assert.equal(g.stats[0].draws,5+Number(name==='Blur' || name===rebound),name);
+    assert.equal(end.counters.length,Number(name==='Essence Flux'));
+    assert.equal(eventsOf(g).filter(x=>x.includes('with rebound')).length,Number(name===rebound));
+    assert.ok(end.graveyard.includes(name));
+  }
+});
+test('Phasing delayed exile returns creatures at the end step, while an immediate blink cannot dodge a wipe',()=>{
+  for(const name of [ghostway,interlude,...blink]) {
+    const a=opening(0,undefined,{...phaseCaptain,p:8,drawOnEntry:false},goblinMaker,quick(name));
+    const g=simulate([a,lateSpell(4,wrath)],42,0,true,4);
+    const delayed=!blink.includes(name);
+    const end=g.frames.at(-1)!.table[0];
+    assert.equal(g.stats[0].responses,Number(delayed),name);
+    assert.equal(end.creatures,delayed?3:0,name);
+    assert.equal(g.stats[0].deaths,name===ghostway?0:name===interlude?1:3,name);
+    if(delayed) {
+      const during=g.frames.find(f=>f.event.includes('casts Wrath'))!.table[0];
+      assert.ok(during.exile.includes(phaseCaptain.name));
+      assert.equal(end.exile.length,0);
+      assert.equal(g.stats[0].tokens,2);
+    }
+  }
+});
+test('Phasing Teferi locks life through a third player’s turn and excludes that seat from drain totals',()=>{
+  const a=opening(0,undefined,guardWall,quick(protection));
+  const b=lateSpell(4,wrath);
+  const c=position(coloredOpening(2,swampLand,undefined),2,10,exsanguinate);
+  const g=simulate([a,b,c],42,0,true,4);
+  assert.equal(g.stats[2].drained,2);
+  assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[40,38,42]);
+  assert.ok(g.frames.at(-1)!.table[0].board.includes('Life total locked'));
+});
+test('Phasing Slip Out the Back can stop a lethal attacker and returns it with its counter',()=>{
+  const a=opening(0,carrier('',21));
+  const b=opening(1,undefined,quick(slip));
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[1].stopped,1);
+  assert.equal(g.stats[0].damage,22);
+  assert.equal(g.round,3);
+  assert.equal(g.reason,'21 commander damage');
+});
+test('Phasing shroud stops targeted protection but not Ghostway or Teferi',()=>{
+  for(const name of [slip,conceal,protection,interlude,ghostway]) {
+    const a=opening(0,undefined,{...guardWall,text:'shroud|defender'},quick(name));
+    const g=simulate([a,lateSpell(4,wrath)],42,0,true,5);
+    assert.equal(g.stats[0].deaths,Number(name!==protection && name!==ghostway),name);
+  }
+});
+test('Phasing Clever Concealment leaves lands behind and dodges overloaded bounce',()=>{
+  const a=opening(0,undefined,guardWall,stone,quick(conceal));
+  const b=lateSpell(7,{...rift,needs:[1]});
+  const g=simulate([a,b],42,0,true,8);
+  const frame=g.frames.find(f=>f.event.includes('casts Cyclonic Rift with overload'))!;
+  assert.equal(frame.table[0].lands,7);
+  assert.equal(frame.table[0].creatures,0);
+  assert.equal(g.frames.at(-1)!.table[0].creatures,1);
+  assert.equal(eventsOf(g).filter(e=>e.includes('A casts Wall')).length,1);
+});
+test('Phasing Ephemerate can reuse a draw trigger and casts from exile only once',()=>{
+  const a=opening(0,undefined,{...phaseCaptain,text:'defender'},quick(rebound));
+  const g=simulate([a,blank],42,0,true,4);
+  assert.equal(g.stats[0].draws,6);
+  assert.equal(g.stats[0].spells,3);
+  assert.equal(g.stats[0].responses,0);
+  assert.equal(eventsOf(g).filter(e=>e.includes('casts Ephemerate from exile')).length,1);
+  assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,[rebound]);
+  assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,4));
+});

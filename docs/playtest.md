@@ -226,3 +226,15 @@ The pilot checks the threat before spending a response. Hexproof helps against o
 Heroic Intervention, Boros Charm and a gifted Dawn's Truce can save noncreature permanents from destruction, including overloaded Vandalblast. The effect applies to the permanents present at resolution and expires at the turn boundary. Rootborn Defenses populates before granting indestructible. Unbreakable Formation adds counters and vigilance when used proactively in the main phase. Your Temple Is Under Attack can instead give both players two cards. Boros Charm can finish a player or planeswalker with four damage or give an unblocked attacker double strike.
 
 Gaea's Gift and Take Up the Shield add counters. Loran's Escape and Sheltering Light scry after resolution. Withstand Death grants indestructible to one creature. The pilot usually picks one protection response per threatened board, prioritizing a team effect against a wipe. It does not search every possible response sequence or preemptively protect against every future threat.
+
+## Phasing and temporary exile
+
+Teferi's Protection phases out all of the pilot's permanents, including lands, and locks its life total while granting protection from everything until its next turn. Clever Concealment can use convoke to phase out threatened nonland permanents. An untapped creature can convoke even on its first turn, and cannot also supply mana for the spell. Slip Out the Back gives a creature a counter before phasing it out. The pilot can also use it to stop a lethal attacker.
+
+Phased permanents return before untapping. Tokens, counters, Auras and Equipment stay with them. The replay marks phasing separately from exile. No creature dies or enters again when it phases.
+
+Ghostway and Eerie Interlude return exiled creature cards at the next end step. Ghostway also exiles tokens, which cannot return. The pilot leaves tokens out of Eerie Interlude. Commanders in temporary exile wait for the return effect. A returning creature starts fresh, drops its attachments and can trigger entry abilities again.
+
+Cloudshift, Ephemerate, Essence Flux, Justiciar's Portal and Blur return the creature immediately. The pilot uses them to dodge targeted removal or reuse selected entry abilities, including card draws. Immediate returns cannot dodge a pending board wipe. Ephemerate can be cast again from exile at the next upkeep if it resolved from hand and a target is available.
+
+The pilot uses preset priorities for responses, convoke payments and rebound targets. It can miss better sequences. Multiple returning creatures are processed in a fixed order, so simultaneous entry triggers can differ from a tabletop game.

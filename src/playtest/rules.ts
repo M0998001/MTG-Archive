@@ -1,3 +1,4 @@
+import { escapes } from './evasion.ts';
 import { city, discovery, ghalta, halfling, nexus, patch, rhythm, tribalArtifacts, tribalLands } from './tribal.ts';
 import { academy, bombardment, hall, intent, mapName, marauder, market, rotation, ruin, sanctuary, tax, tower, trader } from './zones.ts';
 import { bond, drawBodies, henge, idol, psychosis, reservoir, sanitarium, frostfang, vito } from './draw.ts';
@@ -242,6 +243,7 @@ export function rules(c: Card) {
     if(c.name==='Return of the Wildspeaker') kind='wildspeaker';
     if(c.name==='Inspiring Call') kind='call';
     if(shields.has(c.name) && c.name!=='Inspiring Call') kind='guard';
+    if(escapes.has(c.name)) kind='escape';
     if(c.name==='Aetherize') kind='aetherize';
     if(c.name==='Force of Will') kind='counter';
     if(c.name==='Force of Negation' || c.name==="Dovin's Veto") kind='noncreature';
