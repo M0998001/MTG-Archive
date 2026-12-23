@@ -1,3 +1,4 @@
+import { gearCard, combatKit, combatAura } from './gearCards.ts';
 import { removalCard } from './removalCards.ts';
 import { creatureCard } from './creatureCards.ts';
 import { searchCard } from './searchCards.ts';
@@ -403,6 +404,8 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const gearRule=gearCard(c,full,body);
+  if(gearRule) { ({kind,entry}=gearRule); colors=0; }
   const removalRule=removalCard(c,full,body);
   if(removalRule) { ({kind,entry}=removalRule); colors=0; }
   const creatureRule=creatureCard(c,full,body);
@@ -438,7 +441,7 @@ export function rules(c: Card) {
     kind=body?'body':type==='Artifact'?'engine':type==='Enchantment'?'enchantment':'select';
     colors=0;
   }
-  const aura=normal && !kind && type==='Enchantment — Aura'?
+  const aura=gearRule?combatAura(entry):normal && !kind && type==='Enchantment — Aura'?
     c.name===animateDead && raw===animateText?{power:-1,toughness:0,keywords:[],draw:false}:simpleAura(raw):undefined;
   if(aura) kind='aura';
   const benefit=normal && !kind?simpleBenefit(body?stripped:text,body,type):undefined;
@@ -448,7 +451,7 @@ export function rules(c: Card) {
   }
   const creates=normal && !kind?creation(raw,body,/^(Instant|Sorcery)$/.test(type),type==='Enchantment'):undefined;
   if(creates) { kind=body?'body':type==='Enchantment'?'enchantment':'create'; colors=0; }
-  const kit=normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
+  const kit=gearRule?combatKit(entry):normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
   const keywords=entry==='outcast'?'changeling|unblockable':entry==='mauler'?'changeling':entry==='westTree'?'reach':special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;

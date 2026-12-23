@@ -475,3 +475,10 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - Defile counts Swamps. Tragic Slip checks for a creature death during the current turn. The pilot uses toughness reduction when it expects a kill, including against indestructible creatures. Fleshbag Marauder accepts tokens, and Plaguecrafter also allows planeswalkers before requiring a discard.
 - Selfless Spirit can sacrifice itself to protect other creatures from destruction or lethal damage. Fumigate counts creatures actually destroyed. Chain Reaction counts all creatures for damage, and Vanquish the Horde retains both white mana requirements after discounts.
 - Kindred Dominance weighs the creatures each type would spare on both sides. Ruinous Ultimatum destroys opposing nonland permanents and lets death triggers see the simultaneous losses.
+
+## Equipment and attack triggers
+
+- Puresteel Paladin draws on Equipment entry and enables free equips with metalcraft. Hammer of Nazahn can attach Equipment as it enters. Historic permanents reduce the cost of Excalibur, Sword of Eden.
+- Brotherhood Regalia grants ward and makes its wearer an Assassin. Champion's Helm and Flowering of the White Tree check legendary status for hexproof and ward respectively. Heraldic Banner favors colors among creatures in play, then considers the hand and commander.
+- Bear Umbra untaps lands and Aqueous Form scries on attack. Trailblazer's Boots checks the defending player's nonbasic lands. The Reaver Cleaver makes Treasures equal to combat damage dealt to a player or planeswalker.
+- On a hit, the pilot uses Mask of Memory only if at least one card will remain in the library after drawing two. Buster Sword can cast a supported eligible spell within the damage limit. Sword of Feast and Famine forces a discard and untaps lands. Sword of Hearth and Home searches for a basic land and favors blinking an owned creature with a useful entry trigger.

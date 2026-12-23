@@ -6851,3 +6851,141 @@ test('Removal expansion Ultimatum lets Bastion see creatures lost at the same ti
   assert.equal(modalLast(g,1).creatures,0);
   assert.ok(modalLast(g,1).graveyard.includes(bastion.name));
 });
+
+const gearCases=[
+  {"name": "Heraldic Banner", "type": "Artifact", "text": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+0.\n{T}: Add one mana of the chosen color.", "mana": "{3}", "mv": 3, "colors": 0, "produces": 31},
+  {"name": "Brotherhood Regalia", "type": "Artifact — Equipment", "text": "Equipped creature has ward {2}, is an Assassin in addition to its other types, and can't be blocked.\nEquip legendary creature {1}\nEquip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)", "mana": "{2}", "mv": 2, "colors": 0, "produces": 0},
+  {"name": "Puresteel Paladin", "type": "Creature — Human Knight", "text": "Whenever an Equipment you control enters, you may draw a card.\nMetalcraft — Equipment you control have equip {0} as long as you control three or more artifacts.", "mana": "{W}{W}", "mv": 2, "colors": 1, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Trailblazer's Boots", "type": "Artifact — Equipment", "text": "Equipped creature has nonbasic landwalk. (It can't be blocked as long as defending player controls a nonbasic land.)\nEquip {2}", "mana": "{2}", "mv": 2, "colors": 0, "produces": 0},
+  {"name": "Hammer of Nazahn", "type": "Legendary Artifact — Equipment", "text": "Whenever Hammer of Nazahn or another Equipment you control enters, you may attach that Equipment to target creature you control.\nEquipped creature gets +2/+0 and has indestructible.\nEquip {4}", "mana": "{4}", "mv": 4, "colors": 0, "produces": 0},
+  {"name": "Champion's Helm", "type": "Artifact — Equipment", "text": "Equipped creature gets +2/+2.\nAs long as equipped creature is legendary, it has hexproof. (It can't be the target of spells or abilities your opponents control.)\nEquip {1}", "mana": "{3}", "mv": 3, "colors": 0, "produces": 0},
+  {"name": "Aqueous Form", "type": "Enchantment — Aura", "text": "Enchant creature\nEnchanted creature can't be blocked.\nWhenever enchanted creature attacks, scry 1. (Look at the top card of your library. You may put that card on the bottom.)", "mana": "{U}", "mv": 1, "colors": 2, "produces": 0},
+  {"name": "Buster Sword", "type": "Artifact — Equipment", "text": "Equipped creature gets +3/+2.\nWhenever equipped creature deals combat damage to a player, draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost.\nEquip {2}", "mana": "{3}", "mv": 3, "colors": 0, "produces": 0},
+  {"name": "The Reaver Cleaver", "type": "Legendary Artifact — Equipment", "text": "Equipped creature gets +1/+1 and has trample and \"Whenever this creature deals combat damage to a player or planeswalker, create that many Treasure tokens.\"\nEquip {3}", "mana": "{2}{R}", "mv": 3, "colors": 8, "produces": 0},
+  {"name": "Sword of Feast and Famine", "type": "Artifact — Equipment", "text": "Equipped creature gets +2/+2 and has protection from black and from green.\nWhenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control.\nEquip {2}", "mana": "{3}", "mv": 3, "colors": 0, "produces": 0},
+  {"name": "Sword of Hearth and Home", "type": "Artifact — Equipment", "text": "Equipped creature gets +2/+2 and has protection from green and from white.\nWhenever equipped creature deals combat damage to a player, exile up to one target creature you own, then search your library for a basic land card. Put both cards onto the battlefield under your control, then shuffle.\nEquip {2}", "mana": "{3}", "mv": 3, "colors": 0, "produces": 0},
+  {"name": "Bear Umbra", "type": "Enchantment — Aura", "text": "Enchant creature\nEnchanted creature gets +2/+2 and has \"Whenever this creature attacks, untap all lands you control.\"\nUmbra armor (If enchanted creature would be destroyed, instead remove all damage from it and destroy this Aura.)", "mana": "{2}{G}{G}", "mv": 4, "colors": 16, "produces": 0},
+  {"name": "Mask of Memory", "type": "Artifact — Equipment", "text": "Whenever equipped creature deals combat damage to a player, you may draw two cards. If you do, discard a card.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)", "mana": "{2}", "mv": 2, "colors": 0, "produces": 0},
+  {"name": "Excalibur, Sword of Eden", "type": "Legendary Artifact — Equipment", "text": "This spell costs {X} less to cast, where X is the total mana value of historic permanents you control. (Artifacts, legendaries, and Sagas are historic.)\nEquipped creature gets +10/+0 and has vigilance.\nEquip legendary creature {2}", "mana": "{12}", "mv": 12, "colors": 0, "produces": 0},
+  {"name": "Flowering of the White Tree", "type": "Legendary Enchantment", "text": "Legendary creatures you control get +2/+1 and have ward {1}.\nNonlegendary creatures you control get +1/+1.", "mana": "{W}{W}", "mv": 2, "colors": 1, "produces": 0},
+];
+const gearFixture=(name:string)=>piece({...cards[0],...gearCases.find(c=>c.name===name)!,keywords:[]});
+const gearHost={...carrier('',2,4),legendary:true,printedColors:1};
+const earlyGear=(name:string)=>({...gearFixture(name),cost:0,needs:[]});
+test('Gear expansion checks complete printed text and keeps equip costs separate',()=>{
+  for(const row of gearCases) {
+    const c=gearFixture(row.name);
+    assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
+    assert.equal(!!c.kit,row.type.includes('Equipment'),row.name);
+    assert.equal(!!c.aura,row.type.includes('Aura'),row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+  assert.equal(gearFixture('The Reaver Cleaver').kit?.cost,3);
+  assert.equal(gearFixture('Excalibur, Sword of Eden').kit?.cost,2);
+});
+test('Gear expansion Regalia gives legendary equip, ward and unblockable',()=>{
+  const a=drawSeat({...gearHost,p:4},gearFixture('Brotherhood Regalia'));
+  const b=opening(1,undefined,blocker,quick('Swords to Plowshares',3));
+  const g=removalGame(a,b,3);
+  assert.equal(drawEvents(g,'with Brotherhood Regalia for 1 mana'),1);
+  assert.equal(drawEvents(g,'counters Swords to Plowshares with ward'),1);
+  assert.equal(g.stats[0].damage,4);
+});
+test('Gear expansion Flowering buffs both types but wards only legends',()=>{
+  for(const legendary of [true,false]) {
+    const a=drawSeat({...gearHost,legendary,p:3},gearFixture('Flowering of the White Tree'));
+    const g=removalGame(a,opening(1,undefined,quick('Swords to Plowshares',2)),2);
+    assert.equal(g.stats[0].damage,legendary?5:4);
+    assert.equal(modalLast(g).creatures,Number(legendary));
+  }
+});
+test('Gear expansion Helm grants hexproof only to legendary creatures',()=>{
+  for(const legendary of [true,false]) {
+    const a=drawSeat({...gearHost,legendary},earlyGear("Champion's Helm"));
+    const g=removalGame(a,opening(1,undefined,quick('Swords to Plowshares',2)),2);
+    assert.equal(modalLast(g).creatures,Number(legendary));
+    assert.equal(g.stats[0].damage,4);
+  }
+});
+test('Gear expansion Boots check the defending player for a nonbasic land',()=>{
+  for(const nonbasic of [true,false]) {
+    const a=drawSeat(gearHost,earlyGear("Trailblazer's Boots"));
+    const b=coloredOpening(1,{...plainsLand,basic:!nonbasic},undefined,blocker);
+    const g=removalGame(a,b,2);
+    assert.equal(g.stats[0].damage,nonbasic?2:0);
+  }
+});
+test('Gear expansion two Auras can share one creature and Bear Umbra absorbs destruction',()=>{
+  const a=drawSeat(gearHost,gearFixture('Aqueous Form'),gearFixture('Bear Umbra'));
+  const g=removalGame(a,opening(1,undefined,blocker,quick('Murder',4)),4);
+  assert.equal(drawEvents(g,'scries 1 with Aqueous Form'),3);
+  assert.equal(drawEvents(g,'untaps 4 lands with Bear Umbra'),1);
+  assert.equal(modalLast(g).creatures,1);
+  assert.deepEqual(modalLast(g).graveyard,['Bear Umbra']);
+  assert.equal(g.stats[0].damage,8);
+});
+test('Gear expansion Hammer attaches itself and later equipment for free',()=>{
+  const a=position(drawSeat(gearHost,gearFixture('Hammer of Nazahn')),0,10,gearFixture("Champion's Helm"));
+  const g=runLibrary(a,5);
+  assert.equal(drawEvents(g,'with Hammer of Nazahn.'),2);
+  assert.equal(modalLast(g).power,6);
+  assert.equal(g.stats[0].attachments,2);
+});
+test('Gear expansion Puresteel draws for Equipment and grants free equip at metalcraft',()=>{
+  const a=drawSeat(gearFixture('Puresteel Paladin'),spareRing);
+  position(a,0,8,gearFixture('The Reaver Cleaver'));
+  position(a,0,9,gearFixture('Mask of Memory'));
+  const g=runLibrary(a,3);
+  assert.equal(drawEvents(g,'draws 1 with Puresteel Paladin'),2);
+  assert.ok(drawEvents(g,'for 0 mana.')>0);
+});
+test('Gear expansion Mask draws two and discards once for each strike',()=>{
+  const g=runLibrary(drawSeat({...gearHost,text:'double strike'},earlyGear('Mask of Memory')),2);
+  assert.equal(drawEvents(g,'draws two and discards one with Mask of Memory'),2);
+  assert.equal(g.stats[0].draws,5);
+  assert.equal(modalLast(g).graveyard.length,2);
+});
+test('Gear expansion Cleaver rewards trample damage through a blocker',()=>{
+  const a=drawSeat({...gearHost,p:5},earlyGear('The Reaver Cleaver'));
+  const g=removalGame(a,opening(1,undefined,{...blocker,t:2,text:'defender|indestructible'}),3);
+  assert.equal(g.stats[0].tokens,4);
+  assert.equal(drawEvents(g,'4 Treasures with The Reaver Cleaver'),1);
+});
+test('Gear expansion Feast protects from green blockers and untaps lands after discard',()=>{
+  const a=drawSeat(gearHost,earlyGear('Sword of Feast and Famine'));
+  const g=removalGame(a,opening(1,undefined,{...blocker,printedColors:16}),2);
+  assert.equal(g.stats[0].damage,4);
+  assert.equal(drawEvents(g,'untaps 2 lands with Sword of Feast and Famine'),1);
+  assert.equal(modalLast(g,1).graveyard.length,1);
+});
+test('Gear expansion Hearth finds a basic and returns an owned Visionary',()=>{
+  const vision=fixture('Elvish Visionary','{G}',1,'Creature — Elf');
+  const a=drawSeat({...gearHost,p:5,cost:0,needs:[]},earlyGear('Sword of Hearth and Home'),vision);
+  const g=runLibrary(a,2);
+  assert.equal(drawEvents(g,'returns Elvish Visionary with Sword of Hearth and Home'),1);
+  assert.equal(modalLast(g).lands,3);
+  assert.equal(g.stats[0].draws,3);
+});
+test('Gear expansion Buster Sword uses dealt damage as the free cast limit',()=>{
+  for(const cost of [5,6]) {
+    const a=drawSeat(gearHost,earlyGear('Buster Sword'),testBody('Reward',cost,[]));
+    const g=runLibrary(a,2);
+    assert.equal(drawEvents(g,'casts Reward without paying its mana cost with Buster Sword'),Number(cost===5));
+    assert.equal(g.stats[0].draws,2);
+  }
+});
+test('Gear expansion Heraldic Banner chooses one color for both mana and power',()=>{
+  const a=manaSeat({...gearHost,needs:[16],printedColors:2},gearFixture('Heraldic Banner'),testBody('Blue',1,[2]));
+  const g=runLibrary(a,3);
+  assert.equal(drawEvents(g,'chooses blue for Heraldic Banner'),1);
+  assert.equal(castAt(g,'Blue'),3);
+  assert.equal(g.stats[0].damage,5);
+});
+test('Gear expansion Excalibur counts historic permanents once and needs a legendary wearer',()=>{
+  for(const legendary of [true,false]) {
+    const a=drawSeat({...gearHost,legendary,cost:4,artifact:true},gearFixture('Excalibur, Sword of Eden'));
+    const g=runLibrary(a,9);
+    assert.equal(castAt(g,'Excalibur, Sword of Eden'),8);
+    assert.equal(g.stats[0].attachments,Number(legendary));
+  }
+});
