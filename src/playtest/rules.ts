@@ -1,3 +1,4 @@
+import { creatureCard } from './creatureCards.ts';
 import { searchCard } from './searchCards.ts';
 import { drawCard } from './drawCards.ts';
 import { manaCard } from './manaCards.ts';
@@ -401,6 +402,8 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const creatureRule=creatureCard(c,full,body);
+  if(creatureRule) { ({kind,entry}=creatureRule); colors=0; }
   const searchRule=searchCard(c,full,body);
   if(searchRule) { ({kind,entry}=searchRule); colors=0; }
   const drawRule=drawCard(c,full,body);
@@ -445,7 +448,7 @@ export function rules(c: Card) {
   const kit=normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
-  const keywords=entry==='westTree'?'reach':special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
+  const keywords=entry==='outcast'?'changeling|unblockable':entry==='mauler'?'changeling':entry==='westTree'?'reach':special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
   const guardDraw=kind==='colorGuard' && text.endsWith('draw a card.');
   const guardScry=kind==='colorGuard' && text.endsWith('scry 1.');
   return { pump, immune, guardDraw, guardScry, cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };

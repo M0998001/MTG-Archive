@@ -120,7 +120,8 @@ const tribe = (p: Player,t: string) => p.board.filter(u => is(p,u,t)).length;
 const baron = (p:Player,u:Unit) => (is(p,u,'Skeleton') || (is(p,u,'Zombie') && u.card.name!=='Death Baron')) && count(p,'Death Baron')>0;
 const venom = (p:Player,u:Unit) => !!u.deadly || has(u,'deathtouch') || baron(p,u);
 const lord = (p: Player,u: Unit) => {
-  let n = Number(baron(p,u));
+  let n = Number(baron(p,u))+copies(p,"Warleader's Call");
+  if(u.token) n+=copies(p,'Intangible Virtue');
   if(u.card.construct) n+=artifactCount(p);
   if(u.card.name===elder && !u.card.proxy) {
     const colors=colorsInPlay(p);
@@ -135,11 +136,11 @@ const lord = (p: Player,u: Unit) => {
   if (u.card.name === 'Relentless Rats') n += count(p,'Relentless Rats') - 1;
   return n;
 };
-const ready = (p:Player,u:Unit) => !u.tapped && (!u.sick || u.riotHaste || has(u,'haste') || controls(p,'Temur Ascendancy') ||
+const ready = (p:Player,u:Unit) => !u.tapped && (!u.sick || u.riotHaste || has(u,'haste') || controls(p,'Temur Ascendancy') || controls(p,'Rising of the Day') ||
   (((p.types&8)!==0 || (p.lands>0 && count(p,dryad)>0)) && p.graveyard.some(c=>c.name==='Anger' && !c.proxy)) ||
   (is(p,u,'Goblin') && !!(count(p,'Goblin Chieftain') + count(p,'Goblin Warchief'))));
 function power(p: Player, u: Unit) {
-  const extra=u.card.name===artist?artifactCount(p):0;
+  const extra=(u.card.name===artist?artifactCount(p):0)+(u.card.legendary?copies(p,'Rising of the Day'):0);
   const rats = u.card.name === 'Rat Colony' ? tribe(p,'Rat') - 1 : 0;
   const bonus=has(u,'flying') && u.card.name!=='Alela, Artful Provocateur' ? count(p,'Alela, Artful Provocateur') : 0;
   return Math.max(0,(u.card.name===adeline && !u.card.proxy?p.board.length:u.card.name===psychosis && !u.card.proxy?p.hand.length:u.card.p) + extra + auraBonus(p,u,'power') + bonusFromGear(p,u,'power') + p.anthem + u.plus + u.boost + rats + lord(p,u) + bonus);
@@ -810,24 +811,30 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     log(p.id+' triggers Mirkwood Bats · each opponent loses '+loss+' life.');
   }
-  function createTreasure(p:Player,base:number) {
+  function createTreasure(p:Player,base:number,fromFood=false) {
     if(!base || p.out) return 0;
     // Each replacement applies once to the entire event, including other replacements' output.
     const makers=p.board.filter(u=>u.card.name===manufactor && !u.card.proxy).length;
-    const n=base*tokenFactor(p)*3**Math.max(0,makers-1);
+    const extra=p.board.filter(u=>u.card.entry==='xorn').length;
+    // With Food as the original event, Xorn applies only after the first
+    // Manufactor creates a Treasure. That replacement cannot run twice.
+    const sets=(base+(fromFood?0:extra))*3**Math.max(0,makers-1)+
+      (fromFood && makers>1?extra*3**(makers-2):0);
+    const paired=sets*tokenFactor(p);
+    const n=paired+(fromFood && makers===1?extra*tokenFactor(p):0);
     if(makers) {
       if(n>10000) { loopLimit=true; return 0; }
-      for(let i=0;i<n;i++) p.artifacts.push(resource('Clue'),resource('Food'));
-      log(p.id+' creates '+n+' Clue and '+n+' Food with '+manufactor+'.');
+      for(let i=0;i<paired;i++) p.artifacts.push(resource('Clue'),resource('Food'));
+      log(p.id+' creates '+paired+' Clue and '+paired+' Food with '+manufactor+'.');
     }
     p.treasures+=n;
-    const made=makers?3*n:n;
+    const made=makers?2*paired+n:n;
     p.stats.tokens+=made;
     batTriggers(p,made);
     return n;
   }
   function makeFood(p:Player,why:string) {
-    if(p.board.some(u=>u.card.name===manufactor && !u.card.proxy)) { treasure(p,1,why); return; }
+    if(p.board.some(u=>u.card.name===manufactor && !u.card.proxy)) { treasure(p,1,why,true); return; }
     const n=tokenFactor(p);
     if(n>10000) { loopLimit=true; return; }
     for(let i=0;i<n;i++) p.artifacts.push(resource('Food'));
@@ -835,8 +842,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     batTriggers(p,n);
     log(p.id+' creates '+n+' Food with '+why+'.');
   }
-  function treasure(p:Player,base:number,why:string) {
-    const n=createTreasure(p,base);
+  function treasure(p:Player,base:number,why:string,fromFood=false) {
+    const n=createTreasure(p,base,fromFood);
     if(!n) return;
     log(p.id+' creates '+n+(n===1?' Treasure':' Treasures')+' with '+why+'.');
   }
@@ -882,6 +889,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(original.name===spark) initial+=1+Number(withCounter);
       }
     }
+    if(card.entry==='mossborn') { initial+=1+Number(withCounter); withCounter=false; }
     if (p.board.length>=250) { overflow=true; return; }
     if(rivals(p).some(q=>controls(q,authority))) tapped=true;
     covered.delete(card);
@@ -901,6 +909,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const other=(q:Player,name:string)=>triggerCount(q,name,true)-
       Number(q===p && card.name===name)*repeats(p,card,true);
     const unicorns=other(p,'Good-Fortune Unicorn');
+    for(const u of p.board) if(u!==entered && u.card.entry==='elas') gainLife(p,repeats(p,u.card,true));
     for(const sage of p.board) if(sage!==entered && sage.card.entry==='gyre') {
       for(let i=repeats(p,sage.card,true);i>0;i--) {
         if(power(p,entered)<=power(p,sage) && tough(p,entered)<=tough(p,sage)) break;
@@ -985,6 +994,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       draw(p,1);
       log(p.id+' puts counters on '+card.name+' and draws with '+henge+'.');
     }
+    for(const u of p.board) if(u!==entered && u.card.entry==='lambholt')
+      for(let i=repeats(p,u.card,true);i>0;i--) grow(p,u);
+    for(const c of p.enchantments) {
+      if(c.entry==='crusade') for(let i=0;i<times;i++) for(const u of p.board) grow(p,u);
+      if(c.entry==='warCall') {
+        for(const q of rivals(p)) if(!protectedPlayers.has(q)) drain(q,times,c.name);
+        log(p.id+' deals '+times+' to each unprotected opponent with '+c.name+'.');
+      }
+    }
     if (token) p.stats.tokens++;
     if(card.black) siphon(p,triggerCount(p,ayara,true),ayara);
   }
@@ -992,7 +1010,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(n<=0 || p.out || overflow) return;
     const total=n*tokenFactor(p);
     const start=p.board.length;
-    for(let i=0;i<total && !overflow && !p.out;i++) enter(p,{...card},true,tapped);
+    // A group must be present before the first Crusade trigger resolves.
+    const batch:(()=>void)[]|undefined=total>1 && controls(p,"Cathars' Crusade")?[]:undefined;
+    for(let i=0;i<total && !overflow && !p.out;i++) enter(p,{...card},true,tapped,false,0,batch);
+    if(batch) for(const resolve of batch) if(!p.out && !overflow) resolve();
     const created=p.board.length-start;
     if(total!==n) log(p.id+' creates '+created+' × '+card.name+' instead of '+n+'.');
     batTriggers(p,created);
@@ -1418,6 +1439,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const n=mill(p,repeats(p,u.card,artifact));
       log(p.id+' mills '+n+' with Icetill Explorer.');
     }
+    const hydras=p.board.filter(u=>u.card.entry==='mossborn');
     const insects=p.board.filter(u=>u.card.name===swarm && !u.card.proxy);
     if(p.out) return;
     for(const u of p.board) if(u.card.name===mammoth && !u.card.proxy) {
@@ -1457,6 +1479,23 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     for(let i=times('Aesi, Tyrant of Gyre Strait');i>0 && !p.out && p.library.length>1;i--) {
       draw(p,1);
       log(p.id+' draws with Aesi.');
+    }
+    for(const c of p.enchantments) if(c.entry==='retreat' && !p.out) {
+      for(let i=artifact?entryCount(p):1;i>0;i--) {
+        if(p.board.length<2) {
+          createBodies(p,1,{...creatureToken('Cat Beast',2,''),printedColors:1,white:true});
+          log(p.id+' creates a Cat Beast with '+c.name+'.');
+        } else {
+          for(const u of p.board) { grow(p,u); u.vigilant=true; }
+          log(p.id+' gives counters and vigilance with '+c.name+'.');
+        }
+      }
+    }
+    for(const u of hydras) for(let i=repeats(p,u.card,artifact);i>0 && u.plus>0;i--) {
+      const added=growthAmount(p)+(u.plus-1)*growthFactor(p);
+      if(!Number.isSafeInteger(u.plus+added)) { loopLimit=true; return; }
+      u.plus+=added;
+      log(p.id+' doubles counters on Mossborn Hydra to '+u.plus+'.');
     }
     if(!land || p.out) return;
     const entering=p.sources.find(s=>s.card===land);
@@ -1514,7 +1553,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // A Throne dying in the same batch still sees death triggers.
     const multiplicity=new Map<Unit,number>();
     for(const p of alive()) for(const u of p.board) multiplicity.set(u,repeats(p,u.card));
-    const observers=alive().map(p=>({p,memorials:copies(p,bastion),watch:p.board.filter(u=>[konrad,plunderer,opportunist,'Blood Artist','Falkenrath Noble','Zulaport Cutthroat','Vindictive Vampire'].includes(u.card.name))}));
+    const observers=alive().map(p=>({p,memorials:copies(p,bastion),watch:p.board.filter(u=>u.card.entry==='elas' || [konrad,plunderer,opportunist,'Blood Artist','Falkenrath Noble','Zulaport Cutthroat','Vindictive Vampire'].includes(u.card.name))}));
     // Snapshot replacement effects before moving any part of a simultaneous wipe.
     const replaced=new Set(all.filter(voidActive));
     const fallen=batch.map(({p,u})=>({p,u,size:power(p,u),clamps:u.equipment.filter(c=>c.name==='Skullclamp').length}))
@@ -1540,7 +1579,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const {p,watch} of observers) for(const u of watch) for(let i=multiplicity.get(u)!;i>0;i--) {
         if(p.out || alive().length<2) continue;
         const name=u.card.name;
-        if(name===konrad) {
+        if(u.card.entry==='elas') {
+          const n=fallen.filter(d=>d.p===p && d.u!==u).length;
+          if(n) {
+            for(const q of rivals(p)) if(!lifeLocked.has(q)) { p.stats.drained+=n; drain(q,n,name); }
+            log(p.id+' triggers '+name+' · each opponent loses '+n+'.');
+          }
+        } else if(name===konrad) {
           konradDamage(p,fallen.filter(d=>d.u!==u).length);
         } else if(name===plunderer) {
           treasure(p,fallen.filter(d=>d.p===p && d.u!==u).length,name);
@@ -2372,7 +2417,25 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     log(p.id+' shuffles hand and graveyard into the library, draws seven and exiles Midnight Clock.');
     if(grave.length) graveExit(p,grave);
   }
+  function thopter(p:Player,name:string,haste=false) {
+    const start=p.board.length;
+    createBodies(p,1,{...creatureToken('Thopter',1,'flying'),artifact:true,craft:true,printedColors:0});
+    if(haste) for(const u of p.board.slice(start)) if(u.card.name==='Thopter') u.gained=['haste'];
+    log(p.id+' creates a Thopter with '+name+'.');
+  }
   function upkeep(p:Player) {
+    for(const q of alive()) if(!tribe(q,'Snake') && q.board.some(u=>u.card.entry==='ophio')) {
+      createBodies(q,1,{...creatureToken('Snake',1,'deathtouch'),black:true,printedColors:4});
+      log(q.id+' creates a Snake with Ophiomancer.');
+    }
+    for(const c of p.enchantments) if(!p.out) {
+      if(c.entry==='blossom') {
+        drain(p,1,c.name);
+        createBodies(p,1,{...creatureToken('Faerie Rogue',1,'flying'),black:true,printedColors:4});
+        log(p.id+' creates a Faerie Rogue with '+c.name+'.');
+      }
+      if(c.entry==='network' && artifactCount(p)) thopter(p,c.name);
+    }
     for(const q of alive()) for(const s of q.sources.slice()) if(s.card.entry==='hourClock') hour(q,s.card);
     for(const s of p.sources.slice()) if(s.card.entry==='emeria' &&
       p.sources.filter(x=>x.card.kind==='land' && ((x.card.typed|landTypes(p))&1)).length>=7) {
@@ -2467,6 +2530,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(dark(spell)) blueBlack.add(q);
     for(const owner of alive()) for(const u of owner.board) {
       if(u.card.proxy) continue;
+      if(owner!==q && u.card.entry==='mauler') for(let i=repeats(owner,u.card);i>0;i--) grow(owner,u);
+      if(owner===q && u.card.entry==='stormcatch' && spell.kind!=='body') {
+        const n=repeats(q,u.card);
+        u.boost+=n; u.defense+=n;
+      }
       if(u.card.name===ancient) for(let i=repeats(owner,u.card);i>0;i--) grow(owner,u);
       if(owner===q && u.card.name===wizard && spell.spell) u.airborne=true;
     }
@@ -2481,6 +2549,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       draw(other,triggerCount(other,kraum));
       log(other.id+' draws with Kraum on '+q.id+'’s second spell.');
     }
+    if(q.spellsThisTurn===2) for(const owner of rivals(q))
+      for(const c of owner.enchantments) if(c.entry==='taxTreasure') treasure(owner,1,c.name);
+    for(const c of q.enchantments) if(c.entry==='tide') proliferate(q,c.name);
+    if(!noncreature) for(const c of q.artifacts) if(c.entry==='bontu') siphon(q,1,c.name);
     if(q.artifacts.some(c=>c.name===reservoir)) {
       gainLife(q,q.spellsThisTurn);
       log(q.id+' gains '+q.spellsThisTurn+' life with '+reservoir+'.');
@@ -3601,6 +3673,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function creatureDiscount(p:Player,c:Piece) {
     if(c.kind!=='body') return 0;
     let n=c.name===ghalta?strength(p):0;
+    if(c.black) n+=p.artifacts.filter(x=>x.entry==='bontu').length;
+    if(c.p>=4) n+=2*p.board.filter(u=>u.card.entry==='goreclaw').length;
     if(belongs(p,c,'Goblin')) n+=count(p,'Goblin Warchief');
     for(const owner of all) if(!owner.out && owner.chosen.size) for(const item of owner.artifacts) {
       if(!belongs(p,c,owner.chosen.get(item))) continue;
@@ -4690,6 +4764,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return {q,walker,attack:units.slice(0,n),capped,price,charges,triggers,loss,...paid};
   }
   function beginCombat(p:Player) {
+    if(p.board.some(u=>u.card.cmd)) for(const u of p.board.slice()) if(u.card.entry==='loyal')
+      for(let i=repeats(p,u.card);i>0;i--) thopter(p,u.card.name,true);
+    for(const u of p.board) if(u.card.entry==='overseer' && ready(p,u)) {
+      u.tapped=true;
+      for(const ally of p.board) if(ally.card.artifact) grow(p,ally);
+      log(p.id+' taps Steel Overseer to grow artifact creatures.');
+    }
     for(const item of p.artifacts) if(item.name===ozolith && item.stored) {
       const {plus,durable}=item.stored;
       if(!plus && !durable) continue;
@@ -4755,6 +4836,18 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(raid+' deals '+shots+' damage to '+(walker?.card.name??q.id)+'.');
     }
     if(p.out || alive().length<2) return;
+    const animosity=copies(p,'Shared Animosity');
+    if(animosity) {
+      const shares=(a:Unit,b:Unit)=>a.card.subtypes.some(t=>is(p,b,t)) || b.card.subtypes.some(t=>is(p,a,t)) ||
+        (a.card.name===throne && is(p,b,p.chosen.get(a.card)??'')) || (b.card.name===throne && is(p,a,p.chosen.get(b.card)??''));
+      for(const u of attack) u.boost+=animosity*attack.filter(v=>v!==u && shares(u,v)).length;
+    }
+    for(const u of attack) if(u.card.entry==='goreclaw') {
+      for(let i=repeats(p,u.card);i>0;i--) for(const ally of p.board) if(power(p,ally)>=4) {
+        ally.boost++; ally.defense++; ally.trample=true;
+      }
+      log(p.id+' grants +1/+1 and trample with Goreclaw.');
+    }
     const leaders=attack.filter(u=>attackPumps.includes(u.card.name));
     if(leaders.length && attack.length>1) {
       for(const u of attack) u.boost+=leaders.reduce((n,x)=>n+(u===x?0:repeats(p,x.card)),0);
@@ -4829,7 +4922,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
     }
     // Defending triggers resolve before the active player's attack triggers.
-    for(const u of attack) if(!has(u,'vigilance')) u.tapped=true;
+    for(const u of attack) if(!has(u,'vigilance') && !(u.token && controls(p,'Intangible Virtue'))) u.tapped=true;
     for(const c of triggers) {
       let losses=0;
       for(let i=0;i<attack.length;i++) {
@@ -5032,7 +5125,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         log(malfunction+' prevents '+picks.map(u=>u.card.name).join(' and ')+' from blocking this turn.');
       }
     }
-    const blockers=q.board.filter(u=>!barred.has(u) && !u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
+    const threshold=Math.max(0,...p.board.filter(u=>u.card.entry==='lambholt').map(u=>power(p,u)));
+    const blockers=q.board.filter(u=>u.card.entry!=='outcast' && (!threshold || power(q,u)>=threshold) && !barred.has(u) && !u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
     const oneBlocker=alive().some(owner=>count(owner,arbiter)>0);
     const fights=attack.filter(u=>p.board.includes(u)).map(u=>{
       const need=has(u,'menace')?2:1;
@@ -5138,6 +5232,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const first=(u:Unit)=>has(u,'first strike')||has(u,'double strike');
     const early=fights.some(f=>first(f.u)||f.defenders.some(first));
     for(const fast of early?[true,false]:[false]) {
+      const gnaw=p.board.reduce((n,u)=>n+(u.card.entry==='gnawbone'?repeats(p,u.card):0),0);
+      let artifactHit=false;
+      const damages:number[]=[];
       const breakers=triggerCount(p,breaker);
       const onHit:Piece[]=[];
       let raids=0, searches=0;
@@ -5212,6 +5309,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(fangCount && deadly(u)) fangs+=2*fangCount;
           if(growth.has(u.card.name)) for(let i=repeats(p,u.card);i>0;i--) spread.push(u.card.name);
           hits++;
+          if(gnaw) damages.push(left);
+          if(u.card.artifact) artifactHit=true;
           if(modified(u)) for(const tree of westTree(p)) searches+=repeats(p,tree.card);
           if(u.card.select?.when==='hit') for(let i=repeats(p,u.card);i>0;i--) onHit.push(u.card);
           const base=u.card.name===psychosis && !u.card.proxy?p.hand.length:u.card.p;
@@ -5249,6 +5348,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         treasure(p,1,ragavan);
         if(!q.out) loot.push(...revealFor(q,ragavan));
       }
+      if(artifactHit && !p.out) for(const c of p.enchantments) if(c.entry==='network') {
+        draw(p,1);
+        log(p.id+' draws with '+c.name+'.');
+      }
+      for(const amount of damages) for(let i=0;i<gnaw && !p.out;i++) treasure(p,amount,'Old Gnawbone');
       if(hits && breakers && !p.out) treasure(p,breakers,breaker);
       for(const card of onHit) select(p,card);
       for(const source of spread) proliferate(p,source);

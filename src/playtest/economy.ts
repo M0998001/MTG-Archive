@@ -34,7 +34,7 @@ export function amberColors(p:Battlefield) {
 export function discounted(p:Battlefield,c:Piece,total=c.cost) {
   if(c.entry==='affinity') total-=artifactCount(p);
   for(const u of p.board) {
-    if(c.spell && (u.card.entry==='archmage' || u.card.entry==='electromancer')) total--;
+    if(c.spell && (u.card.entry==='archmage' || u.card.entry==='electromancer' || u.card.entry==='stormcatch')) total--;
     if(u.card.entry==='anarchomancer' && ((c.printedColors??0)&24)) total--;
   }
   if(c.artifact) for(const u of p.board) {

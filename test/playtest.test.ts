@@ -6553,3 +6553,153 @@ test('Search expansion recovered fetch lands enter tapped without searching',()=
   assert.equal(modalLast(h).lands,8);
   assert.equal(drawEvents(h,'activates recovered Prismatic Vista'),1);
 });
+
+const creatureCases=[
+  {"name": "Felidar Retreat", "type": "Enchantment", "text": "Landfall — Whenever a land you control enters, choose one —\n• Create a 2/2 white Cat Beast creature token.\n• Put a +1/+1 counter on each creature you control. Those creatures gain vigilance until end of turn.", "mana": "{3}{W}", "mv": 4, "colors": 1, "produces": 0},
+  {"name": "Cathars' Crusade", "type": "Enchantment", "text": "Whenever a creature you control enters, put a +1/+1 counter on each creature you control.", "mana": "{3}{W}{W}", "mv": 5, "colors": 1, "produces": 0},
+  {"name": "Champion of Lambholt", "type": "Creature — Human Warrior", "text": "Creatures with power less than this creature's power can't block creatures you control.\nWhenever another creature you control enters, put a +1/+1 counter on this creature.", "mana": "{1}{G}{G}", "mv": 3, "colors": 16, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Bitterblossom", "type": "Kindred Enchantment — Faerie", "text": "At the beginning of your upkeep, you lose 1 life and create a 1/1 black Faerie Rogue creature token with flying.", "mana": "{1}{B}", "mv": 2, "colors": 4, "produces": 0},
+  {"name": "Ophiomancer", "type": "Creature — Human Shaman", "text": "At the beginning of each upkeep, if you control no Snakes, create a 1/1 black Snake creature token with deathtouch.", "mana": "{2}{B}", "mv": 3, "colors": 4, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Elas il-Kor, Sadistic Pilgrim", "type": "Legendary Creature — Phyrexian Kor Cleric", "text": "Deathtouch\nWhenever another creature you control enters, you gain 1 life.\nWhenever another creature you control dies, each opponent loses 1 life.", "mana": "{W}{B}", "mv": 2, "colors": 5, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Goreclaw, Terror of Qal Sisma", "type": "Legendary Creature — Bear", "text": "Creature spells you cast with power 4 or greater cost {2} less to cast.\nWhenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn.", "mana": "{3}{G}", "mv": 4, "colors": 16, "power": "4", "toughness": "3", "produces": 0},
+  {"name": "Bontu's Monument", "type": "Legendary Artifact", "text": "Black creature spells you cast cost {1} less to cast.\nWhenever you cast a creature spell, each opponent loses 1 life and you gain 1 life.", "mana": "{3}", "mv": 3, "colors": 0, "produces": 0},
+  {"name": "Intangible Virtue", "type": "Enchantment", "text": "Creature tokens you control get +1/+1 and have vigilance.", "mana": "{1}{W}", "mv": 2, "colors": 1, "produces": 0},
+  {"name": "Shared Animosity", "type": "Enchantment", "text": "Whenever a creature you control attacks, it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it.", "mana": "{2}{R}", "mv": 3, "colors": 8, "produces": 0},
+  {"name": "Changeling Outcast", "type": "Creature — Shapeshifter", "text": "Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.", "mana": "{B}", "mv": 1, "colors": 4, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Mossborn Hydra", "type": "Creature — Elemental Hydra", "text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nThis creature enters with a +1/+1 counter on it.\nLandfall — Whenever a land you control enters, double the number of +1/+1 counters on this creature.", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "0", "toughness": "0", "produces": 0},
+  {"name": "Loyal Apprentice", "type": "Creature — Human Artificer", "text": "Haste\nLieutenant — At the beginning of combat on your turn, if you control your commander, create a 1/1 colorless Thopter artifact creature token with flying. That token gains haste until end of turn.", "mana": "{1}{R}", "mv": 2, "colors": 8, "power": "2", "toughness": "1", "produces": 0},
+  {"name": "Rising of the Day", "type": "Enchantment", "text": "Creatures you control have haste.\nLegendary creatures you control get +1/+0.", "mana": "{2}{R}", "mv": 3, "colors": 8, "produces": 0},
+  {"name": "Xorn", "type": "Creature — Elemental", "text": "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.", "mana": "{2}{R}", "mv": 3, "colors": 8, "power": "3", "toughness": "2", "produces": 0},
+  {"name": "Warleader's Call", "type": "Enchantment", "text": "Creatures you control get +1/+1.\nWhenever a creature you control enters, this enchantment deals 1 damage to each opponent.", "mana": "{1}{R}{W}", "mv": 3, "colors": 9, "produces": 0},
+  {"name": "Thopter Spy Network", "type": "Enchantment", "text": "At the beginning of your upkeep, if you control an artifact, create a 1/1 colorless Thopter artifact creature token with flying.\nWhenever one or more artifact creatures you control deal combat damage to a player, draw a card.", "mana": "{2}{U}{U}", "mv": 4, "colors": 2, "produces": 0},
+  {"name": "Old Gnawbone", "type": "Legendary Creature — Dragon", "text": "Flying\nWhenever a creature you control deals combat damage to a player, create that many Treasure tokens.", "mana": "{5}{G}{G}", "mv": 7, "colors": 16, "power": "7", "toughness": "7", "produces": 0},
+  {"name": "Taurean Mauler", "type": "Creature — Shapeshifter", "text": "Changeling (This card is every creature type.)\nWhenever an opponent casts a spell, you may put a +1/+1 counter on this creature.", "mana": "{2}{R}", "mv": 3, "colors": 8, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Stormcatch Mentor", "type": "Creature — Otter Wizard", "text": "Haste\nProwess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nInstant and sorcery spells you cast cost {1} less to cast.", "mana": "{U}{R}", "mv": 2, "colors": 10, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Inexorable Tide", "type": "Enchantment", "text": "Whenever you cast a spell, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)", "mana": "{3}{U}{U}", "mv": 5, "colors": 2, "produces": 0},
+  {"name": "Monologue Tax", "type": "Enchantment", "text": "Whenever an opponent casts their second spell each turn, you create a Treasure token.", "mana": "{2}{W}", "mv": 3, "colors": 1, "produces": 0},
+  {"name": "Steel Overseer", "type": "Artifact Creature — Construct", "text": "{T}: Put a +1/+1 counter on each artifact creature you control.", "mana": "{2}", "mv": 2, "colors": 0, "power": "1", "toughness": "1", "produces": 0},
+];
+const creatureFixture=(name:string)=>piece({...cards[0],...creatureCases.find(c=>c.name===name)!,keywords:[]});
+const earlyCreature=(name:string,cost=1)=>({...creatureFixture(name),cost,needs:[]});
+test('Creature expansion requires complete text and distinguishes artifact types',()=>{
+  for(const row of creatureCases) {
+    const c=creatureFixture(row.name);
+    assert.deepEqual([c.proxy,c.cost,c.artifact],[false,row.mv,row.type.includes('Artifact')],row.name);
+    assert.equal(c.kind,row.type.includes('Creature')?'body':c.artifact?'engine':'enchantment',c.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+});
+test('Creature expansion Crusade sees both Soldiers for each arrival',()=>{
+  const a=drawSeat(earlyCreature("Cathars' Crusade"),quick('Raise the Alarm',2));
+  const g=runLibrary(a,2);
+  assert.deepEqual([g.stats[0].tokens,modalLast(g).power],[2,6]);
+});
+test('Creature expansion Retreat builds two Cats before growing the team and Hydra doubles each land',()=>{
+  const g=runLibrary(drawSeat(earlyCreature('Felidar Retreat')),4);
+  assert.equal(modalLast(g).power,6);
+  assert.equal(drawEvents(g,'creates a Cat Beast'),2);
+  assert.equal(drawEvents(g,'gives counters and vigilance'),1);
+  const h=runLibrary(drawSeat(creatureFixture('Mossborn Hydra')),5);
+  assert.equal(modalLast(h).power,4);
+  assert.equal(drawEvents(h,'doubles counters on Mossborn Hydra'),2);
+});
+test('Creature expansion Bitterblossom costs life and Virtue boosts only tokens',()=>{
+  const g=runLibrary(drawSeat(earlyCreature('Bitterblossom'),creatureFixture('Intangible Virtue'),testBody('Other',3,[])),3);
+  assert.deepEqual([modalLast(g).life,modalLast(g).power,g.stats[0].tokens],[38,5,2]);
+});
+test('Creature expansion Ophiomancer checks every upkeep including changelings',()=>{
+  const g=runLibrary(drawSeat(creatureFixture('Ophiomancer')),4);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(g.frames.find(f=>f.event.includes('creates a Snake'))?.active,1);
+  const h=runLibrary(drawSeat(creatureFixture('Changeling Outcast'),creatureFixture('Ophiomancer')),4);
+  assert.equal(h.stats[0].tokens,0);
+});
+test('Creature expansion Elas gains on other arrivals and drains on simultaneous deaths',()=>{
+  const a=drawSeat({...creatureFixture('Elas il-Kor, Sadistic Pilgrim'),p:5},quick('Raise the Alarm',3));
+  const g=simulate([a,opening(1,undefined,wrath)],42,0,true,4);
+  assert.equal(modalLast(g).life,42);
+  assert.equal(g.stats[0].drained,2);
+});
+test('Creature expansion Bontu discounts only black bodies and drains for any creature cast',()=>{
+  const body={...testBody('Black body',3,[4]),black:true};
+  const g=runLibrary(drawSeat(earlyCreature("Bontu's Monument"),body,testBody('White body',3,[1])),3);
+  assert.equal(castAt(g,'Black body'),2);
+  assert.equal(castAt(g,'White body'),3);
+  assert.equal(modalLast(g).life,42);
+  assert.equal(g.stats[0].drained,2);
+});
+test('Creature expansion Champion excludes smaller blockers and Outcast bypasses large ones',()=>{
+  const b=opening(1,undefined,{...blocker,p:1});
+  const g=simulate([drawSeat(earlyCreature('Champion of Lambholt'),testBody('Ally',2,[])),b],42,0,true,2);
+  assert.equal(g.stats[0].damage,2);
+  const h=simulate([drawSeat(creatureFixture('Changeling Outcast')),b],42,0,true,2);
+  assert.equal(h.stats[0].damage,1);
+});
+test('Creature expansion Shared Animosity counts each related attacker once',()=>{
+  const elf={...testBody('Elf',1,[]),subtypes:['Elf','Druid']};
+  const a=drawSeat(elf,creatureFixture('Changeling Outcast'),creatureFixture('Shared Animosity'));
+  const g=runLibrary(a,3);
+  assert.equal(g.stats[0].damage,5);
+});
+test('Creature expansion Goreclaw discounts four power and boosts itself when attacking',()=>{
+  const a=drawSeat(creatureFixture('Goreclaw, Terror of Qal Sisma'),testBody('Big',7,[],4));
+  const g=runLibrary(a,5);
+  assert.equal(castAt(g,'Big'),5);
+  assert.equal(g.stats[0].damage,5);
+});
+test('Creature expansion Rising grants haste and gives extra power only to legends',()=>{
+  const g=runLibrary(drawSeat(earlyCreature('Rising of the Day'),{...testBody('Legend',2,[],2),legendary:true}),2);
+  assert.equal(g.stats[0].damage,3);
+});
+test('Creature expansion Warleader deals damage separately from its team bonus',()=>{
+  const g=runLibrary(drawSeat(earlyCreature("Warleader's Call"),quick('Raise the Alarm',2)),2);
+  assert.equal(modalLast(g).power,4);
+  assert.equal(modalLast(g,1).life,38);
+});
+test('Creature expansion Loyal Apprentice needs a commander and creates a hasty Thopter',()=>{
+  const c=creatureFixture('Loyal Apprentice');
+  const a=coloredOpening(0,{...plainsLand,colors:31},blocker,c);
+  const g=runLibrary(a,2);
+  assert.equal(g.stats[0].tokens,1);
+  assert.equal(g.stats[0].damage,3);
+  assert.equal(runLibrary(drawSeat(c),2).stats[0].tokens,0);
+});
+test('Creature expansion Gnawbone and Xorn add one Treasure per creature damage event',()=>{
+  const g=runLibrary(drawSeat(earlyCreature('Xorn'),earlyCreature('Old Gnawbone',2)),3);
+  assert.equal(g.stats[0].tokens,g.stats[0].damage+3);
+  assert.equal(drawEvents(g,'Treasures with Old Gnawbone'),3);
+});
+test('Creature expansion Spy Network draws once for two unblocked artifact attackers',()=>{
+  const ally={...testBody('Myr',1,[]),artifact:true};
+  const g=runLibrary(drawSeat(ally,{...ally},creatureFixture('Thopter Spy Network')),5);
+  assert.equal(drawEvents(g,'draws with Thopter Spy Network'),2);
+  assert.equal(g.stats[0].tokens,1);
+});
+test('Creature expansion Steel Overseer grows itself and artifact allies only',()=>{
+  const g=runLibrary(drawSeat({...testBody('Myr',1,[]),artifact:true},creatureFixture('Steel Overseer'),testBody('Bear',3,[])),3);
+  assert.equal(drawEvents(g,'taps Steel Overseer'),1);
+  assert.equal(modalLast(g).power,5);
+});
+test('Creature expansion Mauler grows for each opposing spell and Monologue Tax sees only the second',()=>{
+  const a=drawSeat(earlyCreature('Taurean Mauler'),earlyCreature('Monologue Tax',2));
+  const b=opening(1,undefined,spareRing,testBody('First',2,[]),testBody('Second',2,[]));
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(modalLast(g).power,5);
+  assert.equal(g.stats[0].tokens,0);
+  const h=simulate([drawSeat(earlyCreature('Monologue Tax')),b],42,0,true,2);
+  assert.equal(h.stats[0].tokens,1);
+});
+test('Creature expansion Stormcatch discounts spells and gains prowess while Tide proliferates',()=>{
+  const g=runLibrary(drawSeat(creatureFixture('Stormcatch Mentor'),quick('Raise the Alarm',4)),3);
+  assert.equal(g.stats[0].tokens,2);
+  assert.equal(g.stats[0].damage,3);
+  const h=runLibrary(drawSeat(earlyCreature('Inexorable Tide'),testBody('Next',2,[])),2);
+  assert.equal(h.stats[0].proliferations,1);
+});
+test('Creature expansion Xorn adds only a Treasure when Manufactor replaces Food',()=>{
+  const a=drawSeat(earlyCreature('Xorn'),{...maker,cost:2});
+  position(a,0,8,manaFixture('Gilded Goose'));
+  const g=runLibrary(a,3);
+  assert.equal(g.stats[0].tokens,4);
+  assert.equal(drawEvents(g,'creates 2 Treasures with Gilded Goose'),1);
+});
