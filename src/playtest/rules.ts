@@ -1,3 +1,4 @@
+import { rankedLand } from './rankedLands.ts';
 import { specialist, voidwalker } from './specialists.ts';
 import { copyKind } from './copies.ts';
 import { panharmonicon, panText, arena, arenaText, manufactor, manufacture, goldspan, dragonText } from './resources.ts';
@@ -397,6 +398,11 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const utilityLand=rankedLand(c,full);
+  if(utilityLand) {
+    kind='land';
+    ({entry,colors}=utilityLand);
+  }
   const special=specialist(c,raw);
   if(special) {
     kind=special;

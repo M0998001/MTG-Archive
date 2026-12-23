@@ -5914,3 +5914,202 @@ test('Specialists Hullbreaker flashes in on an opponent’s turn',()=>{
   assert.ok(eventsOf(g).includes('B casts Hullbreaker Horror with flash.'));
   assert.ok(modalLast(g,1).board.includes('1 × Hullbreaker Horror'));
 });
+
+const rankedLandCases:[string,string,number,string][]=[
+  ["Bonders' Enclave", "Land", 32, "{T}: Add {C}.\n{3}, {T}: Draw a card. Activate only if you control a creature with power 4 or greater."],
+  ["Nesting Grounds", "Land", 32, "{T}: Add {C}.\n{1}, {T}: Move a counter from target permanent you control onto a second target permanent. Activate only as a sorcery."],
+  ["Maze of Ith", "Land", 0, "{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn."],
+  ["Minamo, School at Water's Edge", "Legendary Land", 2, "{T}: Add {U}.\n{U}, {T}: Untap target legendary permanent."],
+  ["Access Tunnel", "Land", 32, "{T}: Add {C}.\n{3}, {T}: Target creature with power 3 or less can't be blocked this turn."],
+  ["Vernal Fen", "Land — Swamp Forest", 20, "({T}: Add {B} or {G}.)\nThis land enters tapped unless you control two or more basic lands."],
+  ["Shizo, Death's Storehouse", "Legendary Land", 4, "{T}: Add {B}.\n{B}, {T}: Target legendary creature gains fear until end of turn. (It can't be blocked except by artifact creatures and/or black creatures.)"],
+  ["Starting Town", "Land — Town", 63, "This land enters tapped unless it's your first, second, or third turn of the game.\n{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color."],
+  ["Riveteers Overlook", "Land", 0, "When this land enters, sacrifice it. When you do, search your library for a basic Swamp, Mountain, or Forest card, put it onto the battlefield tapped, then shuffle and you gain 1 life."],
+  ["Mortuary Mire", "Land", 4, "This land enters tapped.\nWhen this land enters, you may put target creature card from your graveyard on top of your library.\n{T}: Add {B}."],
+  ["Castle Ardenvale", "Land", 1, "This land enters tapped unless you control a Plains.\n{T}: Add {W}.\n{2}{W}{W}, {T}: Create a 1/1 white Human creature token."],
+  ["Forbidden Orchard", "Land", 31, "{T}: Add one mana of any color.\nWhenever you tap this land for mana, target opponent creates a 1/1 colorless Spirit creature token."],
+  ["Oran-Rief, the Vastwood", "Land", 16, "This land enters tapped.\n{T}: Add {G}.\n{T}: Put a +1/+1 counter on each green creature that entered this turn."],
+  ["Escape Tunnel", "Land", 0, "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.\n{T}, Sacrifice this land: Target creature with power 2 or less can't be blocked this turn."],
+  ["Castle Locthwain", "Land", 4, "This land enters tapped unless you control a Swamp.\n{T}: Add {B}.\n{1}{B}{B}, {T}: Draw a card, then you lose life equal to the number of cards in your hand."],
+  ["Radiant Summit", "Land — Mountain Plains", 9, "({T}: Add {R} or {W}.)\nThis land enters tapped unless you control two or more basic lands."],
+  ["Urza's Tower", "Land — Urza's Tower", 32, "{T}: Add {C}. If you control an Urza's Mine and an Urza's Power-Plant, add {C}{C}{C} instead."],
+  ["Witch's Cottage", "Land — Swamp", 4, "({T}: Add {B}.)\nThis land enters tapped unless you control three or more other Swamps.\nWhen this land enters untapped, you may put target creature card from your graveyard on top of your library."],
+  ["Urza's Mine", "Land — Urza's Mine", 32, "{T}: Add {C}. If you control an Urza's Power-Plant and an Urza's Tower, add {C}{C} instead."],
+  ["Lotus Field", "Land", 31, "Hexproof\nThis land enters tapped.\nWhen this land enters, sacrifice two lands.\n{T}: Add three mana of any one color."],
+  ["Urza's Power Plant", "Land — Urza's Power-Plant", 32, "{T}: Add {C}. If you control an Urza's Mine and an Urza's Tower, add {C}{C} instead."],
+  ["Cephalid Coliseum", "Land", 2, "{T}: Add {U}. This land deals 1 damage to you.\nThreshold — {U}, {T}, Sacrifice this land: Target player draws three cards, then discards three cards. Activate only if there are seven or more cards in your graveyard."],
+  ["Forgotten Cave", "Land", 8, "This land enters tapped.\n{T}: Add {R}.\nCycling {R} ({R}, Discard this card: Draw a card.)"],
+  ["Emeria, the Sky Ruin", "Land", 1, "This land enters tapped.\nAt the beginning of your upkeep, if you control seven or more Plains, you may return target creature card from your graveyard to the battlefield.\n{T}: Add {W}."],
+  ["Fiery Islet", "Land", 10, "{T}, Pay 1 life: Add {U} or {R}.\n{1}, {T}, Sacrifice this land: Draw a card."],
+  ["Fountainport", "Land", 32, "{T}: Add {C}.\n{2}, {T}, Sacrifice a token: Draw a card.\n{3}, {T}, Pay 1 life: Create a 1/1 blue Fish creature token.\n{4}, {T}: Create a Treasure token."],
+  ["Sokenzan, Crucible of Defiance", "Legendary Land", 8, "{T}: Add {R}.\nChannel — {3}{R}, Discard this card: Create two 1/1 colorless Spirit creature tokens. They gain haste until end of turn. This ability costs {1} less to activate for each legendary creature you control."],
+  ["Cabaretti Courtyard", "Land", 0, "When this land enters, sacrifice it. When you do, search your library for a basic Mountain, Forest, or Plains card, put it onto the battlefield tapped, then shuffle and you gain 1 life."],
+  ["Abandoned Air Temple", "Land", 1, "This land enters tapped unless you control a basic land.\n{T}: Add {W}.\n{3}{W}, {T}: Put a +1/+1 counter on each creature you control."],
+  ["Blighted Woodland", "Land", 32, "{T}: Add {C}.\n{3}{G}, {T}, Sacrifice this land: Search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle."],
+];
+const rankedCard=([name,type,produces,text]:typeof rankedLandCases[number],suffix='')=>
+  piece({...cards[0],name,type,mv:0,mana:'',colors:0,produces,text:text+suffix});
+const rankedByName=(name:string)=>rankedCard(rankedLandCases.find(([n])=>n===name)!);
+function rankedSeat(name:string,basic=plainsLand,...spells:Piece[]) {
+  const a=coloredOpening(0,basic,undefined,rankedByName(name),...spells);
+  return position(a,0,3,{...copyModel,cost:30});
+}
+test('Ranked lands check complete instructions, printed colors and mana output',()=>{
+  for(const row of rankedLandCases) {
+    const c=rankedCard(row);
+    assert.deepEqual([c.kind,c.proxy,c.printedColors,c.colors],['land',false,0,row[2]],c.name);
+    assert.ok(rankedCard(row,' Draw a card.').proxy,c.name);
+  }
+});
+test('Ranked lands each distinct Urza piece is needed for seven mana',()=>{
+  for(const third of ["Urza's Power Plant","Urza's Tower"]) {
+    const a=opening(0,testBody('Seven',7,[32]),...["Urza's Mine","Urza's Tower",third].map(rankedByName));
+    for(let i=3;i<6;i++) position(a,0,i,{...copyModel,cost:30});
+    const g=runLibrary(a,3);
+    assert.equal(modalLast(g).creatures,Number(third.endsWith('Plant')));
+    assert.deepEqual(runLibrary(a,3),g);
+  }
+});
+test('Ranked lands district searches require a matching basic, gain life even on a miss and shuffle',()=>{
+  for(const [name,base,found] of [['Riveteers Overlook',plainsLand,false],['Riveteers Overlook',forestLand,true],
+    ['Cabaretti Courtyard',plainsLand,true]] as const) {
+    const g=runLibrary(rankedSeat(name,base,testBody('One',1,[])),1);
+    assert.equal(modalLast(g).life,41);
+    assert.equal(modalLast(g).lands,Number(found));
+    assert.equal(modalLast(g).creatures,0);
+    assert.deepEqual(modalLast(g).graveyard,[name]);
+  }
+});
+test('Ranked lands Starting Town pays for colors but not colorless',()=>{
+  for(const pip of [2,32]) {
+    const g=runLibrary(rankedSeat('Starting Town',plainsLand,testBody('Pilot',1,[pip])));
+    assert.equal(modalLast(g).life,pip===2?39:40);
+    assert.equal(modalLast(g).creatures,1);
+  }
+});
+test('Ranked lands Lotus Field sacrifices two and only makes one color per tap',()=>{
+  for(const needs of [[2,2,2],[2,4,8]]) {
+    const g=runLibrary(rankedSeat('Lotus Field',plainsLand,testBody('Lotus pilot',3,needs)),4);
+    assert.equal(g.stats[0].sacrifices,2);
+    assert.equal(modalLast(g).lands,2);
+    assert.equal(modalLast(g).creatures,Number(needs[1]===2));
+  }
+});
+test('Ranked lands Orchard gives an opponent a Spirit only when spent',()=>{
+  const a=rankedSeat('Forbidden Orchard',plainsLand,testBody('Visitor',1,[8]));
+  const g=runLibrary(a);
+  assert.deepEqual(g.frames.find(f=>f.event.includes('Spirit from Forbidden Orchard'))!.table[1].board,['1 × Spirit']);
+  assert.equal(modalLast(runLibrary(rankedSeat('Forbidden Orchard')),1).creatures,0);
+});
+test('Ranked lands draw by power, paid life or sacrifice with spare mana',()=>{
+  const a=runLibrary(rankedSeat("Bonders' Enclave",plainsLand,copyModel),4);
+  assert.ok(eventsOf(a).includes("A draws with Bonders' Enclave."));
+  assert.ok(!eventsOf(runLibrary(rankedSeat("Bonders' Enclave"),4)).includes("A draws with Bonders' Enclave."));
+  const b=runLibrary(rankedSeat('Castle Locthwain',swampLand),4);
+  const drawFrame=b.frames.find(f=>f.event.includes('draws with Castle Locthwain'))!;
+  assert.equal(drawFrame.table[0].life,40-drawFrame.table[0].hand);
+  const d=runLibrary(rankedSeat('Fiery Islet',plainsLand,testBody('Red',1,[8])),5);
+  assert.equal(modalLast(d).life,39);
+  assert.deepEqual(modalLast(d).graveyard,['Fiery Islet']);
+  assert.equal(modalLast(d).lands,4);
+});
+test('Ranked lands cycling spends the matching pip and does not use a land play',()=>{
+  for(const base of [plainsLand,redLand]) {
+    const a=coloredOpening(0,base,undefined);
+    position(a,0,12,rankedByName('Forgotten Cave'));
+    const g=runLibrary(a,7);
+    assert.equal(eventsOf(g).some(x=>x.includes('cycles Forgotten Cave')),base===redLand);
+    assert.equal(modalLast(g).lands,7);
+  }
+});
+test('Ranked lands two tapped basics from Blighted Woodland count as separate lands',()=>{
+  const g=runLibrary(rankedSeat('Blighted Woodland',forestLand),5);
+  assert.equal(modalLast(g).lands,6);
+  assert.deepEqual(modalLast(g).graveyard,['Blighted Woodland']);
+});
+test('Ranked lands Sokenzan channels discounted Spirits that attack immediately',()=>{
+  const g=runLibrary(rankedSeat('Sokenzan, Crucible of Defiance',redLand,copyModel),3);
+  assert.ok(eventsOf(g).some(e=>e.includes('channels Sokenzan') && e.includes('3 mana')));
+  assert.ok(modalLast(g).board.includes('2 × Spirit'));
+  assert.equal(modalLast(g,1).life,30);
+});
+test('Ranked lands Castle Ardenvale and Fountainport create different bodies',()=>{
+  const g=runLibrary(rankedSeat('Castle Ardenvale'),5);
+  assert.ok(modalLast(g).board.includes('1 × Human'));
+  const h=runLibrary(rankedSeat('Fountainport'),4);
+  assert.ok(modalLast(h).board.includes('1 × Fish'));
+  assert.equal(modalLast(h).life,39);
+});
+test('Ranked lands Maze of Ith prevents both sides of combat without producing mana',()=>{
+  const b=position(opening(1,undefined,rankedByName('Maze of Ith'),testBody('Too early',1,[])),1,3,{...copyModel,cost:30});
+  const g=simulate([opening(0,undefined,copyModel),b],42,0,true,2);
+  assert.ok(!g.frames.some(f=>f.round===1 && f.event.includes('casts Too early')));
+  assert.ok(eventsOf(g).some(x=>x.includes('untaps Model with Maze of Ith')));
+  assert.equal(modalLast(g,1).life,40);
+});
+test('Ranked lands Shizo grants fear for combat and respects black and artifact blockers',()=>{
+  for(const protection of [{},{black:true},{artifact:true}]) {
+    const a=rankedSeat("Shizo, Death's Storehouse",swampLand,copyModel);
+    const g=simulate([a,opening(1,undefined,{...blocker,...protection})],42,0,true,2);
+    assert.ok(eventsOf(g).some(x=>x.includes('uses Shizo')));
+    assert.equal(modalLast(g,1).life,Object.keys(protection).length?40:36);
+  }
+});
+test('Ranked lands Minamo untaps a legend without removing it from combat',()=>{
+  const a=rankedSeat("Minamo, School at Water's Edge",{...plainsLand,colors:2},copyModel);
+  const g=runLibrary(a,2);
+  assert.ok(eventsOf(g).some(x=>x.includes('untaps attacking Model with Minamo')));
+  assert.equal(modalLast(g,1).life,36);
+});
+test('Ranked lands Access Tunnel checks power and Escape Tunnel can sacrifice for evasion',()=>{
+  for(const [name,size,n] of [['Access Tunnel',3,4],['Access Tunnel',4,4],['Escape Tunnel',2,2]] as const) {
+    const a=rankedSeat(name,plainsLand,testBody('Runner',1,[1],size));
+    const g=simulate([a,opening(1,undefined,blocker)],42,0,true,n);
+    assert.equal(modalLast(g,1).life,size===4?40:40-size,name);
+    assert.equal(modalLast(g).graveyard.includes(name),name==='Escape Tunnel');
+  }
+});
+test('Ranked lands Oran-Rief only grows green creatures from the current turn',()=>{
+  const a=position(rankedSeat('Oran-Rief, the Vastwood'),0,7,{...copyModel,needs:[1],printedColors:16});
+  const g=runLibrary(a,3);
+  assert.deepEqual(modalLast(g).counters,['Model · 1 × +1/+1']);
+  const b=position(rankedSeat('Oran-Rief, the Vastwood'),0,7,{...copyModel,needs:[1],printedColors:1});
+  assert.deepEqual(modalLast(runLibrary(b,3)).counters,[]);
+});
+test('Ranked lands Abandoned Air Temple grows the whole team',()=>{
+  const g=runLibrary(rankedSeat('Abandoned Air Temple',plainsLand,goblinMaker),5);
+  assert.equal(modalLast(g).counters.length,2);
+});
+test('Ranked lands Mortuary Mire recovers a creature and Cottage requires three Swamps',()=>{
+  for(const name of ['Mortuary Mire',"Witch's Cottage"]) {
+    const a=tombSeat(0,undefined,copyModel);
+    position(a,0,11,rankedByName(name));
+    a.library=a.library.map(x=>x===plainsLand?{...swampLand,colors:5}:x);
+    const g=runLibrary(a,7);
+    assert.ok(eventsOf(g).some(x=>x.includes('puts Model on top with '+name)),name);
+    assert.ok(modalLast(g).board.includes('1 × Model'));
+  }
+});
+test('Ranked lands Emeria reanimates at upkeep only after the seventh Plains',()=>{
+  const a=tombSeat(0,undefined,copyModel);
+  position(a,0,11,rankedByName('Emeria, the Sky Ruin'));
+  const g=runLibrary(a,9);
+  assert.equal(g.frames.find(f=>f.event.includes('Emeria, the Sky Ruin · returns'))?.round,9);
+  assert.ok(modalLast(g).board.includes('1 × Model'));
+});
+test('Ranked lands Nesting Grounds moves a counter from a new body to a ready attacker',()=>{
+  const a=rankedSeat('Nesting Grounds',plainsLand,testBody('Good-Fortune Unicorn',1,[]));
+  position(a,0,9,{...copyModel,needs:[1]});
+  const g=runLibrary(a,4);
+  assert.ok(eventsOf(g).some(x=>x.includes('moves a +1/+1 counter from Model')));
+  assert.deepEqual(modalLast(g).counters,['Good-Fortune Unicorn · 1 × +1/+1']);
+});
+test('Ranked lands Coliseum needs threshold and pays its own damage for blue',()=>{
+  const a=rankedSeat('Cephalid Coliseum',{...plainsLand,colors:2},...Array(2).fill({...millStart,needs:[2]}));
+  position(a,0,2,{...millStart,needs:[2]});
+  position(a,0,3,{...millStart,needs:[2]});
+  const g=runLibrary(a,4);
+  assert.ok(eventsOf(g).some(x=>x.includes('draws three and discards three with Cephalid Coliseum')));
+  assert.ok(modalLast(g).graveyard.includes('Cephalid Coliseum'));
+  assert.ok(modalLast(g).life<40);
+});
