@@ -134,6 +134,8 @@ test('Countermagic, wipes, combat and milling all appear in recorded matches', (
 
 import {payment, requirements} from '../src/playtest/mana.ts';
 import {piece} from '../src/playtest/decks.ts';
+// No handling of its own: a gap, or played from its text by reader.ts, which has its own tests.
+const unhandled=(p:Piece)=>p.proxy || !!p.prog;
 
 test('Payment reassigns dual lands, reserves each source once and honors colorless and hybrid costs',()=>{
   const mana=(...m:number[])=>m.map(colors=>({colors,amount:1,spent:false}));
@@ -151,8 +153,8 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
   const make=(text:string,mana='{G}')=>piece({...c,name:'Fixture',text,mana});
   assert.equal(make('Flying, double strike, trample').proxy,false);
   assert.equal(make('Flying\nWhenever this creature attacks, draw a card.').benefit?.when,'attack');
-  assert.equal(make('Flying\nWhenever this creature attacks, draw a card, then discard a card.').proxy,true);
-  assert.equal(make('First strike','{G/P}').proxy,true);
+  assert.equal(unhandled(make('Flying\nWhenever this creature attacks, draw a card, then discard a card.')),true);
+  assert.equal(unhandled(make('First strike','{G/P}')),true);
   assert.equal(make('{T}: Add {G}.').colors,16);
 });
 
@@ -885,7 +887,7 @@ test('Generous Gift replaces the removed creature with a 3/3 Elephant',()=>{
 test('An exact draw-on-entry creature works while an extra unsupported clause remains a gap',()=>{
   const creature=(text:string)=>fixture('Researcher','{W}',1,'Creature — Human','Flying\nWhen this creature enters, draw a card.'+text);
   assert.equal(creature('').proxy,false);
-  assert.equal(creature(' Then discard a card.').proxy,true);
+  assert.equal(unhandled(creature(' Then discard a card.')),true);
   assert.equal(simulate([opening(0,creature('')),blank],42,0,true,1).stats[0].draws,1);
 });
 test('Blasphemous Act costs less with creatures in play and deals 13 rather than destroying everything',()=>{
@@ -1201,7 +1203,7 @@ const frantic=fixture('Frantic Search','{2}{U}',3,'Instant',franticText);
 test('Card selection requires complete text, matching timing and supported layout',()=>{
   assert.deepEqual([brainstorm.kind,looting.kind,frantic.kind],['brainstorm','looting','frantic']);
   assert.ok(fixture('Brainstorm','{U}',1,'Instant',brainstormText+' Draw a card.').proxy);
-  assert.ok(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}')).proxy);
+  assert.ok(unhandled(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}'))));
   assert.ok(fixture('Frantic Search','{2}{U}',3,'Sorcery',franticText).proxy);
   assert.ok(piece({...cards[0],layout:'split',name:'Brainstorm',mana:'{U}',type:'Instant',text:brainstormText}).proxy);
 });
@@ -1350,7 +1352,7 @@ test('All ten additions recognize their supported types and leave unrelated card
   for(const c of [lantern,landscape,passage,urborg,yavimaya,boseiju,otawara,uprising,feed,swat]) assert.equal(c.proxy,false,c.name);
   assert.ok(fixture('Deflecting Swat','{2}{R}',3,'Sorcery').proxy);
   assert.ok(fixture('Feed the Swarm','{1}{B}',2,'Instant').proxy);
-  assert.ok(fixture('Other Landscape','',0,'Land','{T}: Add {C}. Draw a card.').proxy);
+  assert.ok(unhandled(fixture('Other Landscape','',0,'Land','{T}: Add {C}. Draw a card.')));
   assert.ok(piece({...cards[0],name:otawara.name,type:'Legendary Land',layout:'modal_dfc'}).proxy);
 });
 test('Urborg and Yavimaya grant types and mana across the table without replacing printed colors',()=>{
@@ -1623,7 +1625,7 @@ test('Selection, group draws and tapped lands only recognize complete rules',()=
   assert.deepEqual([falls.entry,falls.colors,falls.typed],['surveil',10,10]);
   assert.ok(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.').proxy);
   assert.ok(fixture('Odd temple','',0,'Land',templeText+' Draw a card.').proxy);
-  assert.ok(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.').proxy);
+  assert.ok(unhandled(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.')));
   assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You lose 1 life.').proxy);
 });
 test('Ponder orders only three cards and shuffles the whole library only for a poor selection',()=>{
@@ -2125,7 +2127,7 @@ test('Interaction cards require supported types and layouts',()=>{
     assert.ok(piece({...cards[0],layout:'split',name:c.name,type:'Instant',mana:'{W}',text:''}).proxy,c.name);
   }
   assert.ok(quick('Mental Misstep').proxy);
-  assert.ok(fixture('Unseen answer','{W}',1,'Instant','Destroy target creature. Draw a card.').proxy);
+  assert.ok(unhandled(fixture('Unseen answer','{W}',1,'Instant','Destroy target creature. Draw a card.')));
 });
 test('Interaction costs use blue cards in hand and distinguish exile from a countered spell in the graveyard',()=>{
   for(const c of [will,negation]) {
@@ -2391,7 +2393,7 @@ test('Land expansion accepts exact abilities and rejects unrelated layouts, clau
     assert.equal(c.proxy,false,c.name);
     assert.ok(fixture(c.name,'{1}',1,'Artifact').proxy,c.name);
   }
-  assert.ok(fixture('Extra','',0,'Land',chamberText+' Draw a card.').proxy);
+  assert.ok(unhandled(fixture('Extra','',0,'Land',chamberText+' Draw a card.')));
   assert.ok(fixture('Mismatch','',0,'Land','{T}: Add {G}. {T}: Add {U}. Activate only if you control a Swamp or a Mountain.').proxy);
   assert.ok(fixture('Explore','{G}',1,'Instant').proxy);
   assert.ok(piece({...cards[0],layout:'modal_dfc',name:'Prismatic Vista',type:'Land',mana:'',text:''}).proxy);
@@ -4375,7 +4377,7 @@ test('Modal lands recognize the 22 spell fronts and preserve unknown layouts as 
     assert.equal(c.spell,type==='Instant'||type==='Sorcery',name);
     assert.equal(c.name,name);
   }
-  assert.equal(modalCard('Unknown Ritual').back,undefined);
+  assert.ok(modalCard('Unknown Ritual').proxy);
   assert.equal(modalCard('Fell the Profane','Instant','Bog','{T}: Add {B}. Draw a card.').back,undefined);
 });
 test('Modal lands use a Pathway back to pay for a missing color and revert when leaving play',()=>{
@@ -4562,7 +4564,7 @@ test('Token expansion recognizes complete instructions and keeps unmatched rider
   assert.deepEqual(effect.token.subtypes,['Bird','Soldier']);
   assert.equal(squad('Create a 1/1 colorless Thopter artifact creature token with flying.').creates?.token.artifact,true);
   for(const text of ['Create two 1/1 white Soldier creature tokens. Draw a card.',
-    'Create a 3/3 green Beast creature token with ward {2}.','Create X 1/1 red Goblin creature tokens.']) assert.equal(squad(text).proxy,true);
+    'Create a 3/3 green Beast creature token with ward {2}.','Create X 1/1 red Goblin creature tokens.']) assert.equal(unhandled(squad(text)),true);
   assert.equal(witness('Complex',1,'Creature — Elf','Whenever this creature attacks, create a 1/1 green Elf creature token tapped and attacking.').proxy,true);
 });
 test('Token expansion entry and upkeep effects run at the right time',()=>{
@@ -4587,7 +4589,7 @@ test('Token expansion simple equipment preserves stats and keywords without chan
   assert.equal(gear.has(card.name),false);
   const g=simulate([opening(0,undefined,card,freeAttacker(2,'haste')),blank],42,0,true,1);
   assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[44,36]);
-  assert.equal(fixture('Other','{1}',1,'Artifact — Equipment','Equipped creature gets +1/+1.\nWhenever you attack, draw a card.\nEquip {1}').proxy,true);
+  assert.equal(unhandled(fixture('Other','{1}',1,'Artifact — Equipment','Equipped creature gets +1/+1.\nWhenever you attack, draw a card.\nEquip {1}')),true);
 });
 test('Token expansion Mondrak doubles without starting indestructible',()=>{
   assert.equal(dominus.text,'');
@@ -4712,7 +4714,7 @@ test('Mana and counters friendly Auras apply their complete bonuses, granted abi
   const g=runPower(1,freeAttacker(2,'haste'),c);
   assert.equal(g.stats[0].draws,1);
   assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[44,36]);
-  assert.equal(auraSpell('Enchanted creature gets +2/+2.\nWhen this Aura enters, sacrifice a creature.').proxy,true);
+  assert.equal(unhandled(auraSpell('Enchanted creature gets +2/+2.\nWhen this Aura enters, sacrifice a creature.')),true);
   assert.equal(auraSpell('Enchanted creature gets -1/-1.').proxy,true);
 });
 test('Mana and counters umbra armor saves its host and falls off after destruction',()=>{
@@ -4737,8 +4739,8 @@ test('Mana and counters fixed life and draw effects preserve timing and multipla
   assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[43,37,37]);
   const engine=fixture('Fountain','{W}',1,'Artifact','At the beginning of your upkeep, you gain 2 life.');
   assert.equal(modalLast(modalGame(engine,3)).life,44);
-  assert.equal(squad('You gain 3 life. If you control a Plains, draw a card.').proxy,true);
-  assert.equal(squad('Draw a card. Discard a card.').proxy,true);
+  assert.equal(unhandled(squad('You gain 3 life. If you control a Plains, draw a card.')),true);
+  assert.equal(unhandled(squad('Draw a card. Discard a card.')),true);
 });
 test('Mana and counters fixed death draw does not trigger from exile',()=>{
   const c=witness('Sad robot',1,'Artifact Creature — Construct','When this creature dies, draw a card.');
@@ -4855,8 +4857,8 @@ test('Library access recognizes whole effects and refuses extra costs and riders
   assert.equal(reckless.select?.n,2);
   assert.equal(reckless.select?.nextTurn,true);
   assert.equal(squad('Surveil 2. Draw a card.').select?.draw,1);
-  assert.equal(squad('Scry 2. Draw a card. Discard a card.').proxy,true);
-  assert.equal(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.').proxy,true);
+  assert.equal(unhandled(squad('Scry 2. Draw a card. Discard a card.')),true);
+  assert.equal(unhandled(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.')),true);
   assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever you cycle a card, scry 1.\nCycling {U}').proxy,true);
   assert.equal(witness('Flying',4,'Creature — Bird','Flying\nCycling {1}').proxy,false);
 });
@@ -5958,7 +5960,7 @@ test('Ranked lands check complete instructions, printed colors and mana output',
   for(const row of rankedLandCases) {
     const c=rankedCard(row);
     assert.deepEqual([c.kind,c.proxy,c.printedColors,c.colors],['land',false,0,row[2]],c.name);
-    assert.ok(rankedCard(row,' Draw a card.').proxy,c.name);
+    assert.ok(unhandled(rankedCard(row,' Draw a card.')),c.name);
   }
 });
 test('Ranked lands each distinct Urza piece is needed for seven mana',()=>{
@@ -6146,7 +6148,7 @@ test('Mana expansion checks all printed costs, colors and full instructions',()=
   for(const row of manaCases) {
     const c=manaFixture(row.name);
     assert.deepEqual([c.proxy,c.cost,c.printedColors],[false,row.mv,row.colors],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
 });
 test('Mana expansion Hierarch color choices and exalted apply on a solo attack',()=>{
@@ -6321,7 +6323,7 @@ test('Draw expansion requires the entire printed instruction and preserves the c
   for(const row of drawCases) {
     const c=drawFixture(row.name);
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
   assert.equal(drawFixture('Reconnaissance Mission').cycle?.cost,2);
 });
@@ -6434,7 +6436,7 @@ test('Search expansion matches whole printed rules and preserves combat abilitie
   for(const row of searchCases) {
     const c=searchFixture(row.name);
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
   assert.equal(searchFixture('Knight of the White Orchid').text,'first strike');
   assert.equal(searchFixture('Peregrine Drake').text,'flying');
@@ -6586,7 +6588,7 @@ test('Creature expansion requires complete text and distinguishes artifact types
     const c=creatureFixture(row.name);
     assert.deepEqual([c.proxy,c.cost,c.artifact],[false,row.mv,row.type.includes('Artifact')],row.name);
     assert.equal(c.kind,row.type.includes('Creature')?'body':c.artifact?'engine':'enchantment',c.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
 });
 test('Creature expansion Crusade sees both Soldiers for each arrival',()=>{

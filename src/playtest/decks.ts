@@ -5,6 +5,7 @@ import { balan, gear } from './equipment.ts';
 import { modalFaces } from './modalLands.ts';
 import { rules } from './rules.ts';
 import { requirements } from './mana.ts';
+import { read, readable, type Script } from './reader.ts';
 import type { Card, CardDB } from '../core/cards.ts';
 import { checkDeck, resolve } from '../core/formats.ts';
 import { bracketFloor } from '../core/power.ts';
@@ -12,6 +13,8 @@ import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
+  /** What reader.ts made of the card's own text, for cards without handling of their own. */
+  prog?: Script; loyalty?: number;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
@@ -42,7 +45,7 @@ export function shuffle<T>(cards: T[], rnd: () => number) {
   return a;
 }
 
-export function piece(c: Card, cmd = false): Piece {
+export function piece(c: Card, cmd = false, texts = true): Piece {
   const modal=modalFaces(c);
   if(modal) {
     const {front,land,kind,colors}=modal;
@@ -58,15 +61,59 @@ export function piece(c: Card, cmd = false): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  return { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), smallArtifact:c.type.includes('Artifact') && /^\{[01]\}$/.test(c.mana), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: entry==='dismember'?[4,4]:c.mana==='{3}{U/P}' && (known==='body' || entry==='gambit')?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  const made: Piece = { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), smallArtifact:c.type.includes('Artifact') && /^\{[01]\}$/.test(c.mana), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: entry==='dismember'?[4,4]:c.mana==='{3}{U/P}' && (known==='body' || entry==='gambit')?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : known==='land'?abilities:'' };
+  return known || !texts ? made : fromText(c, made, numeric);
+}
+
+const FRONTS = new Set(['adventure', 'transform', 'modal_dfc', 'flip', 'prepare']);
+/** A card without handling of its own, played from its text. `proxy` stays set while any of it is unread, and those lines are named. */
+function fromText(c: Card, made: Piece, numeric: boolean): Piece {
+  if (FRONTS.has(c.layout) && c.faces?.length === 2) {
+    // The front is a complete card. The other side is another way to play it, which this pilot doesn't choose.
+    const [front, back] = c.faces, face = piece({ ...c, ...front, layout: 'normal', faces: undefined, loyalty: front.loyalty }, made.cmd);
+    if (/transform|daybound|nightbound/i.test(front.text)) return { ...face, proxy: true, prog: face.prog && { ...face.prog, unread: [...face.prog.unread, 'Its other side'].filter((x, i, a) => a.indexOf(x) === i) } };
+    const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
+    return land ? { ...face, back: { name: back.name, colors: [...land[1].matchAll(/\{(.)\}/g)].reduce((n, m) => n | (1 << 'WUBRG'.indexOf(m[1])), 0), entry: /pay 3 life/.test(back.text) ? 'payThree' : /enters tapped/.test(back.text) ? 'tapped' : 'ready' } } : face;
+  }
+  if (!['normal', 'saga'].includes(c.layout)) return made;
+  const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
+  const based = prog.statics.some((s) => s.base !== undefined), body = /\bCreature\b/.test(type);
+  if (body && !numeric && !(based && /^[*\d]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
+  if (body && c.toughness === '0' && prog.counters === undefined && !based) unread.push('Toughness');
+  if (body && /\bLand\b/.test(type)) unread.push('Both a land and a creature');
+  if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
+  if (prog.mana?.chosen && body) unread.push('A chosen color');
+  if (prog.x && !/Instant|Sorcery/.test(type) && !JSON.stringify(prog).includes('"of":"x"')) unread.push('X');
+  if (prog.x > 1) unread.push('More than one X');
+  // A card with nothing on it to play is one this didn't understand.
+  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.wear && !prog.counter && !prog.chapters && !made.typed && !unread.length) unread.push('What it does');
+  const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters);
+  if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
+  const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');
+  if (body) return { ...base, kind: 'body', colors: prog.mana?.colors ?? (proxy ? made.colors : 0), entry: prog.mana?.amount === 2 ? 'doubleMana' : prog.mana?.amount === 3 ? 'tripleMana' : 'ready', text: proxy ? [...new Set([...made.text.split('|'), ...prog.keywords])].filter(Boolean).join('|') : words, p: numeric ? +c.power! : based ? 0 : made.p, t: numeric ? +c.toughness! : /^\d+$/.test(c.toughness ?? '') ? +c.toughness! : based ? 0 : made.t };
+  if (/\bLand\b/.test(type)) return { ...base, kind: 'land', colors: proxy ? made.colors : (prog.mana?.colors ?? 0) | made.typed, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
+  if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.counter ? 'counter' : 'text' };
+  if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: Number(c.loyalty) };
+  if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys } };
+  if (/Aura/.test(type)) return proxy ? made : { ...base, kind: 'aura', aura: { power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, draw: false } };
+  if (prog.mana) return { ...base, kind: 'rock', colors: prog.mana.colors, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
+  if (/Vehicle|Battle/.test(type)) return made;
+  return { ...base, kind: /Artifact/.test(type) ? 'engine' : 'enchantment', text: words };
 }
 
 const substitute: Record<string,string> = {
   idle: 'No effect', body: 'Basic creature stats and supported keywords', land: 'Estimated mana source',
   draw2: 'Draw two cards', rock: 'Mana source', wipe: 'Destroy all creatures', destroy: 'Destroy one creature',
 };
+
+/** What happens instead, for a card that isn't fully modelled. */
+export function gap(item: Piece) {
+  const p = item.prog;
+  if (p && (p.triggers.length || p.actives.length || p.statics.length || p.chapters)) return `Plays without “${p.unread[0].replace(/~/g, item.name.split(',')[0]).replace(/\s+/g, ' ').slice(0, 90)}”${p.unread.length > 1 ? ` and ${p.unread.length - 1} more` : ''}`;
+  return substitute[item.kind] ?? 'No effect';
+}
 
 export function prepare(db: CardDB, list: List): Setup {
   const cards = list.cards.filter(c => c.board !== 'maybe');
@@ -80,7 +127,7 @@ export function prepare(db: CardDB, list: List): Setup {
   for (const { card, qty, board } of resolve(db, { cards })) {
     const item = piece(card, board === 'command');
     if (item.cmd) seat.identity |= card.identity;
-    if (item.proxy) seat.gaps.push(item.name + ' → ' + (substitute[item.kind] ?? 'No effect'));
+    if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item));
     for (let i = 0; i < qty; i++) (item.cmd ? seat.command : seat.library).push(item);
   }
   return { seat };
@@ -121,7 +168,7 @@ function pool(db:CardDB,identity:number) {
   let cards=byColor.get(identity);
   if(!cards) {
     cards=db.cards.filter(c=>!(c.identity & ~identity) && c.mv>=1 && c.mv<=7 &&
-      /Creature/.test(c.type) && !(c.flags & 2) && db.legality(c,'commander')==='legal' && !piece(c).proxy);
+      /Creature/.test(c.type) && !(c.flags & 2) && db.legality(c,'commander')==='legal' && !piece(c,false,false).proxy);
     byColor.set(identity,cards);
   }
   return cards;
