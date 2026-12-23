@@ -19,6 +19,12 @@ const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
 const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, permissions: video ? ['camera'] : [] });
 const p = await ctx.newPage();
 const errors = [];
+p.on('requestfailed', req => {
+  if (req.url().startsWith('https://cards.scryfall.io/')) console.warn('Image request failed', req.url(), req.failure()?.errorText);
+});
+p.on('console', msg => {
+  if (msg.type() === 'error' && msg.text().includes('cards.scryfall.io')) console.warn(msg.text());
+});
 p.on('pageerror', (e) => errors.push(e.message));
 const finish = async (code) => { await browser.close(); server.kill(); process.exit(code); };
 try {
@@ -252,7 +258,19 @@ try {
     { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; suggestions['Modern burn'].cheapDamage = suggestions['Modern burn'].top.filter((n) => { const c = mk(n); return c.mv <= 2 && /deals? .*damage/i.test(c.text); }).length; }
 
     // What could stand in for well-known cards, to read through, and checked for the rules that can't bend.
-    const sizes = []; for (const name of ['Lightning Bolt', 'Forest', 'Sol Ring', 'Counterspell', 'Atraxa, Praetors\' Voice', 'Serra Angel', 'Command Tower', 'Beast Within', 'Delver of Secrets', 'Llanowar Elves', 'Rhystic Study', 'Cultivate']) { const r = await fetch(T.imageUrl(db.defaultPrinting(mk(name)), 'normal')); sizes.push(r.ok ? (await r.blob()).size : 0); }
+    const picture = async url => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return await r.blob();
+        } catch (err) {
+          if (attempt === 2) throw new Error('Cannot fetch ' + url + ' after three attempts: ' + err);
+          await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+      }
+    };
+    const sizes = []; for (const name of ['Lightning Bolt', 'Forest', 'Sol Ring', 'Counterspell', 'Atraxa, Praetors\' Voice', 'Serra Angel', 'Command Tower', 'Beast Within', 'Delver of Secrets', 'Llanowar Elves', 'Rhystic Study', 'Cultivate']) { sizes.push((await picture(T.imageUrl(db.defaultPrinting(mk(name)), 'normal'))).size); }
     const stand = {};
     for (const [format, lead, rest, olds] of [
       ['commander', 'Lathril, Blade of the Elves', ['Llanowar Elves', 'Elvish Archdruid', 'Beast Whisperer', 'Cultivate', 'Putrefy', 'Command Tower', 'Elvish Mystic', 'Imperious Perfect'], ['Assassin\'s Trophy', 'Demonic Tutor', 'Overgrown Tomb', 'Priest of Titania', 'Toxic Deluge', 'Sol Ring']],
@@ -268,7 +286,7 @@ try {
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const BOX = { x: 60, y: 750 - (960 * 88) / 63 / 2, w: 960, h: (960 * 88) / 63 };
     const photo = async (x) => {
-        const blob = await (await fetch(T.imageUrl(x, 'large'))).blob();
+        const blob = await picture(T.imageUrl(x, 'large'));
         const bmp = await createImageBitmap(blob);
         const c = document.createElement('canvas'); c.width = 1080; c.height = 1500; const g = c.getContext('2d');
         g.fillStyle = `hsl(${rnd() * 360} 25% ${20 + rnd() * 45}%)`; g.fillRect(0, 0, 1080, 1500);
