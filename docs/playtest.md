@@ -443,3 +443,11 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - Gilded Goose creates Food, can spend a Food for mana and can make another with spare mana. Academy Manufactor applies to those creation events. The pilot may spend a Food on life before it needs the mana.
 - Burnished Hart, Springbloom Druid and Shared Roots find tapped basics. Springbloom waits for two available basics before sacrificing a land. Kodama of the West Tree grants trample to modified attackers and searches on each player hit.
 - Elvish Spirit Guide and Pyretic Ritual look for an affordable follow-up. Seize the Spoils discards on cast. Strike It Rich supports flashback. Black Market counts deaths across the table and supplies mana in its controller’s first main phase. Midnight Clock advances each upkeep, can take spare mana and refills the hand at twelve counters.
+
+## Drawing cards in multiplayer
+
+- Read the Bones scries before drawing. Tezzeret’s Gambit prefers blue mana and can pay two life when needed. Cut a Deal counts opponents who drew successfully. Distant Melody chooses the most common creature type on the pilot’s battlefield.
+- Thoughtcast and Thought Monitor count artifacts for affinity. Archmage of Runes discounts instants and sorceries and draws on cast, even if the spell is countered. The pilot prefers to keep Mulldrifter when it can afford the full cost. Otherwise it can evoke it, draw and sacrifice it.
+- Elemental Bond and Temur Ascendancy check power as a creature enters. Tribute to the World Tree checks again as its trigger resolves. Mentor of the Meek spends available mana for small creatures. Each Tocasia’s Welcome draws at most once each turn.
+- Howling Mine checks whether it is untapped. Scrawling Crawler draws for the table on its controller’s upkeep and charges opponents life on their draws. Reconnaissance Mission rewards each creature that hits a player and can also be cycled.
+- Temur Ascendancy grants haste. To avoid repeating a voluntary loop, the pilot uses Dauthi Voidwalker on the same card at most once per turn, even if it gains another void counter.

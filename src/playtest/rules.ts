@@ -1,3 +1,4 @@
+import { drawCard } from './drawCards.ts';
 import { manaCard } from './manaCards.ts';
 import { rankedLand } from './rankedLands.ts';
 import { specialist, voidwalker } from './specialists.ts';
@@ -399,6 +400,8 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const drawRule=drawCard(c,full,body);
+  if(drawRule) { ({kind,entry}=drawRule); colors=0; }
   const manaRule=manaCard(c,full,body);
   if(manaRule) ({kind,entry,colors}=manaRule);
   const utilityLand=rankedLand(c,full);

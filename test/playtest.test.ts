@@ -6295,3 +6295,114 @@ test('Mana expansion Clock ignores a countered casting and Goose works with Manu
   assert.ok(modalLast(h).board.includes('Food'));
   assert.ok(modalLast(h).board.includes('Clue'));
 });
+
+const drawCases=[
+  {"name": "Read the Bones", "type": "Sorcery", "text": "Scry 2, then draw two cards. You lose 2 life. (To scry 2, look at the top two cards of your library, then put any number of them on the bottom and the rest on top in any order.)", "mana": "{2}{B}", "mv": 3, "colors": 4, "produces": 0},
+  {"name": "Elemental Bond", "type": "Enchantment", "text": "Whenever a creature you control with power 3 or greater enters, draw a card.", "mana": "{2}{G}", "mv": 3, "colors": 16, "produces": 0},
+  {"name": "Scrawling Crawler", "type": "Artifact Creature — Phyrexian Construct", "text": "At the beginning of your upkeep, each player draws a card.\nWhenever an opponent draws a card, that player loses 1 life.", "mana": "{3}", "mv": 3, "colors": 0, "power": "3", "toughness": "2", "produces": 0},
+  {"name": "Mulldrifter", "type": "Creature — Elemental", "text": "Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)", "mana": "{4}{U}", "mv": 5, "colors": 2, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Tribute to the World Tree", "type": "Enchantment", "text": "Whenever a creature you control enters, draw a card if its power is 3 or greater. Otherwise, put two +1/+1 counters on it.", "mana": "{G}{G}{G}", "mv": 3, "colors": 16, "produces": 0},
+  {"name": "Distant Melody", "type": "Sorcery", "text": "Choose a creature type. Draw a card for each permanent you control of that type.", "mana": "{3}{U}", "mv": 4, "colors": 2, "produces": 0},
+  {"name": "Mentor of the Meek", "type": "Creature — Human Soldier", "text": "Whenever another creature you control with power 2 or less enters, you may pay {1}. If you do, draw a card.", "mana": "{2}{W}", "mv": 3, "colors": 1, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Thought Monitor", "type": "Artifact Creature — Construct", "text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)\nFlying\nWhen this creature enters, draw two cards.", "mana": "{6}{U}", "mv": 7, "colors": 2, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Howling Mine", "type": "Artifact", "text": "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card.", "mana": "{2}", "mv": 2, "colors": 0, "produces": 0},
+  {"name": "Tocasia's Welcome", "type": "Enchantment", "text": "Whenever one or more creatures you control with mana value 3 or less enter, draw a card. This ability triggers only once each turn.", "mana": "{2}{W}", "mv": 3, "colors": 1, "produces": 0},
+  {"name": "Thoughtcast", "type": "Sorcery", "text": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)\nDraw two cards.", "mana": "{4}{U}", "mv": 5, "colors": 2, "produces": 0},
+  {"name": "Temur Ascendancy", "type": "Enchantment", "text": "Creatures you control have haste.\nWhenever a creature you control with power 4 or greater enters, you may draw a card.", "mana": "{G}{U}{R}", "mv": 3, "colors": 26, "produces": 0},
+  {"name": "Reconnaissance Mission", "type": "Enchantment", "text": "Whenever a creature you control deals combat damage to a player, you may draw a card.\nCycling {2} ({2}, Discard this card: Draw a card.)", "mana": "{2}{U}{U}", "mv": 4, "colors": 2, "produces": 0},
+  {"name": "Archmage of Runes", "type": "Creature — Giant Wizard", "text": "Instant and sorcery spells you cast cost {1} less to cast.\nWhenever you cast an instant or sorcery spell, draw a card.", "mana": "{3}{U}{U}", "mv": 5, "colors": 2, "power": "3", "toughness": "6", "produces": 0},
+  {"name": "Cut a Deal", "type": "Sorcery", "text": "Each opponent draws a card, then you draw a card for each opponent who drew a card this way.", "mana": "{2}{W}", "mv": 3, "colors": 1, "produces": 0},
+  {"name": "Tezzeret's Gambit", "type": "Sorcery", "text": "({U/P} can be paid with either {U} or 2 life.)\nDraw two cards, then proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)", "mana": "{3}{U/P}", "mv": 4, "colors": 2, "produces": 0},
+];
+const drawFixture=(name:string)=>piece({...cards[0],...drawCases.find(c=>c.name===name)!,keywords:[]});
+const drawSeat=(...spells:Piece[])=>coloredOpening(0,{...plainsLand,colors:31},undefined,...spells);
+const drawEvents=(g:GameForModal,s:string)=>eventsOf(g).filter(e=>e.includes(s)).length;
+test('Draw expansion requires the entire printed instruction and preserves the cost',()=>{
+  for(const row of drawCases) {
+    const c=drawFixture(row.name);
+    assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+  assert.equal(drawFixture('Reconnaissance Mission').cycle?.cost,2);
+});
+test('Draw expansion Mulldrifter evokes once or stays when fully paid',()=>{
+  const c=drawFixture('Mulldrifter');
+  const g=runLibrary(drawSeat(c),3);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].draws,4);
+  assert.ok(modalLast(g).graveyard.includes(c.name));
+  const h=runLibrary(position(drawSeat(),0,10,c),5);
+  assert.equal(h.stats[0].sacrifices,0);
+  assert.equal(modalLast(h).creatures,1);
+  assert.equal(h.stats[0].draws,6);
+});
+test('Draw expansion Read the Bones and Gambit draw two with different life costs',()=>{
+  const g=runLibrary(drawSeat(drawFixture('Read the Bones')),3);
+  assert.equal(drawEvents(g,'scries 2 with Read the Bones'),1);
+  assert.deepEqual([g.stats[0].draws,modalLast(g).life],[4,38]);
+  const c=drawFixture("Tezzeret's Gambit");
+  const h=runLibrary(opening(0,undefined,c),3);
+  assert.deepEqual([h.stats[0].draws,h.stats[0].proliferations,modalLast(h).life],[4,1,38]);
+  const j=runLibrary(position(drawSeat(),0,9,c),4);
+  assert.deepEqual([j.stats[0].proliferations,modalLast(j).life],[1,40]);
+});
+test('Draw expansion affinity counts artifacts, keeps the blue pip and preserves mana value',()=>{
+  for(const [name,n] of [['Thought Monitor',6],['Thoughtcast',4]] as const) {
+    const a=drawSeat(drawFixture('Howling Mine'),drawFixture(name));
+    assert.equal(castAt(runLibrary(a,n),name),n);
+    assert.equal(castAt(runLibrary(opening(0,undefined,drawFixture('Howling Mine'),drawFixture(name)),8),name),undefined);
+  }
+});
+test('Draw expansion Howling Mine includes other players and Scrawling Crawler punishes their draws',()=>{
+  const g=runLibrary(drawSeat(drawFixture('Howling Mine')),3);
+  assert.deepEqual(g.stats.map(s=>s.draws),[3,5]);
+  const h=runLibrary(drawSeat(drawFixture('Scrawling Crawler')),4);
+  assert.equal(drawEvents(h,'each player draw with Scrawling Crawler'),1);
+  assert.deepEqual(h.stats.map(s=>s.draws),[4,5]);
+  assert.equal(h.stats[0].drained,3);
+});
+test('Draw expansion Cut a Deal gives each opponent one and the caster three',()=>{
+  const a=drawSeat(drawFixture('Cut a Deal'));
+  const g=simulate([a,blank,blank,blank],42,0,true,3);
+  assert.deepEqual(g.stats.map(s=>s.draws),[6,4,4,4]);
+});
+test('Draw expansion entry thresholds, haste and once per turn limits',()=>{
+  const big=testBody('Giant',4,[],4);
+  for(const name of ['Elemental Bond','Temur Ascendancy','Tribute to the World Tree']) {
+    const g=runLibrary(drawSeat(drawFixture(name),big),4);
+    assert.equal(g.stats[0].draws,4,name);
+    assert.equal(modalLast(g,1).life,name==='Temur Ascendancy'?36:40,name);
+  }
+  const small=testBody('Small',1,[],1);
+  const g=runLibrary(position(drawSeat(drawFixture('Tribute to the World Tree')),0,9,small),4);
+  assert.equal(drawEvents(g,'puts 2 counters on Small'),1);
+  const a=position(drawSeat(drawFixture("Tocasia's Welcome")),0,9,fixture('Goblin Instigator','{1}{R}',2,'Creature — Goblin Rogue'));
+  assert.equal(drawEvents(runLibrary(a,4),"draws with Tocasia's Welcome"),1);
+});
+test('Draw expansion Mentor needs spare mana and ignores its own arrival',()=>{
+  for(const cost of [3,4]) {
+    const a=position(drawSeat(drawFixture('Mentor of the Meek')),0,9,testBody('Small',cost,[],2));
+    assert.equal(drawEvents(runLibrary(a,4),'pays 1 to draw with Mentor'),Number(cost===3));
+  }
+});
+test('Draw expansion Archmage reduces a spell and draws on cast',()=>{
+  const a=position(drawSeat(drawFixture('Archmage of Runes')),0,11,fixture('Seven mana spell','{5}{U}{U}',7,'Sorcery','Draw three cards.'));
+  const g=runLibrary(a,6);
+  assert.equal(drawEvents(g,'draws with Archmage of Runes'),1);
+  assert.equal(g.stats[0].draws,9);
+});
+test('Draw expansion Distant Melody counts the largest tribe and Mission counts each hit',()=>{
+  for(const name of ['Distant Melody','Reconnaissance Mission']) {
+    const body={...testBody('Elf',1,[]),subtypes:['Elf','Druid']};
+    const g=runLibrary(drawSeat(body,{...body,subtypes:['Elf']},drawFixture(name)),4);
+    assert.equal(g.stats[0].draws,5,name);
+  }
+});
+test('Draw expansion a hasty Voidwalker does not loop the same mass return',()=>{
+  const a=drawSeat(fastRogue,{...drawFixture('Temur Ascendancy'),cost:1,needs:[1]});
+  const b=tombSeat(1,undefined,realms,plainsLand,plainsLand);
+  const g=simulate([a,b],42,0,true,2);
+  assert.equal(drawEvents(g,'casts Rise of the Dark Realms from exile'),1);
+  assert.ok(modalLast(g,1).exile.includes(riseRealms));
+  assert.equal(modalLast(g).creatures,1);
+});

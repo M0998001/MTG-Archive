@@ -32,6 +32,8 @@ export function amberColors(p:Battlefield) {
 
 // Reductions change the payment, never the card's mana value or colored symbols.
 export function discounted(p:Battlefield,c:Piece,total=c.cost) {
+  if(c.entry==='affinity') total-=artifactCount(p);
+  if(c.spell) for(const u of p.board) if(u.card.entry==='archmage') total--;
   if(c.artifact) for(const u of p.board) {
     if(u.card.name==='Etherium Sculptor' || u.card.name==='Foundry Inspector') total--;
   }
