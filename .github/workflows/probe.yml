@@ -10,4 +10,5 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci --no-audit --no-fund
       - run: npm run cards -- --live "https://m0998001.github.io/MTG-Archive/data"
+      - run: npm run build
       - run: node test/playtest-health.mjs --games 40 --texts --log
