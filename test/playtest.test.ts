@@ -4715,7 +4715,7 @@ test('Mana and counters friendly Auras apply their complete bonuses, granted abi
   assert.equal(g.stats[0].draws,1);
   assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[44,36]);
   assert.equal(unhandled(auraSpell('Enchanted creature gets +2/+2.\nWhen this Aura enters, sacrifice a creature.')),true);
-  assert.equal(auraSpell('Enchanted creature gets -1/-1.').proxy,true);
+  assert.equal(unhandled(auraSpell('Enchanted creature gets -1/-1.')),true);
 });
 test('Mana and counters umbra armor saves its host and falls off after destruction',()=>{
   const c=auraSpell('Enchanted creature gets +2/+2.\nUmbra armor');

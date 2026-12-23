@@ -14,7 +14,7 @@ import type { DeckCard } from '../store/types.ts';
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
-  prog?: Script; loyalty?: number;
+  prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
@@ -73,7 +73,10 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (FRONTS.has(c.layout) && c.faces?.length === 2) {
     // The front is a complete card. The other side is another way to play it, which this pilot doesn't choose.
     const [front, back] = c.faces, face = piece({ ...c, ...front, layout: 'normal', faces: undefined, loyalty: front.loyalty }, made.cmd);
-    if (/transform|daybound|nightbound/i.test(front.text)) return { ...face, proxy: true, prog: face.prog && { ...face.prog, unread: [...face.prog.unread, 'Its other side'].filter((x, i, a) => a.indexOf(x) === i) } };
+    if (/transform|daybound/i.test(front.text) && face.prog) {
+      const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy ? [`${back.name}, its other side`] : [];
+      return { ...face, other: { ...other, cost: face.cost, needs: [] }, proxy: face.proxy || other.proxy, prog: { ...face.prog, unread: [...face.prog.unread, ...lost] } };
+    }
     const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
     return land ? { ...face, back: { name: back.name, colors: [...land[1].matchAll(/\{(.)\}/g)].reduce((n, m) => n | (1 << 'WUBRG'.indexOf(m[1])), 0), entry: /pay 3 life/.test(back.text) ? 'payThree' : /enters tapped/.test(back.text) ? 'tapped' : 'ready' } } : face;
   }
@@ -81,15 +84,16 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
   const based = prog.statics.some((s) => s.base !== undefined), body = /\bCreature\b/.test(type);
   if (body && !numeric && !(based && /^[*\d]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
-  if (body && c.toughness === '0' && prog.counters === undefined && !based) unread.push('Toughness');
+  if (prog.clone) prog.counters = undefined;
+  if (body && c.toughness === '0' && prog.counters === undefined && !based && !prog.clone) unread.push('Toughness');
   if (body && /\bLand\b/.test(type)) unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
-  if (prog.x && !/Instant|Sorcery/.test(type) && !JSON.stringify(prog).includes('"of":"x"')) unread.push('X');
+  if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"maxX":true/.test(JSON.stringify(prog))) unread.push('X');
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
-  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.wear && !prog.counter && !prog.chapters && !made.typed && !unread.length) unread.push('What it does');
+  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !made.typed && !unread.length) unread.push('What it does');
   const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');
@@ -98,9 +102,11 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.counter ? 'counter' : 'text' };
   if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: Number(c.loyalty) };
   if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
+  if (prog.curse && !prog.wear) unread.push('What the Aura does');
   if (/Aura/.test(type)) return proxy ? made : { ...base, kind: 'aura', aura: { power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, draw: false } };
   if (prog.mana) return { ...base, kind: 'rock', colors: prog.mana.colors, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
-  if (/Vehicle|Battle/.test(type)) return made;
+  if (/Battle/.test(type)) return made;
+  if (/Vehicle/.test(type)) return proxy || !numeric ? made : { ...base, kind: 'engine', p: +c.power!, t: +c.toughness!, text: words };
   return { ...base, kind: /Artifact/.test(type) ? 'engine' : 'enchantment', text: words };
 }
 

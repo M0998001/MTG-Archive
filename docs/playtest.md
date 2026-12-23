@@ -99,8 +99,10 @@ The most played cards and the supported combos have handling written for them. E
 - Optional extras are always declined: kicker, cycling costs other than early land search, foretell, evoke, morph, ninjutsu, suspend and similar. Flash permission is accepted but the pilot casts in its own main phase.
 - The pilot values an effect before choosing a mode, a target, X or an activation, and skips anything that wouldn't help it. Ordinary "target" effects must have a target.
 - Triggers are found when something happens and resolve one after another, starting with whoever's turn it is. A chain longer than 250, or 4,000 triggers in a turn, ends the game as incomplete.
-- The second face of a double-faced or Adventure card isn't used, except a land on the back.
-- Not read: copying spells, extra turns and combats, vehicles, gods that aren't always creatures, transforming, replacement effects beyond doubling, and "until your next turn".
+- A card that transforms uses both faces, and counts as understood only if both are. Day and night follow the number of spells cast each turn. The other half of an Adventure or modal card isn't used, except a land on the back.
+- A god becomes a creature when devotion is high enough and stops when it isn't. Vehicles are crewed at the start of the pilot's own combat, by creatures that would hit for less, and rest again before the next turn.
+- Extra turns stop after five in a row, and extra combats after twenty in a turn. Effects for "the beginning of the next end step" wait for the end of the turn they were made in.
+- Not read: copying spells, goading, regeneration, damage that is doubled or prevented, mana that can only be spent on some things, the Ring, dungeons, battles, Rooms, Classes and "until your next turn".
 
 `test/playtest-reader.test.ts` covers this with made-up cards. `node test/playtest-health.mjs --texts`, after `npm run cards`, counts cards understood in the real catalog, plays the four reference decks against each other and lists the commonest wordings still unread.
 

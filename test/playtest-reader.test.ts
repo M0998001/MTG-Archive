@@ -47,7 +47,7 @@ test('Lines that would be played wrongly are left unread', () => {
     ['Sorcery', 'Search your library for a Forest card and a Plains card, put them onto the battlefield tapped, then shuffle.'],
     ['Sorcery', 'Return target spell to its owner\'s hand.'], ['Sorcery', 'Exile the top card of your library.'], ['Sorcery', 'Create a 1/1 green Elf creature token with ward {2}.'],
     ['Artifact', '{T}: Add {R}{G}.'], ['Artifact', '{2}, {T}: Add {R}{G}.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• You gain 2 life.'],
-    ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been chosen —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Crew 2'],
+    ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been chosen —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Flying'],
   ]) assert.equal(piece(card('Odd', '{1}{G}', type, text, /Vehicle/.test(type) ? '4/4' : '')).proxy, true, text);
   // A subject carries over to the second verb, and never to the pilot by mistake.
   assert.deepEqual(read(card('Tithe', '{B}', 'Sorcery', 'Each player loses 1 life and draws a card.')).spell.map((e) => 'who' in e && e.who), ['each', 'each']);
@@ -115,4 +115,34 @@ test('Pilots keep creatures home when attacking only loses them, and go when it 
   assert.ok(said(play([small], 6), 'A attacks B') >= 4, 'nothing in the way');
   // A block that only loses the blocker isn't made while there's life to spare.
   const chump = simulate([seat(0, [big]), seat(1, [small])], 42, 0, true, 5); assert.equal(chump.stats[1].deaths, 0); assert.ok(chump.stats[0].damage >= 15);
+});
+test('Gods, vehicles and cards that turn over change what they are, and go back to normal elsewhere', () => {
+  const god = make('Sun God', '{G}', 'Legendary Creature — God', 'Indestructible\nAs long as your devotion to green is less than three, Sun God isn\'t a creature.', '6/6'), pip = make('Green Pip', '{G}', 'Creature — Elf', '', '1/1');
+  const asleep = play([god, pip], 4); assert.equal(end(asleep).creatures, 1); assert.ok(end(asleep).board.includes('Sun God'));
+  const g = play([god, pip, pip], 5); assert.equal(said(g, 'Sun God becomes a creature'), 1); assert.equal(end(g).creatures, 3);
+  const car = make('Fast Car', '{2}', 'Artifact — Vehicle', 'Trample\nWhenever this Vehicle attacks, you gain 1 life.\nCrew 1', '5/5'), v = play([car, pip], 5); assert.ok(said(v, 'crews Fast Car') >= 2); assert.ok(end(v).life > 40); assert.ok(v.stats[0].damage >= 10);
+  const face = (name: string, type: string, text: string, size: string) => ({ name, type, mana: '', text, colors: 16, power: size.split('/')[0], toughness: size.split('/')[1] });
+  const wolf = make('Quiet Man // Loud Wolf', '{G}', 'Creature — Human // Creature — Wolf', '', '1/1', { layout: 'transform', faces: [{ ...face('Quiet Man', 'Creature — Human', '{2}{G}: Transform Quiet Man.', '1/1'), mana: '{G}' }, face('Loud Wolf', 'Creature — Wolf', 'Trample', '7/7')] });
+  const t = play([wolf], 5); assert.ok(said(t, 'Quiet Man turns into Loud Wolf') >= 1); assert.equal(end(t).power, 7);
+  const dead = make('Judge', '{3}{B}', 'Sorcery', 'Destroy all creatures.'), w = simulate([seat(0, [wolf]), seat(1, [dead])], 42, 0, true, 6); assert.deepEqual(end(w).graveyard, ['Quiet Man']);
+});
+test('Extra turns, extra combats, tokens that attack at once and the end of the turn', () => {
+  const more = make('Once More', '{2}{U}', 'Sorcery', 'Take an extra turn after this one. Exile Once More.'), g = play([more], 4); assert.equal(said(g, 'A takes an extra turn'), 1); assert.equal(g.stats[0].turns, 5); assert.equal(g.stats[1].turns, 4); assert.deepEqual(end(g).exile, ['Once More']);
+  const fury = make('Twice Angry', '{1}{R}', 'Creature — Orc', 'Haste\nWhenever Twice Angry attacks for the first time each turn, untap all creatures you control. After this phase, there is an additional combat phase.', '3/3'), f = play([fury], 3); assert.equal(f.stats[0].damage, 12);
+  const band = make('War Band', '{1}{R}', 'Creature — Goblin', 'Whenever this creature attacks, create a 1/1 red Goblin creature token that\'s tapped and attacking. Sacrifice it at the beginning of the next end step.', '1/1'), b = play([band], 3); assert.equal(b.stats[0].damage, 2); assert.equal(end(b).creatures, 1);
+});
+test('Doublers, mana that comes twice, clones and creature-stopping Auras', () => {
+  const twice = make('Echo Hall', '{G}', 'Enchantment', 'If a permanent entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.'), gift = make('Gift Elf', '{G}', 'Creature — Elf', 'When this creature enters, you gain 2 life.', '1/1'); assert.equal(end(play([twice, gift], 3)).life, 44);
+  const flood = make('Flood Land', '{G}', 'Enchantment', 'Whenever you tap a land for mana, add one mana of any type that land produced.'), dear = make('Dear Bear', '{4}{G}', 'Creature — Bear', '', '5/5'); assert.equal(said(play([flood, dear], 3), 'A casts Dear Bear'), 1); assert.equal(said(play([dear], 3), 'A casts Dear Bear'), 0);
+  const ape = make('Copy Ape', '{3}{U}', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield.', '0/0'), c = play([dear, ape], 6); assert.equal(end(c).power, 10);
+  const calm = make('Be Calm', '{W}', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature can\'t attack or block.'), foe = make('Mean Bear', '{G}', 'Creature — Bear', 'Haste', '5/5'), s = simulate([seat(0, [calm]), seat(1, [foe])], 42, 0, true, 5); assert.equal(s.stats[1].damage, 5); assert.equal(said(s, 'puts Be Calm on'), 1);
+});
+test('When one player is targeted, everything in the sentence happens to that player', () => {
+  assert.deepEqual(read(card('Sign Here', '{B}', 'Sorcery', 'Target player draws two cards and loses 2 life.')).spell.map((e) => 'who' in e && e.who), ['you', 'you']);
+});
+test('X belongs to whatever paid for it, and a sentence that never says what X is stays unread', () => {
+  const e = read(card('Late Bloom', '{2}{W}', 'Enchantment', 'At the beginning of your end step, return target creature card with mana value X or less from your graveyard to the battlefield, where X is the amount of life you gained this turn.')).triggers[0].effects[0];
+  assert.deepEqual('filter' in e && e.filter, { types: ['creature'], maxX: { of: 'gainedLife', times: 1 } });
+  assert.equal(piece(card('No X', '{2}{W}', 'Enchantment', 'At the beginning of your end step, you gain X life.')).proxy, true);
+  const pump = make('Pump Works', '{1}', 'Artifact', '{X}, {T}: Create X 1/1 colorless Gnome artifact creature tokens.'), g = play([pump], 3); assert.equal(end(g).creatures, 5);
 });

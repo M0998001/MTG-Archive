@@ -25,10 +25,19 @@ export type Zones = {
   rnd: () => number;
 };
 
+/** Cards that won't stay in a graveyard: they, or everything there, are shuffled into the library. */
+export function sink(p:Zones,c:Piece) {
+  const how=c.prog?.bury;
+  if(!how || !p.graveyard.includes(c)) return;
+  const back=how==='all'?p.graveyard.splice(0):p.graveyard.splice(p.graveyard.indexOf(c),1);
+  p.library=shuffle(p.library.concat(back),p.rnd);
+}
+
 // Nonbattlefield moves only. Death triggers use last-known information instead.
 export function buryCards(p:Zones,cards:Piece[]) {
   if(p.replaceBurial) cards=cards.filter(c=>!p.replaceBurial!(c));
   p.graveyard.push(...cards);
+  for(const c of cards) sink(p,c);
   const n=cards.filter(c=>c.kind==='body').length;
   if(n) p.onBuried?.(n);
 }
@@ -44,9 +53,11 @@ export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'librar
   if(c.kind==='resource') return;
   c=c.front??c;
   p=p.ownerOf?.(c)??p;
+  // A god asleep or a vehicle between trips is itself again anywhere else.
+  if(c.prog?.sleeps) c.kind='body';
   if (c.cmd) p.command.push(c);
   else if(to==='graveyard' && c.kind==='body') buryCards(p,[c]);
-  else if(to!=='graveyard' || !p.replaceBurial?.(c)) p[to].push(c);
+  else if(to!=='graveyard' || !p.replaceBurial?.(c)) { p[to].push(c); if(to==='graveyard') sink(p,c); }
 }
 
 export const mapName='Expedition Map';

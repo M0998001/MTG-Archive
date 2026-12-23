@@ -15,6 +15,9 @@ const legal = db.cards.filter((c) => db.legality(c, 'commander') === 'legal' && 
 const known = legal.map((c) => !piece(c).proxy);
 console.log('Modelled, by popularity:', [100, 500, 1000, 2000, 3000, 5000, 10000, legal.length].map((n) => `top ${n}: ${known.slice(0, n).filter(Boolean).length}`).join(', '));
 
+const leads = legal.filter((c) => /Legendary/.test(c.type) && /Creature/.test(c.type)), led = leads.map((c) => !piece(c).proxy);
+console.log('Commanders, by popularity:', [100, 250, 500, 1000, leads.length].map((n) => `top ${n}: ${led.slice(0, n).filter(Boolean).length}`).join(', '));
+
 const lists = JSON.parse(readFileSync(new URL('./decks/strong.json', import.meta.url), 'utf8'));
 const seats = Object.entries(lists).map(([name, d]) => {
   const cards = [...d.lead.map((n) => [n, true]), ...d.main.map((n) => [n, false])].flatMap(([n, cmd]) => { const c = db.byName(n); return c ? [{ c, cmd }] : []; });
@@ -62,5 +65,7 @@ if (arg('--texts')) {
   const freq = new Map(), top = legal.slice(0, 12000).filter((c, i) => !known[i]);
   for (const c of top) for (const l of new Set(plain(c).split('\n').map(shape).filter(Boolean))) freq.set(l, (freq.get(l) ?? 0) + 1);
   for (const [l, n] of [...freq].sort((a, b) => b[1] - a[1]).slice(0, 450)) console.log(`SHAPE ${n} ${l}`);
-  for (const c of legal.slice(0, 2600).filter((c, i) => !known[i])) console.log(`GAP ${c.rank} ${c.name} [${c.mana}] ${c.type} ${c.power ?? ''}/${c.toughness ?? ''} :: ${plain(c).replace(/\n/g, ' ¶ ')}`);
+  const gap = (tag, c) => { const f = c.faces?.[0], u = piece(c).prog?.unread ?? []; console.log(`${tag} ${c.rank} ${c.name} [${f?.mana ?? c.mana}] ${f?.type ?? c.type} ${f?.power ?? c.power ?? ''}/${f?.toughness ?? c.toughness ?? ''} :: ${plain({ name: f?.name ?? c.name, text: f?.text ?? c.text }).replace(/\n/g, ' ¶ ')} @@ ${u.join(' ¶ ').replace(/\n/g, ' ¶ ')}`); };
+  leads.slice(0, 700).forEach((c, i) => { if (!led[i]) gap('LEAD', c); });
+  legal.slice(0, 5000).forEach((c, i) => { if (!known[i]) gap('GAP', c); });
 }
