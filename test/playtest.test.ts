@@ -6113,3 +6113,185 @@ test('Ranked lands Coliseum needs threshold and pays its own damage for blue',()
   assert.ok(modalLast(g).graveyard.includes('Cephalid Coliseum'));
   assert.ok(modalLast(g).life<40);
 });
+
+const manaCases=[
+  {"name": "Relic of Legends", "type": "Artifact", "text": "{T}: Add one mana of any color.\nTap an untapped legendary creature you control: Add one mana of any color.", "mana": "{3}", "mv": 3, "colors": 0, "produces": 31},
+  {"name": "Ignoble Hierarch", "type": "Creature — Goblin Shaman", "text": "Exalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\n{T}: Add {B}, {R}, or {G}.", "mana": "{G}", "mv": 1, "colors": 16, "power": "0", "toughness": "1", "produces": 28},
+  {"name": "Burnished Hart", "type": "Artifact Creature — Elk", "text": "{3}, Sacrifice this creature: Search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.", "mana": "{3}", "mv": 3, "colors": 0, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Springleaf Drum", "type": "Artifact", "text": "{T}, Tap an untapped creature you control: Add one mana of any color.", "mana": "{1}", "mv": 1, "colors": 0, "produces": 31},
+  {"name": "Cryptolith Rite", "type": "Enchantment", "text": "Creatures you control have \"{T}: Add one mana of any color.\"", "mana": "{1}{G}", "mv": 2, "colors": 16, "produces": 31},
+  {"name": "Incubation Druid", "type": "Creature — Elf Druid", "text": "{T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.\n{3}{G}{G}: Adapt 3. (If this creature has no +1/+1 counters on it, put three +1/+1 counters on it.)", "mana": "{1}{G}", "mv": 2, "colors": 16, "power": "0", "toughness": "2", "produces": 31},
+  {"name": "Pyretic Ritual", "type": "Instant", "text": "Add {R}{R}{R}.", "mana": "{1}{R}", "mv": 2, "colors": 8, "produces": 8},
+  {"name": "Midnight Clock", "type": "Artifact", "text": "{T}: Add {U}.\n{2}{U}: Put an hour counter on this artifact.\nAt the beginning of each upkeep, put an hour counter on this artifact.\nWhen the twelfth hour counter is put on this artifact, shuffle your hand and graveyard into your library, then draw seven cards. Exile this artifact.", "mana": "{2}{U}", "mv": 3, "colors": 2, "produces": 2},
+  {"name": "Black Market", "type": "Enchantment", "text": "Whenever a creature dies, put a charge counter on this enchantment.\nAt the beginning of your first main phase, add {B} for each charge counter on this enchantment.", "mana": "{3}{B}{B}", "mv": 5, "colors": 4, "produces": 4},
+  {"name": "Sanctum Weaver", "type": "Enchantment Creature — Dryad", "text": "{T}: Add X mana of any one color, where X is the number of enchantments you control.", "mana": "{1}{G}", "mv": 2, "colors": 16, "power": "0", "toughness": "2", "produces": 31},
+  {"name": "Seize the Spoils", "type": "Sorcery", "text": "As an additional cost to cast this spell, discard a card.\nDraw two cards and create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")", "mana": "{2}{R}", "mv": 3, "colors": 8, "produces": 31},
+  {"name": "Palladium Myr", "type": "Artifact Creature — Myr", "text": "{T}: Add {C}{C}.", "mana": "{3}", "mv": 3, "colors": 0, "power": "2", "toughness": "2", "produces": 32},
+  {"name": "Elvish Spirit Guide", "type": "Creature — Elf Spirit", "text": "Exile this card from your hand: Add {G}.", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "2", "toughness": "2", "produces": 16},
+  {"name": "Elves of Deep Shadow", "type": "Creature — Elf Druid", "text": "{T}: Add {B}. This creature deals 1 damage to you.", "mana": "{G}", "mv": 1, "colors": 16, "power": "1", "toughness": "1", "produces": 4},
+  {"name": "Noble Hierarch", "type": "Creature — Human Druid", "text": "Exalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\n{T}: Add {G}, {W}, or {U}.", "mana": "{G}", "mv": 1, "colors": 16, "power": "0", "toughness": "1", "produces": 19},
+  {"name": "Springbloom Druid", "type": "Creature — Elf Druid", "text": "When this creature enters, you may sacrifice a land. If you do, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Gilded Goose", "type": "Creature — Bird", "text": "Flying\nWhen this creature enters, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\n{1}{G}, {T}: Create a Food token.\n{T}, Sacrifice a Food: Add one mana of any color.", "mana": "{G}", "mv": 1, "colors": 16, "power": "0", "toughness": "2", "produces": 31},
+  {"name": "Gyre Sage", "type": "Creature — Elf Druid", "text": "Evolve (Whenever a creature you control enters, if that creature has greater power or toughness than this creature, put a +1/+1 counter on this creature.)\n{T}: Add {G} for each +1/+1 counter on this creature.", "mana": "{1}{G}", "mv": 2, "colors": 16, "power": "1", "toughness": "2", "produces": 16},
+  {"name": "Shared Roots", "type": "Sorcery — Lesson", "text": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.", "mana": "{1}{G}", "mv": 2, "colors": 16, "produces": 0},
+  {"name": "Kodama of the West Tree", "type": "Legendary Creature — Spirit", "text": "Reach\nModified creatures you control have trample. (Equipment, Auras you control, and counters are modifications.)\nWhenever a modified creature you control deals combat damage to a player, search your library for a basic land card, put it onto the battlefield tapped, then shuffle.", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "3", "toughness": "3", "produces": 0},
+  {"name": "Rishkar, Peema Renegade", "type": "Legendary Creature — Elf Druid", "text": "When Rishkar enters, put a +1/+1 counter on each of up to two target creatures.\nEach creature you control with a counter on it has \"{T}: Add {G}.\"", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "2", "toughness": "2", "produces": 16},
+  {"name": "Strike It Rich", "type": "Sorcery", "text": "Create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)", "mana": "{R}", "mv": 1, "colors": 8, "produces": 31},
+  {"name": "Devoted Druid", "type": "Creature — Elf Druid", "text": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.", "mana": "{1}{G}", "mv": 2, "colors": 16, "power": "0", "toughness": "2", "produces": 16},
+];
+const manaFixture=(name:string)=>piece({...cards[0],...manaCases.find(c=>c.name===name)!,keywords:[]});
+const manaSeat=(...spells:Piece[])=>coloredOpening(0,forestLand,undefined,...spells);
+const castAt=(g:GameForModal,name:string)=>g.frames.find(f=>f.event.startsWith('A casts '+name+'.'))?.round;
+test('Mana expansion checks all printed costs, colors and full instructions',()=>{
+  for(const row of manaCases) {
+    const c=manaFixture(row.name);
+    assert.deepEqual([c.proxy,c.cost,c.printedColors],[false,row.mv,row.colors],row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+});
+test('Mana expansion Hierarch color choices and exalted apply on a solo attack',()=>{
+  for(const [name,pip] of [['Noble Hierarch',2],['Ignoble Hierarch',4]] as const) {
+    const g=runLibrary(manaSeat(manaFixture(name),testBody('Solo',3,[pip],2)),3);
+    assert.equal(castAt(g,'Solo'),2);
+    assert.equal(modalLast(g,1).life,37);
+    assert.ok(eventsOf(g).some(x=>x.includes('from exalted')));
+  }
+});
+test('Mana expansion Deep Shadow deals damage only on a tap',()=>{
+  const elf=manaFixture('Elves of Deep Shadow');
+  assert.equal(modalLast(runLibrary(manaSeat(elf),2)).life,40);
+  const g=runLibrary(manaSeat(elf,testBody('Dark',3,[4])),2);
+  assert.equal(castAt(g,'Dark'),2);
+  assert.equal(modalLast(g).life,39);
+});
+test('Mana expansion Elvish Spirit Guide pays a missing green from hand exactly once',()=>{
+  const a=opening(0,undefined,manaFixture('Elvish Spirit Guide'),testBody('Green',2,[16]));
+  const g=runLibrary(a,2);
+  assert.equal(castAt(g,'Green'),1);
+  assert.deepEqual(modalLast(g).exile,['Elvish Spirit Guide']);
+});
+test('Mana expansion Pyretic Ritual pays for a follow-up only when useful',()=>{
+  const ritual=manaFixture('Pyretic Ritual');
+  const a=coloredOpening(0,redLand,undefined,ritual,testBody('Haste',3,[8,8,8]));
+  assert.equal(castAt(runLibrary(a,2),'Haste'),2);
+  assert.deepEqual(modalLast(runLibrary(coloredOpening(0,redLand,undefined,ritual),2)).graveyard,[]);
+});
+test('Mana expansion lands from Hart, Springbloom and Roots use the right sacrifice',()=>{
+  for(const [name,n,lands,sacrifices] of [['Shared Roots',2,3,0],['Springbloom Druid',3,4,1],['Burnished Hart',4,6,1]] as const) {
+    const g=runLibrary(manaSeat(manaFixture(name)),n);
+    assert.equal(modalLast(g).lands,lands,name);
+    assert.equal(g.stats[0].sacrifices,sacrifices,name);
+  }
+});
+test('Mana expansion Palladium and Devoted Druid cannot tap on entry',()=>{
+  const g=runLibrary(manaSeat(manaFixture('Palladium Myr'),testBody('Six',6,[32,32])),4);
+  assert.equal(castAt(g,'Six'),4);
+  const h=runLibrary(manaSeat(manaFixture('Devoted Druid'),testBody('Five',5,[16])),3);
+  assert.equal(castAt(h,'Five'),3);
+  assert.deepEqual(modalLast(h).counters,['Devoted Druid · 1 × −1/−1']);
+});
+test('Mana expansion Gyre Sage checks power or toughness and taps for its counters',()=>{
+  const a=manaSeat(manaFixture('Gyre Sage'),testBody('Evolver',3,[16],4),testBody('Five',5,[]));
+  const g=runLibrary(a,4);
+  assert.equal(castAt(g,'Five'),4);
+  assert.ok(eventsOf(g).some(x=>x.includes('evolves Gyre Sage')));
+});
+test('Mana expansion Incubation Druid adapts then makes only available land types',()=>{
+  for(const pip of [16,2]) {
+    const g=runLibrary(manaSeat(manaFixture('Incubation Druid'),testBody('Eight',8,[pip])),5);
+    assert.ok(eventsOf(g).includes('A adapts Incubation Druid.'));
+    assert.equal(castAt(g,'Eight'),pip===16?5:undefined);
+  }
+});
+test('Mana expansion Sanctum Weaver counts itself and chooses one color',()=>{
+  for(const needs of [[2,2],[2,4]]) {
+    const g=runLibrary(manaSeat(manaFixture('Sanctum Weaver'),fixture('Hardened Scales','{G}',1),testBody('Five',5,needs)),3);
+    assert.equal(castAt(g,'Five'),needs[1]===2?3:undefined);
+  }
+});
+test('Mana expansion Drum taps a new creature exactly once',()=>{
+  const g=runLibrary(manaSeat(manaFixture('Springleaf Drum'),{...copyModel,cost:0},testBody('Blue',1,[2])),1);
+  assert.equal(castAt(g,'Blue'),1);
+  assert.ok(eventsOf(g).includes('A taps Model with Springleaf Drum.'));
+  const h=runLibrary(manaSeat(manaFixture('Springleaf Drum'),{...copyModel,cost:0},testBody('Blue',2,[2])),1);
+  assert.equal(castAt(h,'Blue'),undefined);
+});
+test('Mana expansion Relic uses the legendary creature separately from its own tap',()=>{
+  const a=manaSeat(manaFixture('Relic of Legends'),{...copyModel,cost:0},testBody('Two',2,[2,2]));
+  assert.equal(castAt(runLibrary(a,3),'Two'),3);
+});
+test('Mana expansion Cryptolith Rite grants one tap and respects summoning sickness',()=>{
+  const a=manaSeat(manaFixture('Cryptolith Rite'),{...copyModel,cost:0},testBody('Four',4,[4]));
+  assert.equal(castAt(runLibrary(a,3),'Four'),3);
+});
+test('Mana expansion Gilded Goose spends a real Food, then makes a replacement',()=>{
+  const g=runLibrary(manaSeat(manaFixture('Gilded Goose'),testBody('Blue',3,[2])),3);
+  assert.equal(castAt(g,'Blue'),2);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(g.stats[0].tokens,2);
+  assert.ok(modalLast(g).board.includes('Food'));
+});
+test('Mana expansion Strike It Rich uses flashback and Seize discards for one Treasure',()=>{
+  const g=runLibrary(coloredOpening(0,redLand,undefined,manaFixture('Strike It Rich')),3);
+  assert.ok(eventsOf(g).some(x=>x.includes('Strike It Rich from the graveyard with flashback')));
+  assert.deepEqual(modalLast(g).exile,['Strike It Rich']);
+  assert.equal(g.stats[0].tokens,2);
+  const h=runLibrary(coloredOpening(0,redLand,undefined,manaFixture('Seize the Spoils')),3);
+  assert.equal(h.stats[0].tokens,1);
+  assert.ok(eventsOf(h).some(x=>x.includes('discards') && x.includes('Seize the Spoils')));
+});
+test('Mana expansion Rishkar grants green to countered bodies without bypassing summoning sickness',()=>{
+  const a=manaSeat(copyModel,manaFixture('Rishkar, Peema Renegade'),testBody('Six',6,[16,16]));
+  const g=runLibrary(a,4);
+  assert.equal(castAt(g,'Six'),4);
+  assert.deepEqual(modalLast(g).counters,['Model · 1 × +1/+1','Rishkar, Peema Renegade · 1 × +1/+1']);
+});
+test('Mana expansion Kodama only grants trample and a search to a modified attacker',()=>{
+  const k=manaFixture('Kodama of the West Tree');
+  assert.equal(k.text,'reach');
+  const a=manaSeat(k,{...copyModel,cost:2},manaFixture('Rishkar, Peema Renegade'));
+  const g=runLibrary(a,4);
+  assert.equal(g.stats[0].searched,1);
+  assert.equal(modalLast(g).lands,5);
+  assert.ok(eventsOf(g).some(x=>x.includes('searches with Kodama')));
+});
+test('Mana expansion Black Market sees simultaneous deaths and waits for the next main phase',()=>{
+  const market={...manaFixture('Black Market'),cost:1,needs:[1]};
+  const a=opening(0,undefined,market,{...goblinMaker,cost:2,p:9},testBody('Five',5,[4,4]));
+  const b=opening(1,undefined,{...wrath,cost:2});
+  const g=simulate([a,b],42,0,true,3);
+  assert.equal(g.stats[0].deaths,2);
+  assert.ok(eventsOf(g).includes('A adds 2 black mana with Black Market.'));
+  assert.equal(castAt(g,'Five'),3);
+});
+test('Mana expansion Midnight Clock counts opposing upkeeps and exiles itself exactly once',()=>{
+  const a=coloredOpening(0,dual,undefined,manaFixture('Midnight Clock'));
+  const g=runLibrary(a,10);
+  const ticks=g.frames.filter(f=>f.event.includes('hour counters on Midnight Clock'));
+  assert.ok(ticks.some(f=>f.active===1));
+  assert.equal(ticks.length,12);
+  const refill=g.frames.filter(f=>f.event.includes('draws seven and exiles Midnight Clock'));
+  assert.equal(refill.length,1);
+  assert.equal(refill[0].table[0].hand,7);
+  assert.deepEqual(modalLast(g).exile,['Midnight Clock']);
+});
+test('Mana expansion keyword mana creatures distinguish choices from multiple mana',()=>{
+  const make=(text:string)=>piece({...cards[0],name:'Mana test',type:'Creature — Elf',power:'1',toughness:'2',colors:16,mana:'{G}',mv:1,text});
+  const fixed=make('Reach\n{T}: Add {G}{G}.');
+  assert.equal(fixed.proxy,false);
+  assert.equal(fixed.text,'reach');
+  assert.equal(castAt(runLibrary(manaSeat(fixed,testBody('Four',4,[])),2),'Four'),2);
+  const choice=make('Flying\n{T}: Add {W} or {U}.');
+  assert.equal(castAt(runLibrary(manaSeat(choice,testBody('Four',4,[])),2),'Four'),undefined);
+  assert.ok(make('Reach\n{T}: Add {G}{G}. Spend this mana only to cast creatures.').proxy);
+});
+test('Mana expansion Clock ignores a countered casting and Goose works with Manufactor',()=>{
+  const a=coloredOpening(0,dual,undefined,manaFixture('Midnight Clock'));
+  const g=simulate([a,opening(1,undefined,quick('Counterspell'))],42,0,true,4);
+  assert.deepEqual(modalLast(g).graveyard,['Midnight Clock']);
+  assert.ok(!eventsOf(g).some(x=>x.includes('hour counters on Midnight Clock')));
+  const h=runLibrary(position(manaSeat({...maker,cost:0}),0,7,manaFixture('Gilded Goose')),2);
+  assert.equal(h.stats[0].tokens,3);
+  assert.ok(modalLast(h).board.includes('Food'));
+  assert.ok(modalLast(h).board.includes('Clue'));
+});

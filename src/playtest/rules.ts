@@ -1,3 +1,4 @@
+import { manaCard } from './manaCards.ts';
 import { rankedLand } from './rankedLands.ts';
 import { specialist, voidwalker } from './specialists.ts';
 import { copyKind } from './copies.ts';
@@ -398,6 +399,8 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const manaRule=manaCard(c,full,body);
+  if(manaRule) ({kind,entry,colors}=manaRule);
   const utilityLand=rankedLand(c,full);
   if(utilityLand) {
     kind='land';
@@ -436,7 +439,7 @@ export function rules(c: Card) {
   const kit=normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
-  const keywords=special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
+  const keywords=entry==='westTree'?'reach':special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
   const guardDraw=kind==='colorGuard' && text.endsWith('draw a card.');
   const guardScry=kind==='colorGuard' && text.endsWith('scry 1.');
   return { pump, immune, guardDraw, guardScry, cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };

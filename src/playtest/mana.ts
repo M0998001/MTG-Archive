@@ -155,7 +155,8 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
       };
       return assign(0,0);
     }
-    for(const colors of [1,2,4,8,16]) {
+    for(const colors of [1,2,4,8,16,32]) {
+      if(!(sources[lotus].colors & colors)) continue;
       const pool=sources.slice();
       pool[lotus]={...pool[lotus],colors,oneColor:false};
       const plan=ordinary(pool,pips,total);

@@ -43,6 +43,7 @@ export function ritualMana(name:string,graveSize:number,flames:number,tappedLand
   switch(name) {
     case 'Cabal Ritual': return {colors:4,amount:graveSize>=7?5:3};
     case 'Culling the Weak': return {colors:4,amount:4};
+    case 'Pyretic Ritual': return {colors:8,amount:3};
     case 'Seething Song': return {colors:8,amount:5};
     case 'Rite of Flame': return {colors:8,amount:2+flames};
     case 'Mana Geyser': return {colors:8,amount:tappedLands};
