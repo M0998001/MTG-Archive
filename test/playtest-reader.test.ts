@@ -146,3 +146,40 @@ test('X belongs to whatever paid for it, and a sentence that never says what X i
   assert.equal(piece(card('No X', '{2}{W}', 'Enchantment', 'At the beginning of your end step, you gain X life.')).proxy, true);
   const pump = make('Pump Works', '{1}', 'Artifact', '{X}, {T}: Create X 1/1 colorless Gnome artifact creature tokens.'), g = play([pump], 3); assert.equal(end(g).creatures, 5);
 });
+test('Damage that is doubled or added to, copied spells, and triggers that happen again', () => {
+  const twin = make('Double Trouble', '{G}', 'Enchantment', 'If a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.'), ping = make('Ping Two', '{1}{R}', 'Sorcery', 'Ping Two deals 2 damage to each opponent.');
+  assert.equal(end(play([twin, ping], 3), 1).life, 36); assert.equal(end(play([twin, make('Quick Bear', '{G}', 'Creature — Bear', 'Haste', '2/2')], 2), 1).life, 36);
+  const echo = make('Echo Mage', '{U}', 'Enchantment', 'Whenever you cast an instant or sorcery spell, copy that spell. You may choose new targets for the copy.'), late = make('Late Ping', '{1}{R}', 'Sorcery', 'Late Ping deals 2 damage to each opponent.'); assert.equal(end(play([echo, late], 3), 1).life, 36);
+  const again = make('Elf Echo', '{G}', 'Enchantment', 'If a triggered ability of an Elf you control triggers, that ability triggers an additional time.'), gift = make('Gift Elf', '{G}', 'Creature — Elf', 'When this creature enters, you gain 2 life.', '1/1'); assert.equal(end(play([again, gift], 3)).life, 44);
+});
+test('Classes, emblems, keyword counters and creatures that come back as enchantments', () => {
+  const school = make('Bear Class', '{G}', 'Enchantment — Class', 'Creatures you control get +1/+1.\n{G}: Level 2\nWhen this Class becomes level 2, draw two cards.\n{2}{G}: Level 3\nCreatures you control have trample.', '', { layout: 'class' }), g = play([school, bear], 5);
+  assert.equal(said(g, 'gains a level'), 2); assert.equal(end(g).power, 3); assert.equal(g.stats[0].draws, 6);
+  const boss = make('Una the Bold', '{G}', 'Legendary Planeswalker — Una', '−1: You get an emblem with "Creatures you control get +2/+2."', '', { loyalty: '1' }), e = play([boss, bear], 4); assert.equal(end(e).power, 4); assert.equal(end(e).walkers.length, 0);
+  const tough = make('Hard Head', '{G}', 'Creature — Ox', '{1}, Exile a creature card from your graveyard: Put an indestructible counter on Hard Head.', '2/2'), wipe = make('Sweep', '{3}{W}', 'Sorcery', 'Destroy all creatures.'); assert.ok(tough.prog!.actives[0].cost.grave && wipe);
+  const last = make('Lasting Lamb', '{G}', 'Enchantment Creature — Sheep Glimmer', 'Whenever you gain life, draw a card.\nWhen this creature dies, if it was a creature, return it to the battlefield under its owner\'s control. It\'s an enchantment.', '2/1'), eat = make('Eat Up', '{G}', 'Sorcery', 'As an additional cost to cast this spell, sacrifice a creature.\nYou gain 9 life. Draw two cards.');
+  const l = play([last, eat], 3); assert.equal(end(l).creatures, 0); assert.ok(end(l).board.includes('Lasting Lamb')); assert.equal(l.stats[0].draws, 5);
+});
+test('Goaded creatures attack someone else, and tokens can bring others or be spent for mana', () => {
+  const poke = make('Poke', '{R}', 'Sorcery', 'Goad target creature an opponent controls.'), shy = make('Shy Ox', '{G}', 'Creature — Ox', '', '3/3'), guard = make('Iron Wall', '{G}', 'Creature — Wall', 'Defender', '9/9');
+  const g = simulate([seat(0, [poke]), seat(1, [shy]), seat(2, [guard])], 42, 0, true, 3); assert.ok(said(g, 'Poke goads Shy Ox') === 1 && said(g, 'B attacks C') >= 1 && !said(g, 'B attacks A'));
+  const pals = make('Pal Maker', '{G}', 'Enchantment', 'If one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.'), two = make('Two Cats', '{G}', 'Sorcery', 'Create two 1/1 white Cat creature tokens.'); assert.equal(end(play([pals, two], 3)).creatures, 4);
+  const spawn = make('Spawn Pit', '{G}', 'Sorcery', 'Create three 0/1 colorless Eldrazi Spawn creature tokens with "Sacrifice this token: Add {C}."'), big = make('Big One', '{5}{G}', 'Creature — Beast', '', '6/6'), s = play([spawn, big], 3); assert.equal(said(s, 'casts Big One'), 1); assert.equal(s.stats[0].sacrifices, 3);
+});
+test('Damage to a creature, the second main phase, Auras that take a creature over, and one spell a turn', () => {
+  const sore = make('Sore Ox', '{G}', 'Creature — Dinosaur', 'Haste\nWhenever this creature is dealt damage, draw a card.', '2/9'), wall = make('Low Wall', '{G}', 'Creature — Wall', 'Defender', '1/9');
+  const g = simulate([seat(0, [sore]), seat(1, [wall])], 42, 1, true, 3, false, true); assert.ok(g.stats[0].draws > 3, 'enrage draws');
+  const late = make('Evening Star', '{G}', 'Enchantment', 'At the beginning of each of your postcombat main phases, you gain 3 life.'); assert.equal(end(play([late], 3)).life, 49);
+  const pin = make('Mouse Trap', '{U}', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature loses all abilities and is a blue Mouse with base power and toughness 0/1.'), ogre = make('Old Ogre', '{G}', 'Creature — Ogre', '', '6/6');
+  const m = simulate([seat(0, [pin]), seat(1, [ogre])], 42, 1, true, 4); assert.equal(said(m, 'puts Mouse Trap'), 1); assert.equal(end(m).life, 40);
+  const rule = make('One at a Time', '{G}', 'Enchantment', 'Each player can\'t cast more than one spell each turn.'); assert.equal(said(play([rule, sore, make('Third', '{G}', 'Creature — Bear', '', '1/1')], 3), 'A casts'), 3);
+  const half = make('Half Gone', '{1}{B}', 'Sorcery', 'Target opponent loses half their life, rounded up.'); assert.equal(end(play([half], 3), 1).life, 20);
+});
+test('Creatures that must attack, echo, revealing for a type, and triggers that are shut off', () => {
+  const mad = make('Mad Goat', '{G}', 'Creature — Goat', 'This creature attacks each combat if able.', '1/1'), wall = make('Big Wall', '{G}', 'Creature — Wall', 'Defender', '3/9');
+  assert.ok(said(simulate([seat(0, [mad]), seat(1, [wall])], 42, 1, true, 3), 'A attacks B') >= 1); assert.equal(said(simulate([seat(0, [make('Calm Goat', '{G}', 'Creature — Goat', '', '1/1')]), seat(1, [wall])], 42, 1, true, 3), 'A attacks B'), 0);
+  const marshal = make('Old Marshal', '{G}', 'Creature — Goblin', 'Echo {9}{G}\nWhen this creature enters or dies, create a 1/1 red Goblin creature token.', '1/1'), g = play([marshal], 3); assert.equal(end(g).creatures, 2); assert.equal(g.stats[0].sacrifices, 1);
+  const ring = make('Ring of Goats', '{G}', 'Creature — Goat', 'When this creature enters, reveal the top four cards of your library. Put all Goat cards revealed this way into your hand and the rest on the bottom of your library in any order.', '1/1'); assert.equal(said(play([ring], 1), 'finds 0 of 4'), 1);
+  const hush = make('Hush', '{G}', 'Enchantment', 'Permanents entering don\'t cause abilities of permanents your opponents control to trigger.'), gift = make('Gift Ox', '{1}{G}', 'Creature — Ox', 'When this creature enters, you gain 2 life.', '0/1');
+  assert.equal(end(simulate([seat(0, [hush]), seat(1, [gift])], 42, 0, true, 3), 1).life, 40);
+});

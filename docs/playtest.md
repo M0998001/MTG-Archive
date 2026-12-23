@@ -102,7 +102,12 @@ The most played cards and the supported combos have handling written for them. E
 - A card that transforms uses both faces, and counts as understood only if both are. Day and night follow the number of spells cast each turn. The other half of an Adventure or modal card isn't used, except a land on the back.
 - A god becomes a creature when devotion is high enough and stops when it isn't. Vehicles are crewed at the start of the pilot's own combat, by creatures that would hit for less, and rest again before the next turn.
 - Extra turns stop after five in a row, and extra combats after twenty in a turn. Effects for "the beginning of the next end step" wait for the end of the turn they were made in.
-- Not read: copying spells, goading, regeneration, damage that is doubled or prevented, mana that can only be spent on some things, the Ring, dungeons, battles, Rooms, Classes and "until your next turn".
+- A copied spell resolves before the original and chooses its own targets. Only the pilot's own spells are copied, not an opponent's.
+- A goaded creature attacks somebody other than whoever goaded it when it can. "Attacks each combat if able" is followed too.
+- Doubled or added damage applies to combat and to cards played from their text. Burn from the hand-written cards isn't changed by it.
+- Classes gain levels with spare mana, emblems last for the rest of the game, and creatures with "sacrifice this: add mana" are spent only after everything else. The second main phase is played only in games where a card played from its text has something to trigger.
+- "Until your next turn" is read only where it means goading.
+- Not read: regeneration, most prevented damage, mana that can only be spent on some things, the Ring, dungeons, votes, battles, Rooms, Cases, spree, hideaway and copying an opponent's spell.
 
 `test/playtest-reader.test.ts` covers this with made-up cards. `node test/playtest-health.mjs --texts`, after `npm run cards`, counts cards understood in the real catalog, plays the four reference decks against each other and lists the commonest wordings still unread.
 
@@ -130,7 +135,7 @@ The real catalog check prints the number of distinct Commander-legal cards handl
 
 Guild Signets consume a mana before producing two separate colors. The planner tries a bounded number of activation paths and may miss an optimal sequence. Talismans and pain lands offer colorless mana without a life cost. Pilots conservatively avoid lethal mana payments. They cash in Mind Stone and Commander's Sphere when low on cards with six lands. Path of Ancestry checks a shared commander subtype on direct payments. Mana filtered through a Signet is not tracked for that trigger.
 
-Pilots declare attackers against one player or planeswalker. Creatures that enter attacking can reach additional opponents. Tymna counts distinct opponents dealt combat damage during the turn. Kraum counts each opponent's casts per turn, including responses. Mana Drain pays out in the next simulated main phase. Pilots use flexible removal on creatures, planeswalkers, artifacts and enchantments and do not pursue land destruction. Heroic Intervention protects creatures in the modeled response windows. The simulator does not implement all priority windows, postcombat casting or arbitrary card interactions.
+Pilots declare attackers against one player or planeswalker. Creatures that enter attacking can reach additional opponents. Tymna counts distinct opponents dealt combat damage during the turn. Kraum counts each opponent's casts per turn, including responses. Mana Drain pays out in the next simulated main phase. Pilots use flexible removal on creatures, planeswalkers, artifacts and enchantments and do not pursue land destruction. Heroic Intervention protects creatures in the modeled response windows. The simulator does not implement all priority windows or arbitrary card interactions.
 
 ## Draw taxes and interaction
 

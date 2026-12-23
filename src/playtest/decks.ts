@@ -14,7 +14,7 @@ import type { DeckCard } from '../store/types.ts';
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
-  prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece;
+  prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
@@ -80,7 +80,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
     const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
     return land ? { ...face, back: { name: back.name, colors: [...land[1].matchAll(/\{(.)\}/g)].reduce((n, m) => n | (1 << 'WUBRG'.indexOf(m[1])), 0), entry: /pay 3 life/.test(back.text) ? 'payThree' : /enters tapped/.test(back.text) ? 'tapped' : 'ready' } } : face;
   }
-  if (!['normal', 'saga'].includes(c.layout)) return made;
+  if (!['normal', 'saga', 'class'].includes(c.layout)) return made;
   const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
   const based = prog.statics.some((s) => s.base !== undefined), body = /\bCreature\b/.test(type);
   if (body && !numeric && !(based && /^[*\d]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
@@ -93,8 +93,8 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
-  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !made.typed && !unread.length) unread.push('What it does');
-  const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters);
+  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !made.typed && !unread.length) unread.push('What it does');
+  const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters || prog.next);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');
   if (body) return { ...base, kind: 'body', colors: prog.mana?.colors ?? (proxy ? made.colors : 0), entry: prog.mana?.amount === 2 ? 'doubleMana' : prog.mana?.amount === 3 ? 'tripleMana' : 'ready', text: proxy ? [...new Set([...made.text.split('|'), ...prog.keywords])].filter(Boolean).join('|') : words, p: numeric ? +c.power! : based ? 0 : made.p, t: numeric ? +c.toughness! : /^\d+$/.test(c.toughness ?? '') ? +c.toughness! : based ? 0 : made.t };
