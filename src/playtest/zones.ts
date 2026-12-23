@@ -19,6 +19,7 @@ export const livingText='Each player exiles all creature cards from their gravey
 
 export type Zones = {
   ownerOf?:(c:Piece)=>Zones|undefined;
+  /** A card that would finish a combo. */ seeks?:(c:Piece)=>boolean;
   replaceBurial?:(card:Piece)=>boolean;
   onBuried?:(n:number)=>void;
   library: Piece[]; hand: Piece[]; graveyard: Piece[]; exile: Piece[]; command: Piece[];
@@ -146,6 +147,7 @@ export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   });
   function score(c: Piece) {
     if (bury) return rating(c);
+    if (p.seeks?.(c)) return 125;
     if (c.name===consult && p.hand.some(x=>x.name===oracle || x.name===maniac)) return 130;
     if (c.name===oracle && p.hand.some(x=>x.name===consult)) return 130;
     if (c.name===altar && p.hand.concat(p.graveyard).some(x=>x.name===crawler)) return 120;
@@ -177,6 +179,7 @@ export function selectCards(p: Zones & {life:number; lands:number}, putBack: boo
     const spare=p.hand.filter(c=>c.kind==='land').length>Math.max(0,5-lands);
     const revive=!putBack && p.hand.find(c=>c.kind==='revive');
     function keep(c:Piece) {
+      if(p.seeks?.(c)) return 60;
       if(c.kind==='idle') return -100;
       if(c.kind==='land') return spare ? -5 : 30;
       if(!putBack && (c.kind==='looting' || c.name===crawler)) return -10;

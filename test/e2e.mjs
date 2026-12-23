@@ -694,6 +694,25 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await q.getByText('Too close to call · 0.0 points', { exact: true }).waitFor();
   await q.context().close();
 });
+await step('Playtest tells a pilot about the winning combos in a saved deck', async () => {
+  const q = await phone();
+  await q.goto(`http://localhost:${APP}/#/import?to=deck`);
+  await q.getByLabel('Or paste a list').fill('Commander\n1 Tymna the Weaver\n1 Thrasios, Triton Hero\n\nDeck\n1 Kitchen Finks\n1 Elvish Archdruid\n96 Forest');
+  await q.getByLabel('Deck name').fill('Test combo');
+  await btn(q, /^Create deck with/).click();
+  await q.getByRole('heading', { name: 'Test combo' }).first().waitFor();
+  await btn(q, 'Deck options').click();
+  await btn(q, /^Name, format/).click();
+  await q.getByLabel('Format').selectOption({ label: 'Commander' });
+  await btn(q, 'Save deck').click();
+  await q.locator('header', { hasText: 'Commander,' }).waitFor();
+  await stored(q, 'Test combo');
+  await nav(q, 'Playtest');
+  await q.getByText('1 winning combo known').waitFor();
+  await q.getByText(/Tymna the Weaver.*100 cards/).click();
+  await q.getByText(/Kitchen Finks \+ Elvish Archdruid|Elvish Archdruid \+ Kitchen Finks/).waitFor(); await shot(q, '81-playtest-combo', true);
+  await q.context().close();
+});
 await step('cards can be added by name, by camera or from a list, from the collection, a binder or a deck', async () => {
   const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
   assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Search & add', 'Stats', 'Playtest']); await shot(q, '80-collection', true);

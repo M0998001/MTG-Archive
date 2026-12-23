@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { CardDB } from '../src/core/cards.ts';
+import { ComboDB } from '../src/core/combos.ts';
+import { linesOf } from '../src/playtest/lines.ts';
 import { piece, random } from '../src/playtest/decks.ts';
 import { simulate, letter } from '../src/playtest/game.ts';
 
@@ -11,6 +13,7 @@ const dir = arg('--data', 'dist/data'), meta = JSON.parse(readFileSync(`${dir}/m
 const load = (f) => JSON.parse(gunzipSync(readFileSync(`${dir}/${f.file}`)).toString());
 const db = new CardDB(load(meta.files.cards), load(meta.files.prints));
 
+const book = meta.combos && new ComboDB(load(meta.combos), db);
 const legal = db.cards.filter((c) => db.legality(c, 'commander') === 'legal' && c.rank > 0).sort((a, b) => a.rank - b.rank);
 const known = legal.map((c) => !piece(c).proxy);
 console.log('Modelled, by popularity:', [100, 500, 1000, 2000, 3000, 5000, 10000, legal.length].map((n) => `top ${n}: ${known.slice(0, n).filter(Boolean).length}`).join(', '));
@@ -23,7 +26,9 @@ const seats = Object.entries(lists).map(([name, d]) => {
   const cards = [...d.lead.map((n) => [n, true]), ...d.main.map((n) => [n, false])].flatMap(([n, cmd]) => { const c = db.byName(n); return c ? [{ c, cmd }] : []; });
   const id = cards.filter((x) => x.cmd).reduce((m, x) => m | x.c.identity, 0), basics = [['Plains', 1], ['Island', 2], ['Swamp', 4], ['Mountain', 8], ['Forest', 16]].filter(([, b]) => id & b), left = 100 - cards.length;
   basics.forEach(([n], i) => { for (let k = 0; k < Math.floor(left / basics.length) + (i < left % basics.length ? 1 : 0); k++) cards.push({ c: db.byName(n), cmd: false }); });
-  const seat = { name, identity: id, library: [], command: [], gaps: [] };
+  const found = book?.find(new Set(cards.map((x) => x.c.oid)), new Set(cards.filter((x) => x.cmd).map((x) => x.c.oid))).complete ?? [], lines = linesOf(found, cards.map((x) => x.c.name));
+  console.log(`${name}: ${found.length} combos in the deck, ${lines.length} for the pilot: ${lines.map((l) => `${l.cards.map((x) => x.name).join(' + ')} (${l.mana}, ${l.makes})`).join(' | ')}`);
+  const seat = { name, lines, identity: id, library: [], command: [], gaps: [] };
   for (const { c, cmd } of cards) { const p = piece(c, cmd); (cmd ? seat.command : seat.library).push(p); if (p.proxy) seat.gaps.push(c.name); }
   console.log(`${name}: ${100 - seat.gaps.length} of 100 modelled. Not: ${seat.gaps.join(' | ')}`);
   return seat;
@@ -69,3 +74,5 @@ if (arg('--texts')) {
   leads.slice(0, 700).forEach((c, i) => { if (!led[i]) gap('LEAD', c); });
   legal.slice(0, 5000).forEach((c, i) => { if (!known[i]) gap('GAP', c); });
 }
+
+if (book && arg('--texts')) { const raw = load(meta.combos), n = new Map(); raw.makes.forEach((l) => l.forEach((i) => n.set(raw.results[i], (n.get(raw.results[i]) ?? 0) + 1))); console.log('MAKES', [...n].sort((a, b) => b[1] - a[1]).slice(0, 150).map(([k, v]) => `${k} ${v}`).join(' | ')); }

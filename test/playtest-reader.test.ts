@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Card } from '../src/core/cards.ts';
 import { gap, piece, random, shuffle, type Piece, type Seat } from '../src/playtest/decks.ts';
 import { simulate } from '../src/playtest/game.ts';
+import { linesOf } from '../src/playtest/lines.ts';
 import { filterOf, read } from '../src/playtest/reader.ts';
 
 // Made-up cards, so that nothing here can be handled by name.
@@ -44,11 +45,11 @@ test('A card is only called understood when every line of it is', () => {
 });
 test('Lines that would be played wrongly are left unread', () => {
   for (const [type, text] of [
-    ['Sorcery', 'Search your library for a Forest card and a Plains card, put them onto the battlefield tapped, then shuffle.'],
     ['Sorcery', 'Return target spell to its owner\'s hand.'], ['Sorcery', 'Exile the top card of your library.'], ['Sorcery', 'Create a 1/1 green Elf creature token with ward {2}.'],
     ['Artifact', '{T}: Add {R}{G}.'], ['Artifact', '{2}, {T}: Add {R}{G}.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• You gain 2 life.'],
     ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been chosen —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Flying'],
   ]) assert.equal(piece(card('Odd', '{1}{G}', type, text, /Vehicle/.test(type) ? '4/4' : '')).proxy, true, text);
+  assert.equal(piece(card('Vision', '', 'Sorcery', 'Suspend 4—{U}\nDraw three cards.')).proxy, true);
   // A subject carries over to the second verb, and never to the pilot by mistake.
   assert.deepEqual(read(card('Tithe', '{B}', 'Sorcery', 'Each player loses 1 life and draws a card.')).spell.map((e) => 'who' in e && e.who), ['each', 'each']);
 });
@@ -182,4 +183,27 @@ test('Creatures that must attack, echo, revealing for a type, and triggers that 
   const ring = make('Ring of Goats', '{G}', 'Creature — Goat', 'When this creature enters, reveal the top four cards of your library. Put all Goat cards revealed this way into your hand and the rest on the bottom of your library in any order.', '1/1'); assert.equal(said(play([ring], 1), 'finds 0 of 4'), 1);
   const hush = make('Hush', '{G}', 'Enchantment', 'Permanents entering don\'t cause abilities of permanents your opponents control to trigger.'), gift = make('Gift Ox', '{1}{G}', 'Creature — Ox', 'When this creature enters, you gain 2 life.', '0/1');
   assert.equal(end(simulate([seat(0, [hush]), seat(1, [gift])], 42, 0, true, 3), 1).life, 40);
+});
+test('A pilot wins with a combo it knows once every piece is ready, and rivals can stop it', () => {
+  const one = make('Left Half', '{1}{G}', 'Artifact', '{T}: You gain 1 life.'), two = make('Right Half', '{1}{G}', 'Creature — Elf', '', '1/1'), line = (slow: boolean, harm = false) => ({ cards: [{ name: 'Left Half', slow: false }, { name: 'Right Half', slow }], makes: 'Infinite damage', mana: 0, harm });
+  const go = (deck: any[], lines: any[], foe: any[] = [], n = 6) => simulate([{ ...seat(0, deck), lines }, seat(1, foe)], 42, 0, true, n);
+  const g = go([one, two], [line(false)]); assert.equal(g.winner, 0); assert.equal(g.finish, 'combo'); assert.match(g.reason, /Left Half \+ Right Half · infinite damage/);
+  assert.equal(go([one, two], []).winner, null); assert.ok(go([one, two], [line(true)]).round > g.round, 'a creature that taps waits a turn');
+  assert.equal(go([one, bear], [line(false)]).finish, undefined);
+  const stop = go([one, two], [line(true)], [make('Doom Blade', '{B}', 'Instant', 'Destroy target nonblack creature.')], 5); assert.ok(said(stop, 'combo is stopped') >= 1);
+});
+test('Only combos that finish the game and need nothing else are given to a pilot', () => {
+  const c = (makes: string[], needs: string[] = [], names = ['A', 'B']) => ({ id: '', popularity: 1, mana: 2, makes, needs, cards: names.map((name) => ({ name, text: name === 'A' ? '{T}: Draw a card.' : 'Flying' })) }) as any;
+  const kept = linesOf([c(['Infinite damage']), c(['Infinite damage'], ['Sacrifice outlet']), c(['Infinite colorless mana']), c(['Win the game']), c(['Infinite lifegain']), c(['Win the game'], [], ["Thassa's Oracle", 'Demonic Consultation']), c(['Infinite turns'], [], ['A'])]);
+  const mana = [c(['Infinite colorless mana'])]; assert.equal(linesOf(mana).length, 0); assert.deepEqual(linesOf(mana, ['Walking Ballista', 'Exsanguinate']).map((l) => l.cards.map((x) => x.name)), [['A', 'B', 'Walking Ballista']]);
+  assert.deepEqual(kept.map((l) => [l.makes, l.harm, l.cards[0].slow, l.cards[1].slow, l.mana]), [['Infinite damage', true, true, false, 2], ['Win the game', false, true, false, 2]]);
+});
+test('A Forest and a Plains are two searches', () => { assert.equal(read({ name: 'Two Roads', mana: '{3}', type: 'Sorcery', text: 'Search your library for a Forest card and a Plains card, put them onto the battlefield tapped, then shuffle.' } as Card).spell.length, 2); });
+test('X/X tokens, regeneration, new hands, revealed cards and winning by count', () => {
+  const shark = make('Shark Song', '{G}', 'Enchantment', 'Whenever you cast a noncreature spell, create an X/X blue Shark creature token with flying, where X is that spell\'s mana value.'), late = make('Big Nap', '{1}{G}', 'Sorcery', 'You gain 5 life.');
+  const g = end(play([shark, late], 3)); assert.equal(g.creatures, 1); assert.equal(g.power, 2);
+  const troll = make('Old Troll', '{G}', 'Creature — Troll', '{G}: Regenerate Old Troll.', '2/2'), blade = make('Doom', '{1}{B}', 'Sorcery', 'Destroy target creature.'); const r = simulate([seat(0, [troll]), seat(1, [blade])], 42, 0, true, 4); assert.ok(said(r, 'regenerates Old Troll') >= 1); assert.equal(end(r).creatures, 1);
+  const wheel = make('New Hands', '{2}{R}', 'Sorcery', 'Each player discards their hand, then draws seven cards.'); assert.ok(said(play([wheel, bear, bear], 5), 'draws a new hand of 7') <= 1);
+  const bob = make('Bold Bob', '{G}', 'Creature — Human', 'At the beginning of your upkeep, reveal the top card of your library and put that card into your hand. You lose life equal to its mana value.', '2/1'); assert.ok(said(play([bob], 4), 'reveals') >= 3);
+  const riches = make('Rich', '{G}', 'Enchantment', 'At the beginning of your upkeep, if you control three or more Treasures, you win the game.'), mint = make('Mint', '{1}{G}', 'Sorcery', 'Create four Treasure tokens.'); assert.equal(play([riches, mint], 6).winner, 0);
 });

@@ -1,3 +1,5 @@
+import type { ComboDB } from '../core/combos.ts';
+import { linesOf, type Line } from './lines.ts';
 import { atraxa, coreCounters, dualLands, fynn } from './counters.ts';
 import { linden, approach, oracle, consult, altar, maniac } from './finishes.ts';
 import { fox, whiteAuras } from './auras.ts';
@@ -24,7 +26,7 @@ export type Piece = {
   printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
-export type Seat = { name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
+export type Seat = { /** Combos the pilot looks for. */ lines?: Line[]; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
 
 export function random(seed: number) {
@@ -122,7 +124,8 @@ export function gap(item: Piece) {
   return substitute[item.kind] ?? 'No effect';
 }
 
-export function prepare(db: CardDB, list: List): Setup {
+/** @param book known combos, so the pilot can look for the ones in this deck */
+export function prepare(db: CardDB, list: List, book?: ComboDB): Setup {
   const cards = list.cards.filter(c => c.board !== 'maybe');
   if (cards.some(c => c.board === 'side' || !Number.isSafeInteger(c.qty) || c.qty < 1 || c.qty > 100))
     return { error: 'Remove the sideboard or correct the quantities first.' };
@@ -136,6 +139,10 @@ export function prepare(db: CardDB, list: List): Setup {
     if (item.cmd) seat.identity |= card.identity;
     if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item));
     for (let i = 0; i < qty; i++) (item.cmd ? seat.command : seat.library).push(item);
+  }
+  if (book) {
+    const all = resolve(db, { cards }), oids = (own: typeof all) => new Set(own.map(x => x.card.oid));
+    seat.lines = linesOf(book.find(oids(all), oids(all.filter(x => x.board === 'command'))).complete, all.map(x => x.card.name));
   }
   return { seat };
 }

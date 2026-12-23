@@ -104,12 +104,19 @@ The most played cards and the supported combos have handling written for them. E
 - Extra turns stop after five in a row, and extra combats after twenty in a turn. Effects for "the beginning of the next end step" wait for the end of the turn they were made in.
 - A copied spell resolves before the original and chooses its own targets. Only the pilot's own spells are copied, not an opponent's.
 - A goaded creature attacks somebody other than whoever goaded it when it can. "Attacks each combat if able" is followed too.
-- Doubled or added damage applies to combat and to cards played from their text. Burn from the hand-written cards isn't changed by it.
+- Doubled or added damage applies to combat and to cards played from their text, and to burn from the hand-written cards. Life loss is never doubled.
 - Classes gain levels with spare mana, emblems last for the rest of the game, and creatures with "sacrifice this: add mana" are spent only after everything else. The second main phase is played only in games where a card played from its text has something to trigger.
 - "Until your next turn" is read only where it means goading.
-- Not read: regeneration, most prevented damage, mana that can only be spent on some things, the Ring, dungeons, votes, battles, Rooms, Cases, spree, hideaway and copying an opponent's spell.
+- Regeneration is paid for when the creature would be destroyed. Effects that forbid regenerating are ignored.
+- Not read: most prevented damage, mana that can only be spent on some things, the Ring, dungeons, votes, battles, Rooms, Cases, spree, hideaway and copying an opponent's spell.
 
 `test/playtest-reader.test.ts` covers this with made-up cards. `node test/playtest-health.mjs --texts`, after `npm run cards`, counts cards understood in the real catalog, plays the four reference decks against each other and lists the commonest wordings still unread.
+
+## Known combos
+
+A pilot playing a saved deck is given the combos Commander Spellbook lists that are complete in that deck (`lines.ts`). Only those that need nothing besides their own cards and end the game are kept: damage, life loss, turns, hasty tokens or winning outright. Endless mana counts when the deck has something to spend it on, such as Walking Ballista or Exsanguinate.
+
+The pilot tries one when every card is in play or in hand, permanents that tap are ready, and the mana covers casting what's missing plus the mana Commander Spellbook says the combo needs. Pieces are cast like any other card. Rivals can counter them and use instant removal on them. If nothing stops it the game ends there. The steps of the combo aren't played out, so a rule or permanent that would break it can be missed. Pilots tutor for the last piece, keep instants and sorceries that belong to a nearly finished combo, and don't look for anything that isn't on the list. Without the list, which is downloaded once and kept for offline use, they only know the combos with rules of their own. Generated opponents have none.
 
 ## Attacking and blocking
 

@@ -1,35 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Card } from '../core/cards.ts';
-import { ComboDB, type Combo, type RawCombos } from '../core/combos.ts';
-import { loadExtra } from '../core/extras.ts';
+import type { Combo } from '../core/combos.ts';
 import { formatName, ruleFor } from '../core/formats.ts';
 import { blindSpots, bracket, BRACKETS, changerKind, powerOf, RULES_FROM, TYPICAL, type Ask } from '../core/power.ts';
 import type { Deck } from '../store/types.ts';
 import { useApp } from '../ui/app-context.ts';
 import { CardRow } from '../ui/cards-ui.tsx';
+import { useCombos } from '../ui/use-combos.ts';
 import { Button, Chip, Empty, plural } from '../ui/parts.tsx';
 import { editDeck, useData } from '../store/store.ts';
 import { go } from '../ui/router.ts';
-
-let book: { file: string; db: ComboDB } | undefined;
-/** The combo list, or what's wrong with getting it. */
-function useCombos(): { combos?: ComboDB; failed: boolean; retry: () => void } {
-  const { db, meta } = useApp();
-  const [tries, setTries] = useState(0);
-  const [got, setGot] = useState(() => (book?.file === meta.files.cards.file ? book!.db : undefined));
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (got) return;
-    let gone = false;
-    setFailed(false);
-    void loadExtra<RawCombos>('combos', meta).then(({ data }) => {
-      if (data) book = { file: meta.files.cards.file, db: new ComboDB(data, db) };
-      if (!gone) { if (data) setGot(book!.db); else setFailed(true); }
-    });
-    return () => { gone = true; };
-  }, [db, meta, got, tries]);
-  return { combos: got, failed, retry: () => setTries((n) => n + 1) };
-}
 
 const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 const front = (c: Card) => c.name.split(' // ')[0];

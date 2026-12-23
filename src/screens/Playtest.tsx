@@ -3,6 +3,7 @@ import { BRACKETS } from '../core/power.ts';
 import { listVersions, useData } from '../store/store.ts';
 import type { Version } from '../store/history.ts';
 import { useDB } from '../ui/app-context.ts';
+import { useCombos } from '../ui/use-combos.ts';
 import { Header } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { artUrl } from '../ui/shelf.tsx';
@@ -24,9 +25,10 @@ function Contents({ seat }: { seat: Seat }) {
   const counts = new Map<string, number>();
   for (const c of seat.library) counts.set(c.name, (counts.get(c.name) ?? 0) + 1);
   const missing=seat.library.concat(seat.command).filter(c=>c.proxy).length;
-  return <><span className="hint">{100-missing}/100 cards supported{!missing && ' · No substitutions'}</span>
+  return <><span className="hint">{100-missing}/100 cards supported{!missing && ' · No substitutions'}{!!seat.lines?.length && ` · ${seat.lines.length} winning ${seat.lines.length === 1 ? 'combo' : 'combos'} known`}</span>
   <details><summary>{seat.command.map(c => c.name).join(' + ')} · 100 cards</summary>
     <ul>{[...counts].map(([name,n]) => <li key={name}>{n} × {name}</li>)}</ul>
+    {!!seat.lines?.length && <><b>Combos this pilot looks for</b><ul>{seat.lines.map((l,i) => <li key={i}>{l.cards.map(c => c.name).join(' + ')} · {l.makes}</li>)}</ul></>}
     {!!seat.gaps.length && <><b>Simplifications</b><ul>{seat.gaps.map((x,i) => <li key={i}>{x}</li>)}</ul></>}
   </details></>;
 }
@@ -34,6 +36,7 @@ function Contents({ seat }: { seat: Seat }) {
 export function Playtest() {
   const db = useDB(), { decks } = useData();
   const saved = useMemo(() => decks.filter(d => d.format === 'commander'), [decks]);
+  const { combos, failed, retry } = useCombos(saved.length > 0);
   const [size, setSize] = useState(4);
   const [choices, setChoices] = useState<Choice[]>(() => [0,1,2,3].map(i => ({
     id: i ? '' : saved[0]?.id ?? '', plan: i % plans.length, bracket: 2, seed: seed()
@@ -59,11 +62,11 @@ export function Playtest() {
   const setup = useMemo(() => choices.slice(0,size).map((x): Setup => {
     if (!x.id) return generate(db, x.bracket, x.seed, x.plan);
     const deck = saved.find(d => d.id === x.id);
-    return deck ? prepare(db, deck) : { error: 'Choose an available deck.' };
-  }), [choices, size, saved, db]);
+    return deck ? prepare(db, deck, combos) : { error: 'Choose an available deck.' };
+  }), [choices, size, saved, db, combos]);
   const version = versions.find(v => 'v' + v.at === compare);
   const other = version?.deck ?? saved.find(d => d.id === compare);
-  const variant: Setup | undefined = !multi && games > 1 && compare ? other ? prepare(db, { name: version?.name || other.name, cards: other.cards }) : { error: 'Select another list.' } : undefined;
+  const variant: Setup | undefined = !multi && games > 1 && compare ? other ? prepare(db, { name: version?.name || other.name, cards: other.cards }, combos) : { error: 'Select another list.' } : undefined;
   const checks = variant ? [...setup, variant] : setup;
   const gaps = checks.reduce((n,s) => n + (s.seat?.gaps.length ?? 0), 0);
   const ready = checks.every(s => s.seat) && (!gaps || simple);
@@ -111,6 +114,7 @@ export function Playtest() {
           {!!s.seat?.gaps.length && <b>{s.seat.gaps.length} {s.seat.gaps.length === 1 ? 'simplification' : 'simplifications'} required</b>}
         </section>;
       })}</div>
+      {failed && !combos && <p className="hint">The list of known combos couldn’t be downloaded, so pilots won’t look for them. <button className="link" onClick={retry}>Try again</button></p>}
       {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
       {!multi && <section className="pt-box">
         <h3>Playtest Lab</h3>
@@ -131,7 +135,7 @@ export function Playtest() {
       <section className="pt-box">
         <h3>Before you run</h3>
         <p>{plans.length} experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
-        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures. They hold back an attack that would only lose creatures, block when it’s a good trade, and block with anything when they’re about to die. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots don’t negotiate, bluff or find combos on their own, so fast creature decks win more here than they would at a table, and combo and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></details>
+        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures. They hold back an attack that would only lose creatures, block when it’s a good trade, and block with anything when they’re about to die. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots of your decks look for combos that win on the spot and need nothing but their own cards, as listed by Commander Spellbook. The game takes that list’s word that the combo works. Pilots don’t negotiate or bluff, and don’t find other combos, so fast creature decks still win more here than they would at a table, and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></details>
         {!!gaps && <><p>Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
         <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Simulate game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
