@@ -153,8 +153,9 @@ try {
     const flagged = db.cards.filter((c) => c.flags & 2).map((c) => c.name.split(' // ')[0]);
     const P = prices.data && new T.Prices(prices.data), of = (s, n, f) => P?.of(db.printBySetNumber(s, n), f).market;
     const combats = db.cards.filter((c) => /additional combat phase/i.test(c.text)).length;
-    return { coverage, missing, nextGaps, slots, out, combats, blind: T.blindSpots(db), combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
+    return { remaining:legal.slice(500,1000).filter((c,i)=>gaps[500+i]).map(({name,type,text,mana,mv,layout,colors,power,toughness,produces})=>({name,type,text,mana,mv,layout,colors,power,toughness,produces})), coverage, missing, nextGaps, slots, out, combats, blind: T.blindSpots(db), combos: book.count, gone: T.LISTED.filter((n) => !flagged.includes(n)), unlisted: flagged.filter((n) => !T.LISTED.includes(n)), prices: P && { taken: P.taken.toISOString(), hours: Math.round(T.hoursOld(P.taken)), count: prices.data.market.map((l) => l.filter(Boolean).length), bolt: of('m10', '146', 'nonfoil'), foil: of('m10', '146', 'foil'), bytes: meta.prices.bytes } };
   }, JSON.parse((await import('node:fs')).readFileSync('test/decks/strong.json', 'utf8')));
+  for(const c of rated.remaining) console.log('Catalog gap', JSON.stringify(c));
   console.log('Playtest coverage',JSON.stringify(rated.coverage),JSON.stringify(rated.slots));
   console.log('Playtest top 100 gaps',rated.missing.join(' | '));
   for(let i=0;i<rated.nextGaps.length;i+=25) console.log('Playtest gaps 101–500',rated.nextGaps.slice(i,i+25).join(' | '));
