@@ -2,7 +2,7 @@ import { plate } from './combatEffects.ts';
 import { flail } from './timing.ts';
 import { animist } from './combat.ts';
 // Casting costs come from the catalog. These are separate, generic equip costs.
-type Gear = { cost:number; power:number; toughness:number; keywords:string[] };
+export type Gear = { cost:number; power:number; toughness:number; keywords:string[]; /** Colored mana in the equip cost. */ needs?:number[] };
 export const gear = new Map<string,Gear>();
 function add(name:string,cost:number,power=0,toughness=0,...keywords:string[]) {
   gear.set(name,{cost,power,toughness,keywords});

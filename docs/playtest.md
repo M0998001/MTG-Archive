@@ -89,11 +89,28 @@ Try Poison and proliferation against Life and victory. Atraxa uses a four-color 
 
 Proliferation increases existing poison on opponents, friendly loyalty and +1/+1 counters, and opposing −1/−1 counters. The pilot does not add the first counter this way. The report counts poison given across all opponents. A poison win in the Lab means the final opposing player lost to poison.
 
-Jace Beleren and Ajani, Caller of the Pride have loyalty costs, once-per-turn activations, and ultimate abilities. Pilots can attack a planeswalker with the entire attack or remove it with Hero’s Downfall. They do not split attacks between defenders. Other planeswalkers and other types of counters still need individual support.
+Jace Beleren and Ajani, Caller of the Pride have loyalty costs, once-per-turn activations, and ultimate abilities. Pilots can attack a planeswalker with the entire attack or remove it with Hero’s Downfall. They do not split attacks between defenders. Other planeswalkers work when all their abilities can be read from their text. Other types of counters still need individual support.
+
+## Cards played from their text
+
+The most played cards and the supported combos have handling written for them. Every other card goes to `reader.ts`, which turns its printed text into abilities: when they happen, what they cost, what they do and to what. `interpreter.ts` then plays those through the same functions as the hand-written cards, so removal can be answered, tokens double and draws count.
+
+- A line is understood completely or not at all. One unread line keeps the card on the simplifications list, with that line quoted. The rest of the card still works if it's a creature, an artifact or an enchantment. An instant, a sorcery, a planeswalker, an Equipment or an Aura with an unread line isn't played from its text.
+- Optional extras are always declined: kicker, cycling costs other than early land search, foretell, evoke, morph, ninjutsu, suspend and similar. Flash permission is accepted but the pilot casts in its own main phase.
+- The pilot values an effect before choosing a mode, a target, X or an activation, and skips anything that wouldn't help it. Ordinary "target" effects must have a target.
+- Triggers are found when something happens and resolve one after another, starting with whoever's turn it is. A chain longer than 250, or 4,000 triggers in a turn, ends the game as incomplete.
+- The second face of a double-faced or Adventure card isn't used, except a land on the back.
+- Not read: copying spells, extra turns and combats, vehicles, gods that aren't always creatures, transforming, replacement effects beyond doubling, and "until your next turn".
+
+`test/playtest-reader.test.ts` covers this with made-up cards. `node test/playtest-health.mjs --texts`, after `npm run cards`, counts cards understood in the real catalog, plays the four reference decks against each other and lists the commonest wordings still unread.
+
+## Attacking and blocking
+
+A creature attacks if nothing that can block it would eat it for free, or if enough attack together that the damage is worth the losses. Pilots grow bolder each round so games finish. They choose a kill first, then whoever is weakest after the damage that should get through, and never someone with protection from everything. Blocks need to survive or trade fairly until the defender is close to dying. Combat tricks, future turns and politics aren't considered.
 
 ## Limits
 
-The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots favor attacking one opponent, use two blockers against menace, and can answer attacks before damage. Negotiation, general priority decisions, arbitrary loops, most planeswalkers and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
+The pilots automate a limited set of rules. Coverage counts show which cards have recognized rules, including repeated copies. They do not guarantee correct timing or interactions. Pilots send each attack at one opponent, use two blockers against menace, and can answer attacks before damage. Negotiation, general priority decisions, arbitrary loops and complex combos remain outside the model. Unsupported cards are listed by name before the user opts into substitutions. The app never edits the underlying lists.
 
 Mana payments match individual colored, colorless and hybrid symbols to available sources. Unspent floating mana expires at phase boundaries. Supported sources include basic lands, fetch lands, shock lands, check lands, fast lands, slow lands, multiplayer lands, Command Tower, Arcane Signet, Sol Ring and selected creatures. Combat includes two damage steps when needed, menace, trample, deathtouch, lifelink and commander damage. Token and tribal abilities include Lathril, both supported Krenkos, Elf and Goblin lords and spell triggers from Alela. Aesi and Tatyova reward land drops. Toski rewards combat damage. Pilots can pay for Rhystic Study and Smothering Tithe when sufficient mana remains.
 

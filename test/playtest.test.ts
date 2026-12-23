@@ -134,6 +134,8 @@ test('Countermagic, wipes, combat and milling all appear in recorded matches', (
 
 import {payment, requirements} from '../src/playtest/mana.ts';
 import {piece} from '../src/playtest/decks.ts';
+// No handling of its own: a gap, or played from its text by reader.ts, which has its own tests.
+const unhandled=(p:Piece)=>p.proxy || !!p.prog;
 
 test('Payment reassigns dual lands, reserves each source once and honors colorless and hybrid costs',()=>{
   const mana=(...m:number[])=>m.map(colors=>({colors,amount:1,spent:false}));
@@ -151,8 +153,8 @@ test('Recognize complete abilities without accepting unrelated rules or unsuppor
   const make=(text:string,mana='{G}')=>piece({...c,name:'Fixture',text,mana});
   assert.equal(make('Flying, double strike, trample').proxy,false);
   assert.equal(make('Flying\nWhenever this creature attacks, draw a card.').benefit?.when,'attack');
-  assert.equal(make('Flying\nWhenever this creature attacks, draw a card, then discard a card.').proxy,true);
-  assert.equal(make('First strike','{G/P}').proxy,true);
+  assert.equal(unhandled(make('Flying\nWhenever this creature attacks, draw a card, then discard a card.')),true);
+  assert.equal(unhandled(make('First strike','{G/P}')),true);
   assert.equal(make('{T}: Add {G}.').colors,16);
 });
 
@@ -605,7 +607,7 @@ test('A pilot responds after blocks only if a toughness boost can save the creat
   for (const power of [2,6]) {
     const a=opening(0,oneWhite(),quick('Blossoming Defense'));
     const b=opening(1,{...oneWhite(),p:power});
-    const game=simulate([a,b],42,0,true,2);
+    const game=simulate([a,b],42,0,true,2,false,true);
     assert.equal(game.stats[0].saves,Number(power===2));
     assert.equal(game.stats[0].deaths,Number(power===6));
     assert.equal(game.stats[1].deaths,1);
@@ -739,11 +741,11 @@ test('Toxic adds a fixed amount on each damage step. Fog stops both steps',()=>{
 test('Infect counters apply after simultaneous damage and reduce even indestructible creatures',()=>{
   const a=opening(0,carrier('infect',2,3));
   const b=opening(1,carrier('indestructible|defender',3,4));
-  const end=simulate([a,b],42,0,true,2).frames.at(-1)!.table;
+  const end=simulate([a,b],42,0,true,2,false,true).frames.at(-1)!.table;
   assert.equal(end[0].creatures,0);
   assert.equal(end[1].power,1);
   assert.deepEqual(end[1].counters,['Test knight · 2 × −1/−1']);
-  const lethal=simulate([opening(0,carrier('infect',4)),b],42,0,true,2);
+  const lethal=simulate([opening(0,carrier('infect',4)),b],42,0,true,2,false,true);
   assert.deepEqual(lethal.stats.map(s=>s.deaths),[1,1]);
 });
 test('Atraxa proliferates existing poison for each opponent without seeding new counters',()=>{
@@ -885,7 +887,7 @@ test('Generous Gift replaces the removed creature with a 3/3 Elephant',()=>{
 test('An exact draw-on-entry creature works while an extra unsupported clause remains a gap',()=>{
   const creature=(text:string)=>fixture('Researcher','{W}',1,'Creature — Human','Flying\nWhen this creature enters, draw a card.'+text);
   assert.equal(creature('').proxy,false);
-  assert.equal(creature(' Then discard a card.').proxy,true);
+  assert.equal(unhandled(creature(' Then discard a card.')),true);
   assert.equal(simulate([opening(0,creature('')),blank],42,0,true,1).stats[0].draws,1);
 });
 test('Blasphemous Act costs less with creatures in play and deals 13 rather than destroying everything',()=>{
@@ -1100,7 +1102,7 @@ test('The One Ring is distinct from Sol Ring and unsupported artifacts stay visi
 });
 test('The One Ring spends four mana, taps once per turn and can kill before the draw step',()=>{
   const seats=[opening(0,undefined,oneRing),blank];
-  const g=simulate(seats,42,0,true,15);
+  const g=simulate(seats,42,0,true,15,false,true);
   const taps=g.frames.filter(f=>f.event.includes('taps The One Ring'));
   assert.deepEqual(taps.map(f=>f.round),[4,5,6,7,8,9,10,11,12]);
   assert.ok(taps[1].table[0].board.includes('The One Ring · 2 burden · tapped'));
@@ -1109,13 +1111,13 @@ test('The One Ring spends four mana, taps once per turn and can kill before the 
   assert.equal(g.stats[0].draws,11+45);
   assert.equal(g.reason,'The One Ring');
   assert.equal(g.winner,1);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,15));
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,15,false,true));
 });
 test('The One Ring prevents three opponents’ damage but allows attacks and attack triggers',()=>{
   const attacker={...oneWhite(),p:21,text:'haste|lifelink'};
   const seats=[opening(0,undefined,earlyRing),opening(1,attacker),
     opening(2,{...attacker,text:'haste|infect'}),opening(3,{...attacker,name:'Krenko, Tin Street Kingpin'})];
-  const g=simulate(seats,42,0,true,1);
+  const g=simulate(seats,42,0,true,1,false,true);
   const attacks=g.frames.filter(f=>f.event.includes('attacks A'));
   assert.equal(attacks.length,3);
   assert.ok(attacks.every(f=>f.event.includes('0 damage') && f.table[0].board.includes('Protection from everything')));
@@ -1123,8 +1125,8 @@ test('The One Ring prevents three opponents’ damage but allows attacks and att
   assert.equal(attacks[2].table[0].poison,0);
   assert.equal(attacks[2].table[1].life,40);
   assert.equal(g.winner,null);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,1));
-  const next=simulate(seats.slice(0,2),42,0,true,2);
+  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,1,false,true));
+  const next=simulate(seats.slice(0,2),42,0,true,2,false,true);
   assert.equal(next.reason,'21 commander damage');
   assert.equal(next.frames.at(-1)!.table[0].life,18);
 });
@@ -1201,7 +1203,7 @@ const frantic=fixture('Frantic Search','{2}{U}',3,'Instant',franticText);
 test('Card selection requires complete text, matching timing and supported layout',()=>{
   assert.deepEqual([brainstorm.kind,looting.kind,frantic.kind],['brainstorm','looting','frantic']);
   assert.ok(fixture('Brainstorm','{U}',1,'Instant',brainstormText+' Draw a card.').proxy);
-  assert.ok(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}')).proxy);
+  assert.ok(unhandled(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}'))));
   assert.ok(fixture('Frantic Search','{2}{U}',3,'Sorcery',franticText).proxy);
   assert.ok(piece({...cards[0],layout:'split',name:'Brainstorm',mana:'{U}',type:'Instant',text:brainstormText}).proxy);
 });
@@ -1350,7 +1352,7 @@ test('All ten additions recognize their supported types and leave unrelated card
   for(const c of [lantern,landscape,passage,urborg,yavimaya,boseiju,otawara,uprising,feed,swat]) assert.equal(c.proxy,false,c.name);
   assert.ok(fixture('Deflecting Swat','{2}{R}',3,'Sorcery').proxy);
   assert.ok(fixture('Feed the Swarm','{1}{B}',2,'Instant').proxy);
-  assert.ok(fixture('Other Landscape','',0,'Land','{T}: Add {C}. Draw a card.').proxy);
+  assert.ok(unhandled(fixture('Other Landscape','',0,'Land','{T}: Add {C}. Draw a card.')));
   assert.ok(piece({...cards[0],name:otawara.name,type:'Legendary Land',layout:'modal_dfc'}).proxy);
 });
 test('Urborg and Yavimaya grant types and mana across the table without replacing printed colors',()=>{
@@ -1423,13 +1425,13 @@ test('Uprising draws for an existing large creature, grants trample and draws fo
   const large=testBody('Large',1,[16],5);
   const a=drawAt(coloredOpening(0,forestLand,undefined,large,uprising),9,{...large,name:'Later'});
   const b=opening(1,{...blocker,t:2});
-  const g=simulate([a,b],42,0,true,4);
+  const g=simulate([a,b],42,0,true,4,false,true);
   assert.equal(g.frames.filter(f=>f.event.includes("draws with Garruk's Uprising")).length,2);
   assert.equal(g.stats[0].draws,5);
   const empty=coloredOpening(0,forestLand,undefined,uprising);
-  assert.equal(simulate([empty,blank],42,0,true,3).stats[0].draws,2);
+  assert.equal(simulate([empty,blank],42,0,true,3,false,true).stats[0].draws,2);
   const trample=coloredOpening(0,forestLand,undefined,{...uprising,cost:1},large);
-  const run=simulate([trample,b],42,0,true,3);
+  const run=simulate([trample,b],42,0,true,3,false,true);
   assert.equal(run.stats[0].damage,3);
 });
 
@@ -1567,7 +1569,7 @@ test('Swat can redirect Negate to itself but cannot turn a creature-only counter
 test('A countered Uprising never grants trample or draws for later entries',()=>{
   const a=coloredOpening(0,forestLand,undefined,{...uprising,cost:2},testBody('Big',3,[16],5));
   const b=opening(1,undefined,quick('Negate'),{...blocker,t:2,cost:2});
-  const g=simulate([a,b],42,0,true,4);
+  const g=simulate([a,b],42,0,true,4,false,true);
   assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(uprising.name));
   assert.equal(g.stats[0].draws,3);
   assert.equal(g.stats[0].damage,0);
@@ -1576,7 +1578,7 @@ test('Uprising checks power before a Unicorn trigger and stops granting trample 
   const unicorn={...testBody('Good-Fortune Unicorn',1,[16]),p:1};
   const a=coloredOpening(0,forestLand,undefined,unicorn,{...uprising,cost:2},testBody('Small',3,[16],3));
   const b=position(coloredOpening(1,forestLand,undefined,{...blocker,needs:[16],t:2}),1,9,boseiju);
-  const g=simulate([a,b],42,0,true,4);
+  const g=simulate([a,b],42,0,true,4,false,true);
   assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(uprising.name));
   assert.equal(g.stats[0].draws,3);
   assert.equal(g.stats[0].damage,1);
@@ -1623,7 +1625,7 @@ test('Selection, group draws and tapped lands only recognize complete rules',()=
   assert.deepEqual([falls.entry,falls.colors,falls.typed],['surveil',10,10]);
   assert.ok(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.').proxy);
   assert.ok(fixture('Odd temple','',0,'Land',templeText+' Draw a card.').proxy);
-  assert.ok(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.').proxy);
+  assert.ok(unhandled(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.')));
   assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You lose 1 life.').proxy);
 });
 test('Ponder orders only three cards and shuffles the whole library only for a poor selection',()=>{
@@ -2125,7 +2127,7 @@ test('Interaction cards require supported types and layouts',()=>{
     assert.ok(piece({...cards[0],layout:'split',name:c.name,type:'Instant',mana:'{W}',text:''}).proxy,c.name);
   }
   assert.ok(quick('Mental Misstep').proxy);
-  assert.ok(fixture('Unseen answer','{W}',1,'Instant','Destroy target creature. Draw a card.').proxy);
+  assert.ok(unhandled(fixture('Unseen answer','{W}',1,'Instant','Destroy target creature. Draw a card.')));
 });
 test('Interaction costs use blue cards in hand and distinguish exile from a countered spell in the graveyard',()=>{
   for(const c of [will,negation]) {
@@ -2391,7 +2393,7 @@ test('Land expansion accepts exact abilities and rejects unrelated layouts, clau
     assert.equal(c.proxy,false,c.name);
     assert.ok(fixture(c.name,'{1}',1,'Artifact').proxy,c.name);
   }
-  assert.ok(fixture('Extra','',0,'Land',chamberText+' Draw a card.').proxy);
+  assert.ok(unhandled(fixture('Extra','',0,'Land',chamberText+' Draw a card.')));
   assert.ok(fixture('Mismatch','',0,'Land','{T}: Add {G}. {T}: Add {U}. Activate only if you control a Swamp or a Mountain.').proxy);
   assert.ok(fixture('Explore','{G}',1,'Instant').proxy);
   assert.ok(piece({...cards[0],layout:'modal_dfc',name:'Prismatic Vista',type:'Land',mana:'',text:''}).proxy);
@@ -3300,7 +3302,7 @@ test('Safeguards exclude creatures arriving after Formation resolves',()=>{
   drawAt(a,7,quick('Unbreakable Formation',3));
   drawAt(a,8,{...freeAttacker(6,'haste'),name:'Late attacker'});
   const b=opening(1,undefined,{...blocker,p:7,t:20,cost:2});
-  const game=simulate([a,b],42,0,true,3);
+  const game=simulate([a,b],42,0,true,3,false,true);
   assert.equal(resolveTurn(game,'Unbreakable Formation'),3);
   assert.ok(eventsOf(game).findIndex(e=>e.includes('casts Unbreakable Formation'))<eventsOf(game).findIndex(e=>e.includes('casts Late attacker')));
   assert.ok(game.frames.at(-1)!.table[0].graveyard.includes('Late attacker'));
@@ -3708,7 +3710,7 @@ test('Land effects Karn’s Bastion pays four other mana to proliferate an exist
 });
 test('Land effects Kessig Wolf Run spends red and green separately and grants trample through a blocker',()=>{
   const a=position(coloredOpening(0,{...forestLand,colors:24},undefined,freeAttacker(3)),0,3,tribeLand(wolfRun));
-  const g=simulate([a,opening(1,undefined,{...blocker,t:3,cost:3})],42,0,true,4);
+  const g=simulate([a,opening(1,undefined,{...blocker,t:3,cost:3})],42,0,true,4,false,true);
   assert.ok(eventsOf(g).some(e=>e.includes('+1/+0 and trample')));
   assert.equal(g.stats[0].damage,7);
   assert.equal(g.stats[1].deaths,1);
@@ -3792,11 +3794,11 @@ test('Combat payoffs Sword searches once on attack even when blocked, and trigge
 });
 test('Combat payoffs Unnatural Growth doubles both sides on each combat and resets',()=>{
   const a=opening(0,undefined,defense(unnatural),freeAttacker(2));
-  const g=simulate([a,blank],42,0,true,3);
+  const g=simulate([a,blank],42,0,true,3,false,true);
   const growth=g.frames.filter(f=>f.event.includes('doubles power'));
   assert.deepEqual(growth.map(f=>f.table[0].power),[4,4,4,4,4,4]);
   assert.equal(g.stats[0].damage,8);
-  const h=simulate([opening(0,undefined,freeAttacker(5)),opening(1,undefined,defense(unnatural),freeAttacker(3,'defender'))],42,0,true,2);
+  const h=simulate([opening(0,undefined,freeAttacker(5)),opening(1,undefined,defense(unnatural),freeAttacker(3,'defender'))],42,0,true,2,false,true);
   assert.equal(h.frames.at(-1)!.table[1].creatures,1);
   assert.equal(h.stats[0].deaths,1);
 });
@@ -3815,7 +3817,7 @@ test('Combat payoffs Raid Bombardment snapshots power before two overlapping att
 test('Combat payoffs Military Intelligence counts declarations once even if attackers are blocked',()=>{
   for(const n of [1,2]) {
     const a=opening(0,undefined,defense(intelligence),...Array.from({length:n},()=>freeAttacker(2)));
-    const g=simulate([a,opening(1,undefined,freeAttacker(4,'defender'))],42,0,true,2);
+    const g=simulate([a,opening(1,undefined,freeAttacker(4,'defender'))],42,0,true,2,false,true);
     assert.equal(eventsOf(g).filter(e=>e.includes('draws 1 with '+intelligence)).length,n-1);
   }
 });
@@ -3838,7 +3840,7 @@ test('Combat payoffs Edric can reward a third player but never for hitting his c
     const a=opening(0,undefined,freeAttacker(2,'unblockable'));
     const b=opening(1,undefined,own?spy:freeAttacker(1,'defender'));
     const c=opening(2,undefined,own?freeAttacker(1,'defender'):spy,freeAttacker(1,'defender'));
-    const g=simulate([a,b,c],42,0,true,2);
+    const g=simulate([a,b,c],42,0,true,2,false,true);
     assert.ok(eventsOf(g).some(e=>e.includes('A attacks B')));
     assert.equal(g.stats[0].draws,own?2:3);
   }
@@ -4375,7 +4377,7 @@ test('Modal lands recognize the 22 spell fronts and preserve unknown layouts as 
     assert.equal(c.spell,type==='Instant'||type==='Sorcery',name);
     assert.equal(c.name,name);
   }
-  assert.equal(modalCard('Unknown Ritual').back,undefined);
+  assert.ok(modalCard('Unknown Ritual').proxy);
   assert.equal(modalCard('Fell the Profane','Instant','Bog','{T}: Add {B}. Draw a card.').back,undefined);
 });
 test('Modal lands use a Pathway back to pay for a missing color and revert when leaving play',()=>{
@@ -4562,7 +4564,7 @@ test('Token expansion recognizes complete instructions and keeps unmatched rider
   assert.deepEqual(effect.token.subtypes,['Bird','Soldier']);
   assert.equal(squad('Create a 1/1 colorless Thopter artifact creature token with flying.').creates?.token.artifact,true);
   for(const text of ['Create two 1/1 white Soldier creature tokens. Draw a card.',
-    'Create a 3/3 green Beast creature token with ward {2}.','Create X 1/1 red Goblin creature tokens.']) assert.equal(squad(text).proxy,true);
+    'Create a 3/3 green Beast creature token with ward {2}.','Create X 1/1 red Goblin creature tokens.']) assert.equal(unhandled(squad(text)),true);
   assert.equal(witness('Complex',1,'Creature — Elf','Whenever this creature attacks, create a 1/1 green Elf creature token tapped and attacking.').proxy,true);
 });
 test('Token expansion entry and upkeep effects run at the right time',()=>{
@@ -4587,7 +4589,7 @@ test('Token expansion simple equipment preserves stats and keywords without chan
   assert.equal(gear.has(card.name),false);
   const g=simulate([opening(0,undefined,card,freeAttacker(2,'haste')),blank],42,0,true,1);
   assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[44,36]);
-  assert.equal(fixture('Other','{1}',1,'Artifact — Equipment','Equipped creature gets +1/+1.\nWhenever you attack, draw a card.\nEquip {1}').proxy,true);
+  assert.equal(unhandled(fixture('Other','{1}',1,'Artifact — Equipment','Equipped creature gets +1/+1.\nWhenever you attack, draw a card.\nEquip {1}')),true);
 });
 test('Token expansion Mondrak doubles without starting indestructible',()=>{
   assert.equal(dominus.text,'');
@@ -4712,7 +4714,7 @@ test('Mana and counters friendly Auras apply their complete bonuses, granted abi
   const g=runPower(1,freeAttacker(2,'haste'),c);
   assert.equal(g.stats[0].draws,1);
   assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[44,36]);
-  assert.equal(auraSpell('Enchanted creature gets +2/+2.\nWhen this Aura enters, sacrifice a creature.').proxy,true);
+  assert.equal(unhandled(auraSpell('Enchanted creature gets +2/+2.\nWhen this Aura enters, sacrifice a creature.')),true);
   assert.equal(auraSpell('Enchanted creature gets -1/-1.').proxy,true);
 });
 test('Mana and counters umbra armor saves its host and falls off after destruction',()=>{
@@ -4737,8 +4739,8 @@ test('Mana and counters fixed life and draw effects preserve timing and multipla
   assert.deepEqual(g.frames.at(-1)!.table.map(x=>x.life),[43,37,37]);
   const engine=fixture('Fountain','{W}',1,'Artifact','At the beginning of your upkeep, you gain 2 life.');
   assert.equal(modalLast(modalGame(engine,3)).life,44);
-  assert.equal(squad('You gain 3 life. If you control a Plains, draw a card.').proxy,true);
-  assert.equal(squad('Draw a card. Discard a card.').proxy,true);
+  assert.equal(unhandled(squad('You gain 3 life. If you control a Plains, draw a card.')),true);
+  assert.equal(unhandled(squad('Draw a card. Discard a card.')),true);
 });
 test('Mana and counters fixed death draw does not trigger from exile',()=>{
   const c=witness('Sad robot',1,'Artifact Creature — Construct','When this creature dies, draw a card.');
@@ -4855,8 +4857,8 @@ test('Library access recognizes whole effects and refuses extra costs and riders
   assert.equal(reckless.select?.n,2);
   assert.equal(reckless.select?.nextTurn,true);
   assert.equal(squad('Surveil 2. Draw a card.').select?.draw,1);
-  assert.equal(squad('Scry 2. Draw a card. Discard a card.').proxy,true);
-  assert.equal(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.').proxy,true);
+  assert.equal(unhandled(squad('Scry 2. Draw a card. Discard a card.')),true);
+  assert.equal(unhandled(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.')),true);
   assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever you cycle a card, scry 1.\nCycling {U}').proxy,true);
   assert.equal(witness('Flying',4,'Creature — Bird','Flying\nCycling {1}').proxy,false);
 });
@@ -5714,7 +5716,7 @@ test('Copies Spark Double starts a second planeswalker with extra loyalty',()=>{
   assert.ok(modalLast(g).walkers.every(w=>w.startsWith(jace)));
 });
 test('Copies Metamorph pays life when blue is unavailable and dies as its physical card',()=>{
-  const g=simulate([opening(0,undefined,metamorph),opening(1,copyModel,wrath)],42,0,true,4);
+  const g=simulate([opening(0,undefined,metamorph),opening(1,copyModel,wrath)],42,0,true,4,false,true);
   assert.ok(eventsOf(g).includes('A pays 2 life for Phyrexian Metamorph.'));
   assert.ok(g.frames.some(f=>f.table[0].board.includes('1 × Model')));
   assert.deepEqual(modalLast(g).graveyard,[mimic]);
@@ -5958,7 +5960,7 @@ test('Ranked lands check complete instructions, printed colors and mana output',
   for(const row of rankedLandCases) {
     const c=rankedCard(row);
     assert.deepEqual([c.kind,c.proxy,c.printedColors,c.colors],['land',false,0,row[2]],c.name);
-    assert.ok(rankedCard(row,' Draw a card.').proxy,c.name);
+    assert.ok(unhandled(rankedCard(row,' Draw a card.')),c.name);
   }
 });
 test('Ranked lands each distinct Urza piece is needed for seven mana',()=>{
@@ -6146,7 +6148,7 @@ test('Mana expansion checks all printed costs, colors and full instructions',()=
   for(const row of manaCases) {
     const c=manaFixture(row.name);
     assert.deepEqual([c.proxy,c.cost,c.printedColors],[false,row.mv,row.colors],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
 });
 test('Mana expansion Hierarch color choices and exalted apply on a solo attack',()=>{
@@ -6321,7 +6323,7 @@ test('Draw expansion requires the entire printed instruction and preserves the c
   for(const row of drawCases) {
     const c=drawFixture(row.name);
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
   assert.equal(drawFixture('Reconnaissance Mission').cycle?.cost,2);
 });
@@ -6434,7 +6436,7 @@ test('Search expansion matches whole printed rules and preserves combat abilitie
   for(const row of searchCases) {
     const c=searchFixture(row.name);
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
   assert.equal(searchFixture('Knight of the White Orchid').text,'first strike');
   assert.equal(searchFixture('Peregrine Drake').text,'flying');
@@ -6586,7 +6588,7 @@ test('Creature expansion requires complete text and distinguishes artifact types
     const c=creatureFixture(row.name);
     assert.deepEqual([c.proxy,c.cost,c.artifact],[false,row.mv,row.type.includes('Artifact')],row.name);
     assert.equal(c.kind,row.type.includes('Creature')?'body':c.artifact?'engine':'enchantment',c.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
 });
 test('Creature expansion Crusade sees both Soldiers for each arrival',()=>{
@@ -6732,7 +6734,7 @@ test('Removal expansion recognizes printed costs, types and full instructions',(
   for(const row of removalCases) {
     const c=removalFixture(row.name);
     assert.deepEqual([c.proxy,c.cost,c.instant],[false,row.mv,row.type==='Instant'],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
   assert.deepEqual(removalFixture('Dismember').needs,[4,4]);
 });
@@ -7010,7 +7012,7 @@ test('Draw and combat triggers require matching printed rules',()=>{
   for(const row of watcherCases) {
     const c=piece({...cards[0],...row,keywords:[]});
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(unhandled(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'})),row.name);
   }
   assert.equal(watchFixture('Bastion Protector').text,'');
   assert.equal(watchFixture('Crashing Drawbridge').text,'defender');
