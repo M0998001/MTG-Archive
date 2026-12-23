@@ -1,3 +1,4 @@
+import { searchCard } from './searchCards.ts';
 import { drawCard } from './drawCards.ts';
 import { manaCard } from './manaCards.ts';
 import { rankedLand } from './rankedLands.ts';
@@ -400,6 +401,8 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const searchRule=searchCard(c,full,body);
+  if(searchRule) { ({kind,entry}=searchRule); colors=0; }
   const drawRule=drawCard(c,full,body);
   if(drawRule) { ({kind,entry}=drawRule); colors=0; }
   const manaRule=manaCard(c,full,body);

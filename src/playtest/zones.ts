@@ -120,6 +120,11 @@ export const tutors = new Set(['tutor','topTutor','bury']);
 export function searchLibrary(p: Zones, spell: Piece, lands: number) {
   const bury = spell.kind === 'bury';
   const eligible = p.library.filter(c => {
+    if (spell.entry==='armory') return c.subtypes.includes('Aura') || c.subtypes.includes('Equipment');
+    if (spell.entry==='recruiter') return c.kind==='body' && c.p<=2;
+    if (spell.entry==='idyllic') return c.enchantment;
+    if (spell.entry==='call') return c.kind==='body';
+    if (spell.entry==='equation') return c.spell;
     if (spell.name===teachings) return c.instant || c.flash;
     if (spell.name==='Fabricate') return !!c.artifact;
     if (bury || spell.name === 'Worldly Tutor') return c.kind === 'body';

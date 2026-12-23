@@ -1414,6 +1414,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function landfall(p:Player,land?:Piece) {
     const artifact=!!land?.artifact;
     const times=(name:string)=>triggerCount(p,name,artifact);
+    for(const u of p.board) if(u.card.entry==='icetill' && !p.out) {
+      const n=mill(p,repeats(p,u.card,artifact));
+      log(p.id+' mills '+n+' with Icetill Explorer.');
+    }
     const insects=p.board.filter(u=>u.card.name===swarm && !u.card.proxy);
     if(p.out) return;
     for(const u of p.board) if(u.card.name===mammoth && !u.card.proxy) {
@@ -2011,6 +2015,18 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     for(let i=0;i<times && !p.out && !overflow;i++) resolveEntry(p,c);
   }
   function resolveEntry(p:Player,c:Piece) {
+    if(c.entry==='analyst') log(p.id+' mills '+mill(p,3)+' with '+c.name+'.');
+    if(c.entry==='drake') log(p.id+' '+untapLands(p,5)+' with '+c.name+'.');
+    if(c.entry==='recruiter') {
+      const names=searchLibrary(p,c,p.lands);
+      p.stats.searched++;
+      log(p.id+' finds '+(names[0]??'no matching creature')+' with '+c.name+'.');
+    }
+    if(c.entry==='woodElves' || (c.entry==='orchid' && rivals(p).some(q=>q.lands>p.lands))) {
+      p.stats.searched++;
+      const found=findBasics(p,1,false,c.entry==='woodElves'?16:1,false);
+      log(p.id+' finds '+(found||'no matching land')+' with '+c.name+'.');
+    }
     if(c.entry==='springbloom' && p.lands && p.library.filter(x=>x.basic).length>=2) {
       sacrificeLand(p,c.name);
       p.stats.searched++;
@@ -2184,6 +2200,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(i<0) return false;
     q.sources.splice(i,1);
     if(mana.card.kind==='land') {
+      pendingFetch.delete(mana.card);
       q.lands--;
       shedAuras(q,mana.card);
       q.types=q.sources.reduce((mask,s)=>s.card.kind==='land'?mask|s.card.typed:mask,0);
@@ -2979,6 +2996,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.name==='Pongify') token(q,'Ape',3);
     if(c.name==='Rapid Hybridization') token(q,'Frog Lizard',3);
   }
+  function untapPermanents(p:Player,artifactsOnly:boolean) {
+    for(const u of p.board) if(!artifactsOnly || u.card.artifact) u.tapped=false;
+    for(const s of p.sources) if(artifactsOnly?s.card.artifact:s.card.kind!=='land') s.spent=false;
+    for(const c of p.artifacts) { tappedArtifacts.delete(c); tappedNexus.delete(c); }
+    const ring=ringOf(p);
+    if(ring) rings.get(ring)!.tapped=false;
+  }
   function untapLands(p:Player,n:number) {
     const lands=p.sources.filter(s=>s.spent && s.card.kind==='land')
       .sort((a,b)=>b.amount-a.amount || (a.lifeCost??0)-(b.lifeCost??0)).slice(0,n);
@@ -3693,6 +3717,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       owners.set(pick.card,pick.owner);
       voidCards.delete(pick.card);
       putLand(p,pick.card,false,' with '+voidwalker);
+      landPlayed(p);
       return 'land';
     }
     castExiled(p,pick);
@@ -3810,8 +3835,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         value=c.kind==='victimize'?(n===2 && p.board.length?9:-1):n?8:-1;
       }
       if(tutors.has(c.kind)) value=!p.library.length || (c.name==='Grim Tutor' && p.life<=3) ||
-        (c.name==='Vampiric Tutor' && p.life<=2)?-1:7;
+        ((c.name==='Vampiric Tutor' || c.entry==='seal') && p.life<=2)?-1:7;
       if(c.name===intent && !fodder(p)) value=-1;
+      if(c.kind==='reclaimLands') value=p.graveyard.some(x=>x.kind==='land')?9:-1;
+      if(c.kind==='reversal' && !p.sources.some(s=>s.card.kind!=='land' && s.spent) &&
+        !p.board.some(u=>u.tapped) && !p.artifacts.some(x=>tappedArtifacts.has(x) || tappedNexus.has(x) || rings.get(x)?.tapped)) value=-1;
       if(c.kind==='landSearch') value=p.lands && p.library.length?10:-1;
       if(c.name==='Sign in Blood' && protectedPlayers.has(p)) value=-1;
       if(c.kind==='burn' && !weakestTarget(p)) value=-1;
@@ -4257,6 +4285,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         }
         break;
       }
+      case 'reclaimLands': reclaimLands(p,c.name); break;
+      case 'reversal': untapPermanents(p,false); note=' · untaps nonland permanents'; break;
       case 'landSearch': {
         const rotate=c.name===rotation, restore=c.name===restoration;
         if(restore) sacrificeLand(p,c.name);
@@ -4278,7 +4308,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         note=names.length?' · '+(c.kind==='bury'?'buries ':c.kind==='topTutor'?'puts on top · ':'finds ')+names.join(', '):' · no matching cards';
         if(c.name==='Gamble' && p.graveyard.length>before) note+=' · randomly discards '+p.graveyard[before].name;
         if(c.name==='Grim Tutor') drain(p,3,c.name);
-        if(c.name==='Vampiric Tutor') drain(p,2,c.name);
+        if(c.name==='Vampiric Tutor' || c.entry==='seal') drain(p,2,c.name);
         break;
       }
       case 'graveExile': {
@@ -5312,6 +5342,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.kind==='land') {
       p.exile.splice(p.exile.indexOf(c),1);
       putLand(p,c,false,mosswort);
+      landPlayed(p);
     } else if(!cast(p,undefined,false,{card:c,owner:p,source:mosswort})) return;
     hidden.delete(source.card);
     return c.kind==='land'?'land':'spell';
@@ -5647,6 +5678,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function spareMana(p:Player) {
     for(const u of p.board) {
       const key=u.card.entry;
+      if(key==='analyst' && p.graveyard.some(c=>c.kind==='land')) {
+        const pool=available(p), plan=tribalPayment(p,pool,u.card,[16],4,true);
+        if(!plan) continue;
+        spend(p,pool,plan);
+        sacrifice(p,u,u.card.name);
+        if(!p.out) reclaimLands(p,u.card.name);
+        return true;
+      }
       if(key!=='goose' && key!=='incubation' && key!=='hart') continue;
       if(key==='goose' && !ready(p,u)) continue;
       if(key==='incubation' && u.plus>0) continue;
@@ -5940,6 +5979,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const top=p.library[0];
     if(!spiral && top && top.kind==='land' && hasEngine(p,citadel)) candidates.push(top);
     const usable=spiral?p.hand:playableExile(p).concat(p.hand);
+    // Permission changes the zone, never the number of land plays. Growth
+    // Spiral only puts a land from hand onto the battlefield.
+    if(!spiral && (hasEngine(p,'Crucible of Worlds') ||
+      p.board.some(u=>u.card.entry==='excavator' || u.card.entry==='icetill'))) usable.push(...p.graveyard);
     for(const c of usable) {
       if(c.kind==='land') {
         candidates.push(c);
@@ -5953,6 +5996,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     const priority=(x:Piece)=>{
       if(x===top) return score(x)+4;
+      if(!spiral && p.graveyard.includes(x.front??x)) return score(x)+5;
       if(!x.front || x.front.kind==='land') return score(x)+(access.has(x.front??x)?3:0);
       const urgent=p.command.concat(p.hand).some(c=>c!==x.front && c.cost<=p.lands+1 &&
         c.needs.some(bit=>(x.colors&bit) && !p.sources.some(s=>s.colors&bit)));
@@ -5961,17 +6005,79 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const land=candidates.sort((a,b)=>priority(b)-priority(a))[0];
     if(land) {
       const card=land.front??land;
-      const pile=card===top?p.library:p.exile.includes(card)?p.exile:p.hand;
+      const pile=card===top?p.library:p.exile.includes(card)?p.exile:p.graveyard.includes(card)?p.graveyard:p.hand;
       pile.splice(pile.indexOf(card),1);
       if(pile===p.exile) access.delete(card);
-      if(pile!==p.hand) log(p.id+' plays '+land.name+(pile===p.library?' from the library with '+citadel:' from exile')+'.');
+      if(pile===p.graveyard) {
+        p.stats.recovered++;
+        graveExit(p,[card]);
+        log(p.id+' plays '+land.name+' from the graveyard.');
+      }
+      else if(pile!==p.hand) log(p.id+' plays '+land.name+(pile===p.library?' from the library with '+citadel:' from exile')+'.');
       putLand(p,land,spiral);
+      if(!spiral) landPlayed(p);
       return true;
     }
     return false;
   }
-  function putLand(p:Player,land:Piece,spiral=false,via='',tapped=false) {
+  function landPlayed(p:Player) {
+    for(const q of rivals(p)) for(let n=copies(q,'Burgeoning');n>0 && !q.out;n--) {
+      const land=q.hand.find(c=>c.kind==='land' && (c.entry!=='bounceLand' || q.lands));
+      if(!land) break;
+      q.hand.splice(q.hand.indexOf(land),1);
+      putLand(q,land,false,'Burgeoning');
+    }
+  }
+  const pendingFetch=new Set<Piece>();
+  function resolveFetch(p:Player,s:Player['sources'][number]) {
+    const land=s.card;
+    if(land.entry==='basicFetch' || land.entry==='passage') {
+      takeSource(p,s,'graveyard');
+      p.stats.sacrifices++; p.stats.searched++;
+      return ' → '+(findBasics(p,1,false,0,land.entry!=='passage' || p.lands<3)||'no basic land found');
+    }
     const weight=landWeight(p);
+    const options=p.library.filter(c=>c.kind==='land' && (land.entry==='vista'?c.basic:!!(land.colors & c.typed)));
+    const found=options.sort((a,b)=>weight(b)-weight(a))[0];
+    if(!found || p.life<=1 || lifeLocked.has(p)) return ' · uncracked';
+    takeSource(p,s,'graveyard');
+    p.stats.sacrifices++;
+    p.stats.searched++;
+    p.life--;
+    p.library.splice(p.library.indexOf(found),1);
+    p.library=shuffle(p.library,p.rnd);
+    source(p,found,rivals(p).length);
+    selectionLand(p,found); landfall(p,found);
+    return ' → '+found.name;
+  }
+  function useRecoveredFetch(p:Player) {
+    if(!pendingFetch.size) return false;
+    for(const s of p.sources) if(!s.spent && pendingFetch.has(s.card)) {
+      const note=resolveFetch(p,s);
+      pendingFetch.delete(s.card);
+      log(p.id+' activates recovered '+s.card.name+note+'.');
+      return true;
+    }
+    return false;
+  }
+  function reclaimLands(p:Player,name:string) {
+    const lands=p.graveyard.filter(c=>c.kind==='land');
+    if(!lands.length) return;
+    // Move the whole group before landfall. A card milled by an entry
+    // trigger must stay in the graveyard until a later recovery effect.
+    p.graveyard=p.graveyard.filter(c=>c.kind!=='land');
+    for(const land of lands) {
+      source(p,land,rivals(p).length,true);
+      if(['basicFetch','passage','fetch','vista'].includes(land.entry)) {
+        pendingFetch.add(land);
+        p.sources[p.sources.length-1].colors=0;
+      }
+    }
+    p.stats.recovered+=lands.length;
+    graveExit(p,lands);
+    for(const land of lands) if(!p.out && !overflow) finishLand(p,land,false,name,' · tapped',false);
+  }
+  function putLand(p:Player,land:Piece,spiral=false,via='',tapped=false) {
     const payLife=land.entry==='payThree' && !tapped && !lifeLocked.has(p) && p.life>8;
     if(payLife) p.life-=3;
     else if(land.entry==='payThree' || (land.front && land.entry==='tapped')) tapped=true;
@@ -5984,26 +6090,12 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       p.sources[p.sources.length-1].colors=0;
       landfall(p);
       if(p.out || overflow || alive().length<2) return;
-    }
-    if (land.entry==='basicFetch' || land.entry==='passage') {
-      takeSource(p,p.sources[p.sources.length-1],'graveyard');
-      note=' → '+(findBasics(p,1,false,0,land.entry!=='passage' || p.lands<3)||'no basic land found');
-    }
-    else if(land.entry==='fetch' || land.entry==='vista') {
-      const options=p.library.filter(c=>c.kind==='land' && (land.entry==='vista'?c.basic:!!(land.colors & c.typed)));
-      const found=options.sort((a,b)=>weight(b)-weight(a))[0];
-      if(found && p.life>1) {
-        takeSource(p,p.sources[p.sources.length-1],'graveyard');
-        p.stats.sacrifices++;
-        p.stats.searched++;
-        p.life--;
-        p.library.splice(p.library.indexOf(found),1);
-        p.library=shuffle(p.library,p.rnd);
-        source(p,found,rivals(p).length);
-        selectionLand(p,found); landfall(p,found);
-        note=' → '+found.name;
-      } else note=' · uncracked';
+      const s=p.sources.find(x=>x.card===land);
+      if(s) note=resolveFetch(p,s);
     } else source(p,land,rivals(p).length,tapped);
+    finishLand(p,land,spiral,via,note,fetch);
+  }
+  function finishLand(p:Player,land:Piece,spiral:boolean,via:string,note:string,fetch:boolean) {
     if(land.name==='Bojuka Bog' && rivals(p).length) {
       const q=mostBuried(p);
       if(q) note=' · exiles '+clearGrave(q)+' cards from '+q.id+'’s graveyard';
@@ -6133,6 +6225,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         s.spent=false;
         log(q.id+' untaps '+skin+' during '+p.id+'’s untap step.');
       }
+      for(const q of rivals(p)) if(hasEngine(q,'Unwinding Clock')) {
+        untapPermanents(q,true);
+        log(q.id+' untaps artifacts with Unwinding Clock.');
+      }
       for(const q of rivals(p)) if(count(q,muse)) {
         for(const u of q.board) u.tapped=false;
         for(const s of q.sources) s.spent=false;
@@ -6217,10 +6313,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       while(!overflow && !p.out && alive().length>1) {
         checkHandSize(p);
         if(p.out || alive().length<2) break;
-        if(turnUp(p) || useSpear(p)) continue;
+        if(useRecoveredFetch(p) || turnUp(p) || useSpear(p)) continue;
         if(p.artifacts.length && useEngines(p)) continue;
         if(channel(p) || cycleLand(p)) continue;
-        const allowance=1+p.extraPlays+count(p,dryad)+count(p,'Aesi, Tyrant of Gyre Strait')+
+        const allowance=1+p.extraPlays+p.board.filter(u=>u.card.entry==='icetill').length+count(p,dryad)+count(p,'Aesi, Tyrant of Gyre Strait')+
           2*count(p,'Azusa, Lost but Seeking')+p.enchantments.filter(c=>c.name==='Exploration').length;
         const stolen=p.board.length && useVoid(p,plays<allowance);
         if(stolen) {
@@ -6285,6 +6381,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         leave(q,card);
         log(q.id+' sacrifices '+breach+' at the end step.');
       }
+      if(!p.out && controls(p,'Wilderness Reclamation'))
+        log(p.id+' '+untapLands(p,p.lands)+' with Wilderness Reclamation.');
       if(!overflow && !p.out && alive().length>1) endEngines(p);
       if(mobilized.size && !p.out && alive().length>1) {
         const leaving=p.board.filter(u=>mobilized.has(u));

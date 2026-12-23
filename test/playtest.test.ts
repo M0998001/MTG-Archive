@@ -6406,3 +6406,150 @@ test('Draw expansion a hasty Voidwalker does not loop the same mass return',()=>
   assert.ok(modalLast(g,1).exile.includes(riseRealms));
   assert.equal(modalLast(g).creatures,1);
 });
+
+const searchCases=[
+  {"name": "Unwinding Clock", "type": "Artifact", "text": "Untap all artifacts you control during each other player's untap step.", "mana": "{4}", "mv": 4, "colors": 0, "produces": 0},
+  {"name": "Ramunap Excavator", "type": "Creature — Snake Cleric", "text": "You may play lands from your graveyard.", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "2", "toughness": "3", "produces": 0},
+  {"name": "Imperial Seal", "type": "Sorcery", "text": "Search your library for a card, then shuffle and put that card on top. You lose 2 life.", "mana": "{B}", "mv": 1, "colors": 4, "produces": 0},
+  {"name": "Icetill Explorer", "type": "Creature — Insect Scout", "text": "You may play an additional land on each of your turns.\nYou may play lands from your graveyard.\nLandfall — Whenever a land you control enters, mill a card.", "mana": "{2}{G}{G}", "mv": 4, "colors": 16, "power": "2", "toughness": "4", "produces": 0},
+  {"name": "Goblin Anarchomancer", "type": "Creature — Goblin Shaman", "text": "Each spell you cast that's red or green costs {1} less to cast.", "mana": "{R}{G}", "mv": 2, "colors": 24, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Crucible of Worlds", "type": "Artifact", "text": "You may play lands from your graveyard.", "mana": "{3}", "mv": 3, "colors": 0, "produces": 0},
+  {"name": "Aftermath Analyst", "type": "Creature — Elf Detective", "text": "When this creature enters, mill three cards. (Put the top three cards of your library into your graveyard.)\n{3}{G}, Sacrifice this creature: Return all land cards from your graveyard to the battlefield tapped.", "mana": "{1}{G}", "mv": 2, "colors": 16, "power": "1", "toughness": "3", "produces": 0},
+  {"name": "Open the Armory", "type": "Sorcery", "text": "Search your library for an Aura or Equipment card, reveal it, put it into your hand, then shuffle.", "mana": "{1}{W}", "mv": 2, "colors": 1, "produces": 0},
+  {"name": "Knight of the White Orchid", "type": "Creature — Human Knight", "text": "First strike\nWhen this creature enters, if an opponent controls more lands than you, you may search your library for a Plains card, put it onto the battlefield, then shuffle.", "mana": "{W}{W}", "mv": 2, "colors": 1, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Wood Elves", "type": "Creature — Elf Scout", "text": "When this creature enters, search your library for a Forest card, put that card onto the battlefield, then shuffle.", "mana": "{2}{G}", "mv": 3, "colors": 16, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Dramatic Reversal", "type": "Instant", "text": "Untap all nonland permanents you control.", "mana": "{1}{U}", "mv": 2, "colors": 2, "produces": 0},
+  {"name": "Goblin Electromancer", "type": "Creature — Goblin Wizard", "text": "Instant and sorcery spells you cast cost {1} less to cast.", "mana": "{U}{R}", "mv": 2, "colors": 10, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Imperial Recruiter", "type": "Creature — Human Advisor", "text": "When this creature enters, search your library for a creature card with power 2 or less, reveal it, put it into your hand, then shuffle.", "mana": "{2}{R}", "mv": 3, "colors": 8, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Idyllic Tutor", "type": "Sorcery", "text": "Search your library for an enchantment card, reveal it, put it into your hand, then shuffle.", "mana": "{2}{W}", "mv": 3, "colors": 1, "produces": 0},
+  {"name": "Eladamri's Call", "type": "Instant", "text": "Search your library for a creature card, reveal that card, put it into your hand, then shuffle.", "mana": "{G}{W}", "mv": 2, "colors": 17, "produces": 0},
+  {"name": "Splendid Reclamation", "type": "Sorcery", "text": "Return all land cards from your graveyard to the battlefield tapped.", "mana": "{3}{G}", "mv": 4, "colors": 16, "produces": 0},
+  {"name": "Peregrine Drake", "type": "Creature — Drake", "text": "Flying\nWhen this creature enters, untap up to five lands.", "mana": "{4}{U}", "mv": 5, "colors": 2, "power": "2", "toughness": "3", "produces": 0},
+  {"name": "Solve the Equation", "type": "Sorcery", "text": "Search your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle.", "mana": "{2}{U}", "mv": 3, "colors": 2, "produces": 0},
+  {"name": "Wilderness Reclamation", "type": "Enchantment", "text": "At the beginning of your end step, untap all lands you control.", "mana": "{3}{G}", "mv": 4, "colors": 16, "produces": 0},
+  {"name": "Burgeoning", "type": "Enchantment", "text": "Whenever an opponent plays a land, you may put a land card from your hand onto the battlefield.", "mana": "{G}", "mv": 1, "colors": 16, "produces": 0},
+];
+const searchFixture=(name:string)=>piece({...cards[0],...searchCases.find(c=>c.name===name)!,keywords:[]});
+test('Search expansion matches whole printed rules and preserves combat abilities',()=>{
+  for(const row of searchCases) {
+    const c=searchFixture(row.name);
+    assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+  assert.equal(searchFixture('Knight of the White Orchid').text,'first strike');
+  assert.equal(searchFixture('Peregrine Drake').text,'flying');
+});
+test('Search expansion tutors enforce type and power restrictions even with no matches',()=>{
+  const gear=fixture('Sword','{4}',4,'Artifact — Equipment');
+  const aura=fixture('Blessing','{1}',1,'Enchantment — Aura');
+  for(const [name,yes,no] of [
+    ['Imperial Recruiter',{...giant,p:2},{...one,p:3}],
+    ["Eladamri's Call",giant,raise],
+    ['Open the Armory',gear,spareRing],
+    ['Open the Armory',aura,searchFixture('Burgeoning')],
+    ['Idyllic Tutor',aura,gear],
+    ['Solve the Equation',raise,giant],
+    ['Solve the Equation',spiral,plainsLand]
+  ] as const) {
+    const p=graveFixture(), c=searchFixture(name);
+    p.library=[no,yes];
+    assert.deepEqual(searchLibrary(p,c,6),[yes.name],name);
+    assert.deepEqual(p.hand,[yes]);
+    assert.deepEqual(searchLibrary(p,c,6),[],name);
+    assert.deepEqual(p.library,[no]);
+  }
+});
+test('Search expansion Imperial Seal costs life and leaves the selected card on top',()=>{
+  const c=searchFixture('Imperial Seal'), p=graveFixture();
+  const found=searchLibrary(p,c,5);
+  assert.deepEqual(found,[p.library[0].name]);
+  assert.equal(p.hand.length,0);
+  const g=runLibrary(drawSeat(c));
+  assert.equal(modalLast(g).life,38);
+  assert.equal(g.stats[0].searched,1);
+});
+test('Search expansion Wood Elves finds a typed nonbasic Forest and leaves it ready',()=>{
+  const a=position(drawSeat(searchFixture('Wood Elves')),0,30,fixture('Typed Forest','',0,'Land — Forest'));
+  const g=runLibrary(position(a,0,8,testBody('Late',1,[16])),3);
+  assert.equal(modalLast(g).lands,4);
+  assert.equal(castAt(g,'Late'),3);
+});
+test('Search expansion Knight checks opposing land counts',()=>{
+  const a=opening(0,undefined,searchFixture('Knight of the White Orchid'));
+  assert.equal(modalLast(runLibrary(a,2)).lands,2);
+  const b=opening(1,undefined,{...exploration,needs:[1]});
+  const g=simulate([a,b],42,1,true,2);
+  assert.equal(modalLast(g).lands,3);
+});
+test('Search expansion graveyard play permissions consume normal land plays',()=>{
+  for(const name of ['Crucible of Worlds','Ramunap Excavator','Icetill Explorer']) {
+    const a=drawSeat(millStart,searchFixture(name));
+    const g=runLibrary(a,4);
+    const extra=name==='Icetill Explorer';
+    assert.equal(modalLast(g).lands,extra?5:4,name);
+    assert.equal(drawEvents(g,'from the graveyard.'),1,name);
+    assert.equal(drawEvents(g,'mills 1 with Icetill Explorer'),Number(extra));
+  }
+});
+test('Search expansion Analyst and Reclamation return the group tapped, leaving nonlands behind',()=>{
+  for(const name of ['Aftermath Analyst','Splendid Reclamation']) {
+    const analyst=name==='Aftermath Analyst';
+    const a=drawSeat(searchFixture(name),...(analyst?[]:[millStart]));
+    position(a,0,analyst?8:7,giant);
+    const g=runLibrary(a,4);
+    assert.equal(modalLast(g).lands,6,name);
+    assert.equal(g.stats[0].recovered,2);
+    assert.equal(g.stats[0].sacrifices,Number(analyst));
+    assert.ok(modalLast(g).graveyard.includes(giant.name));
+    assert.equal(drawEvents(g,' · tapped.'),2);
+  }
+});
+test('Search expansion Burgeoning responds to a play but not a land put in by Growth Spiral',()=>{
+  const b=coloredOpening(1,{...plainsLand,colors:31},undefined,spiral);
+  const g=simulate([drawSeat(searchFixture('Burgeoning')),b],42,0,true,2);
+  assert.equal(drawEvents(g,'puts into play with Burgeoning'),2);
+  assert.equal(modalLast(g).lands,4);
+  assert.equal(modalLast(g,1).lands,3);
+});
+test('Search expansion Drake refreshes five lands and Wilderness Reclamation waits for the end step',()=>{
+  const a=drawSeat(searchFixture('Peregrine Drake'),testBody('Follow up',5,[]));
+  const g=runLibrary(a,5);
+  assert.equal(drawEvents(g,'untaps 5 lands with Peregrine Drake'),1);
+  assert.equal(castAt(g,'Follow up'),5);
+  const h=runLibrary(drawSeat(searchFixture('Wilderness Reclamation'),testBody('Other',4,[])),4);
+  assert.equal(drawEvents(h,'untaps 4 lands with Wilderness Reclamation'),1);
+  assert.equal(castAt(h,'Other'),undefined);
+});
+test('Search expansion Clock untaps artifacts on the opposing turn and Reversal during the main phase',()=>{
+  const a=drawSeat(spareRing,searchFixture('Unwinding Clock'));
+  const g=runLibrary(a,3);
+  const tick=g.frames.find(f=>f.event.includes('untaps artifacts with Unwinding Clock'));
+  assert.equal(tick?.active,1);
+  assert.ok(tick?.table[0].board.includes('Sol Ring · untapped'));
+  const h=runLibrary(position(drawSeat(spareRing,searchFixture('Dramatic Reversal')),0,8,testBody('Three',3,[])),3);
+  const reset=h.frames.find(f=>f.event.includes('untaps nonland permanents'));
+  assert.ok(reset?.table[0].board.includes('Sol Ring · untapped'));
+});
+test('Search expansion Goblins reduce generic costs once for each matching ability',()=>{
+  const board=['Goblin Anarchomancer','Goblin Electromancer'].map(name=>({card:searchFixture(name),equipment:[]}));
+  const p={board,artifacts:[],walkers:[],sources:[],treasures:0,loose:[]};
+  assert.equal(discounted(p,{...giant,printedColors:24}),5);
+  assert.equal(discounted(p,{...raise,cost:5,printedColors:24}),3);
+  assert.equal(discounted(p,{...raise,cost:5,printedColors:2}),4);
+  assert.equal(discounted(p,{...raise,cost:2,needs:[8,16],printedColors:24}),2);
+});
+test('Search expansion recovered fetch lands enter tapped without searching',()=>{
+  const a=drawSeat(millStart,searchFixture('Splendid Reclamation'));
+  position(a,0,7,vista);
+  const g=runLibrary(a,4);
+  assert.equal(g.stats[0].recovered,3);
+  assert.equal(g.stats[0].searched,0);
+  assert.equal(modalLast(g).life,40);
+  assert.equal(modalLast(g).lands,7);
+  assert.equal(drawEvents(g,'Prismatic Vista · tapped'),1);
+  const h=runLibrary(a,5);
+  assert.equal(h.stats[0].searched,1);
+  assert.equal(modalLast(h).life,39);
+  assert.equal(modalLast(h).lands,8);
+  assert.equal(drawEvents(h,'activates recovered Prismatic Vista'),1);
+});

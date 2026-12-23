@@ -451,3 +451,11 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - Elemental Bond and Temur Ascendancy check power as a creature enters. Tribute to the World Tree checks again as its trigger resolves. Mentor of the Meek spends available mana for small creatures. Each Tocasia’s Welcome draws at most once each turn.
 - Howling Mine checks whether it is untapped. Scrawling Crawler draws for the table on its controller’s upkeep and charges opponents life on their draws. Reconnaissance Mission rewards each creature that hits a player and can also be cycled.
 - Temur Ascendancy grants haste. To avoid repeating a voluntary loop, the pilot uses Dauthi Voidwalker on the same card at most once per turn, even if it gains another void counter.
+
+## Searching, replaying lands and untapping
+
+- Imperial Seal puts the chosen card on top and costs two life. Idyllic Tutor, Eladamri’s Call, Solve the Equation and Open the Armory search for their respective card types. Imperial Recruiter uses the simulator’s printed power estimate for creatures with variable power.
+- Wood Elves can find a nonbasic Forest. Knight of the White Orchid checks for an opponent with more lands before finding a Plains. Burgeoning responds to an opponent playing a land, including a play from the graveyard. Lands put into play by a search or Growth Spiral do not trigger it.
+- Crucible of Worlds and Ramunap Excavator let the pilot spend an available land play on a land in the graveyard. Icetill Explorer also grants an extra play and mills on landfall. The pilot favors replaying a land when other choices score similarly.
+- Aftermath Analyst mills three cards. With four spare mana and a land to recover, the pilot can sacrifice it. Both Analyst and Splendid Reclamation return the lands together tapped before resolving landfall. The pilot waits for recovered fetch lands to untap before using them.
+- Goblin Anarchomancer and Goblin Electromancer reduce generic costs. Peregrine Drake untaps up to five lands. The pilot uses Dramatic Reversal in a main phase when a nonland permanent is tapped. Unwinding Clock refreshes artifacts during opposing untap steps, and Wilderness Reclamation refreshes lands at the controller’s end step.
