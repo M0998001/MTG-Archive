@@ -76,3 +76,18 @@ if (arg('--texts')) {
 }
 
 if (book && arg('--texts')) { const raw = load(meta.combos), n = new Map(); raw.makes.forEach((l) => l.forEach((i) => n.set(raw.results[i], (n.get(raw.results[i]) ?? 0) + 1))); console.log('MAKES', [...n].sort((a, b) => b[1] - a[1]).slice(0, 150).map(([k, v]) => `${k} ${v}`).join(' | ')); }
+
+// The wordings that alone keep a card from being played in full, commonest first, over the whole catalog.
+if (arg('--unread')) {
+  const only = new Map(), kinds = new Map();
+  legal.forEach((c, i) => {
+    if (known[i]) return;
+    const u = piece(c).prog?.unread;
+    if (!u) { const k = `${c.layout} ${c.type.split(' —')[0]}`; kinds.set(k, (kinds.get(k) ?? 0) + 1); return; }
+    if (new Set(u).size !== 1) return;
+    const s = u[0].replace(/\{[^}]+\}/g, '{M}').replace(/\b(white|blue|black|red|green)\b/gi, 'COL').replace(/\b(\d+|two|three|four|five|six|seven)\b/gi, 'N').replace(/\b[A-Z][a-z]+(?= (?:creature|card|you control|spell))/g, 'TYPE'), e = only.get(s) ?? [];
+    e.push(c.name); only.set(s, e);
+  });
+  console.log('NOPROG', [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(' | '));
+  for (const [s, l] of [...only].sort((a, b) => b[1].length - a[1].length).slice(0, 900)) console.log(`ONLY ${l.length} ${s.replace(/\n/g, ' ¶ ')} <${l.slice(0, 2).join('; ')}>`);
+}

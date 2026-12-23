@@ -96,7 +96,7 @@ Jace Beleren and Ajani, Caller of the Pride have loyalty costs, once-per-turn ac
 The most played cards and the supported combos have handling written for them. Every other card goes to `reader.ts`, which turns its printed text into abilities: when they happen, what they cost, what they do and to what. `interpreter.ts` then plays those through the same functions as the hand-written cards, so removal can be answered, tokens double and draws count.
 
 - A line is understood completely or not at all. One unread line keeps the card on the simplifications list, with that line quoted. The rest of the card still works if it's a creature, an artifact or an enchantment. An instant, a sorcery, a planeswalker, an Equipment or an Aura with an unread line isn't played from its text.
-- Optional extras are always declined: kicker, cycling costs other than early land search, foretell, evoke, morph, ninjutsu, suspend and similar. Flash permission is accepted but the pilot casts in its own main phase.
+- Optional extras are always declined: kicker, cycling costs other than early land search, foretell, evoke, morph, ninjutsu, unleash, devour, enlist, impending, outlast and similar. Riot always takes the counter, and backup always goes on the creature itself. Flash permission is accepted but the pilot casts in its own main phase.
 - The pilot values an effect before choosing a mode, a target, X or an activation, and skips anything that wouldn't help it. Ordinary "target" effects must have a target.
 - Triggers are found when something happens and resolve one after another, starting with whoever's turn it is. A chain longer than 250, or 4,000 triggers in a turn, ends the game as incomplete.
 - A card that transforms uses both faces, and counts as understood only if both are. Day and night follow the number of spells cast each turn. The other half of an Adventure or modal card isn't used, except a land on the back.
@@ -107,6 +107,10 @@ The most played cards and the supported combos have handling written for them. E
 - Doubled or added damage applies to combat and to cards played from their text, and to burn from the hand-written cards. Life loss is never doubled.
 - Classes gain levels with spare mana, emblems last for the rest of the game, and creatures with "sacrifice this: add mana" are spent only after everything else. The second main phase is played only in games where a card played from its text has something to trigger.
 - "Until your next turn" is read only where it means goading.
+- A split card is played as whichever half is understood, the first if both are. The other half isn't used. A prepared creature casts its spell once, for the usual cost.
+- Bushido, flanking, rampage, afflict and other effects of blocking happen once blocks are set. Limits on who can block whom are followed.
+- Cumulative upkeep is paid up to four times. Cards that must be paid for each upkeep are kept while the pilot can afford it.
+- Heroic and similar triggers notice spells, not abilities, and not every kind of spell.
 - Regeneration is paid for when the creature would be destroyed. Effects that forbid regenerating are ignored.
 - Not read: most prevented damage, mana that can only be spent on some things, the Ring, dungeons, votes, battles, Rooms, Cases, spree, hideaway and copying an opponent's spell.
 

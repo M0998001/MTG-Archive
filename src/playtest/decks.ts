@@ -7,7 +7,7 @@ import { balan, gear, type Gear } from './equipment.ts';
 import { modalFaces } from './modalLands.ts';
 import { rules } from './rules.ts';
 import { requirements } from './mana.ts';
-import { read, readable, type Script } from './reader.ts';
+import { costOf, read, readable, type Script } from './reader.ts';
 import type { Card, CardDB } from '../core/cards.ts';
 import { checkDeck, resolve } from '../core/formats.ts';
 import { bracketFloor } from '../core/power.ts';
@@ -69,18 +69,31 @@ export function piece(c: Card, cmd = false, texts = true): Piece {
   return known || !texts ? made : fromText(c, made, numeric);
 }
 
+/** The mana value of a cost. */
+const pips = (mana: string) => [...mana.matchAll(/\{([^}]+)\}/g)].reduce((n, [, x]) => n + (/^\d+$/.test(x) ? +x : x === 'X' ? 0 : 1), 0);
 const FRONTS = new Set(['adventure', 'transform', 'modal_dfc', 'flip', 'prepare']);
 /** A card without handling of its own, played from its text. `proxy` stays set while any of it is unread, and those lines are named. */
 function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (FRONTS.has(c.layout) && c.faces?.length === 2) {
     // The front is a complete card. The other side is another way to play it, which this pilot doesn't choose.
     const [front, back] = c.faces, face = piece({ ...c, ...front, layout: 'normal', faces: undefined, loyalty: front.loyalty }, made.cmd);
+    if (face.prog?.prepared) {
+      // Its spell can be cast once as a copy, for its usual cost.
+      const spell = read({ ...c, ...back, layout: 'normal', faces: undefined }), cost = costOf(back.mana);
+      const known = !spell.unread.length && !!spell.spell.length && !spell.x && !!cost && !cost.x && !spell.extraSac && !spell.spell.every((e) => e.do === 'mana') && !spell.extraDiscard;
+      return { ...face, proxy: face.proxy || !known, prog: known ? { ...face.prog, actives: [...face.prog.actives, { cost: cost!, effects: spell.spell, ever: true, spell: back.name }] } : { ...face.prog, unread: [...face.prog.unread, `${back.name}, the spell it prepares`] } };
+    }
     if (/transform|daybound/i.test(front.text) && face.prog) {
       const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy ? [`${back.name}, its other side`] : [];
       return { ...face, other: { ...other, cost: face.cost, needs: [] }, proxy: face.proxy || other.proxy, prog: { ...face.prog, unread: [...face.prog.unread, ...lost] } };
     }
     const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
     return land ? { ...face, back: { name: back.name, colors: [...land[1].matchAll(/\{(.)\}/g)].reduce((n, m) => n | (1 << 'WUBRG'.indexOf(m[1])), 0), entry: /pay 3 life/.test(back.text) ? 'payThree' : /enters tapped/.test(back.text) ? 'tapped' : 'ready' } } : face;
+  }
+  if (c.layout === 'split' && c.faces?.length === 2 && !/Room/.test(c.type)) {
+    // One half is a complete spell. Like the other side of an Adventure, the other half isn't used.
+    const half = c.faces.map((f) => piece({ ...c, ...f, mv: pips(f.mana), layout: 'normal', faces: undefined }, made.cmd)).find((x) => !x.proxy);
+    return half ? { ...half, name: c.name } : made;
   }
   if (!['normal', 'saga', 'class'].includes(c.layout)) return made;
   const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));

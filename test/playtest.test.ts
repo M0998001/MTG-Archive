@@ -1204,7 +1204,7 @@ test('Card selection requires complete text, matching timing and supported layou
   assert.deepEqual([brainstorm.kind,looting.kind,frantic.kind],['brainstorm','looting','frantic']);
   assert.ok(fixture('Brainstorm','{U}',1,'Instant',brainstormText+' Draw a card.').proxy);
   assert.ok(unhandled(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}'))));
-  assert.ok(fixture('Frantic Search','{2}{U}',3,'Sorcery',franticText).proxy);
+  assert.ok(unhandled(fixture('Frantic Search','{2}{U}',3,'Sorcery',franticText)));
   assert.ok(piece({...cards[0],layout:'split',name:'Brainstorm',mana:'{U}',type:'Instant',text:brainstormText}).proxy);
 });
 test('Brainstorm orders less useful cards below better redraws, with stable hand order for ties',()=>{
@@ -1623,7 +1623,7 @@ test('Selection, group draws and tapped lands only recognize complete rules',()=
   assert.deepEqual([ponder,preordain,fortune,windfall].map(c=>c.kind),['ponder','preordain','wheel','windfall']);
   assert.deepEqual([temple.entry,temple.colors,temple.typed],['scry',18,0]);
   assert.deepEqual([falls.entry,falls.colors,falls.typed],['surveil',10,10]);
-  assert.ok(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.').proxy);
+  assert.ok(unhandled(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.')));
   assert.ok(fixture('Odd temple','',0,'Land',templeText+' Draw a card.').proxy);
   assert.ok(unhandled(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.')));
   assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You lose 1 life.').proxy);

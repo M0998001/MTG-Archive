@@ -207,3 +207,32 @@ test('X/X tokens, regeneration, new hands, revealed cards and winning by count',
   const bob = make('Bold Bob', '{G}', 'Creature — Human', 'At the beginning of your upkeep, reveal the top card of your library and put that card into your hand. You lose life equal to its mana value.', '2/1'); assert.ok(said(play([bob], 4), 'reveals') >= 3);
   const riches = make('Rich', '{G}', 'Enchantment', 'At the beginning of your upkeep, if you control three or more Treasures, you win the game.'), mint = make('Mint', '{1}{G}', 'Sorcery', 'Create four Treasure tokens.'); assert.equal(play([riches, mint], 6).winner, 0);
 });
+test('Older combat words, freezing, upkeep costs, and creatures that are choosy about fights', () => {
+  const duel = (a: any, b: any, n = 3) => simulate([seat(0, [a]), seat(1, [b])], 42, 1, true, n, false, true);
+  const wall = make('Low Wall', '{G}', 'Creature — Wall', 'Defender', '2/3');
+  assert.equal(end(duel(make('Blade Monk', '{G}', 'Creature — Monk', 'Haste\nBushido 2', '1/1'), wall), 1).creatures, 0);
+  assert.equal(end(duel(make('Flank Knight', '{G}', 'Creature — Knight', 'Haste\nFlanking', '2/3'), wall), 1).creatures, 0);
+  assert.ok(end(duel(make('Horse Lord', '{G}', 'Creature — Human', 'Haste\nHorsemanship', '2/2'), wall), 1).life < 40);
+  assert.ok(end(duel(make('Sly Cat', '{G}', 'Creature — Cat', "Haste\nThis creature can't be blocked by creatures with power 2 or greater.", '2/2'), wall), 1).life < 40);
+  assert.equal(said(duel(make('Shy Dog', '{G}', 'Creature — Dog', "Haste\nThis creature can't attack or block alone.", '2/2'), wall), 'A attacks B'), 0);
+  assert.ok(said(duel(make('Hot Fiend', '{G}', 'Creature — Demon', 'Haste\nAfflict 3', '2/9'), wall), 'loses 3 life') >= 1);
+  const keep = play([make('Costly Ox', '{G}', 'Creature — Ox', 'Cumulative upkeep {1}', '3/3')], 7); assert.equal(said(keep, 'pays to keep Costly Ox'), 4); assert.equal(end(keep).creatures, 0);
+  const cold = make('Cold Snap', '{1}{U}', 'Sorcery', "Tap target creature. It doesn't untap during its controller's next untap step."), ox = make('Quick Ox', '{G}', 'Creature — Ox', 'Haste', '3/3');
+  assert.equal(end(simulate([seat(0, [cold]), seat(1, [ox])], 42, 0, true, 3)).life, 34);
+  const sliver = make('Big Sliver', '{G}', 'Creature — Sliver', 'All Sliver creatures get +1/+1.', '1/1'); assert.equal(end(play([sliver], 2)).power, 2);
+  assert.deepEqual(read(card('Odd Lord', '{G}', 'Creature — Ox', 'Enchanted creature gets +1/+1.', '1/1')).unread.length, 1);
+});
+test('Exile instead of dying, choosing a discard, late draws and lands that hurt', () => {
+  const lava = make('Lava Pour', '{1}{R}', 'Sorcery', 'Lava Pour deals 4 damage to target creature. If that creature would die this turn, exile it instead.'), g = simulate([seat(0, [lava]), seat(1, [bear])], 42, 1, true, 3); assert.equal(end(g, 1).creatures, 0); assert.equal(said(g, 'exiled instead of dying'), 1);
+  const pry = make('Pry Open', '{B}', 'Sorcery', 'Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.'), big = make('Big Beast', '{8}{G}', 'Creature — Beast', '', '9/9'); assert.equal(said(simulate([seat(0, [pry]), seat(1, [bear, big])], 42, 0, true, 2), 'B discards Big Beast to Pry Open'), 1);
+  const slow = make('Slow Thought', '{U}', 'Sorcery', "You gain 1 life. Draw a card at the beginning of the next turn's upkeep."); assert.equal(play([slow], 3).stats[0].draws, 3);
+  const land = read(card('Sore Land', '', 'Land', '{T}: Add {C}.\n{T}, Pay 1 life: Add {B}.')); assert.equal(land.pain, 4); assert.equal(land.unread.length, 0);
+});
+test('Split cards use one half, prepared creatures cast their spell once, and exhaust happens once', () => {
+  const face = (name: string, mana: string, type: string, text: string, power = '', toughness = '') => ({ name, mana, type, text, power, toughness, colors: 0 });
+  const split = piece({ ...card('Odd // Even', '{1}{G}{2}{G}', 'Sorcery // Sorcery', 'x', '', { layout: 'split', mv: 5 }), faces: [face('Odd', '{1}{G}', 'Sorcery', 'Do something nobody has read.'), face('Even', '{2}{G}', 'Sorcery', 'You gain 5 life.')] } as any);
+  assert.equal(split.proxy, false); assert.equal(split.cost, 3); assert.equal(split.name, 'Odd // Even'); assert.equal(end(play([split], 3)).life, 45);
+  const student = piece({ ...card('Keen Student // Big Gulp', '{G}', 'Creature — Elf // Sorcery', 'x', '1/1', { layout: 'prepare', mv: 1 }), faces: [face('Keen Student', '{G}', 'Creature — Elf', 'Keen Student enters prepared.', '1', '1'), face('Big Gulp', '{1}{G}', 'Sorcery', 'You gain 5 life.')] } as any);
+  assert.equal(student.proxy, false); const g = play([student], 5); assert.equal(said(g, 'casts Big Gulp, prepared by'), 1); assert.equal(end(g).life, 45);
+  const spent = make('Tired Ox', '{G}', 'Creature — Ox', 'Exhaust — {G}: Put two +1/+1 counters on this creature.', '1/1'); assert.equal(end(play([spent], 5)).power, 3);
+});
