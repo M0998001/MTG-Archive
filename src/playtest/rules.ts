@@ -454,7 +454,7 @@ export function rules(c: Card) {
   const kit=gearRule?combatKit(entry):normal && !kind && type==='Artifact — Equipment'?simpleGear(raw):undefined;
   if(kit) kind='equipment';
   // These abilities are granted to a group, not printed keywords of the source.
-  const keywords=entry==='outcast'?'changeling|unblockable':entry==='mauler'?'changeling':entry==='westTree'?'reach':special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
+  const keywords=entry==='bridge'?'defender':entry==='protector'?'':entry==='outcast'?'changeling|unblockable':entry==='mauler'?'changeling':entry==='westTree'?'reach':special && c.name===voidwalker?'shadow':creates?creates.keywords:c.name===mondrak?'':c.name===vito || c.name===frostfang?'':abilities;
   const guardDraw=kind==='colorGuard' && text.endsWith('draw a card.');
   const guardScry=kind==='colorGuard' && text.endsWith('scry 1.');
   return { pump, immune, guardDraw, guardScry, cycle, select, aura, benefit, creates, kit, drawOnEntry, kind, colors, typed, entry, abilities:keywords, subtypes };

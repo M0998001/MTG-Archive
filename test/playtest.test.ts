@@ -6989,3 +6989,124 @@ test('Gear expansion Excalibur counts historic permanents once and needs a legen
     assert.equal(g.stats[0].attachments,Number(legendary));
   }
 });
+
+const watcherCases=[
+  {"name": "Teferi's Ageless Insight", "type": "Legendary Enchantment", "text": "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.", "mana": "{2}{U}{U}", "mv": 4, "colors": 2, "produces": 0},
+  {"name": "Ancient Copper Dragon", "type": "Creature — Elder Dragon", "text": "Flying\nWhenever this creature deals combat damage to a player, roll a d20. You create a number of Treasure tokens equal to the result.", "mana": "{4}{R}{R}", "mv": 6, "colors": 8, "power": "6", "toughness": "5", "produces": 0},
+  {"name": "Consecrated Sphinx", "type": "Creature — Sphinx", "text": "Flying\nWhenever an opponent draws a card, you may draw two cards.", "mana": "{4}{U}{U}", "mv": 6, "colors": 2, "power": "4", "toughness": "6", "produces": 0},
+  {"name": "Warstorm Surge", "type": "Enchantment", "text": "Whenever a creature you control enters, it deals damage equal to its power to any target.", "mana": "{5}{R}", "mv": 6, "colors": 8, "produces": 0},
+  {"name": "Wonder", "type": "Creature — Incarnation", "text": "Flying\nAs long as this card is in your graveyard and you control an Island, creatures you control have flying.", "mana": "{3}{U}", "mv": 4, "colors": 2, "power": "2", "toughness": "2", "produces": 0},
+  {"name": "Alhammarret's Archive", "type": "Legendary Artifact", "text": "If you would gain life, you gain twice that much life instead.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.", "mana": "{5}", "mv": 5, "colors": 0, "produces": 0},
+  {"name": "Bastion Protector", "type": "Creature — Human Soldier", "text": "Commander creatures you control get +2/+2 and have indestructible.", "mana": "{2}{W}", "mv": 3, "colors": 1, "power": "3", "toughness": "3", "produces": 0},
+  {"name": "Mangara, the Diplomat", "type": "Legendary Creature — Human Cleric", "text": "Lifelink\nWhenever an opponent attacks with creatures, if two or more of those creatures are attacking you and/or planeswalkers you control, draw a card.\nWhenever an opponent casts their second spell each turn, draw a card.", "mana": "{3}{W}", "mv": 4, "colors": 1, "power": "2", "toughness": "4", "produces": 0},
+  {"name": "Teleportation Circle", "type": "Enchantment", "text": "At the beginning of your end step, exile up to one target artifact or creature you control, then return that card to the battlefield under its owner's control.", "mana": "{3}{W}", "mv": 4, "colors": 1, "produces": 0},
+  {"name": "Cruel Celebrant", "type": "Creature — Vampire", "text": "Whenever this creature or another creature or planeswalker you control dies, each opponent loses 1 life and you gain 1 life.", "mana": "{W}{B}", "mv": 2, "colors": 5, "power": "1", "toughness": "2", "produces": 0},
+  {"name": "Crashing Drawbridge", "type": "Artifact Creature — Wall", "text": "Defender\n{T}: Creatures you control gain haste until end of turn.", "mana": "{2}", "mv": 2, "colors": 0, "power": "0", "toughness": "4", "produces": 0},
+  {"name": "Chasm Skulker", "type": "Creature — Squid Horror", "text": "Whenever you draw a card, put a +1/+1 counter on this creature.\nWhen this creature dies, create X 1/1 blue Squid creature tokens with islandwalk, where X is the number of +1/+1 counters on this creature. (They can't be blocked as long as defending player controls an Island.)", "mana": "{2}{U}", "mv": 3, "colors": 2, "power": "1", "toughness": "1", "produces": 0},
+  {"name": "Eidolon of Blossoms", "type": "Enchantment Creature — Spirit", "text": "Constellation — Whenever this creature or another enchantment you control enters, draw a card.", "mana": "{2}{G}{G}", "mv": 4, "colors": 16, "power": "2", "toughness": "2", "produces": 0},
+];
+const watchFixture=(name:string,cost=0)=>({...piece({...cards[0],...watcherCases.find(c=>c.name===name)!,keywords:[]}),cost,needs:[]});
+test('Draw and combat triggers require matching printed rules',()=>{
+  for(const row of watcherCases) {
+    const c=piece({...cards[0],...row,keywords:[]});
+    assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+  assert.equal(watchFixture('Bastion Protector').text,'');
+  assert.equal(watchFixture('Crashing Drawbridge').text,'defender');
+});
+test('Draw multipliers stack on Visionary but exempt the draw step and double lifelink once',()=>{
+  const a=drawSeat(watchFixture("Teferi's Ageless Insight"),watchFixture("Alhammarret's Archive"),
+    {...witness('Elvish Visionary',2),text:'lifelink'});
+  const g=removalGame(a,blank,4);
+  assert.equal(g.stats[0].draws,7);
+  assert.equal(g.frames.at(-1)!.table[0].life,48);
+});
+test('Draw multipliers count each replacement draw in a simultaneous wheel',()=>{
+  const a=drawSeat(watchFixture("Teferi's Ageless Insight"),fortune,watchFixture('Chasm Skulker'));
+  const g=removalGame(a,blank,3);
+  const frame=g.frames.find(f=>f.event.includes('casts Wheel of Fortune'))!;
+  assert.deepEqual(frame.table.map(t=>t.hand),[14,7]);
+  assert.equal(drawEvents(g,'puts 14 counters on Chasm Skulker'),1);
+});
+test('Consecrated Sphinx takes two cards for each opposing draw',()=>{
+  const g=removalGame(drawSeat(watchFixture('Consecrated Sphinx')),blank,3);
+  assert.equal(drawEvents(g,'chooses to draw with Consecrated Sphinx'),3);
+  assert.equal(g.stats[0].draws,8);
+});
+test('Opposing Sphinxes stop optional draws before either library empties',()=>{
+  const s=watchFixture('Consecrated Sphinx');
+  const g=removalGame(drawSeat(s),opening(1,undefined,s),2);
+  assert.ok(g.stats.every(s=>s.draws>70));
+  assert.ok(g.frames.at(-1)!.table.every(t=>t.left>0));
+});
+test('Ancient Copper Dragon rolls a seeded d20 per hit and makes that many Treasures',()=>{
+  const g=removalGame(drawSeat(watchFixture('Ancient Copper Dragon')),blank,3);
+  const rolls=eventsOf(g).filter(e=>e.includes('rolls ')).map(e=>Number(e.split(' ')[2]));
+  assert.deepEqual(rolls,[12,3]);
+  for(const n of rolls) assert.equal(drawEvents(g,'creates '+n+' Treasures with Ancient Copper Dragon'),1);
+});
+test('Warstorm Surge uses the entering creature as the lifelink damage source',()=>{
+  const g=removalGame(drawSeat(watchFixture('Warstorm Surge'),{...carrier('lifelink',4),cost:2}),blank,2);
+  assert.equal(drawEvents(g,'deals 4 damage to B with Warstorm Surge'),1);
+  assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[44,36]);
+});
+test('Bastion Protector saves the commander from Wrath and its bonus ends on death',()=>{
+  const a=opening(0,{...knight,cmd:true},watchFixture('Bastion Protector'));
+  const g=removalGame(a,opening(1,undefined,quick('Wrath of God',2)),3);
+  assert.equal(g.stats[0].damage,9);
+  assert.deepEqual(g.frames.at(-1)!.table[0].board,['1 × '+knight.name]);
+});
+test('Mangara watches opposing second spells and attacks by multiple creatures',()=>{
+  const a=drawSeat(watchFixture('Mangara, the Diplomat'));
+  const b=opening(1,undefined,{...blocker,cost:0,needs:[]},carrier(''),carrier(''));
+  const g=removalGame(a,b,3);
+  assert.equal(drawEvents(g,'Diplomat · second spell'),1);
+  assert.equal(drawEvents(g,'Diplomat · multiple attackers'),1);
+  assert.equal(g.stats[0].draws,4);
+});
+test('Teleportation Circle reuses an owned creature at each end step',()=>{
+  const g=removalGame(drawSeat(watchFixture('Teleportation Circle'),witness('Elvish Visionary')),blank,3);
+  assert.equal(drawEvents(g,'returns Elvish Visionary with Teleportation Circle'),3);
+  assert.equal(g.stats[0].draws,6);
+});
+test('Cruel Celebrant sees its own death alongside another creature',()=>{
+  const a=drawSeat(watchFixture('Cruel Celebrant'),carrier('',7));
+  const g=removalGame(a,opening(1,undefined,quick('Wrath of God',2)),2);
+  assert.equal(g.stats[0].drained,2);
+  assert.equal(g.frames.at(-1)!.table[0].life,42);
+});
+test('Crashing Drawbridge waits a turn before granting haste',()=>{
+  const a=drawSeat(watchFixture('Crashing Drawbridge'),carrier('',4),{...carrier('',5),cost:2});
+  const g=removalGame(a,blank,2);
+  assert.equal(g.stats[0].damage,9);
+  assert.equal(g.frames.find(f=>f.event.includes('grants haste with Crashing Drawbridge'))!.round,2);
+});
+test('Chasm Skulker uses its last counter count and its Squid has islandwalk',()=>{
+  for(const typed of [1,2]) {
+    const a=drawSeat(watchFixture('Chasm Skulker'),carrier('',5));
+    const b=coloredOpening(1,{...plainsLand,typed},undefined,quick('Wrath of God',2),{...blocker,cost:3});
+    const g=removalGame(a,b,4);
+    assert.equal(g.stats[0].tokens,1);
+    assert.equal(g.stats[0].damage,typed===2?9:8);
+  }
+});
+test('Wonder needs both an Island and the graveyard to grant flying',()=>{
+  for(const typed of [1,2]) {
+    const a=coloredOpening(0,{...plainsLand,typed},undefined,watchFixture('Wonder'),carrier('',7),{...carrier('',3),cost:3});
+    const g=removalGame(a,opening(1,undefined,quick('Wrath of God',2),{...blocker,cost:3}),4);
+    assert.equal(g.stats[0].damage,typed===2?12:9);
+  }
+});
+test('Eidolon of Blossoms sees itself and a later enchantment',()=>{
+  const g=removalGame(drawSeat(watchFixture('Eidolon of Blossoms'),watchFixture('Teleportation Circle',2)),blank,2);
+  assert.equal(drawEvents(g,'draws with Eidolon of Blossoms'),2);
+  assert.equal(g.stats[0].draws,3);
+});
+test('Teleportation Circle resets The One Ring without casting it again',()=>{
+  const a=drawSeat(watchFixture('Teleportation Circle'),{...oneRing,cost:1});
+  const g=removalGame(a,blank,3);
+  assert.equal(drawEvents(g,'returns The One Ring with Teleportation Circle'),3);
+  assert.equal(drawEvents(g,'casts The One Ring'),1);
+  assert.equal(g.frames.at(-1)!.table[0].life,40);
+});
