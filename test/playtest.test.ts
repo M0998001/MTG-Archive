@@ -6703,3 +6703,151 @@ test('Creature expansion Xorn adds only a Treasure when Manufactor replaces Food
   assert.equal(g.stats[0].tokens,4);
   assert.equal(drawEvents(g,'creates 2 Treasures with Gilded Goose'),1);
 });
+
+const removalCases=[
+  {"name": "Mortify", "type": "Instant", "text": "Destroy target creature or enchantment.", "mana": "{1}{W}{B}", "mv": 3, "colors": 5, "produces": 0},
+  {"name": "Snuff Out", "type": "Instant", "text": "If you control a Swamp, you may pay 4 life rather than pay this spell's mana cost.\nDestroy target nonblack creature. It can't be regenerated.", "mana": "{3}{B}", "mv": 4, "colors": 4, "produces": 0},
+  {"name": "Plaguecrafter", "type": "Creature — Human Shaman", "text": "When this creature enters, each player sacrifices a creature or planeswalker of their choice. Each player who can't discards a card.", "mana": "{2}{B}", "mv": 3, "colors": 4, "power": "3", "toughness": "2", "produces": 0},
+  {"name": "Ruinous Ultimatum", "type": "Sorcery", "text": "Destroy all nonland permanents your opponents control.", "mana": "{R}{R}{W}{W}{W}{B}{B}", "mv": 7, "colors": 13, "produces": 0},
+  {"name": "Kindred Dominance", "type": "Sorcery", "text": "Choose a creature type. Destroy all creatures that aren't of the chosen type.", "mana": "{5}{B}{B}", "mv": 7, "colors": 4, "produces": 0},
+  {"name": "Chain Reaction", "type": "Sorcery", "text": "Chain Reaction deals X damage to each creature, where X is the number of creatures on the battlefield.", "mana": "{2}{R}{R}", "mv": 4, "colors": 8, "produces": 0},
+  {"name": "Void Rend", "type": "Instant", "text": "This spell can't be countered.\nDestroy target nonland permanent.", "mana": "{W}{U}{B}", "mv": 3, "colors": 7, "produces": 0},
+  {"name": "Vanquish the Horde", "type": "Sorcery", "text": "This spell costs {1} less to cast for each creature on the battlefield.\nDestroy all creatures.", "mana": "{6}{W}{W}", "mv": 8, "colors": 1, "produces": 0},
+  {"name": "Abrupt Decay", "type": "Instant", "text": "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less.", "mana": "{B}{G}", "mv": 2, "colors": 20, "produces": 0},
+  {"name": "Fleshbag Marauder", "type": "Creature — Zombie Warrior", "text": "When this creature enters, each player sacrifices a creature of their choice.", "mana": "{2}{B}", "mv": 3, "colors": 4, "power": "3", "toughness": "1", "produces": 0},
+  {"name": "Bitter Triumph", "type": "Instant", "text": "As an additional cost to cast this spell, discard a card or pay 3 life.\nDestroy target creature or planeswalker.", "mana": "{1}{B}", "mv": 2, "colors": 4, "produces": 0},
+  {"name": "Meteor Golem", "type": "Artifact Creature — Golem", "text": "When this creature enters, destroy target nonland permanent an opponent controls.", "mana": "{7}", "mv": 7, "colors": 0, "power": "3", "toughness": "3", "produces": 0},
+  {"name": "Dismember", "type": "Instant", "text": "({B/P} can be paid with either {B} or 2 life.)\nTarget creature gets -5/-5 until end of turn.", "mana": "{1}{B/P}{B/P}", "mv": 3, "colors": 4, "produces": 0},
+  {"name": "Tragic Slip", "type": "Instant", "text": "Target creature gets -1/-1 until end of turn.\nMorbid — That creature gets -13/-13 until end of turn instead if a creature died this turn.", "mana": "{B}", "mv": 1, "colors": 4, "produces": 0},
+  {"name": "Resculpt", "type": "Instant", "text": "Exile target artifact or creature. Its controller creates a 4/4 blue and red Elemental creature token.", "mana": "{1}{U}", "mv": 2, "colors": 2, "produces": 0},
+  {"name": "Dispel", "type": "Instant", "text": "Counter target instant spell.", "mana": "{U}", "mv": 1, "colors": 2, "produces": 0},
+  {"name": "Defile", "type": "Instant", "text": "Target creature gets -1/-1 until end of turn for each Swamp you control.", "mana": "{B}", "mv": 1, "colors": 4, "produces": 0},
+  {"name": "Fumigate", "type": "Sorcery", "text": "Destroy all creatures. You gain 1 life for each creature destroyed this way.", "mana": "{3}{W}{W}", "mv": 5, "colors": 1, "produces": 0},
+  {"name": "Selfless Spirit", "type": "Creature — Spirit Cleric", "text": "Flying\nSacrifice this creature: Creatures you control gain indestructible until end of turn.", "mana": "{1}{W}", "mv": 2, "colors": 1, "power": "2", "toughness": "1", "produces": 0},
+];
+const removalFixture=(name:string)=>piece({...cards[0],...removalCases.find(c=>c.name===name)!,keywords:[]});
+const removalWall={...blocker,name:'Test wall',p:10,t:3,black:false};
+const removalGame=(a:Seat,b:Seat,n:number)=>simulate([a,b],42,0,true,n);
+test('Removal expansion recognizes printed costs, types and full instructions',()=>{
+  for(const row of removalCases) {
+    const c=removalFixture(row.name);
+    assert.deepEqual([c.proxy,c.cost,c.instant],[false,row.mv,row.type==='Instant'],row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+  }
+  assert.deepEqual(removalFixture('Dismember').needs,[4,4]);
+});
+test('Removal expansion Void Rend and Abrupt Decay ignore counters, Decay respects mana value',()=>{
+  for(const name of ['Void Rend','Abrupt Decay']) {
+    const g=removalGame(drawSeat(removalFixture(name)),opening(1,undefined,removalWall,freeCounter),3);
+    assert.equal(modalLast(g,1).creatures,0,name);
+    assert.equal(g.stats[1].responses,0);
+  }
+  const h=removalGame(drawSeat(removalFixture('Abrupt Decay')),opening(1,undefined,{...removalWall,cost:4}),5);
+  assert.equal(modalLast(h,1).creatures,1);
+});
+test('Removal expansion Mortify and Meteor Golem distinguish enchantments and artifacts',()=>{
+  for(const name of ['Mortify','Meteor Golem']) {
+    const a=drawSeat({...removalFixture(name),cost:3,needs:[]});
+    const g=removalGame(a,opening(1,undefined,spareRing,lives),3);
+    assert.ok(modalLast(g,1).graveyard.includes(lives.name));
+    const h=removalGame(a,opening(1,undefined,spareRing),3);
+    assert.equal(modalLast(h,1).graveyard.includes(spareRing.name),name==='Meteor Golem');
+    assert.equal(modalLast(h,1).lands,3);
+  }
+});
+test('Removal expansion Resculpt exiles indestructible creatures and replaces them with a 4/4',()=>{
+  const g=removalGame(drawSeat(removalFixture('Resculpt')),opening(1,undefined,{...removalWall,text:'indestructible|defender'}),2);
+  assert.deepEqual(modalLast(g,1).exile,['Test wall']);
+  assert.equal(modalLast(g,1).power,4);
+  assert.equal(g.stats[1].deaths,0);
+});
+test('Removal expansion Dismember spends zero, two or four life and bypasses indestructible',()=>{
+  for(const turn of [1,2,3]) {
+    const c=removalFixture('Dismember');
+    const a=coloredOpening(0,swampLand,undefined,...(turn===1?[c]:[]));
+    if(turn>1) position(a,0,turn+6,c);
+    const b=opening(1,undefined,{...removalWall,text:'indestructible|defender'});
+    const g=simulate([a,b],42,1,true,turn);
+    assert.equal(modalLast(g,1).creatures,0);
+    assert.equal(modalLast(g).life,40-2*(3-turn));
+  }
+});
+test('Removal expansion Defile counts Swamps and Snuff Out needs a Swamp to pay life',()=>{
+  const swampSeat=(name:string)=>coloredOpening(0,swampLand,undefined,removalFixture(name));
+  const b=opening(1,undefined,removalWall);
+  const g=removalGame(swampSeat('Defile'),b,3);
+  assert.equal(castAt(g,'Defile'),3);
+  const h=removalGame(swampSeat('Snuff Out'),b,2);
+  assert.equal(modalLast(h).life,36);
+  assert.equal(modalLast(h,1).creatures,0);
+  assert.equal(modalLast(removalGame(drawSeat(removalFixture('Snuff Out')),b,2),1).creatures,1);
+  assert.equal(modalLast(removalGame(swampSeat('Snuff Out'),opening(1,undefined,{...removalWall,black:true}),4),1).creatures,1);
+});
+test('Removal expansion Bitter Triumph discards even when countered',()=>{
+  const g=removalGame(drawSeat(removalFixture('Bitter Triumph')),opening(1,undefined,removalWall,freeCounter),2);
+  assert.equal(drawEvents(g,'for Bitter Triumph'),1);
+  assert.equal(modalLast(g,1).creatures,1);
+  assert.equal(modalLast(g).graveyard.length,2);
+});
+test('Removal expansion Dispel counters instants only',()=>{
+  for(const spell of [quick('Raise the Alarm',2),{...wrath,cost:2}]) {
+    const a=drawSeat(removalFixture('Dispel'),removalWall);
+    const g=removalGame(a,opening(1,undefined,spell),2);
+    assert.equal(g.stats[0].responses,Number(spell.instant));
+    assert.equal(modalLast(g).creatures,Number(spell.instant));
+  }
+});
+test('Removal expansion Plaguecrafter makes a player without permanents discard',()=>{
+  const g=runLibrary(drawSeat(removalFixture('Plaguecrafter')),3);
+  assert.equal(g.stats[0].sacrifices,1);
+  assert.equal(drawEvents(g,'B discards for Plaguecrafter'),1);
+});
+test('Removal expansion Fleshbag accepts tokens and enables morbid for Tragic Slip',()=>{
+  const a=drawSeat({...removalFixture('Fleshbag Marauder'),cost:2,needs:[]},removalFixture('Tragic Slip'));
+  const b=opening(1,undefined,testBody('Small',1,[]),{...removalWall,text:'indestructible|defender'});
+  const g=removalGame(position(drawSeat(removalFixture('Tragic Slip')),0,8,{...removalFixture('Fleshbag Marauder'),cost:2,needs:[]}),b,3);
+  assert.equal(g.stats[1].sacrifices,1);
+  assert.equal(drawEvents(g,'−13/−13'),1);
+  const h=removalGame(drawSeat(removalFixture('Fleshbag Marauder')),opening(1,undefined,quick('Raise the Alarm')),3);
+  assert.equal(modalLast(h,1).creatures,1);
+  assert.equal(drawEvents(removalGame(a,opening(1,undefined,removalWall),3),'−13/−13'),0);
+});
+test('Removal expansion Fumigate counts only destroyed creatures and Selfless Spirit protects allies',()=>{
+  const a=drawSeat(removalFixture('Fumigate'));
+  for(const save of [false,true]) {
+    const b=opening(1,undefined,removalWall,...(save?[removalFixture('Selfless Spirit')]:[]));
+    const g=removalGame(a,b,5);
+    assert.equal(modalLast(g).life+g.stats[1].damage,save?40:41);
+    assert.equal(modalLast(g,1).creatures,Number(save));
+    assert.equal(g.stats[1].sacrifices,Number(save));
+  }
+});
+test('Removal expansion Chain Reaction scales with the battlefield and Vanquish costs less',()=>{
+  const b=opening(1,undefined,removalWall,quick('Raise the Alarm',2));
+  const g=removalGame(drawSeat(removalFixture('Chain Reaction')),b,4);
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.equal(drawEvents(g,'3 damage to each creature'),1);
+  const h=removalGame(drawSeat(removalFixture('Vanquish the Horde')),b,5);
+  assert.equal(castAt(h,'Vanquish the Horde'),5);
+});
+test('Removal expansion Kindred Dominance preserves the chosen type on both sides',()=>{
+  const a=drawSeat(removalFixture('Kindred Dominance'),{...oneWhite(),text:'defender'});
+  const b=opening(1,undefined,{...removalWall,subtypes:['Giant']},{...oneWhite(),text:'defender'});
+  const g=removalGame(a,b,7);
+  assert.equal(modalLast(g).creatures,1);
+  assert.equal(modalLast(g,1).creatures,1);
+});
+test('Removal expansion Ultimatum leaves lands and friendly permanents in play',()=>{
+  const g=removalGame(drawSeat(removalFixture('Ruinous Ultimatum'),spareRing),opening(1,undefined,removalWall,spareRing,lives),7);
+  assert.equal(modalLast(g,1).lands,7);
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.equal(modalLast(g,1).graveyard.length,3);
+  assert.ok(modalLast(g).board.some(x=>x.includes('Sol Ring')));
+});
+test('Removal expansion Ultimatum lets Bastion see creatures lost at the same time',()=>{
+  const a=drawSeat({...removalFixture('Ruinous Ultimatum'),cost:3,needs:[]});
+  const g=removalGame(a,opening(1,undefined,bastion,removalWall),3);
+  assert.equal(g.stats[1].drained,2);
+  assert.equal(modalLast(g,1).creatures,0);
+  assert.ok(modalLast(g,1).graveyard.includes(bastion.name));
+});

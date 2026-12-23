@@ -1,3 +1,4 @@
+import { removalCard } from './removalCards.ts';
 import { creatureCard } from './creatureCards.ts';
 import { searchCard } from './searchCards.ts';
 import { drawCard } from './drawCards.ts';
@@ -402,6 +403,8 @@ export function rules(c: Card) {
   }
   if(normal && type==='Sorcery' && ((c.name===riseRealms && raw===riseText) ||
     (c.name===livingDeath && raw===livingText))) kind='massReturn';
+  const removalRule=removalCard(c,full,body);
+  if(removalRule) { ({kind,entry}=removalRule); colors=0; }
   const creatureRule=creatureCard(c,full,body);
   if(creatureRule) { ({kind,entry}=creatureRule); colors=0; }
   const searchRule=searchCard(c,full,body);
