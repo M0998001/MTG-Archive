@@ -1,6 +1,7 @@
 // Reads a card's rules text into abilities the interpreter can play. A line is either understood completely or reported as unread:
 // nothing is guessed at. Cards with their own hand-written handling never come here.
 import { gates } from './gates.ts';
+import { amounts5, clauses5, countered, lines5, settle5, statics5, tidier } from './sayings.ts';
 import { amounts4, clauses4, lines4, plainer, settle4, statics4 } from './idioms.ts';
 import { amounts3, clauses3, lines3, statics3, tidy } from './wordings.ts';
 import type { Card } from '../core/cards.ts';
@@ -14,11 +15,11 @@ export interface Filter {
   /** Any one of these. 'permanent' and 'card' are anything. */
   types: string[]; subs?: string[]; not?: string[]; all?: string[];
   who?: 'you' | 'opp'; other?: boolean; token?: boolean; legendary?: boolean; basic?: boolean; colors?: number; notColors?: number; colorless?: boolean;
-  /** Of the creature type chosen as the source came in. */ chosen?: boolean; /** Of the card type chosen then. */ kind?: boolean; /** With an Aura, an Equipment, or either on it. */ dressed?: 'any' | 'gear' | 'aura'; historic?: boolean;
+  /** Of the creature type chosen as the source came in. */ chosen?: boolean; /** Of the card type chosen then. */ kind?: boolean; /** With an Aura, an Equipment, or either on it. */ dressed?: 'any' | 'gear' | 'aura'; historic?: boolean; /** With counters, Auras or Equipment on it. */ modified?: boolean;
   /** Mana value exactly that, not up to it. */ exact?: boolean; /** Commanders. */ cmd?: boolean;
-  /** Mana value, power or toughness exactly this. */ lucky?: number; /** Mana value X or less. True means the X that was paid. */ maxX?: true | Amount; tapped?: boolean; attacking?: boolean; minMv?: number; maxMv?: number; minPow?: number; maxPow?: number; maxTough?: number; minTough?: number; has?: string; lacks?: string; countered?: boolean; /** No counters at all. */ bare?: boolean; /** Mana value an even number. */ even?: boolean; /** Mana value no more than the cards in its controller's graveyard. */ loch?: boolean; /** Attacked this turn. */ charged?: boolean; /** Dealt damage this turn. */ hurt?: boolean; /** Attacking or blocking, or only blocking. */ fighting?: boolean; blocking?: boolean; /** Two or more colors, or exactly one. */ multi?: boolean; /** All of these colors. */ every?: number; /** An X in its cost. */ xful?: boolean;
+  /** Mana value, power or toughness exactly this. */ lucky?: number; /** Mana value X or less. True means the X that was paid. */ maxX?: true | Amount; tapped?: boolean; attacking?: boolean; minMv?: number; maxMv?: number; minPow?: number; maxPow?: number; maxTough?: number; minTough?: number; has?: string; lacks?: string; countered?: boolean; /** No counters at all. */ bare?: boolean; /** No Auras on it. */ unworn?: boolean; /** Mana value an even number. */ even?: boolean; /** Mana value no more than the cards in its controller's graveyard. */ loch?: boolean; /** Attacked this turn. */ charged?: boolean; /** Dealt damage this turn. */ hurt?: boolean; /** Attacking or blocking, or only blocking. */ fighting?: boolean; blocking?: boolean; /** Two or more colors, or exactly one. */ multi?: boolean; /** All of these colors. */ every?: number; /** An X in its cost. */ xful?: boolean;
 }
-export type Amount = number | (({ of: 'count'; filter: Filter; times: number } | { of: 'top'; stat: 't' | 'mv'; filter: Filter; times: number } | { of: 'life'; times: number } | { of: 'grave'; filter: Filter; times: number } | { of: 'x' | 'that' | 'hand' | 'opponents' | 'domain' | 'selfPower' | 'thatPower' | 'thatMv' | 'thatTough' | 'gonePower' | 'goneTough' | 'goneMv' | 'greatest' | 'selfCounters' | 'selfTough' | 'tally' | 'xp' | 'speed' | 'oppLost' | 'attackers' | 'died' | 'gainedLife' | 'kicks' | 'party' | 'charged' | 'auras' | 'gear' | 'worn' | 'hues' | 'theirCards' | 'library' | 'drawn' | 'kin' | 'minted' | 'spellings' | 'castings' | 'lastMv' | 'lastPower' | 'theirLoss'; times: number } | { of: 'colors' | 'held'; filter: Filter; times: number } | { of: 'graves'; filter: Filter; /** Only opponents'. */ foes?: boolean; times: number } | { of: 'sorts'; who: 'you' | 'opps' | 'all'; times: number } | { of: 'foes'; how: 'lost' | 'richer' | 'fewer'; times: number } | { of: 'sum'; stat: 'p' | 't' | 'mv'; filter: Filter; times: number } | { of: 'devotion'; colors: number; times: number }) & { /** Added afterwards. */ plus?: number; half?: 'up' | 'down' });
+export type Amount = number | (({ of: 'count'; filter: Filter; times: number } | { of: 'top'; stat: 'p' | 't' | 'mv'; filter: Filter; times: number } | { of: 'life'; times: number } | { of: 'grave'; filter: Filter; times: number } | { of: 'x' | 'that' | 'hand' | 'opponents' | 'domain' | 'selfPower' | 'thatPower' | 'thatMv' | 'thatTough' | 'gonePower' | 'goneTough' | 'goneMv' | 'greatest' | 'selfCounters' | 'selfTough' | 'tally' | 'xp' | 'speed' | 'oppLost' | 'attackers' | 'died' | 'gainedLife' | 'kicks' | 'party' | 'charged' | 'auras' | 'gear' | 'worn' | 'hues' | 'theirCards' | 'library' | 'drawn' | 'kin' | 'minted' | 'spellings' | 'castings' | 'lastMv' | 'lastPower' | 'theirLoss'; times: number } | { of: 'colors' | 'held'; filter: Filter; times: number } | { of: 'graves'; filter: Filter; /** Only opponents'. */ foes?: boolean; times: number } | { of: 'zeal'; times: number } | { of: 'pips'; times: number } | { of: 'sorts'; who: 'you' | 'opps' | 'all'; times: number } | { of: 'foes'; how: 'lost' | 'richer' | 'fewer'; times: number } | { of: 'sum'; stat: 'p' | 't' | 'mv'; filter: Filter; times: number } | { of: 'devotion'; colors: number; times: number }) & { /** Added afterwards. */ plus?: number; half?: 'up' | 'down' });
 export type Who = /** The enchanted player. */ 'prey' | 'others' | 'you' | 'opps' | 'opp' | 'each' | 'that' | 'controller';
 export type On = 'self' | 'that' | /** What it's attached to. */ 'host' | /** Tokens this just created. */ 'made' | { target: Filter; upTo: number; optional?: boolean; /** As many as X. */ byX?: boolean } | { every: Filter };
 export type Effect =
@@ -51,11 +52,11 @@ export type Effect =
 export type Condition =
   | { is: 'revolt' | 'untapped' | 'tapped' | 'equipped' | 'enchanted' | 'attacking' | 'charged' | 'modified' | 'monstrous' | 'renowned' | 'newcomer' | 'fromHand' | 'fromGrave' | 'fullest' | 'monarch' | 'initiative' | 'descended' | 'noncreature' | 'spellcast' | 'criminal' | 'lifeMoved' | 'exhumed' | 'void' | 'poorer' | 'fewerCards' }
   | { is: 'handMost' | 'grown' | 'theirHand' | 'theirGrave' | 'poisoned' | 'deaths' | 'assault' | 'power' | 'manaValues' | 'coven' | 'totalPower'; min: number }
-  | { is: 'delved' | 'empty' } | { is: 'party' | 'chargedN' | 'drainedN' | 'lostN' | 'castIs'; min: number } | { is: 'theirMonarch' } | { is: 'spent'; colors: number; min: number } | { is: 'inHand' | 'allHave' | 'piece' | 'aimable'; filter: Filter }
+  | { is: 'inGrave' | 'lostLife' | 'wasAttacking' | 'gilded' | 'outmanned' | 'tossed' | 'anyTossed' } | { is: 'offered'; filter: Filter } | { is: 'castNon'; min: number } | { is: 'anyGrave'; min: number } | { is: 'delved' | 'empty' | 'atop' | 'firstBody' } | { is: 'gone'; filter: Filter } | { is: 'party' | 'chargedN' | 'drainedN' | 'lostN' | 'castIs'; min: number } | { is: 'theirMonarch' } | { is: 'spent'; colors: number; min: number } | { is: 'inHand' | 'allHave' | 'piece' | 'aimable'; filter: Filter }
   | { is: 'buried' | 'arrived' | 'controlExact'; filter: Filter; min: number } | { is: 'host'; filter: Filter } | { is: 'or' | 'and'; of: Condition[] }
   | { is: 'control'; filter: Filter; min: number; opp?: boolean; none?: boolean; /** Anywhere at all. */ all?: boolean } | { is: 'delirium' | 'selfNontoken' | 'gained' | 'opponentLost' | 'died' | 'attacked' | 'yourTurn' | 'commander' | 'notYourTurn' | 'landfell' | 'kicked' | 'wasCast' | 'firstCombat' | 'madeToken' | 'behind' | 'blessing' | 'quiet' | 'busy' | 'crownless' | 'fresh' | 'theirOff' | 'theirs' } | { is: 'times' | 'tally' | 'x' | 'handIs' | 'speed'; min: number } | { is: 'not'; of: Condition } | { is: 'fewer'; filter: Filter } | { is: 'most'; stat: 'p' | 'mv'; filter: Filter }
   | { is: 'life' | 'hand' | 'anyLife' | 'gainedN' | 'oppLife' | 'oppLands' | 'graveyard' | 'lifeAtMost' | 'drawn' | 'cast'; min: number };
-export type Event = 'enters' | 'dies' | 'attacks' | 'hits' | 'cast' | 'upkeep' | 'end' | 'combat' | 'main' | 'gain' | 'draw' | 'discard' | 'sacrifice' | 'loses' | 'wearerAttacks' | 'wearerHits' | 'wearerDies' | 'youAttack' | 'counted' | 'hurt' | 'created' | 'main2' | 'blocked' | 'blocks' | 'targeted' | 'struck' | 'interred' | 'unburied' | 'tapped' | 'countered' | 'exilePlay' | 'tempted' | 'left' | 'searches' | 'untapped' | 'maims' | 'meets' | 'crime' | 'scryed' | 'surveiled' | 'burnt' | 'cycled' | 'monstrous' | 'crews' | 'crewed' | 'proliferated' | 'unblocked' | 'milled' | 'withered' | 'flipped';
+export type Event = 'enters' | 'dies' | 'attacks' | 'hits' | 'cast' | 'upkeep' | 'end' | 'combat' | 'main' | 'gain' | 'draw' | 'discard' | 'sacrifice' | 'loses' | 'wearerAttacks' | 'wearerHits' | 'wearerDies' | 'youAttack' | 'counted' | 'hurt' | 'created' | 'main2' | 'blocked' | 'blocks' | 'targeted' | 'struck' | 'interred' | 'unburied' | 'tapped' | 'countered' | 'exilePlay' | 'tempted' | 'left' | 'searches' | 'untapped' | 'maims' | 'meets' | 'crime' | 'scryed' | 'surveiled' | 'burnt' | 'cycled' | 'monstrous' | 'crews' | 'crewed' | 'proliferated' | 'unblocked' | 'milled' | 'withered' | 'flipped' | 'expended' | 'unlocked' | 'explored' | 'rolled' | 'delved' | 'kicked' | 'bled';
 export interface Trigger {
   /** Works from the command zone too. */ eminent?: boolean; /** It came in tapped. */ bent?: boolean; /** The spell cost more than this creature's power, or than either number. */ dear?: 'power' | 'either';
   on: Event; self?: boolean; /** Works from the graveyard. */ grave?: boolean; /** Another object set this off. */ filter?: Filter; who?: 'you' | 'opp' | 'any'; /** One trigger however many did it at once. */ batch?: boolean; nth?: number; once?: boolean;
@@ -65,20 +66,20 @@ export interface Trigger {
   /** It's about whatever this is attached to. */ host?: boolean; /** Something this dealt damage to this turn. */ victim?: boolean; /** Done to an opponent. */ foes?: boolean; /** By or to the enchanted player. */ prey?: boolean;
   cond?: Condition; effects: Effect[];
 }
-export interface Cost { energy?: number; /** This card, from the hand. */ discardSelf?: boolean; exileHand?: boolean; /** Lands or other things returned to hand. */ lift?: { filter: Filter; n: number }; /** Untapped artifacts tapped for it. */ gear?: number; /** It goes away without being sacrificed. */ gone?: boolean; /** Only creatures like this can be tapped for it. */ crowdOf?: Filter; /** Only a card like this can be discarded. */ discardOf?: Filter; mill?: number; /** As many of these as it takes. */ sacX?: Filter; /** Counters of its own kind taken off. */ tally?: number; /** Untapped creatures tapped for it. */ crowd?: number; /** Cards exiled from the graveyard. */ grave?: { filter: Filter; n: number }; needs: number[]; mana: number; tap?: boolean; untap?: boolean; life?: number; sacSelf?: boolean; sac?: Filter; sacN?: number; discard?: number; exileSelf?: boolean; counters?: number; x?: number }
-export interface Active { /** What it's attached to does this. */ host?: boolean; cost: Cost; effects: Effect[]; once?: boolean | number; /** Only at this moment. */ timing?: 'upkeep'; /** Counters a spell. */ counter?: { filter: Filter; tax?: number }; /** Once for as long as it's there. */ ever?: boolean; /** A copy of a spell, cast rather than activated. */ spell?: string; cond?: Condition; /** Only its place matters: from the graveyard or the hand. */ from?: 'grave' | 'hand' }
+export interface Cost { energy?: number; /** Mana from snow permanents. */ snow?: number; /** It goes back to hand. */ home?: boolean; /** A counter off any creature. */ strip?: boolean; /** This card, from the hand. */ discardSelf?: boolean; exileHand?: boolean; /** Lands or other things returned to hand. */ lift?: { filter: Filter; n: number }; /** Untapped artifacts tapped for it. */ gear?: number; /** It goes away without being sacrificed. */ gone?: boolean; /** Only creatures like this can be tapped for it. */ crowdOf?: Filter; /** Only a card like this can be discarded. */ discardOf?: Filter; mill?: number; /** As many of these as it takes. */ sacX?: Filter; /** Counters of its own kind taken off. */ tally?: number; /** Untapped creatures tapped for it. */ crowd?: number; /** Cards exiled from the graveyard. */ grave?: { filter: Filter; n: number }; needs: number[]; mana: number; tap?: boolean; untap?: boolean; life?: number; sacSelf?: boolean; sac?: Filter; sacN?: number; discard?: number; exileSelf?: boolean; counters?: number; x?: number }
+export interface Active { /** What it's attached to does this. */ host?: boolean; cost: Cost; effects: Effect[]; once?: boolean | number; /** Only at this moment. */ timing?: 'upkeep'; /** Counters a spell. */ counter?: { filter: Filter; tax?: number }; /** Once for as long as it's there. */ ever?: boolean; /** A copy of a spell, cast rather than activated. */ spell?: string; cond?: Condition; /** Only its place matters: from the graveyard or the hand. */ from?: 'grave' | 'hand' | 'command' }
 export interface Static {
-  /** Castable from the graveyard, one each turn. */ raise?: Filter; /** Can't be blocked by these, or by anything else. */ bar?: Filter; only?: Filter[]; /** Spells like this can't be countered. */ sureOf?: Filter;
+  /** Castable from the hand for nothing, one each turn or any number. */ freeOf?: Filter; freeOnce?: boolean; /** Castable from the graveyard, one each turn. */ raise?: Filter; /** Can't be blocked by these, or by anything else. */ bar?: Filter; only?: Filter[]; /** Spells like this can't be countered. */ sureOf?: Filter;
   /** For what it's attached to. */ host?: boolean; /** Costs opponents this much more to target. */ ward?: number; /** Has to attack somebody else. */ goads?: boolean;
   filter?: Filter; self?: boolean; p?: Amount; t?: Amount; keys?: string[]; cond?: Condition;
   /** Power and toughness are this, rather than changed by it. */ base?: Amount; baseT?: Amount;
   cheaper?: { filter: Filter; n: Amount }; selfCheaper?: Amount;
-  /** Costs more, for opponents or for everyone. */ dearer?: { filter: Filter; n: number; all: boolean };
+  /** Costs more, for opponents or for everyone. */ dearer?: { filter: Filter; n: number; all: boolean; /** Only when it isn't their turn. */ away?: boolean };
   /** Damage from this side is changed. */ dmg?: { times?: number; plus?: number; combat?: boolean; colors?: number; creature?: boolean; any?: boolean; perm?: boolean; /** Half of what's coming at this side is prevented. */ half?: boolean };
   /** Triggers of these happen again. */ againOf?: Filter; /** These can tap for this. */ tapFor?: number; /** Lands of this basic type give more of this color. */ rich?: { type: number; color: number };
-  /** Tokens come with these. */ extraTokens?: { token?: Piece; each: boolean };
+  /** Tokens come with these. */ extraTokens?: { token?: Piece; each: boolean; /** Only with these. */ of?: string };
   /** Opponents' permanents that enter tapped. */ arrive?: Filter; /** Spells castable from the top of the library. */ topCast?: Filter;
-  /** Works from the command zone too, and only for other cards. */ eminent?: boolean; /** Colored pips of permanent spells that 2 life can pay for. */ defile?: number; /** Every such pip, on every spell. */ allPips?: boolean; /** Creatures like this enter with this many more +1/+1 counters. */ grow?: { filter: Filter; n: Amount }; /** Untapped artifacts can tap for this color. */ smith?: number; /** Abilities of these cost less. */ abate?: { filter: Filter; n: number }; /** Protection from these colors. */ shelter?: number; rule?: 'noEven' | 'luck' | 'muteAll' | 'inert' | 'inertAll' | 'drawTwice' | 'noExtra' | 'sorcerous' | 'moon' | 'deathless' | 'pilfer' | 'sureHit' | 'tally2' | 'landEach' | 'freeHand' | 'oneDraw' | 'bleed2' | 'quickTap' | 'emptyWin' | 'landsUp' | 'flashAll' | 'smallHand' | 'swings' | 'graveOfEach' | 'graveForLand' | 'mill4' | 'extraVote' | 'thriceMana' | 'again casts' | 'mute' | 'mill2' | 'again lands' | 'counters2' | 'twiceMana' | 'wasteMana' | 'oneSpell' | 'oneNoncreature' | 'handOnly' | 'stillBodies' | 'banish' | 'safeAttack' | 'sureEvery' | 'handAll' | 'again enters' | 'again dies' | 'again attacks' | 'tokens3' | 'landMana' | 'rockMana' | 'graveLands' | 'topLands' | 'sureBodies' | 'sureAll' | 'butts' | 'proliferate2' | 'hexproof' | 'noDraw' | 'lifePlus' | 'hand' | 'land' | 'noGain' | 'noGainAll' | 'life2' | 'tokens2' | 'counters1';
+  /** Works from the command zone too, and only for other cards. */ eminent?: boolean; /** Colored pips of permanent spells that 2 life can pay for. */ defile?: number; /** Every such pip, on every spell. */ allPips?: boolean; /** Creatures like this enter with this many more +1/+1 counters. */ grow?: { filter: Filter; n: Amount }; /** Untapped artifacts can tap for this color. */ smith?: number; /** Abilities of these cost less. */ abate?: { filter: Filter; n: number }; /** Protection from these colors. */ shelter?: number; /** These can't attack this player. */ keepOff?: Filter; rule?: 'oneOther' | 'voidAll' | 'voidOpp' | 'stillAll' | 'visit' | 'noEven' | 'luck' | 'muteAll' | 'inert' | 'inertAll' | 'drawTwice' | 'noExtra' | 'sorcerous' | 'moon' | 'deathless' | 'pilfer' | 'sureHit' | 'tally2' | 'landEach' | 'freeHand' | 'oneDraw' | 'bleed2' | 'quickTap' | 'emptyWin' | 'landsUp' | 'flashAll' | 'smallHand' | 'swings' | 'graveOfEach' | 'graveForLand' | 'mill4' | 'extraVote' | 'thriceMana' | 'again casts' | 'mute' | 'mill2' | 'again lands' | 'counters2' | 'twiceMana' | 'wasteMana' | 'oneSpell' | 'oneNoncreature' | 'handOnly' | 'stillBodies' | 'banish' | 'safeAttack' | 'sureEvery' | 'handAll' | 'again enters' | 'again dies' | 'again attacks' | 'tokens3' | 'landMana' | 'rockMana' | 'graveLands' | 'topLands' | 'sureBodies' | 'sureAll' | 'butts' | 'proliferate2' | 'hexproof' | 'noDraw' | 'lifePlus' | 'hand' | 'land' | 'noGain' | 'noGainAll' | 'life2' | 'tokens2' | 'counters1';
 }
 /** Something extra that can be paid for as a spell is cast. */
 export interface Addition { cost: Cost; /** "If it was kicked." */ kick?: boolean; /** Again and again. */ many?: boolean; /** Another mode, every mode, or just these effects. */ modes?: 'more' | 'all'; effects?: Effect[]; /** A copy of the spell. */ copy?: boolean; /** Back to the hand afterwards. */ buy?: boolean }
@@ -98,7 +99,7 @@ export interface Script {
   /** A Class's next level. */ next?: { cost: Cost; prog: Script; gain: Effect[]; /** The other half of a Room. */ door?: string };
   choose?: 'type' | 'color'; chapters?: Effect[][]; aura?: boolean; immune?: number; /** Creature types it has protection from. */ immuneTo?: string[]; help?: 'delve' | 'convoke';
   persist?: 'plus' | 'minus'; counter?: { filter: Filter; tax?: number; or?: boolean; /** What else happens when it's used to counter. */ also?: Effect[]; /** Where the countered spell goes instead of the graveyard. */ to?: 'exile' | 'hand' | 'library' }; /** A creature that counters a spell as it comes in. */ snare?: { filter: Filter; tax?: number; then: Effect[] }; extraSac?: Filter; extraDiscard?: number; wear?: { p: number; t: number; keys: string[]; equip: number; needs?: number[]; immune?: number };
-  unread: string[];
+  /** Additional costs to choose between, while the card is being read. */ forks?: Cost[]; unread: string[];
 }
 
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
@@ -158,6 +159,7 @@ export function filterOf(text: string): Filter | undefined {
     else if (low === 'nonbasic') f.basic = false;
     else if (low === 'attacking') f.attacking = true;
     else if (low === 'blocking') f.blocking = true;
+    else if (low === 'modified') f.modified = true;
     else if (low === 'multicolored') f.multi = true;
     else if (low === 'monocolored') f.multi = false;
     else if (one === 'commander') f.cmd = true;
@@ -210,8 +212,8 @@ export function amountOf(text: string): Amount | undefined {
   if (/^(?:the number of )?(?:attacking creatures?|creatures? attacking)$/.test(s)) return { of: 'attackers', times };
   if ((m = /^your devotion to (white|blue|black|red|green)$/.exec(s))) return { of: 'devotion', colors: 1 << COLOR.indexOf(m[1]), times };
   if ((m = /^(?:the number of )?(.+?)s? in your graveyard$/.exec(s))) { const f = filterOf(m[1].replace(/ cards?$/, '') === m[1] ? m[1] : /^cards?$/.test(m[1]) ? 'card' : m[1]); return f && { of: 'grave', filter: f, times }; }
-  if ((m = /^(?:the number of )?(.+ you control|creatures? on the battlefield|.+ your opponents control)$/.exec(s)) && !/^the (?:total|combined) /.test(s)) { const f = filterOf(m[1].replace(' on the battlefield', '')); return f && { of: 'count', filter: f, times }; }
-  return amounts3(s, times) ?? amounts4(s, times);
+  if ((m = /^(?:the number of )?(.+ you control|creatures? on the battlefield|.+ your opponents control)$/.exec(s)) && !/^the (?:total|combined) /.test(s)) { const f = filterOf(m[1].replace(' on the battlefield', '')); if (f) return { of: 'count', filter: f, times }; }
+  return amounts3(s, times) ?? amounts4(s, times) ?? amounts5(s, times);
 }
 export const quantity = (s: string): Amount | undefined => (s === 'X' ? { of: 'x', times: 1 } : s === 'that many' || s === 'that much' ? { of: 'that', times: 1 } : num(s) >= 0 ? num(s) : undefined);
 
@@ -225,13 +227,15 @@ export function costOf(s: string): Cost | undefined {
     let m;
     if ((m = /^Pay ((?:\{E\})+)$/i.exec(part))) { c.energy = (c.energy ?? 0) + m[1].length / 3; continue; }
     if ((m = /^Pay (\w+) \{E\}$/i.exec(part)) && num(m[1]) > 0) { c.energy = (c.energy ?? 0) + num(m[1]); continue; }
+    if (/^Return ~ to its owner's hand$/i.test(part)) { c.home = true; continue; }
+    if (/^Remove a (?:\+1\/\+1 )?counter from a (?:creature|(?:nonland )?permanent) you control$/i.test(part)) { c.strip = true; continue; }
     if (/^Discard ~$/i.test(part)) { c.discardSelf = true; continue; }
     if (/^Exile ~ from your hand$/i.test(part)) { c.exileHand = true; continue; }
     if ((m = /^Return (an?|two|three) (.+?) you control to (?:its|their) owner's hand$/i.exec(part))) { const f = filterOf(m[2]); if (!f) return; c.lift = { filter: f, n: num(m[1].toLowerCase()) }; continue; }
     if ((m = /^Tap (an|two|three|four|five) untapped artifacts? you control$/i.exec(part))) { c.gear = num(m[1].toLowerCase()); continue; }
     if (/^(?:\{[^}]+\})+$/.test(part)) {
       for (const [, x] of part.matchAll(/\{([^}]+)\}/g)) {
-        if (x === 'T') c.tap = true; else if (x === 'Q') c.untap = true; else if (x === 'E') c.energy = (c.energy ?? 0) + 1; else if (/^\d+$/.test(x)) c.mana += +x; else if (x === 'X') c.x = (c.x ?? 0) + 1;
+        if (x === 'T') c.tap = true; else if (x === 'Q') c.untap = true; else if (x === 'E') c.energy = (c.energy ?? 0) + 1; else if (/^\d+$/.test(x)) c.mana += +x; else if (x === 'S') { c.snow = (c.snow ?? 0) + 1; c.mana++; } else if (x === 'X') c.x = (c.x ?? 0) + 1;
         else if (/^[WUBRGC](?:\/[WUBRG])?$/.test(x)) { c.needs.push(mask(x.replace('/', ''))); c.mana++; } else if (/^[WUBRG]\/P$/.test(x)) c.life = (c.life ?? 0) + 2; else return;
       }
     } else if ((m = /^Tap (an|two|three|four|five) untapped creatures? you control$/i.exec(part))) c.crowd = num(m[1].toLowerCase());
@@ -315,27 +319,28 @@ export function onOf(s: string): On | undefined {
 }
 export function tokenOf(s: string, frail = false): { token: Piece; attacking?: boolean; /** X/X. */ sized?: boolean } | undefined {
   const joins = /^(?:attacking )| that(?:'s|'re| are) (?:tapped and )?attacking$/; if (joins.test(s)) { const t = tokenOf(s.replace(joins, '')); return t && { ...t, attacking: true }; }
-  s = s.trim().replace(/( tokens?) with ((?:[a-z ,]+? and )?)(prowess|toxic \d)$/, (_, a: string, b: string, c: string) => `${a} with ${b}"${c[0].toUpperCase()}${c.slice(1)}"`);
+  s = s.trim().replace(/( tokens?) with ((?:[a-z ,]+? and )?)(prowess|training|mentor|melee|exalted|toxic \d)$/, (_, a: string, b: string, c: string) => `${a} with ${b}"${c[0].toUpperCase()}${c.slice(1)}"`);
   if (/ with decayed$/.test(s)) { const t = tokenOf(s.replace(/ with decayed$/, '')); return t && { ...t, token: { ...t.token, text: "can't block|decayed", prog: read({ name: '~', type: 'Creature', mana: '', text: 'Whenever ~ attacks, sacrifice it at the beginning of the next end step.' } as Card) } }; }
-  const said = / with (?:([a-z, ]+?),? and )?"(.+)"$/.exec(s.trim());
+  const said = / with (?:([a-z, 0-9]+?),? and )?"(.+)"$/.exec(s.trim());
   if (said) {
+    if (/^~'s power and toughness are each equal to /.test(said[2]) && !/^[\dX]+\//.test(s)) s = `0/0 ${s.trim()}`, said.index += 4;
     // A token with rules of its own.
-    const t = tokenOf(s.trim().slice(0, said.index) + (said[1] ? ` with ${said[1]}` : ''), true), prog = t && read({ name: '~', type: 'Creature', mana: '', text: said[2] } as Card);
+    const t = tokenOf(s.trim().slice(0, said.index) + (said[1] ? ` with ${said[1]}` : ''), true), prog = t && read({ name: '~', type: 'Creature', mana: '', text: said[2] } as Card); if (t && /^~ (?:saddles|crews) .*as though its power were \d greater\.?$/.test(said[2])) return t;
     return t && prog && !prog.unread.length && (prog.triggers.length || prog.statics.length || prog.actives.length || prog.burst || prog.keywords.length) ? { ...t, token: { ...t.token, prog } } : undefined;
   }
-  const m = /^(\d+|X)\/(\d+|X) ((?:(?:white|blue|black|red|green|colorless)(?:, | and |, and )?)+) ((?:[A-Z][\w'-]*(?: |$))+)?(?:(artifact|enchantment|land) )?creature tokens?(?: named ([~\w' ]+?))?(?: with ([a-z, ]+))?$/.exec(s.trim());
+  const m = /^(\d+|X)\/(\d+|X) ((?:(?:white|blue|black|red|green|colorless)(?:, | and |, and )?)+) ((?:[A-Z][\w'-]*(?: |$))+)?(?:(enchantment artifact|artifact enchantment|artifact|enchantment|land) )?creature tokens?(?: named ([~\w' ]+?))?(?: with ([a-z, ]+))?$/.exec(s.trim());
   const sized = m?.[1] === 'X' && m[2] === 'X';
   if (!m || (!sized && (m[1] === 'X' || m[2] === 'X')) || !m[4] || (+m[2] < 1 && !frail)) return;
   const keys = m[7] ? keysOf(m[7]) : []; if (!keys || m[5] === 'land') return;
   const colors = COLOR.reduce((n, c, i) => (m[3].includes(c) ? n | (1 << i) : n), 0), name = m[4].trim();
-  return { ...(sized ? { sized } : {}), token: { ...creatureToken(name, sized ? 0 : +m[1], keys.join('|')), t: sized ? 0 : +m[2], printedColors: colors, white: !!(colors & 1), black: !!(colors & 4), artifact: m[5] === 'artifact', craft: !!m[5], enchantment: m[5] === 'enchantment' } };
+  return { ...(sized ? { sized } : {}), token: { ...creatureToken(name, sized ? 0 : +m[1], keys.join('|')), t: sized ? 0 : +m[2], printedColors: colors, white: !!(colors & 1), black: !!(colors & 4), artifact: /artifact/.test(m[5] ?? ''), craft: !!m[5], enchantment: /enchantment/.test(m[5] ?? '') } };
 }
 
 export type Ctx = { spell: boolean };
 /** Other ways to pay for or play a card. They're always allowed, never required, and this pilot always says no. */
 const DECLINED = /^(?:Enlist|Devour|Amplify|Unleash|Reinforce|Provoke|Recover|Cipher|Outlast|Impending|Kicker|Multikicker|Buyback|Foretell|Madness|Evoke|Ninjutsu|Commander ninjutsu|Mutate|Morph|Megamorph|Disguise|Plot|Unearth|Encore|Squad|Offspring|Dash|Blitz|Entwine|Replicate|Spectacle|Surge|Miracle|Retrace|Jump-start|Bestow|Transmute|Scavenge|Embalm|Eternalize|Escape|Warp|Freerunning|Sneak|Mayhem|Harmonize|Splice onto \w+|Bargain|Casualty|Gift|Assist|Emerge|Prowl|Awaken|Improvise|Rebound|Cycling|\w+cycling|Basic landcycling|Conspire|Overload|Strive|Suspend|Prototype|Web-slinging|Demonstrate|Compleated)(?:[ —–-].*)?$/;
 /** One clause. */
-export function clause(raw: string, ctx: Ctx): Effect[] | undefined { const plainly = raw.trim().replace(/\.$/, '').replace(/^then /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()); return clauses(raw, ctx) ?? clauses4(plainly, ctx, quantity) ?? clauses3(raw.trim().replace(/\.$/, '').replace(/^then /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()), ctx, quantity); }
+export function clause(raw: string, ctx: Ctx): Effect[] | undefined { const plainly = raw.trim().replace(/\.$/, '').replace(/^then /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()); return clauses(raw, ctx) ?? clauses4(plainly, ctx, quantity) ?? clauses3(raw.trim().replace(/\.$/, '').replace(/^then /i, '').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()), ctx, quantity) ?? clauses5(plainly, ctx, quantity); }
 function clauses(raw: string, ctx: Ctx): Effect[] | undefined {
   const e = plainly(raw, ctx); if (e) return e;
   // What the rules above don't know, said the same plain way: no capital, no full stop, and X worked out.
@@ -793,7 +798,7 @@ function events(e: string): Head[] | undefined {
   return moreEvents(e);
 }
 
-function staticOf(line: string): Static[] | undefined {
+export function staticOf(line: string): Static[] | undefined {
   let s = line.trim().replace(/^[A-Z][\w' -]*? — /, ''), cond: Condition | undefined, m;
   if ((m = /^As long as (.+?), (.+)$/.exec(s))) { cond = conditionOf(m[1]); if (!cond) return; s = m[2]; } else if ((m = /^(.+?) as long as (.+?)\.$/.exec(s))) { cond = conditionOf(m[2]); if (!cond) return; s = `${m[1]}.`; }
   s = s.replace(/ during your turn\.$/, () => { cond = { is: 'yourTurn' }; return '.'; }).replace(/^During your turn, /, () => { cond = { is: 'yourTurn' }; return ''; });
@@ -911,6 +916,7 @@ function staticOf(line: string): Static[] | undefined {
 
 /** "Counter target creature spell unless its controller pays {2}. Its controller loses 2 life." */
 export function counterOf(s: string): { filter: Filter; tax?: number; to?: 'exile' | 'hand' | 'library'; then: Effect[] } | undefined {
+  s = countered(s);
   const m = /^Counter target (.+?)(?: unless its controller pays ((?:\{\d+\}|\{[WUBRG]\})+))?\.(?:\s+(.+))?$/s.exec(s.trim()); if (!m) return;
   let kind = m[1].replace(/(?:,? (?:or|and\/or)|,) (?:target )?(?:activated or triggered ability|(?:activated|triggered) ability|ability|activated ability, or triggered ability)$/g, '').replace(/, activated ability$/, '').replace(/ (?:that targets|from) .+$/, '!'), to: 'exile' | 'hand' | 'library' | undefined, rest = m[3] ?? '';
   if (/!|ability/.test(kind)) return; const tax = m[2] ? [...m[2].matchAll(/\{(\d+|.)\}/g)].reduce((n, x) => n + (/\d/.test(x[1]) ? +x[1] : 1), 0) : 0;
@@ -922,7 +928,7 @@ const NAMES = /[.*+?^${}()|[\]\\]/g;
 /** The rules text with reminders gone, and every way a card names itself as "~". */
 export function plain(c: Card): string {
   let s = c.text.replace(/\s?\([^()]*\)/g, '').replace(/’/g, "'");
-  const names = [c.name]; if (/Legendary/.test(c.type)) { const first = c.name.split(',')[0]; names.push(first, first.split(' of the ')[0], first.split(' the ')[0]); const of = first.split(' of ')[0]; if (/ /.test(of) || of.length > 5) names.push(of); const w = first.split(' ')[0]; if (w.length > 3 && !/^(?:Lady|Lord|King|Queen|Captain|Doctor|Mount|Professor|General)$/.test(w)) names.push(w); }
+  const names = [c.name]; if (/Legendary/.test(c.type)) { const first = c.name.split(',')[0]; names.push(first, first.split(' of the ')[0], first.split(' the ')[0]); const of = first.split(' of ')[0]; if (/ /.test(of) || of.length > 5) names.push(of); const w = first.split(' ')[0]; if (w.length > 3 && !((/Creature/.test(c.type) ? c.type : '').split('—')[1] ?? '').split(/\s+/).includes(w) && !/^(?:Lady|Lord|King|Queen|Captain|Doctor|Mount|Professor|General)$/.test(w)) names.push(w); }
   for (const n of new Set(names)) if (n.length > 2) s = s.replace(new RegExp(`(?<![\\w'-])${n.replace(NAMES, '\\$&')}(?![\\w-])`, 'g'), '~');
   return s.replace(/\b[Tt]his (?:creature|artifact|enchantment|land|Equipment|Aura|permanent|token|Vehicle|Saga|Class|Case|Spacecraft|Planet|Room|Siege|spell|planeswalker|card)\b/g, '~').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
 }
@@ -950,7 +956,7 @@ export function read(c: Card): Script {
   const gated = gates(c); if (gated) return gated;
   const spell = /\b(?:Instant|Sorcery)\b/.test(c.type), out: Script = { triggers: [], actives: [], statics: [], spell: [], loyalty: [], keywords: [], x: (c.mana.match(/\{X\}/g) ?? []).length, unread: [] };
   // Modes belong to the line above them.
-  const lines: string[] = []; for (const l of plainer(tidy(plain(c), c), c).split('\n')) if (l.startsWith('•') && lines.length) lines[lines.length - 1] += `\n${l}`; else { const mix = /^(.+?), (protection from (?:white|blue|black|red|green)(?:,? and from (?:white|blue|black|red|green))?)$/i.exec(l); const lent = /^(Equipped|Enchanted) creature (?:(gets \S+)(?: and has (.+?),?)? and |has )?(?:has )?"(?:Whenever|When) (?:~|this creature) (attacks|dies|deals combat damage to a player), ([^~"]+)"$/.exec(l), pair = /^(As ~ enters, choose a creature type\.) (~ enters with .+)$/.exec(l);
+  const lines: string[] = []; for (const l of plainer(tidy(tidier(plain(c), c), c), c).split('\n')) if (l.startsWith('•') && lines.length) lines[lines.length - 1] += `\n${l}`; else { const mix = /^(.+?), (protection from (?:white|blue|black|red|green)(?:,? and from (?:white|blue|black|red|green))?)$/i.exec(l); const lent = /^(Equipped|Enchanted) creature (?:(gets \S+)(?: and has (.+?),?)? and |has )?(?:has )?"(?:Whenever|When) (?:~|this creature) (attacks|dies|deals combat damage to a player), ([^~"]+)"$/.exec(l), pair = /^(As ~ enters, choose a creature type\.) (~ enters with .+)$/.exec(l);
     if (mix && keysOf(mix[1])) lines.push(mix[1], mix[2]);
     else if (lent && !/\b(?:it|its)\b/.test(lent[5])) { if (lent[2]) lines.push(`${lent[1]} creature ${lent[2]}${lent[3] ? ` and has ${lent[3]}` : ''}.`); lines.push(`Whenever ${lent[1].toLowerCase()} creature ${lent[4]}, ${lent[5]}`); }
     else if (pair) lines.push(pair[1], pair[2]); else lines.push(l); }
@@ -961,7 +967,7 @@ export function read(c: Card): Script {
     if (/^~ enters with an? \+1\/\+1 counter on it for each time it was kicked\.$/.test(l)) { out.counters = { of: 'kicks', times: 1 }; continue; }
     if (!l || NOTHING.test(l)) continue;
     const keys = keysOf(l.replace(/\.$/, '')); if (keys) { for (const k of keys) if (k === 'undying') out.persist = 'plus'; else if (k === 'persist') out.persist = 'minus'; else out.keywords.push(k); continue; }
-    if (more(l, out, c) || lines3(l, out, c) || lines4(l, out, c)) continue;
+    if (more(l, out, c) || lines3(l, out, c) || lines4(l, out, c) || lines5(l, out, c)) continue;
     if (l === 'Flash' || DECLINED.test(l)) continue;
     if ((m = /^As long as your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+), ~ isn't a creature\.$/.exec(l))) { out.sleeps = { colors: [m[1], m[2]].reduce((n, x) => (x ? n | (1 << COLOR.indexOf(x)) : n), 0), min: num(m[3]) }; continue; }
     if ((m = /^Crew (\d+)$/.exec(l))) { out.crew = +m[1]; continue; }
@@ -1060,13 +1066,15 @@ export function read(c: Card): Script {
         if (cost && stop && !stop.to && !cost.x && !cost.discardSelf) { out.actives.push({ cost, effects: stop.then, counter: { filter: stop.filter, ...(stop.tax ? { tax: stop.tax } : {}) }, ...(once ? { once } : {}), ...(cond ? { cond } : {}) }); continue; }
         const e = cost && ok ? effectsOf(body) : undefined, plus = { ...(timing ? { timing } : {}), ...(forever ? { ever: true } : {}) };
         if (cost && e && (cost.discardSelf || cost.exileHand)) { if (!cost.x && !unknown(e) && !e.every((x) => x.do === 'mana')) { out.actives.push({ cost, effects: e, from: 'hand', ...plus, ...(cond ? { cond } : {}) }); continue; } out.unread.push(l); continue; }
+        // A permanent that exiles itself does it as part of the cost.
+        if (cost?.exileSelf && !grave && !/graveyard/.test(m[1])) { delete cost.exileSelf; cost.gone = true; }
         // Mana that costs more than a tap isn't something this pilot can plan around, so it isn't claimed.
-        if (cost && e && (cost.x ? cost.x === 1 && unknown(e) : !unknown(e)) && !(deep(e).some((x) => x.do === 'mana') && !(once && !cost.tap && !cost.mana && e.every((x) => x.do === 'mana'))) && !(cost.exileSelf && !grave && !/graveyard/.test(m[1]))) { if (/graveyard/.test(m[1].replace(/Exile [^,]*cards? from your graveyard/, (w) => (/^Exile (?:~|this card) /.test(w) ? w : ''))) || grave) { out.actives.push({ cost, effects: e, from: 'grave', ...plus, ...(cond ? { cond } : {}) }); } else out.actives.push({ cost, effects: e, ...plus, ...(/^(?:Exhaust|Power-up)/.test(l) ? { ever: true } : {}), ...(once ? { once } : {}), ...(cond ? { cond } : {}) }); continue; }
+        if (cost && e && (cost.x ? cost.x === 1 && unknown(e) : !unknown(e)) && !(deep(e).some((x) => x.do === 'mana') && !(once && !cost.tap && !cost.mana && e.every((x) => x.do === 'mana'))) ) { if (/graveyard/.test(m[1].replace(/Exile [^,]*cards? from your graveyard/, (w) => (/^Exile (?:~|this card) /.test(w) ? w : ''))) || grave) { out.actives.push({ cost, effects: e, from: 'grave', ...plus, ...(cond ? { cond } : {}) }); } else out.actives.push({ cost, effects: e, ...plus, ...(/^(?:Exhaust|Power-up)/.test(l) ? { ever: true } : {}), ...(once ? { once } : {}), ...(cond ? { cond } : {}) }); continue; }
       }
     }
     if ((m = new RegExp(`^~ enters with ${N} ([a-z]+) counters? on it(?: for each (.+))?\\.$`).exec(l)) && !NOTALLY.test(m[2]) && out.tally === undefined) { const per = m[3] ? amountOf(m[3]) : m[1] === 'X' ? { of: 'x' as const, times: 1 } : num(m[1]); if (per !== undefined && (typeof per === 'number' ? per > 0 : num(m[1]) === 1 || m[1] === 'X')) { out.tally = per; continue; } }
     if ((m = /^Spells your opponents cast that target ~ cost an additional (\d) life to cast\.$/.exec(l)) && word(`Ward—Pay ${m[1]} life`, out, false)) { word(`Ward—Pay ${m[1]} life`, out, true); continue; }
-    const st = staticOf(l) ?? statics3(l) ?? statics4(l); if (st && !st.some((s) => !s.self && s.cond && JSON.stringify(s.cond).includes('"is":"piece"'))) { out.statics.push(...st); continue; }
+    const st = staticOf(l) ?? statics3(l) ?? statics4(l) ?? statics5(l); if (st && !st.some((s) => !s.self && s.cond && JSON.stringify(s.cond).includes('"is":"piece"'))) { out.statics.push(...st); continue; }
     if (/Aura|Equipment/.test(c.type) && worn(l, out)) continue;
     out.unread.push(l);
   }
@@ -1096,7 +1104,7 @@ export function read(c: Card): Script {
   if (out.pain && (!/Land/.test(c.type) || !out.mana || !(out.mana.colors & 32) || out.mana.amount > 1)) { (out.yields ??= []).push({ colors: out.pain, amount: 1, tap: true, cost: 0, life: 1 }); delete out.pain; }
   // Without a mana cost it can only be suspended, and that isn't done here.
   if (!c.mana && /^Suspend/m.test(c.text) && !out.castWhen) out.unread.push('Suspend');
-  settle4(out, c);
+  settle5(out); settle4(out, c);
   if (out.storm && !spell) out.unread.push('Storm');
   if (out.wear && !/Equipment|Aura/.test(c.type)) out.unread.push('Attached abilities');
   if (out.triggers.some((t) => t.host) && !/Equipment|Aura/.test(c.type)) out.unread.push('Attached abilities');

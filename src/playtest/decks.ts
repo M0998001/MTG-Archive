@@ -24,7 +24,7 @@ export type Piece = {
   stored?:{plus:number;durable:boolean};
   creates?:ReturnType<typeof rules>['creates']; kit?:Gear;
   back?:{name:string;colors:number;entry:string}; front?:Piece; flash?:boolean;
-  printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
+  snow?:boolean; printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
 export type Seat = { /** Plays the way the pilots used to, so that new ones can be measured against them. */ plain?: boolean; /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
@@ -64,7 +64,7 @@ export function piece(c: Card, cmd = false, texts = true): Piece {
   const fallback = /\bLand\b/.test(c.type) ? 'land' : creature ? 'body'
     : /destroy all creatures/.test(text) ? 'wipe' : /destroy target creature/.test(text) ? 'destroy'
     : /draw (two|three) cards/.test(text) ? 'draw2' : /add \{/.test(text) ? 'rock' : 'idle';
-  const made: Piece = { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), smallArtifact:c.type.includes('Artifact') && /^\{[01]\}$/.test(c.mana), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: entry==='dismember'?[4,4]:c.mana==='{3}{U/P}' && (known==='body' || entry==='gambit')?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
+  const made: Piece = { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), ...(/\bSnow\b/.test(c.type)?{snow:true}:{}), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), smallArtifact:c.type.includes('Artifact') && /^\{[01]\}$/.test(c.mana), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: entry==='dismember'?[4,4]:c.mana==='{3}{U/P}' && (known==='body' || entry==='gambit')?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : known==='land'?abilities:'' };
   return known || !texts ? made : fromText(c, made, numeric);
@@ -84,9 +84,9 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
       const known = !spell.unread.length && !!spell.spell.length && !spell.x && !!cost && !cost.x && !spell.extraSac && !spell.spell.every((e) => e.do === 'mana') && !spell.extraDiscard;
       return { ...face, proxy: face.proxy || !known, prog: known ? { ...face.prog, actives: [...face.prog.actives, { cost: cost!, effects: spell.spell, ever: true, spell: back.name }] } : { ...face.prog, unread: [...face.prog.unread, `${back.name}, the spell it prepares`] } };
     }
-    if (/transform|daybound/i.test(front.text) && face.prog) {
-      const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy ? [`${back.name}, its other side`] : [];
-      return { ...face, other: { ...other, cost: face.cost, needs: [] }, proxy: face.proxy || other.proxy, prog: { ...face.prog, unread: [...face.prog.unread, ...lost] } };
+    if (/transform|daybound|disturb/i.test(front.text) && face.prog) {
+      const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy || (/^Disturb/m.test(front.text) && other.prog?.curse) ? [`${back.name}, its other side`] : [];
+      return { ...face, other: { ...other, cost: face.cost, needs: [] }, proxy: face.proxy || !!lost.length, prog: { ...face.prog, unread: [...face.prog.unread, ...lost] } };
     }
     const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
     return land ? { ...face, back: { name: back.name, colors: [...land[1].matchAll(/\{(.)\}/g)].reduce((n, m) => n | (1 << 'WUBRG'.indexOf(m[1])), 0), entry: /pay 3 life/.test(back.text) ? 'payThree' : /enters tapped/.test(back.text) ? 'tapped' : 'ready' } } : face;

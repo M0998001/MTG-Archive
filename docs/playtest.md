@@ -89,6 +89,20 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Cards that could be cast face down are always cast face up, bands are never formed, and one creature never blocks two attackers. Abilities that only change a color, a creature type or a land type are never used.
 - When a cost says to discard at random, the pilot chooses.
 - “Defending player controls an Island” has to be true of every opponent.
+- A spell with one additional cost or another is cast for whichever one costs the pilot least. A spell whose text says it costs less for something is only offered at that price while it's true.
+- Roles are Auras that only one of can stay on a creature for each player. The pilot puts good ones on its own creatures and Cursed ones on other people's.
+- With Rest in Peace or Leyline of the Void out, creatures that would die are exiled, so nothing that watches for a death sees one.
+- Creatures like Brawn work from the graveyard while what they ask for is in play.
+- Disturb puts the other side straight onto the battlefield from the graveyard. It isn't counted as a spell being cast.
+- Snow costs need that many untapped snow lands. Which lands then pay for it isn't checked.
+- “Your opponents can't cast spells this turn” also stops creatures with flash when a card only names noncreature spells.
+- Nobody accepts a tempting offer. Background abilities work while their controller has a commander in play.
+- A creature that comes back as a Zombie or Vampire “in addition to its other types” keeps only its own types.
+- A spell that counters a spell or an ability only ever counters spells.
+- “Deal damage to your opponents” on a group of creatures is only noticed when it's combat damage.
+- A card put second or third from the top of a library goes on top of it.
+- “Attach target Equipment” moves an Equipment nobody is wearing, or one from a creature that can't attack, to the best creature. It never moves an Aura.
+- Permission to cast something as though it had flash isn't used.
 
 ## Named counters, sacrifice and free spells
 

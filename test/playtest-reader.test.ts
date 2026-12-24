@@ -602,3 +602,50 @@ test('A Saga on the back comes home as its front, and boasting, robbing and sacr
   const pack = make('Pack', '{G}', 'Creature — Elf', '{G}, Sacrifice X Elves: Target creature gets +X/-X until end of turn.', '1/1'); assert.ok(pack.prog!.actives[0].cost.sacX);
   const poison = make('Venomous', '{G}', 'Creature — Snake', 'Haste\nWhenever Venomous deals combat damage to a player, they get that many poison counters.', '5/5'); g = play([poison], 3); assert.ok(end(g, 1).out);
 });
+test('Roles are worn one at a time, and tokens are as big as what they count', () => {
+  const page = sorc('Crowning', '{G}', 'Target creature gets +2/+0 until end of turn. Create a Monster Role token attached to it.'), ox = make('Ox', '{G}', 'Creature — Ox', '', '2/2');
+  let g = play([ox, page, page], 5); has(g, 'puts a Monster Role on Ox'); assert.equal(end(g).power, 3);
+  const curse = sorc('Shrinking', '{U}', 'For each creature your opponents control, create a Cursed Role token attached to that creature.'), huge = make('Huge', '{1}', 'Creature — Ox', '', '7/7');
+  g = simulate([seat(0, [idle, idle, curse]), seat(1, [huge, huge])], 42, 0, true, 6); has(g, 'Cursed Role'); assert.ok(end(g, 1).power <= 8, String(end(g, 1).power));
+  const wicked = make('Cook', '{B}', 'Creature — Elf', 'When this creature enters, create a Wicked Role token attached to target creature you control.\n{1}, Sacrifice this creature: You gain 1 life.', '1/1'); assert.equal(end(play([wicked], 1)).power, 2);
+  const choir = make('Choir', '{W}', 'Enchantment', 'When this enchantment enters, create a white Spirit Cleric creature token with "This token\'s power and toughness are each equal to the number of enchantments you control."'); assert.equal(end(play([choir, choir], 3)).power, 4);
+});
+test('One additional cost or another, and spells that cost less for what is there', () => {
+  const axe = sorc('Axe', '{R}', 'As an additional cost to cast this spell, discard a card or pay {5}.\nYou gain 7 life.'); let g = play([axe], 2); assert.equal(end(g).life, 47); assert.equal(end(g).hand, 7 + 1 - 2 - 1 - 1);
+  const kelp = sorc('Kelp', '{U}', 'As an additional cost to cast this spell, return a land you control to its owner\'s hand.\nYou gain 8 life.'); g = play([kelp], 1); assert.equal(end(g).life, 48); has(g, 'to hand for Kelp');
+  const debt = sorc('Debt', '{B}', 'As an additional cost to cast this spell, sacrifice two creatures.\nYou gain 9 life.'), cat = make('Cat', '{W}', 'Creature — Cat', 'Defender', '0/1'); assert.equal(end(play([debt], 3)).life, 40); g = play([debt, cat, cat], 5); assert.equal(end(g).life, 49); assert.equal(end(g).creatures, 0);
+  const lore = sorc('Lore', '{4}', 'This spell costs {3} less to cast if you control a Cat.\nYou gain 5 life.'); assert.equal(end(play([lore], 2)).life, 40); assert.equal(end(play([lore, cat], 2)).life, 45);
+  assert.equal(read(card('Both', '{B}', 'Instant', 'As an additional cost to cast this spell, pay 3 life.\nCounter target creature spell.')).unread.length, 1);
+});
+test('Graveyards are closed, haunted, picked at random and emptied for everybody', () => {
+  const pyre = make('Pyre', '{B}', 'Creature — Rat', 'When this creature enters, sacrifice it.', '1/1'), rest = make('Rest', '{W}', 'Enchantment', 'If a card or token would be put into a graveyard from anywhere, exile it instead.'), mourn = make('Mourner', '{B}', 'Enchantment', 'Whenever a creature you control dies, you gain 5 life.');
+  assert.equal(end(play([mourn, pyre], 3)).life, 45); const g = play([rest, mourn, pyre], 5); assert.equal(end(g).life, 40); has(g, 'exiled instead of dying'); assert.equal(end(g).graveyard.length, 0);
+  const brawn = make('Brawny', '{G}', 'Creature — Incarnation', 'When this creature enters, sacrifice it.\nAs long as this creature is in your graveyard and you control a creature, creatures you control get +2/+2.', '1/1'), ox = make('Ox', '{G}', 'Creature — Ox', '', '2/2'); assert.equal(end(play([ox, brawn], 3)).power, 4); assert.equal(end(play([ox], 3)).power, 2);
+  const lots = sorc('Lots', '{B}', 'Return a creature card at random from your graveyard to your hand.'); has(play([pyre, lots], 4), 'Lots picks Test'.replace('Test', 'Pyre'));
+  const all = sorc('Everybody Back', '{2}', 'Each player puts a creature card from their graveyard onto the battlefield.'), big = make('Big Rat', '{B}', 'Creature — Rat', 'When this creature enters, sacrifice it.', '6/6'); has(play([big, all], 5), "brings back Seat 0’s Big Rat".replace('Seat 0', 'A'));
+});
+test('Snow, counters off anything, and mana spent are all noticed', () => {
+  const snow = make('Snowy', '', 'Snow Land', '{T}: Add {G}.'), hawk = make('Snow Hawk', '{G}', 'Creature — Bird', '{S}: You gain 3 life. Activate only once each turn.', '1/1');
+  assert.equal(end(play([hawk], 4)).life, 40); assert.ok(end(simulate([seat(0, [hawk], [], snow), quiet()], 42, 0, true, 5)).life > 40);
+  const sage = make('Fable Sage', '{G}', 'Creature — Merfolk', 'Defender\nThis creature enters with two +1/+1 counters on it.\n{1}, Remove a +1/+1 counter from a creature you control: Draw a card.', '1/1'); assert.ok(said(play([sage], 6), 'activates Fable Sage') === 2);
+  const spender = make('Spender', '{G}', 'Creature — Raccoon', 'Defender\nWhenever you expend 4, you gain 3 life.', '0/1'), four = make('Four', '{4}', 'Artifact Creature — Ox', 'Defender', '0/4'); assert.equal(end(play([spender], 5)).life, 40); assert.equal(end(play([spender, four], 4)).life, 43);
+  const eerie = make('Eerie One', '{U}', 'Creature — Spirit', 'Eerie — Whenever an enchantment you control enters and whenever you fully unlock a Room, you gain 1 life.', '1/1'), charm = make('Charm', '{1}', 'Enchantment', 'At the beginning of your upkeep, you gain 0 life.'.replace('gain 0', 'gain 1')); assert.ok(end(play([eerie, charm], 2)).life >= 41);
+});
+test('Hands are traded in, attackers kept away, and Disturb brings a card back once', () => {
+  const wind = sorc('Windy', '{1}', 'Each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way.'); let g = play([wind], 2); has(g, 'each player draws 7');
+  const moat = make('Dry Moat', '{W}', 'Enchantment', "Creatures without flying can't attack you."), ox = make('Ox', '{G}', 'Creature — Ox', 'Haste', '3/3'), bird = make('Bird', '{G}', 'Creature — Bird', 'Flying, haste', '3/3');
+  assert.equal(end(play([ox], 5, seat(1, [moat])), 1).life < 40, true); g = play([idle, idle, ox], 6, seat(1, [moat])); assert.ok(end(g, 1).life >= 34); assert.ok(end(play([bird], 6, seat(1, [moat])), 1).life < 34);
+  const face = (name: string, type: string, text: string, mana: string, size: string) => ({ name, type, mana, text, colors: 1, power: size.split('/')[0], toughness: size.split('/')[1] });
+  const ghost = make('Vet // Phantom', '{W}', 'Creature — Human // Creature — Spirit', '', '1/1', { layout: 'transform', faces: [face('Vet', 'Creature — Human', 'When this creature enters, sacrifice it.\nDisturb {1}{W} (You may cast this card from your graveyard transformed for its disturb cost.)', '{W}', '1/1'), face('Phantom', 'Creature — Spirit', 'Flying\nIf Phantom would be put into a graveyard from anywhere, exile it instead.', '', '2/2')] });
+  g = play([ghost], 4); has(g, 'Vet returns as Phantom'); assert.equal(end(g).power, 2);
+  const crowd = make('Crowded', '{G}', 'Creature — Eldrazi', "Haste\nThis creature can't be blocked except by three or more creatures.", '5/5'), wallet = make('Wallet', '{0}', 'Creature — Wall', 'Defender', '0/9'); assert.ok(end(play([crowd], 4, seat(1, [wallet, wallet])), 1).life < 40);
+});
+test('The third time in a turn, what was given up, Treasure in the price, and leaders with a tribe for a name', () => {
+  const lord = make('Sliver Boss', '{G}', 'Legendary Creature — Sliver', 'Sliver creatures you control get +1/+1.', '1/1'), kin = make('Kin', '{G}', 'Creature — Sliver', '', '1/1'); assert.equal(end(play([lord, kin], 2)).power, 4);
+  const first = make('Thrice', '{G}', 'Enchantment', "Whenever a creature you control enters, you gain 1 life if this is the first time this ability has resolved this turn. If it's the second time, you gain 10 life. If it's the third time, you gain 100 life."), crowd = sorc('Crowd', '{1}', 'Create two 1/1 green Elf creature tokens.');
+  assert.equal(end(play([first, crowd], 3)).life, 51); assert.equal(end(play([first, sorc('Trio Crowd', '{1}', 'Create three 1/1 green Elf creature tokens.')], 3)).life, 151);
+  const cook = make('Cook', '{G}', 'Creature — Halfling', 'When this creature enters, create a Food token.\n{1}, Sacrifice a Food: Draw two cards.\nAt the beginning of your end step, if you sacrificed a Food this turn, you gain 20 life.', '1/1'), g = play([cook], 3); assert.equal(end(g).life, 60, LOGS(g));
+  const rich = make('Rich', '{B}', 'Creature — Dragon', 'When this creature enters, create a Treasure token.\nWhenever you cast a spell, if mana from a Treasure was spent to cast it, you gain 9 life.', '1/1'), three = make('Three', '{3}', 'Artifact Creature — Ox', 'Defender', '0/3'); assert.equal(end(play([rich, three], 2)).life, 49); const poor = make('Poor', '{B}', 'Creature — Dragon', 'Whenever you cast a spell, if mana from a Treasure was spent to cast it, you gain 9 life.', '1/1'); assert.equal(end(play([poor, three], 4)).life, 40);
+  const both = sorc('Both Ways', '{G}', 'Draw a card if you control a creature. Otherwise, you gain 5 life.'); assert.equal(end(play([both], 1)).life, 45); assert.equal(end(play([make('Free', '{0}', 'Creature — Elf', 'Defender', '1/1')], 3, quiet(), [both])).life, 40);
+  const mole = make('Mender', '{G}', 'Legendary Creature — Bird', '{G}: Put Mender onto the battlefield from the command zone.', '1/1'); has(simulate([seat(0, [], [], land, { ...mole, cost: 9, needs: [] }), quiet()], 42, 0, true, 3), 'puts Mender onto the battlefield');
+});
