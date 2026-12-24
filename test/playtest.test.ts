@@ -1624,9 +1624,9 @@ test('Selection, group draws and tapped lands only recognize complete rules',()=
   assert.deepEqual([temple.entry,temple.colors,temple.typed],['scry',18,0]);
   assert.deepEqual([falls.entry,falls.colors,falls.typed],['surveil',10,10]);
   assert.ok(unhandled(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.')));
-  assert.ok(fixture('Odd temple','',0,'Land',templeText+' You skip your next turn.').proxy);
+  assert.ok(fixture('Odd temple','',0,'Land',templeText+' Howl at the moon.').proxy);
   assert.ok(unhandled(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.')));
-  assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You skip your next turn.').proxy);
+  assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. Howl at the moon.').proxy);
 });
 test('Ponder orders only three cards and shuffles the whole library only for a poor selection',()=>{
   const p={...graveFixture(),lands:1,library:[giant,one,plainsLand,raise]};
@@ -1752,7 +1752,7 @@ test('Typed cycling and reveal lands retain real colors and do not recognize ext
   assert.deepEqual([triome.entry,triome.typed,triome.colors],['cycle3',26,26]);
   assert.deepEqual([snarl.entry,snarl.colors,snarl.typed],['reveal',10,0]);
   assert.equal(ash.entry,'basicCycle');
-  assert.ok(fixture('More','',0,'Land',snarlText+' You skip your next turn.').proxy);
+  assert.ok(fixture('More','',0,'Land',snarlText+' Howl at the moon.').proxy);
   assert.ok(fixture('More','',0,'Land — Forest Island Mountain','This land enters tapped. Cycling {3} Draw a card.').proxy);
 });
 test('Snarl reveals a matching land type from hand, never a matching mana ability alone',()=>{
@@ -5320,7 +5320,7 @@ test('Throne and Bowmasters use printed types, costs and colors and reject extra
   assert.deepEqual([roaming.proxy,roaming.artifact,roaming.printedColors,roaming.cost],[false,true,0,4]);
   assert.deepEqual([orcs.proxy,orcs.flash,orcs.printedColors,orcs.needs],[false,true,4,[4]]);
   assert.ok(fixture(throne,'{4}',4,'Artifact Creature — Golem',throneText+' Draw a card.').proxy);
-  assert.ok(fixture(bowmasters,'{1}{B}',2,'Creature — Orc Archer',bowText+' You skip your next turn.').proxy);
+  assert.ok(fixture(bowmasters,'{1}{B}',2,'Creature — Orc Archer',bowText+' Howl at the moon.').proxy);
   assert.ok(fixture(throne,'{4}',4,'Creature — Human',throneText).proxy);
 });
 test('Throne and Panharmonicon are additive for another matching creature',()=>{
@@ -5499,7 +5499,7 @@ test('Borrowed cards recognize complete instructions and preserve printed mana',
     [false,1,[8]],[false,6,[8,8]],[false,9,[4,4]],[false,5,[4,4]]]);
   assert.equal(pilferer.text,'');
   assert.equal(stormDino.printedColors,8);
-  assert.ok(fixture(etali,'{4}{R}{R}',6,'Legendary Creature — Elder Dinosaur',etaliText+' You skip your next turn.').proxy);
+  assert.ok(fixture(etali,'{4}{R}{R}',6,'Legendary Creature — Elder Dinosaur',etaliText+' Howl at the moon.').proxy);
   assert.ok(fixture(livingDeath,'{3}{B}{B}',5,'Sorcery',livingText+' Draw a card.').proxy);
 });
 test('Borrowed cards Ragavan uses Treasure to pay a foreign pip and returns a spell to its owner',()=>{
@@ -6881,7 +6881,7 @@ test('Gear expansion checks complete printed text and keeps equip costs separate
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
     assert.equal(!!c.kit,row.type.includes('Equipment'),row.name);
     assert.equal(!!c.aura,row.type.includes('Aura'),row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' You skip your next turn.'}).proxy,row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Howl at the moon.'}).proxy,row.name);
   }
   assert.equal(gearFixture('The Reaver Cleaver').kit?.cost,3);
   assert.equal(gearFixture('Excalibur, Sword of Eden').kit?.cost,2);

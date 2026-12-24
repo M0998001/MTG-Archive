@@ -14,7 +14,7 @@ export type Saying =
   /** Smaller, unless it's of one kind of creature. */ | { do: 'spurn'; n: number }
   /** A Role, made on a creature. */ | { do: 'role'; card: Piece; on: On }
   /** A card out of the graveyard, whichever it happens to be. */ | { do: 'lots'; filter: Filter; to: 'hand' | 'field' | 'either' }
-  /** Each player is hurt for what they have. */ | { do: 'tax'; filter: Filter; times: number; all: boolean; lose?: boolean }
+  /** Each player is hurt for what they have. */ | { do: 'tax'; filter: Filter; times: number; all: boolean; lose?: boolean; /** Cards in the graveyard, not things in play. */ grave?: boolean }
   /** Out of the graveyard with its other side up. */ | { do: 'disturb' }
   /** Everybody's best creature out of their own graveyard. */ | { do: 'revel'; all?: boolean }
   /** A hand goes under the library for as many new cards. */ | { do: 'churn'; who: Who }

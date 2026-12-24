@@ -36,7 +36,8 @@ test('What an object has to be is read from plain words, or not at all', () => {
   assert.deepEqual(filterOf('noncreature spell'), { types: ['card'], not: ['creature'] });
   assert.deepEqual(filterOf('creature an opponent controls with power 3 or less'), { types: ['creature'], who: 'opp', maxPow: 3 });
   assert.equal(filterOf('creature that attacked this turn'), undefined);
-  assert.equal(filterOf('creature with the greatest power'), undefined);
+  assert.deepEqual(filterOf('creature with the greatest power'), { types: ['creature'], apex: 'p' });
+  assert.equal(filterOf('creature with the prettiest hat'), undefined);
 });
 test('A card is only called understood when every line of it is', () => {
   const c = card('Half Known', '{2}{B}', 'Creature — Rat', 'Menace\nWhen this creature enters, draw a card.\nWhenever the moon is full, howl.', '2/2'), p = piece(c);
@@ -692,4 +693,24 @@ test('Bigger Xs, whole kinds of protection, trades, and the costs of newer sets'
   g = play([sorc('Ray', '{0}', 'Draw a card.\nBeam me up {1}'), still], 1); has(g, 'returns Still to hand'); assert.equal(g.frames.filter((f) => f.event.includes('draws 1 with Ray')).length, 2);
   g = play([sorc('Weather', '{9}', 'Draw a card.\nForecast — {1}, Reveal this card from your hand: You gain 3 life. (Activate only during your upkeep and only once each turn.)')], 4); assert.equal(end(g).life, 49);
   g = play([make('Kin', '{0}', 'Creature — Cat', 'At the beginning of your upkeep, you may look at the top card of your library. If it shares a creature type with this creature, you may reveal it. If you do, you gain 5 life.', '1/1')], 3, quiet(), [idle, dash]); has(g, 'reveals Dash, kin to Kin'); assert.equal(end(g).life, 45);
+});
+test('Equipment that is a creature, limits on untapping, debts, spells nobody paid for, and seasons', () => {
+  const still = make('Still', '{0}', 'Creature — Wall', 'Defender', '0/3'), dash = make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3'), ox = make('Ox', '{1}', 'Creature — Ox', '', '4/4');
+  const blade = make('Lizard', '{1}', 'Artifact Creature — Equipment Lizard', 'Double strike\nEquipped creature has double strike.\nReconfigure {2}', '1/1'); let g = play([blade, dash], 3); has(g, 'Lizard attaches to Dash'); assert.ok(end(g, 1).life <= 40 - 3 - 3 - 6);
+  g = play([make('Greedy', '{1}', 'Artifact — Equipment', 'Equipped creature gets +4/+0.\nEquip—Pay 3 life.'), dash], 2); has(g, 'Greedy moves to Dash'); assert.equal(end(g).life, 37); assert.equal(end(g, 1).life, 40 - 7 - 7);
+  const smoke = make('Haze', '{0}', 'Enchantment', "Players can't untap more than one creature during their untap steps."); assert.equal(end(play([smoke, dash, { ...dash, name: 'Dash Two' }], 3), 1).life, 40 - 6 - 3 - 3);
+  has(play([make('Late', '{0}', 'Sorcery', 'You gain 9 life.\nAt the beginning of your next upkeep, pay {9}. If you don\'t, you lose the game.').prog ? sorc('Late', '{0}', "Draw a card.\nAt the beginning of your next upkeep, pay {1}. If you don't, you lose the game.") : idle], 3), 'pays for Late');
+  const guard = make('Warden', '{1}', 'Creature — Human', 'Whenever an opponent casts a spell, if no mana was spent to cast it, counter that spell.', '1/1'); g = play([dash, { ...ox, name: 'Paid Ox' }], 3, seat(1, [guard], [dash, dash, dash])); has(g, 'Paid Ox'); g = play([idle], 4, seat(1, [guard]), [idle, idle, dash]); has(g, 'Warden counters A’s Dash');
+  g = play([sorc('Season', '{1}', 'Choose up to five {P} worth of modes. You may choose the same mode more than once.\n{P} — Create a 1/1 white Rabbit creature token.\n{P}{P} — You gain 1 life.')], 1); assert.equal(said(g, 'Rabbit with Season'), 5);
+});
+test('Things that happen only if, the biggest of a kind, tolls on attacking, and mana from a crowd', () => {
+  const still = make('Still', '{0}', 'Creature — Wall', 'Defender', '0/3'), dash = make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3'), big = make('Big Ox', '{1}', 'Creature — Ox', '', '6/6'), small = make('Small Ox', '{0}', 'Creature — Ox', '', '1/1');
+  let g = play([sorc('Sort', '{1}', 'Destroy target creature. If an Ox was destroyed this way, you gain 5 life.')], 3, seat(1, [big])); assert.equal(end(g).life, 45); g = play([sorc('Sort', '{1}', 'Destroy target creature. If a Cat was destroyed this way, you gain 5 life.')], 3, seat(1, [big])); assert.equal(end(g).life, 40);
+  g = play([sorc('Fell', '{2}', 'Exile target creature with the greatest power among creatures on the battlefield.')], 5, seat(1, [small, big])); has(g, 'Big Ox');
+  const toll = make('Toll', '{0}', 'Enchantment', "Creatures can't attack you unless their controller pays {9} for each creature they control that's attacking you."); assert.equal(end(play([toll], 5, seat(1, [dash]))).life, 40);
+  const elf = make('Tree Elf', '{0}', 'Creature — Elf', '', '1/1'); assert.equal(end(play([make('Ring Elf', '{0}', 'Creature — Elf', 'Tap three untapped Elves you control: Add {G}{G}{G}.', '1/1'), elf, elf], 1, quiet(), [make('Four Ox', '{4}', 'Creature — Ox', '', '4/4')])).creatures, 3);
+  g = play([make('Drowsy', '{3}', 'Creature — Dragon', "When this creature enters, tap target creature an opponent controls. That creature doesn't untap during its controller's untap step for as long as you control this creature.", '1/1')], 7, seat(1, [dash])); has(g, 'Drowsy holds on to Dash'); assert.ok(end(g).life >= 31);
+  g = play([sorc('Hauler', '{2}', 'Return any number of target creature cards with total mana value 3 or less from your graveyard to the battlefield.'), make('Mill', '{0}', 'Artifact', 'When this artifact enters, mill four cards.')], 3, quiet(), [idle, small, { ...small, name: 'Small Two' }, big, idle, idle]); if (said(g, 'casts Hauler')) has(g, 'with Hauler');
+  const rise = make('Rise', '{0}', 'Enchantment', 'Whenever one or more creatures you control leave the battlefield without dying, you gain 3 life.'); g = play([rise, small, sorc('Lift', '{1}', 'Return target creature you control to its owner\'s hand. Draw two cards.')], 2); assert.equal(end(g).life, said(g, 'casts Lift') ? 43 : 40);
+  assert.equal(read(card('Blank Grant', '{1}', 'Creature — Elf', 'Each instant card in your hand has miracle {2}.', '1/1')).unread.length, 1);
 });

@@ -109,7 +109,7 @@ export function payment(sources:Source[],pips:number[],total:number):Payment|und
         const floating=unspentColors(trial,plan);
         for(let j=length;j<trial.length;j++) if(!plan.used.includes(j)) {
           const s=trial[j];
-          if(s.pair) floating.push(...[1,2,4,8,16].filter(bit=>bit&s.colors));
+          if(s.pair) floating.push(...[1,2,4,8,16,32].filter(bit=>bit&s.colors));
           else for(let n=0;n<s.amount;n++) floating.push(s.colors);
         }
         return {used:used.concat(plan.used.filter(j=>j<length)),floating,excess:0,
@@ -189,7 +189,7 @@ function ordinary(sources:Source[],pips:number[],total:number):Payment|undefined
       if(!grouped(s)) { pool.push(s); owners.push(i); return; }
       base.set(i,pool.length);
       if(s.pair) {
-        for(const colors of [1,2,4,8,16]) if(colors&s.colors) {
+        for(const colors of [1,2,4,8,16,32]) if(colors&s.colors) {
           pool.push({colors,spent:false,amount:1});
           owners.push(i);
         }

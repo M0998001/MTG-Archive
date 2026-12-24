@@ -122,6 +122,16 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Control “for as long as you control” something ends when that thing leaves, and the creature goes home.
 - “With a counter on it” means a +1/+1 or -1/-1 counter. “Destroyed this way” counts indestructible creatures too.
 - An ability that costs less to use for each of something is offered at that price.
+- Creatures with reconfigure attach themselves to a better attacker before combat and become creatures again when nobody carries them. Equip costs paid with life, cards or sacrifices are used to move Equipment once a turn at most.
+- When only so many permanents may untap, the pilot wakes its strongest creatures first. Limits on attacking are charged for each attacker, like Propaganda.
+- A creature put to sleep, taken or protected "for as long as you control" something is let go the moment that thing leaves.
+- Cards that count what was destroyed, exiled, discarded or milled "this way" look at exactly those cards.
+- "Choose any player" and "target player" usually mean the pilot itself for something good and an opponent for something bad. Gifts to an opponent are only made with what the pilot would miss least, and often not at all.
+- Land creature tokens tap for mana but don't count as lands. A card copied from "an artifact, creature or land" is always a creature.
+- The restriction to one color of mana for X is not enforced. Abilities that only turn one kind of mana into another are never used, because the pilot plans around its own colors instead.
+- Milling a card "you may play this turn" exiles it instead.
+- Choosing a color for a permanent picks whichever color its player has the most cards of.
+- Cards that give other cards in hand or in the graveyard a new way to be cast, such as miracle or escape, are still marked as unsupported when that is what they are for.
 
 ## Named counters, sacrifice and free spells
 
