@@ -5320,7 +5320,7 @@ test('Throne and Bowmasters use printed types, costs and colors and reject extra
   assert.deepEqual([roaming.proxy,roaming.artifact,roaming.printedColors,roaming.cost],[false,true,0,4]);
   assert.deepEqual([orcs.proxy,orcs.flash,orcs.printedColors,orcs.needs],[false,true,4,[4]]);
   assert.ok(fixture(throne,'{4}',4,'Artifact Creature — Golem',throneText+' Draw a card.').proxy);
-  assert.ok(fixture(bowmasters,'{1}{B}',2,'Creature — Orc Archer',bowText+' Draw a card.').proxy);
+  assert.ok(fixture(bowmasters,'{1}{B}',2,'Creature — Orc Archer',bowText+' You skip your next turn.').proxy);
   assert.ok(fixture(throne,'{4}',4,'Creature — Human',throneText).proxy);
 });
 test('Throne and Panharmonicon are additive for another matching creature',()=>{

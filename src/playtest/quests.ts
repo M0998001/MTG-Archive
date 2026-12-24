@@ -5,7 +5,7 @@ import { amountOf, conditionOf, effectsOf, filterOf, num, quantity, type Amount,
 export type Place = 'hand' | 'field' | 'grave' | 'top' | 'cast' | 'play';
 export interface Take { filter: Filter; /** Or one of these. */ alt?: Filter; n: Amount; to: Place; tapped?: boolean; attacking?: boolean; /** +1/+1 counters it comes with. */ plus?: number; /** Playable for as long as it's exiled, or this turn. */ long?: boolean; /** Shares a creature type with this. */ kin?: 'gone' | 'that' | 'mine' | 'self' }
 export interface Quest {
-  do: 'quest'; /** The whole library, some cards off the top, or until enough turn up. */ by: 'search' | 'top' | 'until'; n?: Amount; who?: Who; take: Take[];
+  do: 'quest'; /** The whole library, some cards off the top, or until enough turn up. */ by: 'search' | 'top' | 'until' | /** Not a library at all. */ 'grave'; n?: Amount; who?: Who; take: Take[];
   /** Only if nothing was taken. */ or?: Take; rest: 'shuffle' | 'bottom' | 'grave' | 'top';
   /** All together no more than this. */ total?: number; /** No two with one name. */ apart?: boolean; /** The first `keep` go there, the others somewhere else. */ split?: { keep: number; to: Place; tapped?: boolean };
   /** An opponent picks this many to go to the graveyard. */ foe?: number;
@@ -26,6 +26,7 @@ function goal(s: string): { filter: Filter; alt?: Filter; n: Amount; kin?: Take[
   if ((m = /^(.+?) with total mana value (\d+) or less$/.exec(t))) { total = +m[2]; t = m[1]; }
   if ((m = /^(.+?) that shares? a creature type with (the sacrificed creature|it|that creature|a creature you control|~|equipped creature)(.*)$/.exec(t))) { kin = m[2].startsWith('the sac') ? 'gone' : m[2] === '~' ? 'self' : m[2] === 'a creature you control' ? 'mine' : 'that'; t = m[1] + m[3].replace(/^ and has /, ' with '); }
   if ((m = /^(.+?) with (?:mana value )?(?:equal to |mana value equal to )(.+)$/.exec(t))) { let e = m[2].replace(/^(\d+) plus /, (_, k: string) => `${['zero', 'one', 'two', 'three'][+k]} plus `).replace(/that creature's mana value$/, kin === 'gone' ? "the sacrificed creature's mana value" : "that creature's mana value").replace(/the sacrificed (?:artifact|permanent|enchantment)'s/, "the sacrificed creature's"); const a = amountOf(e); e = ''; if (a === undefined || typeof a === 'number') return; bound = { maxX: a, exact: true }; t = m[1]; }
+  else if ((m = /^(.+?) with (?:lesser mana value|mana value less than (?!or )(.+))$/.exec(t)) && m[2]) { const a = amountOf(m[2]); if (a === undefined || typeof a === 'number') return; bound = { maxX: { ...a, plus: -1 } }; t = m[1]; }
   else if ((m = /^(.+?) with (?:mana value less than or equal to|mana value) (.+?)$/.exec(t)) && !/^\d/.test(m[2])) { let k; if ((k = /^X or less$/.exec(m[2]))) { if (x === undefined) x = { of: 'x', times: 1 }; bound = { maxX: x }; } else { const a = amountOf(m[2]); if (a === undefined || typeof a === 'number' || !/less than or equal to/.test(t)) return; bound = { maxX: a }; } t = m[1]; }
   else if ((m = /^(.+?) with mana value (\d+)(?: or (\d+))?$/.exec(t))) { min = +m[2]; max = +(m[3] ?? m[2]); t = m[1]; }
   if ((m = /^(?:up to |exactly )?(an?|one|two|three|four|five|six|seven|X|that many) (.+)$/.exec(t))) { const k = m[1] === 'X' ? x ?? (bound ? undefined : { of: 'x' as const, times: 1 }) : quantity(m[1]); if (k === undefined) return; n = k; t = m[2]; } else if ((m = /^any number of (.+)$/.exec(t))) { n = 99; t = m[1]; } else if ((m = /^all (.+)$/.exec(t))) { n = 99; t = m[1]; } else return;
@@ -60,8 +61,9 @@ export function quests(text: string, ctx: Ctx): Effect[] | undefined {
     if ((k = /^cast (?:that card|it) without paying its mana cost\. Then shuffle\.( .+)?$/s.exec(tail))) { after = k[1] ?? ''; q = { ...base, take: [{ ...one, to: 'cast' }] }; return then([q]); }
     return;
   }
+  s = s.replace(/^(Look at|Reveal) that many cards from the top of your library/, '$1 the top that_many cards of your library');
   if ((m = new RegExp(`^(?:Look at|Reveal) the top (\\w+)(?: plus one)? cards? of ${WHOSE} library(, where X is [^.]+?)?(?:\\.|,(?: then)?) (.+)$`, 's').exec(s)) || (m = new RegExp(`^(?:Look at|Reveal) the top ()card of ${WHOSE} library(, where X is [^.]+?)?(?:\\.|,(?: then)?| and) (.+)$`, 's').exec(s))) {
-    const who = whose(m[2]), n = m[1] === '' ? 1 : m[1] === 'X' ? (m[3] ? amountOf(m[3].slice(13)) : { of: 'x' as const, times: 1 }) : num(m[1]); if (!who || n === undefined || (typeof n === 'number' && n < 1)) return;
+    const who = whose(m[2]), n = m[1] === '' ? 1 : m[1] === 'X' ? (m[3] ? amountOf(m[3].slice(13)) : { of: 'x' as const, times: 1 }) : m[1] === 'that_many' ? { of: 'that' as const, times: 1 } : num(m[1]); if (!who || n === undefined || (typeof n === 'number' && n < 1)) return;
     const parts = cap(m[4]).split(/(?<=\.)\s+(?=[A-Z])/); let rest: Quest['rest'] = n === 1 ? 'top' : 'top', or: Take | undefined, seen = n === 1; const take: Take[] = [];
     let i = 0; for (; i < parts.length; i++) {
       let t = parts[i], r = REST.exec(t); if (r) { rest = pile(r[1]); seen = true; t = t.slice(0, r.index); if (!t.trim() || /^Put$/.test(t.trim())) continue; }

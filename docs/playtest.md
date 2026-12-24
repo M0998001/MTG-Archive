@@ -69,6 +69,12 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Copies of a spell are made only of the pilot's own spells. Creatures that copy a spell as they enter are cast like any other creature.
 - “Which colors were spent” is worked out from the lands and artifacts that paid, in the way that's best for the caster.
 - Searching can depend on what was sacrificed, take cards with different names or up to a total mana value, split them between places, let an opponent choose some, or go through an opponent's library. The opponent always sends the best cards to the graveyard.
+- When a card lets an opponent pay, discard or sacrifice to avoid something, they never do. They take the damage, or let the cards be drawn.
+- “If it's a Human” looks at whatever the sentence before it chose or moved.
+- Blood Moon and Magus of the Moon change what mana nonbasic lands make. Their other abilities still work. While somebody can't lose, damage still counts, and they lose as soon as nothing keeps them from it.
+- Artifacts and enchantments can be copied as tokens, but never a legendary one or a land.
+- Eminence works from the command zone. Cards that can be cast from the graveyard are cast like any other when there's mana.
+- “Third from the top” for the God-Eternals is optional, and never chosen.
 - Myriad copies attack the other opponents and leave after combat. Firebending mana is never spent.
 - Cards that could be cast face down are always cast face up, bands are never formed, and one creature never blocks two attackers. Abilities that only change a color, a creature type or a land type are never used.
 - When a cost says to discard at random, the pilot chooses.
