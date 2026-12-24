@@ -672,3 +672,5 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - A turn with more than six thousand things to notice ends the game as incomplete, so no game can hang.
 - "All damage dealt to you is dealt to this instead" and "prevent 1 of that damage" work for combat and for burn. Pariah goes on one of the pilot's own creatures.
 - Galvanic Discharge pays just enough energy to destroy something, and nothing if it can't.
+- Radiation mills at the start of a player's main phase, then costs a life and a counter for each card that isn't a land. "The chosen player" is an opponent.
+- Charge counters go on the pilot's own artifact that already keeps some.

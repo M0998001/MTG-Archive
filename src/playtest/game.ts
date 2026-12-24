@@ -77,7 +77,7 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     library.push(...hand.splice(hand.indexOf(bottom), 1));
   }
   return { plain:!!seat.plain, replaceBurial:undefined as Zones['replaceBurial'], ownerOf:undefined as Zones['ownerOf'], onBuried:undefined as undefined|((n:number)=>void), onLeave:undefined as undefined|((o:Own)=>void), onMill:undefined as undefined|((cards:Piece[])=>void), index, id: letter(index), stats, library, hand, graveyard:[] as Piece[], exile:[] as Piece[], command: seat.command.map(c => ({ ...c })), tax: new Map<Piece, number>(),
-    landLinks:new Map<Piece,LandLink>(), chosen:new Map<Piece,string>(), leaders:seat.command.slice(), noncreatureCast:false, extraPlays:0, spellsThisTurn:0, drawsThisTurn:0, startingTokens:0, bank:0, connected:new Set<number>(), poison:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
+    landLinks:new Map<Piece,LandLink>(), chosen:new Map<Piece,string>(), leaders:seat.command.slice(), noncreatureCast:false, extraPlays:0, spellsThisTurn:0, drawsThisTurn:0, startingTokens:0, bank:0, connected:new Set<number>(), poison:0, rads:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
     taken: new Map<Piece, number>(), out: false,
     // Cards read from their own text. The first says any at the table have abilities that are always on, the second that any have others.
     scripted:false, watching:false, turn:false, blessed:false, seeks:undefined as ((c:Piece)=>boolean)|undefined, lines:(seat.lines ?? []) as Line[], emblems:[] as Piece[], lastCasts:[] as number[], did:{gain:0,deaths:0,combats:0,gained:false,lost:false,died:false,attacked:false,landfell:false,drained:0,lifted:[] as Piece[],reborn:[] as string[],risen:[] as Piece[],bodies:0,aside:0,flash:false,arrived:[] as Piece[],revolt:false,voided:false,exhumed:false,descended:false,spellcast:false,crimes:0,revved:false,echo:0,spellings:0,/** Mana spent, and how much of that has been noticed. */ expended:0,expendedTo:0,/** Something other than an artifact was cast. */ others:false,/** What was given up, and whether anything was discarded. */ offered:[] as Piece[],tossed:false,tosses:0,noncreatures:0,casts:[] as Piece[],/** Who was attacked. */ foes:[] as number[]}, /** Something in this deck works from the graveyard. */ haunts:false, /** The monarch, and whoever has the initiative. */ crowned:false, lead:false, energy:0, /** From 1 to 4, once its engines have started. */ speed:0, /** Auras it has on other players' creatures. */ hexes:0, dungeon:undefined as undefined|{name:string;room:number}, delved:0, zone:'hand', xp:0, ring:0, bearer:undefined as Unit|undefined };
@@ -1069,7 +1069,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const entered=p.board[p.board.length-1];
     if(card.prog?.counters!==undefined) {
       const n=text.amount(p,card.prog.counters,{card,unit:entered,x:chosenX.get(card)??0});
-      if(n>0) entered.plus+=growthAmount(p)+(n-1)*growthFactor(p);
+      if(n>0) entered.plus+=growthAmount(p)+(n-1)*growthFactor(p); else if(n<0) entered.plus+=n;
     }
     if(card.prog?.shields) entered.marks=(entered.marks??[]).concat(Array<string>(card.prog.shields).fill('shield'));
     if(more) entered.plus+=growthAmount(p)+(more-1)*growthFactor(p);
@@ -7693,7 +7693,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   const withers=(p:Player,n:number)=>p.board.slice().sort((a,b)=>Number(!!a.card.cmd)-Number(!!b.card.cmd) || Number(tough(p,a)<=n && !a.token)-Number(tough(p,b)<=n && !b.token) || power(p,a)-power(p,b))[0];
   const idleGear=(p:Player,o:Own)=>p.artifacts.filter(c=>c!==o.card && !tappedArtifacts.has(c) && !tappedNexus.has(c) && !c.prog?.actives.some(a=>a.cost.tap));
   function bill(p:Player,cost:Cost,o:Own) {
-    if((cost.energy && p.energy<cost.energy) || ((cost.discardSelf || cost.exileHand) && !p.hand.includes(o.card)) || (cost.lift && lifted(p,cost).length<cost.lift.n) || (cost.gear && idleGear(p,o).length<cost.gear) || (cost.strip && !p.board.some(u=>u.plus>0)) || (cost.spread && p.board.reduce((n,u)=>n+Math.max(0,u.plus),0)<cost.spread) || (cost.wound && !o.unit) || (cost.untap && !o.unit?.tapped) || (cost.exert && o.unit?.iced) || (cost.empty && !p.hand.length) || (cost.blight && !p.board.length) || (cost.evidence && !evidence(p,cost.evidence,o)) || (cost.forage && !p.artifacts.some(c=>c.name==='Food') && p.graveyard.filter(c=>c!==o.card).length<3) || (cost.craft && !material(p,cost.craft,o)) || (cost.team && team(p,cost.team,o).reduce((n,u)=>n+power(p,u),0)<cost.team) || (cost.snow && p.sources.filter(s=>!s.spent && s.card.snow && !(cost.tap && s.card===o.card)).length<cost.snow)) return;
+    if((cost.energy && p.energy<cost.energy) || ((cost.discardSelf || cost.exileHand) && !p.hand.includes(o.card)) || (cost.lift && lifted(p,cost).length<cost.lift.n) || (cost.gear && idleGear(p,o).length<cost.gear) || (cost.strip && !p.board.some(u=>u.plus>0)) || (cost.spread && p.board.reduce((n,u)=>n+Math.max(0,u.plus),0)<cost.spread) || (cost.wound && !o.unit) || (cost.mend && !((o.unit?.plus ?? 0)<=-cost.mend)) || (cost.untap && !o.unit?.tapped) || (cost.exert && o.unit?.iced) || (cost.empty && !p.hand.length) || (cost.blight && !p.board.length) || (cost.evidence && !evidence(p,cost.evidence,o)) || (cost.forage && !p.artifacts.some(c=>c.name==='Food') && p.graveyard.filter(c=>c!==o.card).length<3) || (cost.craft && !material(p,cost.craft,o)) || (cost.team && team(p,cost.team,o).reduce((n,u)=>n+power(p,u),0)<cost.team) || (cost.snow && p.sources.filter(s=>!s.spent && s.card.snow && !(cost.tap && s.card===o.card)).length<cost.snow)) return;
     if(abilityLimit(p)!=='none' || (cost.life && (steady(p) || p.life<=cost.life)) || (cost.counters && (o.unit?.plus??0)<cost.counters) ||
       (cost.discard && (cost.discardOf?p.hand.filter(c=>c!==o.card && fits(cost.discardOf!,c,p)).length:p.hand.length)<cost.discard) || (cost.mill && p.library.length<=cost.mill+5)) return;
     if(cost.grave && text.buried(p,cost,o).length<cost.grave.n) return;
@@ -7829,7 +7829,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(cost.lift) for(const r of lifted(p,cost)) { if(r.unit) remove(p,r.unit,'hand'); else r.take?.('hand'); log(p.id+' returns '+r.name+' to hand.'); }
       if(cost.gear) for(const c of idleGear(p,o).slice(0,cost.gear)) tappedArtifacts.add(c);
       if(cost.untap && o.unit) o.unit.tapped=false;
-      if(cost.wound && o.unit) o.unit.plus--;
+      if(cost.wound && o.unit) o.unit.plus--; if(cost.mend && o.unit) o.unit.plus+=cost.mend;
       for(let i=0;i<(cost.spread??0);i++) { const u=p.board.filter(u=>u.plus>0).sort((a,b)=>Number(!!a.card.cmd)-Number(!!b.card.cmd) || b.plus-a.plus)[0]; if(u) u.plus--; }
       if(cost.strip) p.board.filter(u=>u.plus>0).sort((a,b)=>Number(!!a.card.cmd)-Number(!!b.card.cmd) || b.plus-a.plus)[0].plus--;
       if(cost.home) { const at=objects(p,false,[p],true).find(r=>r.card===o.card); if(o.unit) remove(p,o.unit,'hand'); else at?.take?.('hand'); }
@@ -8074,6 +8074,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if (p.out) continue;
       if(p.watching) {
         for(const c of p.enchantments.slice()) if(lore.has(c)) tell(p,c);
+        // Radiation: that many cards milled, and a life and a counter gone for each that isn't a land.
+        if(p.rads>0) { const before=p.graveyard.length, k=mill(p,p.rads), n=p.graveyard.slice(before).filter(c=>c.kind!=='land').length; p.rads=Math.max(0,p.rads-n); log(p.id+' mills '+k+' for radiation'+(n?' and loses '+n+' life':'')+'.'); if(n) drain(p,n,'radiation'); if(p.out || alive().length<2) continue; }
         text.newWave(); text.fire('main',{p});
         if(p.out || alive().length<2) continue;
       }
