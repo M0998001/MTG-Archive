@@ -25,7 +25,7 @@ export type Verse =
   /** All but this many creatures are destroyed. */ | { do: 'doom'; n: number }
   /** Everything stronger than one creature is destroyed. */ | { do: 'fell' }
   /** Cards exiled off the top until one is taken. */ | { do: 'pact' }
-  /** Copies of the tokens that came in this turn. */ | { do: 'litter' }
+  /** Copies of the tokens that came in this turn. */ | { do: 'litter'; chosen?: boolean }
   /** The best of the cards just milled. */ | { do: 'glean'; n: number; filter: Filter; take?: number }
   /** Its life total can't change this turn. */ | { do: 'stasis' }
   /** For each of those things, this player does something. */ | { do: 'tolls'; filter: Filter; then: Effect[] }

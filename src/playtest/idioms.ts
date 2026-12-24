@@ -68,7 +68,7 @@ export function plainer(text: string, c: Card): string {
   // The last counter coming off is part of taking it off.
   const off = /^(\{\d\}): Remove an? (\w+) counter from ~\.$/m.exec(s), when = off && new RegExp(`^When ~ has no ${off[2]} counters on it, sacrifice it\\. If you do, (.+)$`, 'm').exec(s);
   if (off && when) s = s.replace(`\n${when[0]}`, '').replace(off[0], `${off[1]}: Chip ${off[2]}. ${cap(when[1])}`);
-  if (/^Suspend \d+—/m.test(s) && !c.mana) s = s.replace(/^Suspend (\d+)—((?:\{[^}]+\})+)$/m, 'Suspends $1 $2');
+  if (/^Suspend \d+—/m.test(s)) s = s.replace(/^Suspend (\d+)—((?:\{[^}]+\})+)$/m, c.mana ? 'Suspender $1 $2' : 'Suspends $1 $2');
   return s;
 }
 
@@ -212,8 +212,8 @@ export function clauses4(s: string, ctx: Ctx, q: (t: string) => Amount | undefin
   if (/ target (?:opponent|player) controls\b/.test(s) && !/ target (?:opponent|player) controls.* target /.test(s) && /^(?:exile|destroy|tap|return|creatures|each creature|all creatures|~ deals|put a -1\/-1|gain control of all) ?/.test(s) && !/^(?:creatures|each creature|all creatures) .*\+\d/.test(s)) { const e = clause(s.replace(/ target (?:opponent|player) controls\b/, ' your opponents control'), ctx); return e?.every((x) => 'on' in x ? typeof x.on === 'object' && 'every' in x.on : x.do === 'damage' && typeof x.to === 'object' && 'every' in x.to) ? [{ do: 'focus', then: e }] : undefined; }
   if (s === "exile target opponent's graveyard" || s === "exile target player's graveyard") return [{ do: 'graveExile', who: 'opp' }];
   if (s === "exile all opponents' graveyards" || s === "exile each opponent's graveyard") return [{ do: 'graveExile', who: 'opps' }];
-  if (s === "~'s owner shuffles it into their library") return [{ do: 'tuck', on: 'self' }];
-  if (s === 'its owner shuffles it into their library') return [{ do: 'tuck', on: 'that' }];
+  if (s === "~'s owner shuffles it into their library") return [{ do: 'tuck', on: 'self', how: 'mix' }];
+  if (s === 'its owner shuffles it into their library') return [{ do: 'tuck', on: 'that', how: 'mix' }];
   if ((m = /^look at the top (two|three|four|five) cards of target player's library, then put them back in any order$/.exec(s))) return [{ do: 'order', n: num(m[1]) }];
   if ((m = /^put up to one target (.+? card) from your graveyard on top of your library$/.exec(s))) return clause(`put target ${m[1]} from your graveyard on top of your library`, ctx) ?? (filterOf(m[1]) && [{ do: 'regrow', filter: filterOf(m[1])!, n: 1, to: 'top', tapped: false }]);
   if (s === '~ becomes a copy of target land, except it has this ability') return [{ do: 'mirrorLand' }];
@@ -240,10 +240,25 @@ export function statics4(line: string): Static[] | undefined {
   return;
 }
 
+/** What's different about a copy, from what follows "except". */
+export function twistOf(said: string, type: string): NonNullable<Script['twist']> | undefined {
+  const t: NonNullable<Script['twist']> = {}; said = said.replace(/ and this ability$/, ' and has this ability').replace(/ and "/g, ' and has "');
+  let rest = said.replace(/(?:it has|has|and) ~'s other abilities/, () => { t.prog = undefined; return 'MINE'; }), quote = ''; rest = rest.replace(/,? ?(?:and )?(?:it has |has )?"([^"]+)"/g, (_a, q: string) => { quote += `${q}\n`; return ''; });
+  if (/MINE/.test(rest)) { t.mine = true; rest = rest.replace(/MINE/g, ''); } if (quote) { const p = read({ name: '~', type: type, mana: '', text: quote.trim() } as Card); if (p.unread.length) return undefined; t.prog = p; }
+  for (const part of rest.split(/, (?:and )?| and (?=it|has|is|his|her|enters|she|he)/).map((x) => x.replace(/^and /, '').trim()).filter(Boolean)) {
+    let k; if (/^(?:its|his|her|their) name is ~$/.test(part)) { t.named = true; continue; } if (/^(?:it |she |he )?(?:has )?this ability$/.test(part)) { t.keep = true; continue; } if (/^(?:it's|is|he's|she's) (?:legendary|legendary and snow|snow) in addition to (?:its|his|her) other types$/.test(part)) continue; if (/^(?:it's|is) an artifact$/.test(part)) { t.artifact = true; t.statue = true; continue; } if ((k = /^(?:it's|he's|she's) (?:an? )?(\d+)\/(\d+)$/.exec(part))) { t.size = [+k[1], +k[2]]; continue; } if (/^(?:it |she |he )?isn't legendary$/.test(part)) { t.plain = true; continue; }
+    if ((k = /^(?:it's|is|he's|she's) an? (.+?) in addition to (?:its|his|her) other (?:types|creature types|types and colors|colors and types)$/.exec(part))) { const size = /^(\d+)\/(\d+) /.exec(k[1]); if (size) t.size = [+size[1], +size[2]]; else if (/\d/.test(k[1])) return undefined; if (/\bartifact\b/.test(k[1])) t.artifact = true; t.subs = [...(t.subs ?? []), ...(k[1].match(/\b[A-Z][a-z]+\b/g) ?? [])]; continue; }
+    if ((k = /^(?:it |she |he )?has ([a-z ]+)$/.exec(part))) { const keys = keysOf(k[1]); if (!keys) { const p = read({ name: '~', type: type, mana: '', text: cap(k[1]).replace(/ and /, ', ') } as Card); if (t.prog || p.unread.length || !p.triggers.length) return undefined; t.prog = p; continue; } t.keys = [...(t.keys ?? []), ...keys]; continue; }
+    if ((k = /^(?:it )?enters with X additional \+1\/\+1 counters on it$/.exec(part))) { t.plusX = true; continue; }
+    if ((k = /^(?:it )?enters with (an|one|two|three|four) additional \+1\/\+1 counters? on it$/.exec(part))) { t.plus = num(k[1]); continue; }
+    return undefined;
+  }
+  return t;
+}
 /** Whole lines. True when one is taken care of. */
 export function lines4(l: string, out: Script, c: Card): boolean {
   let m;
-  if ((m = /^Suspends (\d+) (.+)$/.exec(l))) { const cost = costOf(m[2]); if (!cost || cost.x) return false; out.castWhen = { is: 'crownless' }; out.actives.push({ cost: { ...cost, exileHand: true }, effects: [{ do: 'delay', n: +m[1] }], from: 'hand' }); return true; }
+  if ((m = /^Suspend(?:s|er) (\d+) (.+)$/.exec(l))) { const cost = costOf(m[2]); if (!cost || cost.x) return l.startsWith('Suspender'); if (l.startsWith('Suspends')) out.castWhen = { is: 'crownless' }; out.actives.push({ cost: { ...cost, exileHand: true }, effects: [{ do: 'delay', n: +m[1] }], from: 'hand' }); return true; }
   if (l === 'You may have ~ enter tapped as a copy of any land on the battlefield.' || l === 'You may have ~ enter as a copy of any land on the battlefield.') { if (/ tapped /.test(l)) out.tapped = true; out.triggers.push({ on: 'enters', self: true, effects: [{ do: 'mirrorLand' }] }); return true; }
   if (/^~ costs \{\d\} less to cast if it targets /.test(l)) { const st = statics4(l); if (!st) return false; out.statics.push(...st); return true; }
   if (/^Whenever .+? enters, UNCAST /.test(l)) { const t = triggerOf(l.replace('UNCAST ', '')); if (!t || t.some((x) => x.on !== 'enters')) return false; out.triggers.push(...t.map((x) => ({ ...x, zone: 'notHand' as const }))); return true; }
@@ -260,16 +275,8 @@ export function lines4(l: string, out: Script, c: Card): boolean {
   }
   // Copies that aren't quite the same.
   if ((m = /^You may have ~ enter as a copy of (?:any|a|an|another) (.+?)( with mana value less than or equal to the amount of mana spent to cast ~)?(?:, except (.+))?(?:\.|\.")$/.exec(l)) && (m[3] = /\."$/.test(l) ? `${m[3]}."` : m[3], true)) {
-    const f = filterOf(m[1].replace(/ on the battlefield/, '')); if (!f || f.subs || f.types.includes('card')) return false; const t: NonNullable<Script['twist']> = m[2] ? { within: true } : {};
-    let rest = (m[3] ?? '').replace(/(?:it has|has|and) ~'s other abilities/, () => { t.prog = undefined; return 'MINE'; }), quote = ''; rest = rest.replace(/,? ?(?:and )?(?:it has |has )?"([^"]+)"/g, (_a, q: string) => { quote += `${q}\n`; return ''; });
-    if (/MINE/.test(rest)) return false; if (quote) { const p = read({ name: '~', type: c.type, mana: '', text: quote.trim() } as Card); if (p.unread.length) return false; t.prog = p; }
-    for (const part of rest.split(/, (?:and )?| and (?=it|has|is|his|her|enters)/).map((x) => x.replace(/^and /, '').trim()).filter(Boolean)) {
-      let k; if (/^(?:its|his|her|their) name is ~$/.test(part)) continue; if (/^(?:it |she |he )?isn't legendary$/.test(part)) { t.plain = true; continue; }
-      if ((k = /^(?:it's|is|he's|she's) an? (.+?) in addition to its other (?:types|creature types|types and colors|colors and types)$/.exec(part))) { if (/\d/.test(k[1])) return false; if (/\bartifact\b/.test(k[1])) t.artifact = true; t.subs = [...(t.subs ?? []), ...(k[1].match(/\b[A-Z][a-z]+\b/g) ?? [])]; continue; }
-      if ((k = /^(?:it |she |he )?has ([a-z ]+)$/.exec(part))) { const keys = keysOf(k[1]); if (!keys) { const p = read({ name: '~', type: c.type, mana: '', text: cap(k[1]) } as Card); if (t.prog || p.unread.length || !p.triggers.length) return false; t.prog = p; continue; } t.keys = [...(t.keys ?? []), ...keys]; continue; }
-      if ((k = /^(?:it )?enters with (an|one|two|three|four) additional \+1\/\+1 counters? on it$/.exec(part))) { t.plus = num(k[1]); continue; }
-      return false;
-    }
+    const grave = /^creature card in a graveyard$/.test(m[1]), f = grave ? { types: ['creature'] } : filterOf(m[1].replace(/ on the battlefield/, '')); if (!f || f.types.includes('card')) return false;
+    const t = twistOf(m[3] ?? '', c.type); if (!t) return false; if (m[2]) t.within = true; if (grave) t.grave = true;
     out.clone = f; if (Object.keys(t).length) out.twist = t; return true;
   }
   return false;

@@ -5,7 +5,7 @@ export const ajani='Ajani, Caller of the Pride';
 export const jace='Jace Beleren';
 export const fynn='Fynn, the Fangbearer';
 export const loyalty=new Map([[ajani,4],[jace,3]]);
-export type Walker={card:Piece; loyalty:number; activated:boolean};
+export type Walker={ again?:boolean; card:Piece; loyalty:number; activated:boolean};
 export const toxicValue=(c:Piece)=>Number(/\btoxic (\d+)/.exec(c.text)?.[1]??0);
 export const poisonLimit=10;
 export const growth=new Set(['Thrummingbird','Grateful Apparition','Bloated Contaminator']);

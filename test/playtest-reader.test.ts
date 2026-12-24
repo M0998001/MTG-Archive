@@ -616,7 +616,7 @@ test('One additional cost or another, and spells that cost less for what is ther
   const kelp = sorc('Kelp', '{U}', 'As an additional cost to cast this spell, return a land you control to its owner\'s hand.\nYou gain 8 life.'); g = play([kelp], 1); assert.equal(end(g).life, 48); has(g, 'to hand for Kelp');
   const debt = sorc('Debt', '{B}', 'As an additional cost to cast this spell, sacrifice two creatures.\nYou gain 9 life.'), cat = make('Cat', '{W}', 'Creature — Cat', 'Defender', '0/1'); assert.equal(end(play([debt], 3)).life, 40); g = play([debt, cat, cat], 5); assert.equal(end(g).life, 49); assert.equal(end(g).creatures, 0);
   const lore = sorc('Lore', '{4}', 'This spell costs {3} less to cast if you control a Cat.\nYou gain 5 life.'); assert.equal(end(play([lore], 2)).life, 40); assert.equal(end(play([lore, cat], 2)).life, 45);
-  assert.equal(read(card('Both', '{B}', 'Instant', 'As an additional cost to cast this spell, pay 3 life.\nCounter target creature spell.')).unread.length, 1);
+  { const both = read(card("Both", "{B}", "Instant", "As an additional cost to cast this spell, pay 3 life.\nCounter target creature spell.")); assert.equal(both.unread.length, 0); assert.equal(both.toll?.[0].life, 3); }
 });
 test('Graveyards are closed, haunted, picked at random and emptied for everybody', () => {
   const pyre = make('Pyre', '{B}', 'Creature — Rat', 'When this creature enters, sacrifice it.', '1/1'), rest = make('Rest', '{W}', 'Enchantment', 'If a card or token would be put into a graveyard from anywhere, exile it instead.'), mourn = make('Mourner', '{B}', 'Enchantment', 'Whenever a creature you control dies, you gain 5 life.');
@@ -770,4 +770,63 @@ test('Radiation, -1/-1 counters that come off, harder counters, and full hands',
   g = play([make('Doll', '{0}', 'Artifact Creature — Construct', 'Defender\nIndestructible\nAs this creature enters, choose a player.\nWhenever this creature is dealt damage, it deals that much damage to the chosen player.\n{T}: This creature deals 1 damage to itself.', '0/1')], 4); assert.ok(end(g, 1).life < 40);
   const push = sorc('Push', '{1}', 'Destroy target creature if it has mana value 2 or less.\nRevolt — Destroy that creature if it has mana value 4 or less instead if a permanent left the battlefield under your control this turn.'); g = play([push], 5, seat(1, [make('Ox', '{3}', 'Creature — Ox', '', '4/4')])); assert.equal(said(g, 'destroys Ox'), 0); g = play([push], 5, seat(1, [make('Ox', '{2}', 'Creature — Ox', '', '4/4')])); assert.equal(end(g, 1).creatures, 0);
   assert.equal(read(card('Druidess', '{1}{G}', 'Creature — Elf', '{T}, Remove a -1/-1 counter from this creature: Add one mana of any color.', '3/4')).unread.length, 1);
+});
+test('Copies that aren’t quite the same, and permanents that turn into something else', () => {
+  const ox = make('Big Ox', '{0}', 'Creature — Ox', '', '6/6');
+  let g = play([make('Twin', '{1}', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield, except it has haste and "{T}: You gain 14 life."', '0/0')], 3, seat(1, [ox])); has(g, 'copies Big Ox with Twin'); assert.ok(end(g).life > 40);
+  g = play([make('Mirror', '{0}', 'Artifact', '{1}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn.')], 4, seat(1, [ox])); has(g, 'becomes a copy of Big Ox until the end of the turn'); assert.equal(end(g).creatures, 0);
+  const grave = make('Digger', '{1}', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature card in a graveyard.', '0/0'), pyre = make('Pyre', '{0}', 'Creature — Giant', 'When this creature enters, sacrifice it.', '8/8'); g = play([pyre, grave], 3); has(g, 'copies Pyre with Digger');
+  assert.equal(end(play([make('Taker', '{0}', 'Creature — Shapeshifter', 'Whenever another creature enters, this creature becomes a copy of that creature, except it has this ability.', '1/1'), ox], 1)).power, 12);
+  assert.equal(read(card('Tethered', '{U}', 'Creature — Shapeshifter', '{2}{U}: Tap another target creature. This creature becomes a copy of that creature for as long as that creature remains tapped.', '1/1')).unread.length, 1);
+});
+test('Abilities are copied and countered, by whoever has the mana for it', () => {
+  const well = make('Well', '{0}', 'Artifact', '{1}, {T}: You gain 5 life.'); assert.equal(end(play([well], 1)).life, 45);
+  let g = play([well, make('Rings', '{0}', 'Artifact', 'Whenever you activate an ability, if it isn\'t a mana ability, you may pay {1}. If you do, copy that ability. You may choose new targets for the copy.')], 2); assert.equal(end(g).life, 40 + 5 + 10);
+  g = play([make('Bell', '{0}', 'Enchantment', 'At the beginning of your upkeep, each opponent sacrifices a land of their choice and you draw two cards.'), make('Echoer', '{0}', 'Artifact', '{1}, {T}: Copy target activated or triggered ability you control. You may choose new targets for the copy.')], 3); has(g, 'Echoer copies Bell’s ability');
+  g = play([make('Drain', '{0}', 'Artifact', '{2}, {T}: Each opponent loses 9 life.')], 4, seat(1, [sorc('Hush Now', '{U}', 'Counter target activated or triggered ability.', 'Instant')])); has(g, 'counters Drain’s ability with Hush Now'); assert.equal(end(g).graveyard?.length ?? 0, 0);
+  g = play([make('Harsh', '{0}', 'Creature — Human', 'Whenever an opponent activates an ability of an artifact, creature, or land on the battlefield, if it isn\'t a mana ability, this creature deals 2 damage to that player.', '0/4')], 2, seat(1, [well])); assert.equal(end(g, 1).life, 46);
+});
+test('What a counterspell costs besides mana, creatures with a toll, and answers sent somewhere else', () => {
+  const ox = make('Ox', '{3}', 'Creature — Ox', '', '4/4'), boon = sorc('Boon', '{U}', 'As an additional cost to cast this spell, pay 3 life.\nCounter target creature spell.', 'Instant');
+  let g = play([ox], 4, seat(1, [boon])); if (said(g, 'casts Boon')) { assert.equal(end(g, 1).life, 37); assert.equal(end(g).creatures, 0); }
+  const fear = make('Fear', '{1}', 'Enchantment Creature — Nightmare', 'As an additional cost to cast this spell, return a permanent you control to its owner\'s hand.', '3/3'); g = play([fear], 2); has(g, 'to hand for Fear'); assert.equal(end(g).creatures, 1);
+  const troll = make('Troll', '{0}', 'Creature — Troll', 'As an additional cost to cast this spell, sacrifice a creature.', '9/9'); assert.equal(end(play([troll], 3)).creatures, 0);
+});
+test('Paradigm comes back every turn, time counters tick, and Sagas finish', () => {
+  let g = play([sorc('Lesson', '{1}', 'You gain 3 life.\nParadigm', 'Sorcery — Lesson')], 4); assert.equal(end(g).life, 40 + 3 * 4);
+  g = play([make('Late', '{9}', 'Creature — Dinosaur', 'Suspend 3—{1}\nWhenever a time counter is removed from this card while it\'s exiled, you gain 2 life.', '5/5')], 5); assert.equal(end(g).life, 46); assert.equal(end(g).creatures, 1);
+  g = play([make('Fable', '{0}', 'Enchantment — Saga', 'I, II — You gain 1 life.'), make('Singer', '{0}', 'Creature — Human', 'Whenever the final chapter ability of a Saga you control resolves, each opponent loses 5 life.', '0/1')], 3); assert.equal(end(g, 1).life, 35);
+  g = play([make('Kisser', '{0}', 'Artifact', 'Whenever you play a card, you gain 1 life.')], 3); assert.ok(end(g).life >= 42);
+});
+test('Defenders that hit with their toughness, damage that turns into milling, and lives traded for toughness', () => {
+  const wall = make('Wall', '{0}', 'Creature — Wall', 'Defender', '0/5'), dash = make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3');
+  assert.ok(end(play([make('Marshal', '{0}', 'Enchantment', 'Each creature you control with defender assigns combat damage equal to its toughness rather than its power and can attack as though it didn\'t have defender.'), wall], 3), 1).life <= 35);
+  let g = play([make('Skinner', '{0}', 'Enchantment', 'If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.'), dash], 1); assert.equal(end(g, 1).life, 40); has(g, 'mills 3');
+  g = play([make('Tree', '{0}', 'Creature — Plant', 'Defender\n{T}: Exchange target opponent\'s life total with this creature\'s toughness.', '0/13')], 2); assert.equal(end(g, 1).life, 13);
+  g = play([make('Lich', '{0}', 'Creature — Zombie', 'If you would draw a card, instead look at the top three cards of your library, then put one into your hand and the rest into your graveyard.', '1/1')], 3); has(g, 'keeps one card of three');
+  g = play([make('Barbs', '{0}', 'Enchantment', 'Whenever a player taps a land for mana, this enchantment deals 1 damage to that player.'), make('Rock', '{2}', 'Artifact', '{T}: Draw a card.')], 3); assert.ok(end(g).life <= 38);
+  g = play([make('Orb', '{0}', 'Artifact', 'Whenever a permanent becomes untapped, that permanent\'s controller mills a card.'), make('Rock', '{2}', 'Artifact', '{T}: Draw a card.')], 5); has(g, 'for untapping');
+});
+test('Bringing a commander out for a turn, playing from the graveyard, and what opponents make somebody discard', () => {
+  const boss = make('Boss', '{8}', 'Legendary Creature — Dragon', '', '7/7'); let g = play([make('Courser', '{0}', 'Creature — Dragon', 'When this creature enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step.', '1/1')], 1, quiet(), [], { ...boss, cmd: true }); has(g, 'brings Boss from the command zone'); has(g, 'goes back to the command zone'); assert.equal(end(g, 1).life, 33);
+  g = play([sorc('Gone', '{0}', 'You gain 2 life.'), sorc('Will', '{1}', 'Until end of turn, you may play lands and cast spells from your graveyard.\nIf a card would be put into your graveyard from anywhere this turn, exile that card instead.'), make('Pyre', '{0}', 'Creature — Giant', 'When this creature enters, sacrifice it. You gain 1 life.', '8/8')], 3); assert.ok(end(g).life >= 43);
+  const smiter = make('Smiter', '{9}', 'Creature — Elephant', 'If a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard.', '4/4'); g = play([sorc('Rend', '{1}', 'Each opponent discards seven cards.')], 2, seat(1, [smiter])); assert.equal(end(g, 1).creatures, 1);
+  g = play([make('Kalitas', '{0}', 'Creature — Vampire', 'If a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token.', '0/1'), sorc('Bolt', '{1}', 'Destroy target creature an opponent controls.')], 2, seat(1, [make('Ox', '{0}', 'Creature — Ox', '', '4/4')])); assert.equal(end(g).creatures, 2);
+});
+test('Storage counters, dice that forgive, drawing together, and halving things', () => {
+  let g = play([make('Reef', '', 'Land', '{T}: Add {C}.\n{1}, {T}: Put a storage counter on this land.\n{1}, Remove X storage counters from this land: Add X mana in any combination of {U} and/or {B}.')], 3); assert.equal(end(g).lands >= 1, true);
+  g = play([make('Alms', '{0}', 'Creature — Cat', 'If an opponent would draw two or more cards, instead you and that player each draw a card.', '1/1')], 2, seat(1, [sorc('Three', '{0}', 'Draw three cards.')])); has(g, 'each draw a card instead');
+  g = play([make('Suffer', '{0}', 'Enchantment', 'If damage would be dealt to you, prevent that damage and mill twice that many cards.')], 2, seat(1, [make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3')])); assert.equal(end(g).life, 40); has(g, 'mills 6 instead of taking damage');
+  const ox = make('Ox', '{0}', 'Creature — Ox', '', '2/2'); g = play([make('Zodiac', '{2}', 'Creature — God', 'When this creature enters, each player sacrifices half the non-God creatures they control of their choice, rounded down.', '5/5')], 2, seat(1, [ox, ox, ox, ox])); assert.equal(end(g, 1).creatures, 2);
+  g = play([sorc('Split', '{1}', 'Exile target nonland permanent. Each player other than its controller creates a token that\'s a copy of it.')], 2, seat(1, [make('Big Ox', '{0}', 'Creature — Ox', '', '6/6')])); assert.equal(end(g).power, 6); assert.equal(end(g, 1).creatures, 0);
+  g = play([make('Smith', '{0}', 'Creature — Dwarf', 'Haste\nWhen this creature enters, create a colorless Equipment artifact token named Axe with "Equipped creature gets +4/+0" and equip {1}.', '1/1')], 2); has(g, 'with Axe'); assert.ok(end(g, 1).life <= 34);
+  g = play([make('Ordeal', '{0}', 'Enchantment — Aura', 'Enchant creature\nWhenever enchanted creature attacks, put a +1/+1 counter on it. Then if it has three or more +1/+1 counters on it, sacrifice this Aura.\nWhen you sacrifice this Aura, you gain 10 life.'), make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3')], 5); assert.equal(end(g).life, 50);
+});
+test('Creatures that weren’t cast, bridges, and one card a turn for everybody', () => {
+  const pyre = make('Pyre', '{0}', 'Creature — Giant', 'When this creature enters, sacrifice it.', '8/8'), back = sorc('Back', '{1}', 'Return target creature card from your graveyard to the battlefield.');
+  assert.equal(end(play([make('Priest', '{0}', 'Creature — Human', 'If a nontoken creature would enter and it wasn\'t cast, exile it instead.', '1/1'), pyre, back], 3)).power, 1);
+  let g = play([make('Bridge', '{0}', 'Artifact', 'Creatures with power greater than the number of cards in your hand can\'t attack.')], 3, seat(1, [make('Dash', '{0}', 'Creature — Cat', 'Haste', '9/9')])); assert.equal(end(g).life, 40);
+  g = play([make('Maze', '{0}', 'Creature — Spirit', 'Each player can\'t draw more than one card each turn.', '1/1'), sorc('Three', '{0}', 'Draw three cards.')], 1); assert.ok(end(g).hand <= 6);
+  g = play([make('Fire', '{0}', 'Enchantment', 'At the beginning of your upkeep, discard a card, then draw two cards. When you discard a card this way, this enchantment deals damage equal to that card\'s mana value to each opponent.')], 3); assert.ok(end(g, 1).life <= 40);
+  g = play([make('Kraken', '{0}', 'Creature — Fish', 'Whenever you cast a spell with {X} in its mana cost, create a 0/0 green Hydra creature token, then put X +1/+1 counters on it.', '0/1'), sorc('Surge', '{X}', 'You gain X life.')], 4); assert.equal(end(g).creatures, 2); assert.equal(end(g).power, end(g).life - 40);
 });

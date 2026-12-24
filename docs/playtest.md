@@ -674,3 +674,14 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - Galvanic Discharge pays just enough energy to destroy something, and nothing if it can't.
 - Radiation mills at the start of a player's main phase, then costs a life and a counter for each card that isn't a land. "The chosen player" is an opponent.
 - Charge counters go on the pilot's own artifact that already keeps some.
+- Copying an activated or triggered ability happens as the pilot uses one that's worth the extra mana. A few very plain upkeep and entry abilities (draw, gain or lose a number) can't be copied or countered this way.
+- Countering an activated or triggered ability happens when it's worth clearly more than the answer. As one mode of several on a modal spell, it's never the mode chosen.
+- Mirage Mirror, lands and spells that make copies of "an artifact or creature" choose creatures. A creature only becomes a copy of something clearly better than itself.
+- Yawgmoth's Will puts what wasn't played back into the graveyard at the end of the turn, and exiles what went there since.
+- A copied enchantment or planeswalker token isn't made by cards that copy "that permanent".
+- Spells that change a target use their mana cost, not their alternative cost. The ones that also change abilities change spells only.
+- Mana filters that turn one mana into one of another color once a turn aren't used. Color changes are made when a card says so, but the pilot has no reason to cast a spell that does only that.
+- Regenerating an artifact works on artifact creatures. A token that should enter blocking just enters.
+- "Choose a creature type" for a one-off effect picks the type the pilot has the most creatures of. "First strike, vigilance, and lifelink: choose two" is always first strike and lifelink.
+- "Half your starting life total" is 20. "One or more counters" on a permanent, where something doubles or adds to them, means +1/+1 counters on creatures.
+- Creatures that hit with their toughness attack and block with it in mind.

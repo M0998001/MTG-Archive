@@ -307,6 +307,7 @@ export function lines3(l: string, out: Script, c: Card): boolean {
   if (/^You may cast ~ as though it had flash if you pay .+ more to cast it\.$/.test(l) || /^You may cast ~ as though it had flash\. If you cast it any time a sorcery couldn't have been cast, /.test(l)) return true;
   if (/^Flashback—/.test(l) || /^(?:Each creature|Creatures|A creature|Creature|Equipped creature|Enchanted creature)(?: you control)? can block an additional creature each combat\.$/.test(l)) return !spell || /^Flashback/.test(l);
   if ((m = /^(?:[A-Z][\w' -]*? — )?[^:"]+: (.+?)\.(?: Activate only .+)?$/.exec(l)) && IDLE.test(m[1])) return true;
+  if (/^\{1\}: Add one mana of any color\. Activate only once each turn\.$/.test(l)) return true;
   if ((m = /^(Vanishing|Fading) (\d+)$/.exec(l)) && out.tally === undefined) { out.tally = +m[2]; return upkeep([{ do: 'wane', fade: m[1] === 'Fading' }]); }
   if (l === 'Sunburst' || /^~ enters with an? \+1\/\+1 counter on it for each color of mana spent to cast (?:it|~)\.$/.test(l)) { if (/Creature/.test(c.type)) out.counters = { of: 'hues', times: 1 }; else out.tally = { of: 'hues', times: 1 }; return true; }
   if (l === 'Undaunted') { out.statics.push({ selfCheaper: { of: 'opponents', times: 1 } }); return true; }

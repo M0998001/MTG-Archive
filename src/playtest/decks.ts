@@ -113,11 +113,11 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body && /\bLand\b/.test(type)) unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
-  if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"maxX[pt]?":true/.test(JSON.stringify(prog))) unread.push('X');
+  if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true/.test(JSON.stringify(prog))) unread.push('X');
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
-  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.spree && !prog.yields && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !prog.plot && !made.typed && !unread.length) unread.push('What it does');
+  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.spree && !prog.yields && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.swerve && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !prog.plot && !made.typed && !unread.length) unread.push('What it does');
   const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters || prog.next);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');

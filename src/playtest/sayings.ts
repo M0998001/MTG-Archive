@@ -335,7 +335,7 @@ export function lines5(l: string, out: Script, c: Card): boolean {
   let m; if ((m = /^Disturb ((?:\{[^}]+\})+)$/.exec(l))) { const cost = costOf(m[1]); if (!cost || cost.x) return false; out.actives.push({ cost, effects: [{ do: 'disturb' }], from: 'grave' }); return true; } const spell = /Instant|Sorcery/.test(c.type);
   if (spell && /^~ costs \{\w\} less to cast(?: |,)(?!if it targets)/.test(l)) { const st = staticOf(l) ?? statics3(l); if (!st?.every((x) => x.selfCheaper !== undefined)) return false; out.statics.push(...st); return true; }
   // One cost or another. It's cast for whichever the pilot minds least.
-  if (spell && !out.forks && (m = /^As an additional cost to cast ~, (?!you may |behold )(.+)\.$/.exec(l))) {
+  if (!out.forks && (m = /^As an additional cost to cast ~, (?!you may |behold )(.+)\.$/.exec(l))) {
     const costs = m[1].split(/,? or (?=(?:pay|sacrifice|discard|tap|exile|return) )|, (?=(?:pay|sacrifice|discard|tap|exile|return) )/).map((x) => costOf(cap(x.replace(/^pay (?=\{)/, ''))));
     if (costs.length === 1 && /^(?:sacrifice an? |discard (?:a|two) cards?$)/.test(m[1])) return false;
     if (costs.some((x) => !x || x.x || x.exileSelf || x.sacSelf)) return false; out.forks = costs as Cost[]; return true;
@@ -368,8 +368,10 @@ export function lines5(l: string, out: Script, c: Card): boolean {
   if (l === 'Myriad, myriad') { for (let i = 0; i < 2; i++) out.triggers.push({ on: 'attacks', self: true, effects: [{ do: 'myriad', on: 'self' }] }); return true; }
   return false;
 }
-export function settle5(out: Script): void {
+export function settle5(out: Script, spell = true): void {
   if (!out.forks) return; const costs = out.forks; delete out.forks; if (out.unread.length) return;
+  const plain = (k: Cost) => Object.keys(k).every((x) => ['needs', 'mana', 'life', 'sac', 'sacN', 'discard', 'discardOf', 'lift', 'crowd', 'crowdOf', 'grave', 'gear'].includes(x)); if (out.counter && !out.counter.or && !out.x && costs.every(plain)) { out.toll = costs; return; }
+  if (!spell && !out.extras?.length && !out.spree && !out.x && costs.every(plain)) { out.extras = costs.map((cost) => ({ cost, must: true })); return; }
   if (out.spree || out.extras?.length || out.counter || out.x || !out.spell.length || /"gone/.test(JSON.stringify(out.spell))) { out.unread.push('Its additional cost'); return; }
   out.extras = costs.map((cost) => ({ cost, effects: out.spell })); out.spree = 'one'; out.spell = [];
 }
