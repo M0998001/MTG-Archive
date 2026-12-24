@@ -71,6 +71,7 @@ function Row({ things, high, wide, find, lit, open, name }: { things: Thing[]; h
   return <div className={`pw-row${step < w ? ' crowd' : ''}`} role="group" aria-label={name} style={{ height: high }}>{things.map((x, i) => <div key={x.id} style={{ marginLeft: i ? step - w : 0, zIndex: x.attacking || x.blocking ? 40 : i }}><Tile x={x} find={find} w={w} {...lit(x)} open={open} /></div>)}</div>;
 }
 
+const SPEEDS = [0.5, 1, 2];
 const TIME: Record<Beat['kind'], number> = { start: 900, turn: 1100, draw: 650, land: 850, cast: 2250, attack: 1300, block: 1400, damage: 1200, note: 1000, end: 0 };
 const timeOf = (b: Beat) => (b.kind === 'note' ? Math.min(2400, 800 + b.text.length * 13) : b.kind === 'block' && !b.pairs?.length ? 500 : TIME[b.kind]);
 
@@ -93,7 +94,7 @@ const Say = ({ text }: { text: string }) => <>{text.split(/(^[A-D](?=[ ’])| [A
 export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close: () => void }) {
   const db = useDB(), film = game.film, last = film.length - 1;
   const find = useMemo(() => gallery(db, seats), [db, seats]), views = useMemo(() => follow(film, seats.length), [film, seats]);
-  const [at, seek] = useState(0), [playing, play] = useState(() => !still()), [speed, setSpeed] = useState(1), [hands, setHands] = useState(false), [pin, setPin] = useState<number>();
+  const [at, seek] = useState(0), [playing, play] = useState(() => !still()), [speed, setSpeed] = useState(() => { try { const n = Number(localStorage.getItem('table-speed')); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } }), [hands, setHands] = useState(false), [pin, setPin] = useState<number>();
   const [peek, setPeek] = useState<{ x?: Shown; pile?: { title: string; cards: Shown[] } }>();
   const [size, setSize] = useState({ w: 0, h: 0 });
   const box = useRef<HTMLDialogElement>(null), table = useRef<HTMLDivElement>(null), places = useRef(new Map<string, DOMRect>()), shown = useRef({ at: -1, view: '' });
@@ -243,14 +244,14 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     </div>
     <footer className="pw-foot">
       <p aria-live={playing ? 'off' : 'polite'}><span><Say text={b.text} /></span></p>
-      <input type="range" min={0} max={last} value={at} aria-label="Game timeline" aria-valuetext={`Turn ${b.round}, ${b.text}`} onChange={(e) => go(+e.target.value)} />
+      <div className="pw-time"><input type="range" min={0} max={last} value={at} aria-label="Game timeline" aria-valuetext={`Turn ${b.round}, ${b.text}`} onChange={(e) => go(+e.target.value)} />
+        <div className="pw-speeds" role="group" aria-label="Game speed">{SPEEDS.map((n) => <button key={n} aria-pressed={speed === n} aria-label={n === 0.5 ? 'Half speed' : n === 1 ? 'Normal speed' : 'Double speed'} onClick={() => { setSpeed(n); try { localStorage.setItem('table-speed', String(n)); } catch { /* It lasts until the app closes. */ } }}>{n === 0.5 ? '½' : n}×</button>)}</div></div>
       <div className="pw-controls">
         <button className="pw-btn" aria-label="Previous turn" disabled={!at} onClick={() => turn(-1)}><Icon name="skipBack" /></button>
         <button className="pw-btn" aria-label="Step back" disabled={!at} onClick={() => go(at - 1)}><Icon name="stepBack" /></button>
         <button className="pw-btn pw-play" aria-label={done ? 'Watch again' : playing ? 'Pause' : 'Play'} onClick={toggle}><Icon name={playing && !done ? 'pause' : 'play'} size={30} /></button>
         <button className="pw-btn" aria-label="Step forward" disabled={done} onClick={() => go(at + 1)}><Icon name="step" /></button>
         <button className="pw-btn" aria-label="Next turn" disabled={done} onClick={() => turn(1)}><Icon name="skip" /></button>
-        <button className="pw-btn pw-speed" aria-label={`Speed, ${speed} times`} onClick={() => setSpeed(speed === 4 ? 0.5 : speed * 2)}>{speed}×</button>
       </div>
     </footer>
   </dialog>;

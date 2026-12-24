@@ -19,7 +19,7 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Seat A sits at the bottom with its hand open. Opponents' hands are face down until the eye button is pressed. With three or four players the upper seat follows the action, both seats change when two opponents fight, and tapping a player's life at the top holds the view on them.
 - Pictures are the printings chosen in the deck, and matching tokens where one exists. Without a connection, cards that were never downloaded are drawn with their name and text.
 - Identical lands, and identical tokens, share one pile with a count. Rows overlap when they're crowded. Tap any card to pause and read it, or a graveyard to look through it.
-- The controls play, pause, step, jump a turn, change speed from ½× to 4× and scrub. A device set to reduce motion opens paused and doesn't animate.
+- The controls play, pause, step, jump a turn, play at ½×, 1× or 2× and scrub. The speed is remembered on the device. A device set to reduce motion opens paused and doesn't animate.
 - Sound is off until the speaker button is pressed, and that choice is remembered on the device. `src/ui/sounds.ts` makes the sounds itself, so nothing is downloaded.
 - Missed land drops are in the event log but not in the film.
 - A film stops at 6,000 beats. The report still covers the whole game.
@@ -44,6 +44,15 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - The Gitrog Monster keeps going while its pilot has lands to sacrifice. Every way a land can reach a graveyard counts.
 - Moraug's extra combats come after the normal one, with creatures untapped. Talion always chooses 2. Uro is always sacrificed, because pilots don't use escape. Phelia only exiles opponents' permanents. Glissa takes +1/+1 or loyalty counters and nothing else.
 - **Copy simplified cards from all my decks** puts every saved Commander deck's simplifications on the clipboard.
+
+## Named counters, sacrifice and free spells
+
+- Quest, charge, oil and other counters with a name of their own are kept for each permanent, start over when it comes back, and can be counted, spent or waited for: Beastmaster Ascension, Door of Destinies, Wishclaw Talisman.
+- “When this leaves the battlefield” works for every kind of permanent. Nothing cares about phasing.
+- Omniscience makes spells in hand free, except those with X. Necropotence stops at 8 life or seven cards. Ad Nauseam stops at 12 life. Opponents always turn down tempting offers.
+- Fog abilities on the battlefield, such as Spore Frog's, are held until an attack would be deadly or take most of a player's life.
+- Terror of the Peaks also taxes abilities that target it, not only spells. A tuck to the bottom “in a random order” isn't shuffled.
+- Alternative costs that say “you may … rather than pay” are never used, with a few exceptions handled by name.
 
 ## Graveyard rules
 

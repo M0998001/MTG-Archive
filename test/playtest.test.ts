@@ -1202,7 +1202,7 @@ const frantic=fixture('Frantic Search','{2}{U}',3,'Instant',franticText);
 
 test('Card selection requires complete text, matching timing and supported layout',()=>{
   assert.deepEqual([brainstorm.kind,looting.kind,frantic.kind],['brainstorm','looting','frantic']);
-  assert.ok(fixture('Brainstorm','{U}',1,'Instant',brainstormText+' Draw a card.').proxy);
+  assert.ok(fixture('Brainstorm','{U}',1,'Instant',brainstormText+' Howl at the moon.').proxy);
   assert.ok(unhandled(fixture('Faithless Looting','{R}',1,'Sorcery',lootText.replace('{2}','{1}'))));
   assert.ok(unhandled(fixture('Frantic Search','{2}{U}',3,'Sorcery',franticText)));
   assert.ok(piece({...cards[0],layout:'split',name:'Brainstorm',mana:'{U}',type:'Instant',text:brainstormText}).proxy);

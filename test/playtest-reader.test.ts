@@ -46,7 +46,7 @@ test('A card is only called understood when every line of it is', () => {
 test('Lines that would be played wrongly are left unread', () => {
   for (const [type, text] of [
     ['Sorcery', 'Return target spell to its owner\'s hand.'], ['Sorcery', 'Exile the top card of your library.'], ['Sorcery', 'Create a 1/1 green Elf creature token with ward {2}.'],
-    ['Artifact', '{T}: Add {R}{G}.'], ['Artifact', '{2}, {T}: Add {R}{G}.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• You gain 2 life.'],
+    ['Artifact', '{T}: Add {R}{G}.'], ['Artifact', '{2}, {T}: Add {R}{G}.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• Howl at the moon.'],
     ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been chosen —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Flying'],
   ]) assert.equal(piece(card('Odd', '{1}{G}', type, text, /Vehicle/.test(type) ? '4/4' : '')).proxy, true, text);
   assert.equal(piece(card('Vision', '', 'Sorcery', 'Suspend 4—{U}\nDraw three cards.')).proxy, true);
@@ -379,4 +379,32 @@ test('One X for two halves, three different targets, extra combats, and a lucky 
   const f = play([fury], 2); has(f, 'takes another combat phase'); assert.equal(end(f, 1).life, 40 - 3 - 3 - 4);
   const king = make('Kindly', '{G}', 'Creature — Faerie', 'As Kindly enters, choose a number between 1 and 10.\nWhenever an opponent casts a spell with mana value, power, or toughness equal to the chosen number, that player loses 2 life and you draw a card.', '0/4'); assert.equal(end(simulate([seat(0, [king]), seat(1, [bear])], 42, 0, true, 3), 1).life, 38);
   const less = make('No Hands', '{G}', 'Creature — Praetor', "Each opponent's maximum hand size is reduced by seven.", '0/4'); assert.equal(end(play([less], 3), 1).hand, 0);
+});
+test('Counters with names of their own grow, pay and count', () => {
+  const rise = make('Rising', '{G}', 'Enchantment', 'At the beginning of your upkeep, put a quest counter on Rising.\nAs long as Rising has three or more quest counters on it, creatures you control get +5/+5.'); const g = play([rise, bear], 4); assert.equal(end(g).power, 7); assert.equal(end(play([rise, bear], 3)).power, 2);
+  // A game never starts with what an earlier one left behind.
+  assert.equal(end(play([rise, bear], 3)).power, 2);
+  const lamp = make('Lamp', '{G}', 'Artifact', 'Lamp enters with two oil counters on it.\nRemove an oil counter from Lamp: You gain 3 life.'); assert.equal(end(play([lamp], 5)).life, 46);
+  const hail = make('Hail', '{G}', 'Enchantment', 'At the beginning of your upkeep, put two storm counters on Hail. Then each player creates X Treasure tokens and Hail deals X damage to each player, where X is the number of storm counters on Hail.'); const h = play([hail], 3); assert.deepEqual([end(h).life, end(h, 1).life], [34, 34]);
+});
+test('Leaving, searching, protection in a list, fog from the table, and free spells', () => {
+  const farewell = make('Parting', '{G}', 'Creature — Spirit', 'When Parting leaves the battlefield, you gain 4 life.', '1/1'), back = sorc('Send Back', '{1}{U}', "Return target creature to its owner's hand.");
+  assert.equal(end(simulate([seat(0, [farewell]), seat(1, [back])], 42, 0, true, 2)).life >= 44, true);
+  const spy = make('Archivist', '{G}', 'Creature — Human', 'Whenever an opponent searches their library, you gain 1 life.', '0/1'), seek = sorc('Seek', '{G}', 'Search your library for a creature card, reveal it, put it into your hand, then shuffle.');
+  assert.equal(end(simulate([seat(0, [spy]), seat(1, [seek], Array(20).fill(bear))], 42, 0, true, 2)).life, 41);
+  assert.equal(make('Pure', '{G}', 'Creature — Angel', 'Flying, protection from black', '2/2').immune, 4);
+  const mist = make('Mist Frog', '{G}', 'Creature — Frog', 'Sacrifice Mist Frog: Prevent all combat damage that would be dealt this turn.', '0/1'), giant = make('Swift Giant', '{G}', 'Creature — Giant', 'Haste\nMenace', '40/40');
+  const f = simulate([seat(0, [mist]), seat(1, [giant])], 42, 0, true, 1); assert.equal(said(f, 'prevents all combat damage with Mist Frog'), 1); assert.equal(end(f).life, 40);
+  const all = make('All Free', '{G}', 'Enchantment', 'You may cast spells from your hand without paying their mana costs.'), dear = make('Dear Bear', '{9}{G}', 'Creature — Bear', '', '9/9'); assert.equal(said(play([all, dear], 1), 'A casts Dear Bear'), 1);
+  const blood = make('Bleeder', '{G}', 'Creature — Demon', 'Haste\nIf an opponent would lose life during your turn, they lose twice that much life instead.', '2/9'); assert.equal(end(play([blood], 1), 1).life, 36);
+  const necro = make('Night Deal', '{G}', 'Enchantment', 'Skip your draw step.\nPay 1 life: Exile the top card of your library face down. Put that card into your hand at the beginning of your next end step.'), n = play([necro], 2); assert.ok(end(n).life < 40); assert.equal(end(n).hand, 7);
+});
+test('Everybody chooses, everything is destroyed, and X or more', () => {
+  const dust = sorc('To Dust', '{2}', 'Each player sacrifices all permanents they control that are one or more colors.'), red = make('Red Ox', '{G}', 'Creature — Ox', '', '5/5', { colors: 8 }), gray = make('Gray Ox', '{1}', 'Artifact Creature — Ox', '', '0/4');
+  const g = simulate([seat(0, [dust, gray]), seat(1, [red, gray])], 42, 0, true, 5); assert.equal(end(g, 1).creatures, 1); assert.equal(end(g).creatures, 1);
+  const coup = sorc('Coup', '{X}{W}{W}', 'Create X 1/1 white Soldier creature tokens. If X is 5 or more, destroy all other creatures.'); const c = simulate([seat(0, [coup]), seat(1, [red])], 42, 0, true, 9); assert.ok(end(c).creatures >= 1); if (end(c).creatures >= 5) assert.equal(end(c, 1).creatures, 0);
+  const doom = sorc('Doom', '{2}{B}', 'Destroy all creatures. Draw a card for each creature destroyed this way.'); const d = simulate([seat(0, [doom]), seat(1, [red, red])], 42, 0, true, 4); has(d, 'A draws 2 with Doom');
+  const thrice = sorc('Thrice', '{2}{U}', 'Choose three. You may choose the same mode more than once.\n• Draw a card.\n• You lose 9 life.'); assert.equal(said(play([thrice], 4), 'A draws 1 with Thrice'), 3);
+  const once = make('Once Each', '{G}', 'Enchantment', "Whenever a creature you control enters, choose one that hasn't been chosen this turn —\n• You gain 1 life.\n• You gain 10 life."), trio = sorc('Trio', '{1}{G}', 'Create three 1/1 green Elf creature tokens.'); assert.equal(end(play([once, trio], 4)).life, 51);
+  const wild = make('Wild Tusk', '{G}', 'Creature — Dinosaur', "Haste\nWild Tusk can't attack or block unless you control four or more lands.", '4/4'); assert.equal(end(play([wild], 3), 1).life, 40); assert.equal(end(play([wild], 4), 1).life, 36);
 });

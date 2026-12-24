@@ -38,6 +38,9 @@ function stands(f: Filter, u: Unit | undefined, printed: boolean, power: (u: Uni
 const never = () => 0, no = () => false;
 
 /** How many of something a player has. For abilities that are always on, so it only reads what's printed. */
+/** Counters with a name of their own, on whatever permanent has them. Each game starts with none. */
+let tallies = new WeakMap<Piece, number>();
+const tallied = (c?: Piece) => (c ? tallies.get(c) ?? 0 : 0);
 /** Something is being put onto the battlefield by an ability that mustn't set itself off. */
 let dropping = false;
 function tally(p: Player, f: Filter, self?: Piece): number {
@@ -51,13 +54,13 @@ function fixed(p: Player, a: Amount, self: Piece, u?: Unit): number {
   const rivals = p.table.filter((q) => q !== p && !q.out);
   const n = a.of === 'count' ? (a.filter.who === 'opp' ? rivals : a.filter.who === 'you' ? [p] : [p, ...rivals]).reduce((k, q) => k + tally(q, a.filter, self), 0)
     : a.of === 'grave' ? p.graveyard.filter((c) => suits(a.filter, c, p, self)).length : a.of === 'hand' ? p.hand.length : a.of === 'opponents' ? rivals.length : a.of === 'domain' ? [1, 2, 4, 8, 16].filter((b) => (p.types | p.sources.reduce((n, s) => n | (s.card.kind === 'land' ? s.card.typed : 0), 0)) & b).length : a.of === 'selfCounters' ? Math.max(0, u?.plus ?? 0)
-    : a.of === 'xp' ? p.xp : a.of === 'selfTough' ? (u ? u.card.t + u.plus : self.t) : a.of === 'died' ? p.table.reduce((k, q) => k + q.did.deaths, 0) : a.of === 'gainedLife' ? p.did.gain : a.of === 'devotion' ? [...own(p)].reduce((k, { card }) => k + card.needs.filter((s) => s & a.colors).length, 0) : 0;
+    : a.of === 'tally' ? tallied(self) : a.of === 'xp' ? p.xp : a.of === 'selfTough' ? (u ? u.card.t + u.plus : self.t) : a.of === 'died' ? p.table.reduce((k, q) => k + q.did.deaths, 0) : a.of === 'gainedLife' ? p.did.gain : a.of === 'devotion' ? [...own(p)].reduce((k, { card }) => k + card.needs.filter((s) => s & a.colors).length, 0) : 0;
   return n * a.times;
 }
 export function holds(p: Player, c: Condition | undefined, self?: Piece): boolean {
   if (!c) return true;
   switch (c.is) {
-    case 'fresh': return !dropping; case 'times': case 'theirs': case 'theirOff': return true;
+    case 'not': return !holds(p, c.of, self); case 'handIs': return p.hand.length === c.min; case 'x': case 'fewer': return true; case 'tally': return tallied(self) >= c.min; case 'fresh': return !dropping; case 'times': case 'theirs': case 'theirOff': return true;
     case 'delirium': return delirium(p.graveyard);
     case 'most': { const top = (q: Player) => Math.max(-1, ...[...own(q)].filter(({ card }) => fits(c.filter, card, q, self)).map(({ card, unit }) => (c.stat === 'mv' ? card.cost : unit ? unit.card.p + unit.plus : -1))); const mine = top(p); return mine >= 0 && p.table.every((q) => q.out || top(q) <= mine); }
     case 'control': return (c.opp ? p.table.filter((q) => q !== p && !q.out) : [p]).some((q) => tally(q, c.filter, self) >= c.min) !== !!c.none;
@@ -88,6 +91,9 @@ export function grown(p: Player, u: Unit): number {
   let n = 0; for (const { card } of standing(p)) for (const s of card.prog!.statics) if (s.grow && !(s.grow.filter.other && card === u.card) && fits(s.grow.filter, u.card, p, card) && holds(p, s.cond, card)) n += fixed(p, s.grow.n, card);
   return n;
 }
+/** How much less an ability of this permanent costs, and the colors a creature is protected from. */
+export function abated(p: Player, c: Piece): number { let n = 0; if (p.scripted) for (const { card } of standing(p)) for (const s of card.prog!.statics) if (s.abate && fits(s.abate.filter, c, p, card) && holds(p, s.cond, card)) n += s.abate.n; return n; }
+export function sheltered(p: Player, u: Unit): number { let m = 0; for (const { card } of standing(p)) for (const s of card.prog!.statics) if (s.shelter && applies(s, p, card, u)) m |= s.shelter; return m; }
 /** What abilities that are always on do to a creature's size. */
 export function size(p: Player, u: Unit, stat: 'p' | 't'): { add: number; base?: number } {
   let add = 0, base: number | undefined;
@@ -166,12 +172,13 @@ export interface Game {
 }
 
 export function interpreter(g: Game) {
+  tallies = new WeakMap();
   let depth = 0, spent = 0, turn = -1; const once = new WeakMap<object, number>(), waves = new WeakMap<object, number>(); let wave = 0;
   const adjust = (n: number, a: Exclude<Amount, number>) => (a.half === 'up' ? Math.ceil(n / 2) : a.half === 'down' ? Math.floor(n / 2) : n) + (a.plus ?? 0);
   const amount = (p: Player, a: Amount, x: Context): number => (typeof a === 'number' ? a : adjust(raw(p, a, x), a));
   const raw = (p: Player, a: Exclude<Amount, number>, x: Context): number => {
     switch (a.of) {
-      case 'life': return Math.max(0, p.life) * a.times; case 'xp': return p.xp * a.times; case 'oppLost': return p.table.reduce((n, q) => n + (q === p ? 0 : q.did.drained), 0) * a.times;
+      case 'life': return Math.max(0, p.life) * a.times; case 'xp': return p.xp * a.times; case 'tally': return tallied(x.card) * a.times; case 'oppLost': return p.table.reduce((n, q) => n + (q === p ? 0 : q.did.drained), 0) * a.times;
       case 'top': return Math.max(0, ...[...own(p)].filter((o) => fits(a.filter, o.card, p, x.card)).map((o) => (a.stat === 'mv' ? o.card.cost : o.unit ? g.tough(p, o.unit) : 0))) * a.times;
       case 'x': return (x.x ?? 0) * a.times; case 'that': return (x.amount ?? 0) * a.times;
       case 'selfPower': return (x.unit && p.board.includes(x.unit) ? g.power(p, x.unit) : x.unit?.last ?? x.card.p) * a.times;
@@ -247,7 +254,7 @@ export function interpreter(g: Game) {
       case 'monarch': return 5; case 'arm': return 3; case 'attach': return 1; case 'amass': return 1.5 * n; case 'drop': { const c = p.hand.filter((c) => suits(sized(e.filter, x, p), c, p, x.card) && !c.spell); return c.length ? 1 + Math.max(...c.map((c) => c.cost)) : 0; } case 'bite': return p.board.length && pick(p, e.on, x, true).length ? 3.5 : 0;
       case 'blink': { const r = pick(p, e.on, x, false, (t) => fresh(t))[0]; return r ? fresh(r) : 0; } case 'copy': return p.board.length ? 4 : 0; case 'connive': return 2; case 'evolve': return 1; case 'untapLands': return p.sources.some((s) => s.spent && s.card.kind === 'land') ? 1.5 : 0; case 'fight': return p.board.length && pick(p, e.on, x, true).length ? 3 : 0;
       case 'tap': return pick(p, e.on, x, true).length ? 1 : 0; case 'untap': return typeof e.on === 'object' && 'every' in e.on && e.on.every.charged ? (p.board.some((u) => u.charged) ? 6 : -30) : 0.5;
-      case 'win': return 99; case 'confide': return e.drain ? 5 : p.life > 12 ? 2.5 : -5; case 'wheel': { const k = e.n === 'same' ? p.hand.length + (e.plus ?? 0) : e.n; if (p.library.length <= k + 3) return -4; return e.n === 'same' ? (e.plus ? 1 : 0) + p.hand.filter((c) => c.cost > p.sources.length + 2 || (c.kind === 'land' && p.sources.length > 6)).length - 1.5 : worthy(p) < e.n - 1 ? 2 * (e.n - worthy(p)) : -4; } case 'xp': return 2; case 'tempt': return 1.5; case 'primal': return 12; case 'urza': return 3.5; case 'strip': return 1; case 'flit': return pick(p, e.on, x, true).length ? 2 : -1; case 'armAll': return p.loose.length; case 'scarab': return g.alive().some((q) => q.graveyard.some((c) => c.kind === 'body')) ? 5 : -1; case 'mirror': return p.board.some((u) => u !== x.unit && !u.card.legendary) ? 3.5 : -1; case 'parley': return 4; case 'meren': case 'feldon': return p.graveyard.some((c) => c.kind === 'body') ? 5 : -1; case 'snatch': return 6; case 'share': return 1; case 'sift': return 1.2; case 'salvage': return salvageable(p, e.filter, x.card) ? 3 : -1; case 'kin': { const t = tribeFor(p); return e.what === 'draw' ? 3 * Math.min(p.library.length - 4, [...own(p)].filter((o) => o.card.subtypes.includes(t)).length) : 5 * raised(p).length; } case 'orDiscard': return 2;
+      case 'win': return 99; case 'confide': return e.drain ? 5 : p.life > 12 ? 2.5 : -5; case 'wheel': { const k = e.n === 'same' ? p.hand.length + (e.plus ?? 0) : e.n; if (p.library.length <= k + 3) return -4; return e.n === 'same' ? (e.plus ? 1 : 0) + p.hand.filter((c) => c.cost > p.sources.length + 2 || (c.kind === 'land' && p.sources.length > 6)).length - 1.5 : worthy(p) < e.n - 1 ? 2 * (e.n - worthy(p)) : -4; } case 'xp': return 2; case 'cull': case 'solace': return -0.5; case 'flames': { const l = p.graveyard.filter((c) => c.spell && !c.proxy && c.cost + 1 <= p.sources.filter((s) => !s.spent).length); return l.length ? 2 + l.length : -9; } case 'nauseam': return p.life > 20 ? 14 : -9; case 'wave': return 2.5 * (x.x ?? 0); case 'banishThat': case 'tire': return 0; case 'sneak': { const c = Math.max(0, ...p.hand.filter((c) => c.kind === 'body').map((c) => c.p + c.cost / 2)); return p.turn && !p.did.attacked && c > 4 ? c * 0.6 : -1; } case 'compost': return 0.5; case 'roll': return 10; case 'bigHand': return 0.2; case 'tally': return 1; case 'fog': return -1; case 'dust': return 0.6 * g.alive().flatMap((q) => g.objects(p, [q]).filter((r) => matches({ ...e.filter, who: undefined }, r, p, x)).map((r) => (q === p ? -1.2 : 1) * r.score)).reduce((a, b) => a + b, 0); case 'rekindle': return 3; case 'putBack': return -1; case 'necro': return p.life > 8 && p.hand.length + p.did.aside < 7 ? 3 : -9; case 'handOver': return -3; case 'swine': return 3 * Math.min(x.x ?? 0, pick(p, { target: { types: ['creature'], who: 'opp' }, upTo: 9, optional: true }, x, true).length); case 'fit': return 2; case 'exert': return 8; case 'tempt': return 1.5; case 'primal': return 12; case 'urza': return 3.5; case 'strip': return 1; case 'flit': return pick(p, e.on, x, true).length ? 2 : -1; case 'armAll': return p.loose.length; case 'scarab': return g.alive().some((q) => q.graveyard.some((c) => c.kind === 'body')) ? 5 : -1; case 'mirror': return p.board.some((u) => u !== x.unit && !u.card.legendary) ? 3.5 : -1; case 'parley': return 4; case 'meren': case 'feldon': return p.graveyard.some((c) => c.kind === 'body') ? 5 : -1; case 'snatch': return 6; case 'share': return 1; case 'sift': return 1.2; case 'salvage': return salvageable(p, e.filter, x.card) ? 3 : -1; case 'kin': { const t = tribeFor(p); return e.what === 'draw' ? 3 * Math.min(p.library.length - 4, [...own(p)].filter((o) => o.card.subtypes.includes(t)).length) : 5 * raised(p).length; } case 'orDiscard': return 2;
       case 'token': if (e.size !== undefined) return e.who === 'you' ? n * amount(p, e.size, x) * 1.3 : -n; return e.who === 'you' ? n * Math.max(1, (e.token.p + e.token.t) / 1.5) : -n; case 'make': return e.who === 'you' ? 2 * n : -2 * n;
       case 'counters': { const t = pick(p, e.on, x, n < 0); return n < 0 ? t.filter((r) => r.unit && g.tough(r.q, r.unit) <= -n).reduce((k, r) => k + r.score, 0) : t.filter((r) => r.unit).length * n; }
       case 'pump': { if (typeof e.t === 'number' && e.t < 0) { const u = x.unit; return u && p.turn && g.ready(p, u) && g.tough(p, u) - u.damage + e.t > 0 ? 0.7 : -9; } const down = !!e.minus, t = pick(p, e.on, x, down); if (down) return t.filter((r) => r.unit && g.tough(r.q, r.unit) - r.unit.damage <= amount(p, e.t, x)).reduce((k, r) => k + (r.q === p ? -r.score : r.score), 0); const able = t.filter((r) => r.unit && (g.ready(p, r.unit) || e.keys.includes('haste'))).length; return p.turn ? able * (amount(p, e.p, x) * 0.7 + e.keys.length * 0.6) : 0; }
@@ -255,7 +262,7 @@ export function interpreter(g: Game) {
       case 'search': return 4 * Math.min(e.n, p.library.filter((c) => suits(sized(e.filter, x, p), c, p, x.card)).length) + (e.to === 'field' ? 1 : 0); case 'regrow': return best(p, e, x).reduce((k, c) => k + (e.to === 'field' ? c.card.cost + 1 : 2.5), 0);
       case 'edict': return e.who === 'you' ? -3 * n : g.rivals(p).some((q) => g.objects(p, [q]).some((r) => matches({ ...e.filter, who: undefined, other: undefined }, r, p, x))) ? 3 * n : 0;
       case 'mana': return n * Math.max(1, e.colors.length) * 1.2; case 'proliferate': return 1.5; case 'cascade': return 4; case 'impulse': return 2 * n; case 'landDrop': return p.hand.some((c) => c.kind === 'land') ? 2 : 0; case 'poison': return e.who === 'you' ? -9 : n * 1.5; case 'look': return 3; case 'graveExile': return 0.5;
-      case 'choose': return modes(p, e, x).reduce((k, m) => k + total(m, p, x), 0); case 'if': return holds(p, e.cond, x.card) ? total(e.then, p, x) : 0.1; case 'pay': return total(e.then, p, x) * 0.5; case 'echo': return 0;
+      case 'choose': return (e.again ? e.n : 1) * modes(p, e.again ? { ...e, n: 1 } : e, x).reduce((k, m) => k + total(m, p, x), 0); case 'if': return holds(p, e.cond, x.card) ? total(e.then, p, x) : 0.1; case 'pay': return total(e.then, p, x) * 0.5; case 'echo': return 0;
       case 'parade': case 'mindRead': case 'dig': case 'relearn': case 'dawn': case 'council': case 'recite': case 'oddity': case 'copySelf': case 'court': return 3; case 'piles': return 1.2 * n; case 'erode': return 2.5; case 'breach': return 12;
       case 'setLife': return Math.max(0, ...g.rivals(p).map((q) => q.life - e.n)) / 3;
       case 'sap': { const r = pick(p, e.on, x, true).find((r) => r.unit && r.q !== p); return r ? Math.min(e.n, g.power(r.q, r.unit!)) * 0.5 : 0.2; }
@@ -285,10 +292,31 @@ export function interpreter(g: Game) {
     for (const e of effects) { if (p.out || g.stopped() || g.alive().length < 2) return; step(p, e, x); }
   }
   /** Effects only a few cards have. Apart from the rest, so that a long chain of triggers takes less memory. */
-  const RARE = new Set<string>(['parade', 'mindRead', 'dig', 'setLife', 'piles', 'copySelf', 'relearn', 'dawn', 'council', 'recite', 'oddity', 'resize', 'palisade', 'court', 'sap', 'erode', 'mindMill', 'breach', 'tempt', 'primal', 'urza', 'strip', 'flit', 'armAll', 'scarab', 'mirror', 'parley']);
+  const RARE = new Set<string>(['parade', 'mindRead', 'dig', 'setLife', 'piles', 'copySelf', 'relearn', 'dawn', 'council', 'recite', 'oddity', 'resize', 'palisade', 'court', 'sap', 'erode', 'mindMill', 'breach', 'tempt', 'primal', 'urza', 'strip', 'flit', 'armAll', 'scarab', 'mirror', 'parley', 'tally', 'fog', 'dust', 'rekindle', 'putBack', 'necro', 'handOver', 'swine', 'fit', 'exert', 'cull', 'solace', 'flames', 'nauseam', 'wave', 'banishThat', 'tire', 'sneak', 'compost', 'roll', 'bigHand']);
   function rare(p: Player, e: Effect, x: Context, n: number, name: string) {
     switch (e.do) {
       case 'tempt': g.tempt(p, name); return;
+      case 'tally': if (n) { tallies.set(x.card, tallied(x.card) + n); g.log(`${name} has ${tallied(x.card)} ${tallied(x.card) === 1 ? 'counter' : 'counters'}.`); } return;
+      case 'fog': return;
+      case 'cull': { const q = x.player; if (!q || q.out) return; for (const u of q.board.slice().sort((a, b) => g.power(q, b) + b.card.cost - g.power(q, a) - a.card.cost).slice(e.n)) if (q.board.includes(u)) g.sacrifice(q, u, name); return; }
+      case 'solace': { const q = x.player; if (!q || q.out) return; const c = q.library.find((c) => c.basic); if (!c) return; q.library.splice(q.library.indexOf(c), 1); g.shuffle(q); g.field(q, c, true); g.log(`${q.id} searches for ${c.name}.`); return; }
+      case 'flames': p.did.flash = true; g.log(`${p.id} can cast spells from the graveyard this turn.`); return;
+      case 'nauseam': { let k = 0; while (p.library.length > 3 && k < 40 && p.life > 12) { const c = p.library.shift()!; p.hand.push(c); k++; if (c.cost) g.drain(p, c.cost, name); if (p.out) return; } g.log(`${p.id} takes ${k} cards with ${name}.`); return; }
+      case 'wave': { const k = x.x ?? 0, seen = p.library.splice(0, k), mine = seen.filter((c) => !c.spell && c.cost <= k), rest = seen.filter((c) => !mine.includes(c)); g.bury(p, rest); g.log(`${name} finds ${mine.length} of ${seen.length} cards.`); for (const c of mine) if (!g.field(p, c, false)) g.bury(p, [c]); return; }
+      case 'banishThat': { const c = x.piece, i = c ? p.graveyard.indexOf(c) : -1; if (c && i >= 0) { p.graveyard.splice(i, 1); p.exile.push(c); g.graveLeft(p, [c]); } return; }
+      case 'tire': if (x.unit) x.unit.iced = true; return;
+      case 'sneak': { const c = p.hand.filter((c) => c.kind === 'body').sort((a, b) => b.p + b.cost - a.p - a.cost)[0]; if (!c) return; p.hand.splice(p.hand.indexOf(c), 1); g.log(`${p.id} puts ${c.name} onto the battlefield with ${name}.`); if (!g.field(p, c, false)) { p.hand.push(c); return; } const u = p.board.find((u) => u.card === c); if (u) { u.gained = (u.gained ?? []).concat('haste'); g.later(p, () => { if (p.board.includes(u)) g.sacrifice(p, u, name); }); } return; }
+      case 'compost': { const q = g.rivals(p).sort((a, b) => b.graveyard.length - a.graveyard.length)[0]; if (q?.graveyard.length) { const gone = q.graveyard.splice(0); q.library.push(...gone.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)); g.graveLeft(q, gone); g.log(`${name} puts ${q.id}'s graveyard under the library.`); } return; }
+      case 'roll': { const k = 1 + Math.floor(p.rnd() * 20); g.log(`${p.id} rolls ${k} with ${name}.`); g.draw(p, Math.min(k, Math.max(0, p.library.length - 3))); return; }
+      case 'bigHand': if (!p.emblems.some((c) => c.name === 'No maximum hand size')) p.emblems.push({ ...x.card, name: 'No maximum hand size', kind: 'emblem', cmd: false, front: undefined, prog: { triggers: [], actives: [], statics: [{ rule: 'hand' }], spell: [], loyalty: [], keywords: [], x: 0, unread: [] } }); p.scripted = true; return;
+      case 'dust': for (const q of g.alive()) for (const r of g.objects(p, [q]).filter((r) => matches({ ...e.filter, who: undefined }, r, p, x))) if (!q.out && !g.stopped()) { if (r.unit) { if (q.board.includes(r.unit)) g.sacrifice(q, r.unit, name); } else g.giveUp(q, r, name); } g.log(`${name} makes each player sacrifice.`); return;
+      case 'rekindle': { const c = x.that?.card, q = c && !x.that!.token ? g.all.find((q) => q.graveyard.includes(c)) : undefined; if (!c || !q || q.out) return; q.graveyard.splice(q.graveyard.indexOf(c), 1); g.graveLeft(q, [c]); g.log(`${c.name} returns with a ${e.key} counter.`); if (!g.field(q, c, false)) { q.graveyard.push(c); return; } const u = q.board.find((u) => u.card === c); if (u) (u.marks ??= []).push(e.key); return; }
+      case 'putBack': { const back = p.hand.slice().sort((a, b) => Number(a.kind === 'land' && p.lands > 4) * -5 + g.worth(p, a) - g.worth(p, b) - Number(b.kind === 'land' && p.lands > 4) * -5).slice(0, e.n); for (const c of back) { p.hand.splice(p.hand.indexOf(c), 1); p.library.unshift(c); } g.log(`${p.id} puts ${back.length} back on top.`); return; }
+      case 'necro': { const c = p.library.shift(); if (!c) return; p.exile.push(c); p.did.aside++; g.log(`${p.id} sets a card aside with ${name}.`); g.later(p, () => { const i = p.exile.indexOf(c); if (i >= 0) { p.exile.splice(i, 1); p.hand.push(c); } }); return; }
+      case 'handOver': { const q = g.rivals(p).sort((a, b) => a.board.length - b.board.length)[0], i = p.artifacts.indexOf(x.card); if (!q || i < 0) return; p.artifacts.splice(i, 1); q.artifacts.push(x.card); g.adopt(p, q, x.card); g.log(`${q.id} gains control of ${name}.`); return; }
+      case 'swine': { const foes = pick(p, { target: { types: ['creature'], who: 'opp' }, upTo: Math.max(0, x.x ?? 0), optional: true }, x, true); const owners = foes.map((r) => r.q); const gone = take(p, foes, 'exile', x, true); for (const q of owners.slice(0, gone.length)) g.bodies(q, 1, { ...e.token }, false); return; }
+      case 'fit': if (x.piece && p.loose.includes(x.piece)) g.arm(p, x.piece); return;
+      case 'exert': if (x.unit) { for (const u of p.board) if (u !== x.unit) u.tapped = false; x.unit.iced = true; g.again(p, 'combat'); g.log(`${name} is exerted.`); } return;
       case 'primal': {
         const hits: { q: Player; c: Piece }[] = [];
         for (const q of g.alive()) { let c: Piece | undefined; while (q.library.length && !c) { const top = q.library.shift()!; q.exile.push(top); if (top.kind !== 'land') c = top; } if (c) hits.push({ q, c }); }
@@ -353,7 +381,7 @@ export function interpreter(g: Game) {
       case 'gain': for (const q of people(p, e.who, x)) if (n) { g.gainLife(q, n); g.log(`${q.id} gains ${n} life with ${name}.`); } return;
       case 'lose': { let k = 0; const flat = n; for (const q of people(p, e.who, x)) if (flat) { const n = e.half ? (e.half === 'up' ? Math.ceil(Math.max(0, q.life) / 2) : Math.floor(Math.max(0, q.life) / 2)) : flat; if (q !== p) p.stats.drained += n; k += n; g.drain(q, n, name); } if (k) g.log(`${name} · ${e.who === 'opps' ? 'each opponent loses' : e.who === 'each' ? 'each player loses' : `${people(p, e.who, x)[0]?.id ?? 'a player'} loses`} ${e.half ? 'half their' : n} life.`); x.amount = k; return; }
       case 'mill': for (const q of people(p, e.who, x)) { const k = e.half ? Math[e.half === 'up' ? 'ceil' : 'floor'](q.library.length / 2) : n; g.mill(q, k); g.log(`${q.id} mills ${k} with ${name}.`); } return;
-      case 'discard': for (const q of people(p, e.who, x, false)) { const k = g.discard(q, n); if (k) g.log(`${q.id} discards ${k} for ${name}.`); } return;
+      case 'discard': { let lost = 0; for (const q of people(p, e.who, x, false)) { const k = g.discard(q, n); lost += k; if (k) g.log(`${q.id} discards ${k} for ${name}.`); } x.amount = lost; return; }
       case 'poison': for (const q of people(p, e.who, x)) g.poison(p, q, n); return;
       case 'damage': {
         if (!n) return;
@@ -365,7 +393,7 @@ export function interpreter(g: Game) {
       }
       case 'token': for (const q of people(p, e.who, x, false)) if (n) { const at = q.board.length, big = e.size === undefined ? 0 : amount(p, e.size, x); if (e.size !== undefined && big < 1) continue; g.bodies(q, n, e.size === undefined ? e.token : { ...e.token, p: big, t: big }, e.tapped); x.made = q.board.slice(at); if (e.attacking) g.join(q, x.made); g.log(`${q.id} creates ${n} × ${e.token.name} with ${name}.`); } return;
       case 'make': for (const q of people(p, e.who, x, false)) if (n) { if (e.what === 'Treasure') g.treasure(q, n, name); else if (e.what === 'Clue') g.clue(q, n, name); else for (let i = 0; i < n; i++) g.food(q, name); } return;
-      case 'destroy': case 'exile': case 'bounce': take(p, pick(p, e.on, x, true).filter((r) => typeof e.on !== 'object' || 'every' in e.on || r.q !== p || e.on.target.who === 'you'), e.do, x, typeof e.on === 'object' && 'target' in e.on); return;
+      case 'destroy': case 'exile': case 'bounce': { const wide = typeof e.on === 'object' && 'every' in e.on, count = () => g.alive().reduce((k, q) => k + [...own(q)].length, 0), had = wide ? count() : 0; take(p, pick(p, e.on, x, true).filter((r) => typeof e.on !== 'object' || 'every' in e.on || r.q !== p || e.on.target.who === 'you'), e.do, x, typeof e.on === 'object' && 'target' in e.on); if (wide) x.amount = Math.max(0, had - count()); return; }
       case 'until': { const kept = take(p, pick(p, e.on, x, true), 'exile', x, true); if (kept.length) g.keep(p, x.card, kept); return; }
       case 'steal': { const r = pick(p, e.on, x, true)[0]; if (r && r.q !== p && (!r.unit || g.ward(p, r.q, x.card, r.unit))) { g.steal(p, r); g.log(`${p.id} takes ${r.name} from ${r.q.id} with ${name}.`); } return; }
       case 'blink': for (const r of pick(p, e.on, x, false, (t) => fresh(t))) if (r.unit && fresh(r) > 0) g.blink(p, r.unit, name); return;
@@ -381,7 +409,7 @@ export function interpreter(g: Game) {
         if (e.to === 'hand') p.hand.push(...found); else if (e.to === 'top') p.library.unshift(...found); else if (e.to === 'grave') p.graveyard.push(...found); else for (const c of found) if (!g.field(p, c, e.tapped)) p.hand.push(c); return;
       }
       case 'edict': for (const q of people(p, e.who, x)) for (let i = 0; i < n && !q.out; i++) {
-        const f = { ...e.filter, who: undefined, other: undefined }, refs = g.objects(p, [q]).filter((r) => matches(f, r, p, x) && !(e.filter.other && r.card === x.card)).sort((a, b) => a.score + (a.unit?.token ? -5 : 0) - b.score - (b.unit?.token ? -5 : 0)); const r = refs[0]; if (!r) break;
+        const f = { ...e.filter, who: undefined, other: undefined }, refs = g.objects(p, [q]).filter((r) => matches(f, r, p, x) && !(e.filter.other && r.card === x.card)).sort((a, b) => (e.top ? (b.card?.cost ?? 0) - (a.card?.cost ?? 0) : 0) || a.score + (a.unit?.token ? -5 : 0) - b.score - (b.unit?.token ? -5 : 0)); const r = refs[0]; if (!r) break;
         x.that = r.unit; if (r.unit) { r.unit.last = g.power(q, r.unit); g.sacrifice(q, r.unit, name); } else g.giveUp(q, r, name);
       } return;
       case 'goad': { const refs = pick(p, e.on, x, true, (r) => (!r.unit || g.has(r.unit, 'defender') ? 0 : g.power(r.q, r.unit) + 1)).filter((r) => r.unit && r.q !== p); for (const r of refs) r.unit!.goaded = p; if (refs.length) g.log(`${name} goads ${refs.length > 3 ? `${refs.length} creatures` : refs.map((r) => r.name).join(', ')}.`); return; }
@@ -447,7 +475,7 @@ export function interpreter(g: Game) {
       case 'drop': { if (e.all) { for (const c of p.hand.filter((c) => suits(sized(e.filter, x, p), c, p, x.card) && !c.spell)) { if (!p.hand.includes(c)) continue; p.hand.splice(p.hand.indexOf(c), 1); g.log(`${p.id} puts ${c.name} onto the battlefield with ${name}.`); if (!g.field(p, c, e.tapped)) p.hand.push(c); } return; } const c = p.hand.filter((c) => suits(sized(e.filter, x, p), c, p, x.card) && !c.spell).sort((a, b) => b.cost - a.cost)[0]; if (!c) return; p.hand.splice(p.hand.indexOf(c), 1); g.log(`${p.id} puts ${c.name} onto the battlefield with ${name}.`); const was = dropping; dropping ||= typeof e.filter.maxX === 'object' && e.filter.maxX.of === 'thatMv'; try { if (!g.field(p, c, e.tapped)) p.hand.push(c); } finally { dropping = was; } return; }
       case 'bite': { const mine = x.unit && p.board.includes(x.unit) ? x.unit : p.board.slice().sort((a, b) => g.power(p, b) - g.power(p, a))[0]; if (!mine) return; const k = g.power(p, mine), r = pick(p, e.on, x, true, (t) => (t.unit && g.tough(t.q, t.unit) - t.unit.damage <= k ? 20 : 0))[0]; if (!r?.unit || !g.ward(p, r.q, x.card, r.unit)) return; r.unit.damage += k; if (k && g.has(mine, 'deathtouch')) r.unit.fatal = true; g.log(`${mine.card.name} deals ${k} damage to ${r.name}.`); g.casualties(); return; }
       case 'storm': return;
-      case 'choose': { const chosen = modes(p, e, x); for (const m of chosen) run(p, m, x); return; }
+      case 'choose': { if (e.fresh) { const was = taken.get(x.card), seen = was?.[0] === turn ? was[1] : new Set<Effect[]>(), left = e.modes.filter((m) => !seen.has(m)); if (!left.length) return; const pickd = modes(p, { ...e, modes: left }, x)[0]; if (!pickd) return; seen.add(pickd); taken.set(x.card, [turn, seen]); run(p, pickd, x); return; } if (e.again) { for (let i = 0; i < e.n && !p.out; i++) { const m = modes(p, { ...e, n: 1 }, x)[0]; if (m) run(p, m, x); } return; } const chosen = modes(p, e, x); for (const m of chosen) run(p, m, x); return; }
       case 'double': for (const r of pick(p, e.on, x, false, (r) => (r.unit ? (e.size ? g.power(r.q, r.unit) * Number(g.ready(r.q, r.unit)) : r.unit.plus) : 0))) { const u = r.unit; if (!u) continue; if (!e.size) { if (u.plus > 0) g.counters(r.q, u, u.plus); } else { const a = g.power(r.q, u), b = g.tough(r.q, u); u.boost += a; if (e.size === 'pt') u.defense += b; } } g.log(`${name} doubles ${e.size ? 'power' : 'counters'}.`); return;
       case 'reveal': { const c = p.library[0]; if (!c) return; if (c.kind === 'land') { p.library.shift(); g.log(`${p.id} reveals ${c.name} with ${name}.`); g.field(p, c, true); } else g.draw(p, 1); return; }
       case 'sacOn': { if (e.on === 'that' && !x.that) { const o = [...own(p)].find((o) => o.card === x.card); if (o) g.leave(p, o); return; } for (const r of pick(p, e.on, x, false)) if (r.unit && r.q.board.includes(r.unit)) g.sacrifice(r.q, r.unit, name); return; }
@@ -455,7 +483,7 @@ export function interpreter(g: Game) {
       case 'combat': g.again(p, 'combat', e.fresh); return; case 'turn': g.again(p, 'turn'); return;
       case 'flip': g.flip(p, x.card, !!e.again, !!e.dead, !!e.tapped); return;
       case 'adapt': { const u = x.unit; if (!u || !p.board.includes(u) || (e.once ? grown.has(u) : u.plus > 0)) return; grown.add(u); g.counters(p, u, n); g.log(`${name} gets ${n} +1/+1 counters.`); return; }
-      case 'if': run(p, (e.cond.is === 'times' ? x.nth === e.cond.min : e.cond.is === 'crownless' ? !!x.player && g.alive().every((q) => q.life <= x.player!.life) : holds(p, e.cond, x.card)) ? e.then : e.or ?? [], x); return;
+      case 'if': run(p, (e.cond.is === 'x' ? (x.x ?? 0) >= e.cond.min : e.cond.is === 'times' ? x.nth === e.cond.min : e.cond.is === 'crownless' ? !!x.player && g.alive().every((q) => q.life <= x.player!.life) : holds(p, e.cond, x.card)) ? e.then : e.or ?? [], x); return;
       case 'echo': {
         const ref = g.objects(p, [p]).find((r) => (x.unit ? r.unit === x.unit : r.card === x.card)), o = { card: x.card, unit: x.unit }; if (!ref) return;
         if (!e.every) { if (!x.unit || x.unit.echoed) return; x.unit.echoed = true; }
@@ -473,13 +501,14 @@ export function interpreter(g: Game) {
       case 'duress': { const q = g.rivals(p).filter((q) => q.hand.some((c) => fits(e.filter, c, q))).sort((a, b) => b.hand.length - a.hand.length)[0]; if (!q) return; const c = q.hand.filter((c) => fits(e.filter, c, q)).sort((a, b) => g.worth(q, b) - g.worth(q, a))[0]; q.hand.splice(q.hand.indexOf(c), 1); g.bury(q, [c]); fire('discard', { p: q, piece: c }); g.log(`${q.id} discards ${c.name} to ${name}.`); return; }
       case 'tuck': { const r = pick(p, e.on, x, true).find((r) => r.q !== p); if (!r) return; if (r.unit) { if (g.ward(p, r.q, x.card, r.unit) === false) return; const card = r.unit.card, token = r.unit.token, cmd = card.cmd; g.remove(r.q, r.unit, cmd || token ? 'exile' : 'hand'); if (!cmd && !token) { const owner = g.all.find((o) => o.hand.includes(card.front ?? card)); if (owner) { owner.hand.splice(owner.hand.indexOf(card.front ?? card), 1); owner.library.unshift(card.front ?? card); } } g.casualties(); g.log(`${name} puts ${r.name} on top of its owner's library.`); } return; }
       case 'pay': { let gone: Unit | boolean; const o = { card: x.card, unit: x.unit }; if (e.cost.sac) { const gone = fuel(p, e.cost, o)[0]; if (!gone || (gone.unit?.token || !gone.card ? 1 : gone.score * 0.8) > total(e.then, p, x)) return; } if (total(e.then, p, x) > 0 && g.canPay(p, e.cost, o) && (gone = g.pay(p, e.cost, o))) run(p, e.then, { ...x, ...(gone === true ? {} : { gone, that: gone }) }); return; }
-      case 'graveExile': for (const q of e.who === 'opps' ? g.rivals(p) : g.rivals(p).sort((a, b) => b.graveyard.length - a.graveyard.length).slice(0, 1)) { const k = g.exileGrave(q, e.one ? 1 : 999); if (k) g.log(`${name} exiles ${k} cards from ${q.id}’s graveyard.`); } return;
+      case 'graveExile': if (e.filter) { const all = g.rivals(p).concat(p).flatMap((q) => q.graveyard.filter((c) => suits(e.filter!, c, q, x.card)).map((c) => ({ q, c })))[0]; if (all) { all.q.graveyard.splice(all.q.graveyard.indexOf(all.c), 1); all.q.exile.push(all.c); g.graveLeft(all.q, [all.c]); g.log(`${name} exiles ${all.c.name} from ${all.q.id}’s graveyard.`); } return; } for (const q of e.who === 'opps' ? g.rivals(p) : g.rivals(p).sort((a, b) => b.graveyard.length - a.graveyard.length).slice(0, 1)) { const k = g.exileGrave(q, e.one ? 1 : 999); if (k) g.log(`${name} exiles ${k} cards from ${q.id}’s graveyard.`); } return;
     }
   }
 
   interface Happening { p: Player; unit?: Unit; piece?: Piece; amount?: number; /** Whoever it was done to. */ to?: Player; nth?: number; units?: Unit[] }
   /** Something happened. Everything on the table that cares about it gets its say, starting with whoever's turn it is. */
   function fire(on: Event, h: Happening, seen?: { q: Player; o: Own }[], selfOnly = false) {
+    if (on === 'enters') { const c = h.piece ?? h.unit?.card; if (c?.prog?.tally !== undefined) tallies.set(c, amount(h.p, c.prog.tally, { card: c, x: g.xOf(c) })); else if (c) tallies.delete(c); }
     if (g.stopped() || !g.all.some((q) => q.watching)) return;
     if (depth > 80) { g.loop(); return; }
     if (turn !== g.active().stats.turns * 8 + g.all.indexOf(g.active())) { turn = g.active().stats.turns * 8 + g.all.indexOf(g.active()); spent = 0; }
@@ -493,13 +522,16 @@ export function interpreter(g: Game) {
         if (q.out || g.stopped() || g.alive().length < 2) break;
         if (++spent > 4000) { g.loop(); return; }
         if (t.once) { if (once.get(t) === turn && onceBy.get(o.card) === turn) continue; once.set(t, turn); onceBy.set(o.card, turn); }
+        if (t.cond?.is === 'fewer' && (h.p === q || tally(h.p, t.cond.filter) <= tally(q, t.cond.filter))) continue;
         if ((t.cond?.is === 'theirOff' && h.p.turn) || (t.cond?.is === 'theirs' && !h.p.turn)) continue;
         if (!holds(q, t.cond, o.card) || (t.cond?.is === 'wasCast' && !g.wasCast(o.card)) || (t.cond?.is === 'selfNontoken' && !!(h.unit === o.unit ? h.unit : o.unit)?.token)) continue;
-        const who = o.unit ?? o.card, tally = resolved.get(who) ?? new Map<Trigger, [number, number]>(), had = tally.get(t), nth = had?.[0] === turn ? had[1] + 1 : 1; tally.set(t, [turn, nth]); resolved.set(who, tally);
+        const who = o.unit ?? o.card, runs = resolved.get(who) ?? new Map<Trigger, [number, number]>(), had = runs.get(t), nth = had?.[0] === turn ? had[1] + 1 : 1; runs.set(t, [turn, nth]); resolved.set(who, runs);
         run(q, t.effects, { nth, card: o.card, unit: o.unit, player: h.to ?? h.p, that: h.unit ?? (t.self ? o.unit : undefined), piece: h.piece, amount: h.units && t.filter ? h.units.filter((u) => fits(t.filter!, u.card, h.p, o.card)).length : h.amount, x: g.xOf(o.card) });
       }
     } finally { depth--; }
   }
+  /** Modes already chosen this turn, where each can be only once. */
+  const taken = new WeakMap<Piece, [number, Set<Effect[]>]>();
   const resolved = new WeakMap<object, Map<Trigger, [number, number]>>();
   const grown = new WeakSet<Unit>();
   const onceBy = new WeakMap<Piece, number>();
@@ -538,18 +570,18 @@ export function interpreter(g: Game) {
   /** Use the best ability there's mana for. False when nothing is worth it. */
   function act(p: Player): boolean {
     if (!p.watching || g.stopped()) return false;
-    const options: { a: Active; o: Own; v: number }[] = [];
-    for (const o of own(p)) for (const a of o.card.prog?.actives ?? []) { if (a.from || (a.once && used.get(a) === turn) || (a.ever && done.get(o.unit ?? o.card)?.has(a))) continue; if (a.cost.tap && (o.unit ? !g.ready(p, o.unit) : o.spent || tapped.get(o.card) === key(p))) continue; if (!holds(p, a.cond, o.card)) continue; if (a.effects.every((e) => e.do === 'mana') && !(a.once && p.hand.some((c) => c.kind !== 'land' && c.cost > 1))) continue; if (a.cost.crowd && a.effects.every((e) => e.do === 'pump' && e.on === 'self' && !e.p && !e.t && e.keys.every((k) => o.unit && g.has(o.unit, k)))) continue; const v = useful(p, a, o); if (v > 0.4) options.push({ a, o, v }); }
+    const options: { a: Active; o: Own; v: number; xs?: number }[] = [];
+    for (const o of own(p)) for (const a of o.card.prog?.actives ?? []) { if (a.from || (a.once && used.get(a) === turn) || (a.ever && done.get(o.unit ?? o.card)?.has(a))) continue; if (a.cost.tally && tallied(o.card) < a.cost.tally) continue; if (a.cost.sacX) { const all = fuel(p, { ...a.cost, sac: a.cost.sacX, sacN: 99 }, o).length, foe = g.rivals(p).flatMap((q) => q.board.filter((u) => !g.has(u, 'hexproof') && !g.has(u, 'shroud') && g.tough(q, u) - u.damage <= all).map((u) => ({ q, u }))).sort((a, b) => g.power(b.q, b.u) - g.power(a.q, a.u))[0]; if (foe) { const xs = Math.max(1, g.tough(foe.q, foe.u) - foe.u.damage), v = 1 + g.power(foe.q, foe.u) * 1.2 - xs; if (v > 0.4) options.push({ a: { ...a, cost: { ...a.cost, sac: a.cost.sacX, sacN: xs, sacX: undefined } }, o, v, xs }); } continue; } if (a.cost.tap && (o.unit ? !(g.ready(p, o.unit) || (o.unit.sick && !o.unit.tapped && ruled(p, 'quickTap'))) : o.spent || tapped.get(o.card) === key(p))) continue; if (!holds(p, a.cond, o.card)) continue; if (a.effects.every((e) => e.do === 'mana') && !(a.once && p.hand.some((c) => c.kind !== 'land' && c.cost > 1))) continue; if (a.cost.crowd && a.effects.every((e) => e.do === 'pump' && e.on === 'self' && !e.p && !e.t && e.keys.every((k) => o.unit && g.has(o.unit, k)))) continue; const v = useful(p, a, o); if (v > 0.4) options.push({ a, o, v }); }
     for (const o of own(p)) if (o.card.prog?.next) options.push({ a: { cost: o.card.prog.next.cost, effects: [{ do: 'level' }] }, o, v: 4 });
     if (p.table.some((q) => q !== p && !q.out && ruled(q, 'stillBodies'))) for (let i = options.length - 1; i >= 0; i--) if (options[i].o.unit) options.splice(i, 1);
     for (const card of p.graveyard) for (const a of card.prog?.actives ?? []) if (a.from === 'grave' && holds(p, a.cond, card)) options.push({ a, o: { card }, v: 2 });
-    for (const { a, o } of options.sort((x, y) => y.v - x.v)) {
+    for (const { a, o, xs } of options.sort((x, y) => y.v - x.v)) {
       if (!g.canPay(p, a.cost, o)) continue;
       if (++spent > 1500) { g.loop(); return false; }
       const size = a.cost.x ? g.most(p, a.cost, o) : 0; if (a.cost.x && !size) continue;
       const unit = o.unit, last = unit && g.power(p, unit); const gone = g.pay(p, a.cost.x ? { ...a.cost, mana: a.cost.mana + size } : a.cost, o); if (!gone) continue; if (unit) unit.last = last;
       if (a.cost.tap && !unit) tapped.set(o.card, key(p)); used.set(a, turn); if (a.ever) { const on = unit ?? o.card; (done.get(on) ?? done.set(on, new Set()).get(on)!).add(a); }
-      g.log(a.spell ? `${p.id} casts ${a.spell}, prepared by ${o.card.name}.` : `${p.id} activates ${o.card.name}.`); run(p, a.effects, { card: o.card, unit, x: size, gone: gone === true ? undefined : gone }); g.casualties(); return true;
+      g.log(a.spell ? `${p.id} casts ${a.spell}, prepared by ${o.card.name}.` : `${p.id} activates ${o.card.name}.`); if (a.cost.tally) tallies.set(o.card, tallied(o.card) - a.cost.tally); run(p, a.effects, { card: o.card, unit, x: xs ?? size, gone: gone === true ? undefined : gone }); g.casualties(); return true;
     }
     return false;
   }
@@ -564,5 +596,10 @@ export function interpreter(g: Game) {
   }
   /** Cards in the graveyard that can pay for something, least useful first. */
   const buried = (p: Player, cost: Cost, o: Own) => (cost.grave ? p.graveyard.filter((c) => c !== o.card && suits(cost.grave!.filter, c, p, o.card)).sort((a, b) => g.worth(p, a) - g.worth(p, b)).slice(0, cost.grave.n) : []);
-  return { run, fire, act, buried, fuel, amount, spellWorth, total, newWave: () => { wave++; }, isTapped: (p: Player, c: Piece) => tapped.get(c) === key(p) };
+  /** Something on the table that can stop all combat damage, used and paid for. */
+  function fog(p: Player): string | undefined {
+    for (const o of own(p)) for (const a of o.card.prog?.actives ?? []) if (a.effects.length === 1 && a.effects[0].do === 'fog' && !a.from && !(a.cost.tap && (o.unit ? !g.ready(p, o.unit) : o.spent || tapped.get(o.card) === key(p))) && g.canPay(p, a.cost, o) && g.pay(p, a.cost, o)) return o.card.name;
+    return;
+  }
+  return { fog, run, fire, act, buried, fuel, amount, spellWorth, total, newWave: () => { wave++; }, isTapped: (p: Player, c: Piece) => tapped.get(c) === key(p) };
 }
