@@ -7,16 +7,16 @@ export const karnLand="Karn's Bastion", wolfRun='Kessig Wolf Run', archangel='Va
 export const minas='Minas Tirith', treasureVault='Treasure Vault', fair="Inventors' Fair", cave="Urza's Cave";
 export const utilityLands=[karnLand,wolfRun,archangel];
 
-export type LandLink={land:Piece;mana:number[]};
+export type LandLink={land:Piece;mana:number[]; /** It makes any color. */ wide?:boolean};
 export function linkLand(aura:Piece,land:Piece,spells:Piece[],available:number):LandLink {
-  if(aura.name===fertile) return {land,mana:[31]};
-  if(aura.name==='Overgrowth') return {land,mana:[16,16]};
-  if(aura.name!==sprawl) return {land,mana:[16]};
-  // Sprawl chooses a single color once, prioritizing missing colors in hand.
+  // Sprawl and its like choose a single color once, prioritizing missing colors in hand.
   const symbols=spells.filter(c=>c!==aura).flatMap(c=>c.needs);
   const score=(bit:number)=>symbols.reduce((n,s)=>n+Number(!!(s&bit))*(s&available?1:5),0);
-  const color=[16,1,2,4,8].sort((a,b)=>score(b)-score(a))[0];
-  return {land,mana:[color]};
+  const color=[16,1,2,4,8].sort((a,b)=>score(b)-score(a))[0], plot=aura.prog?.plot;
+  if(plot) return {land,mana:plot.mana.map(m=>m<0?color:m),...(plot.wide?{wide:true}:{})};
+  if(aura.name===fertile) return {land,mana:[31]};
+  if(aura.name==='Overgrowth') return {land,mana:[16,16]};
+  return {land,mana:[aura.name===sprawl?color:16]};
 }
 
 export const beacon='Command Beacon', gemstone='Gemstone Caverns', village='Mistrise Village';

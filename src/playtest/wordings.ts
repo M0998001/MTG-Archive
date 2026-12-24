@@ -102,7 +102,7 @@ export function conds3(s: string): Condition | undefined {
   if (s === 'any of those creatures have power or toughness equal to the drawn card\'s mana value') return;
   if ((m = /^defending player controls an? (.+)$/.exec(s))) { const f = filterOf(m[1]); return f && { is: 'allHave', filter: f }; }
   if ((m = /^(.+?) or ((?:you|~|it|an opponent|there) .+)$/.exec(s))) { const a = conditionOf(m[1]), b = conditionOf(m[2]); return a && b && { is: 'or', of: [a, b] }; }
-  if ((m = /^you control at least (\w+) other (.+)$/.exec(s)) && num(m[1]) > 0) { const f = filterOf(`other ${m[2]} you control`); return f && { is: 'control', filter: { ...f, who: undefined }, min: num(m[1]) + 1 }; }
+  if ((m = /^you control at least (\w+) other (.+)$/.exec(s)) && num(m[1]) > 0) { const f = filterOf(`other ${m[2]} you control`); return f && { is: 'control', filter: { ...f, who: undefined }, min: num(m[1]) }; }
   if ((m = /^~ has fewer than (\w+) \+1\/\+1 counters on it$/.exec(s))) return { is: 'not', of: { is: 'grown', min: num(m[1]) } };
   if (s === 'it attacked this turn' || s === '~ attacked this turn') return { is: 'charged' };
   if (s === 'an opponent is the monarch') return { is: 'theirMonarch' };

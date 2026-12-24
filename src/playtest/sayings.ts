@@ -16,7 +16,7 @@ export type Saying =
   /** A card out of the graveyard, whichever it happens to be. */ | { do: 'lots'; filter: Filter; to: 'hand' | 'field' | 'either' }
   /** Each player is hurt for what they have. */ | { do: 'tax'; filter: Filter; times: number; all: boolean; lose?: boolean }
   /** Out of the graveyard with its other side up. */ | { do: 'disturb' }
-  /** Everybody's best creature out of their own graveyard. */ | { do: 'revel' }
+  /** Everybody's best creature out of their own graveyard. */ | { do: 'revel'; all?: boolean }
   /** A hand goes under the library for as many new cards. */ | { do: 'churn'; who: Who }
   /** Everybody trades their hand in for as many cards as the biggest one had. */ | { do: 'windfall' }
   /** Everything goes but the creatures of one type. */ | { do: 'raze' }

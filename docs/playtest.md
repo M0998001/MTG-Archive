@@ -99,6 +99,19 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Nobody accepts a tempting offer. Background abilities work while their controller has a commander in play.
 - A creature that comes back as a Zombie or Vampire “in addition to its other types” keeps only its own types.
 - A spell that counters a spell or an ability only ever counters spells.
+- An Aura on a land adds its mana to that land. If it gives the land an ability to tap for, using it costs one mana, once a turn, instead of tapping that land. Shroud, hexproof and a new color or type on a land are left out.
+- A creature that an Aura turns into a land or an artifact stays where it is. It can't attack, block or be destroyed, and whoever controls it can still use the ability it was given.
+- Abilities given for a turn, or by a permanent to a whole group, work like abilities of the creature itself. If an Equipment gives an ability that names the Equipment, the card isn't played.
+- Mounts are saddled by creatures that couldn't attack anyway, when there are any. Soulbond pairs with the best creature that's free. An opponent pays tribute when that hurts them less.
+- Haunting goes to an opponent's frailest creature. An airbent card can be cast for two mana, but still needs its colors. A card is crafted with something from the graveyard before anything on the table.
+- “When you control no Islands”, and other lines like it, are checked at every upkeep and end step, not at every moment.
+- Hexproof from every color, or from one-color or many-color spells, counts as hexproof. Hexproof from one color stops spells of that color. Hexproof from abilities is left out.
+- Mutate is never paid for, so nothing that happens on mutating does. “Only if” permission to cast something at instant speed is never used.
+- Ward that asks for a creature takes whatever that player misses least, and ward that asks for blight costs life. A Gold token is a Treasure.
+- X in “unless its controller pays {X}” is all the mana the pilot has left.
+- “To you this turn” prevention stops all combat damage, creatures included.
+- Permanents that add “one of each of those kinds of counters” only add +1/+1 counters. Reconnaissance gives vigilance, and Beseech the Mirror is never bargained.
+- When two creatures or life totals are exchanged, it's always the pilot's worst for an opponent's best.
 - “Deal damage to your opponents” on a group of creatures is only noticed when it's combat damage.
 - A card put second or third from the top of a library goes on top of it.
 - “Attach target Equipment” moves an Equipment nobody is wearing, or one from a creature that can't attack, to the best creature. It never moves an Aura.
