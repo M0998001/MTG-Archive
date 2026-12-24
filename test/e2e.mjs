@@ -683,6 +683,7 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByText('100/100 cards supported · No substitutions').count(), 2);
   assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
+  await btn(q, 'Copy simplified cards from all my decks').click(); await toast(q, 'Every card in your Commander decks is fully played');
   await btn(q, 'Watch a game').click();
   // The game opens as a table that plays itself. Every step says what happened, and the cards are on it.
   const table = q.getByRole('dialog', { name: 'Watch the game' }), line = table.getByLabel('Game timeline'); await table.waitFor();

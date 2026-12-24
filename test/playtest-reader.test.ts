@@ -320,3 +320,33 @@ test('New hands, half a library, and costs that take a certain card', () => {
   const loot = make('Skimmer', '{G}', 'Creature — Bird', 'Haste\nWhenever Skimmer attacks or blocks, you may draw a card. If you do, discard a card.', '1/1'); const l = play([loot], 3); assert.equal(end(l).graveyard.length, 3);
   const quake = sorc('Shake', '{X}{R}', 'Shake deals X damage to each creature without flying and each player.'); const q = simulate([seat(0, [quake]), seat(1, [bear, bear])], 42, 0, true, 6); assert.ok(end(q).life < 40 && end(q, 1).life < 40);
 });
+test('Permission to cast from the graveyard: once for each type, for a land, or one card for a turn', () => {
+  const dump = sorc('Dig Under', '{G}', 'You draw three cards, then discard three cards.'), ox = make('Grave Ox', '{1}{G}', 'Creature — Ox', '', '3/3'), cat = make('Grave Cat', '{1}{G}', 'Creature — Cat', '', '2/2'), bell = make('Grave Bell', '{2}', 'Artifact', 'When Grave Bell enters, you gain 4 life.');
+  const lord = make('Tide Lord', '{G}', 'Legendary Creature — Avatar', 'During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard.', '1/9');
+  const bin = make('Bin', '{G}', 'Enchantment', 'When Bin enters, discard three cards.'); const g = play([lord, bin], 9, quiet(), [ox, cat, bell]);
+  assert.ok(g.frames.length > 0); const back = g.frames.filter((f) => / from the graveyard/.test(f.event)); const per = new Map<number, number>(); for (const f of back) if (/Ox|Cat/.test(f.event)) per.set(f.round, (per.get(f.round) ?? 0) + 1); assert.ok([...per.values()].every((n) => n === 1));
+  const root = make('Old Root', '{G}', 'Creature — Treefolk', 'During your turn, nonland permanent cards in your graveyard have retrace.', '2/4'), mill = make('Mill Post', '{G}', 'Enchantment', 'When Mill Post enters, mill five cards.');
+  const r = play([root, mill], 6, quiet(), [idle, ox, cat, bell, idle, idle, idle, idle, idle]); const casts = said(r, 'from the graveyard'); assert.ok(casts >= 1, 'retrace is used'); assert.equal(said(r, 'for retrace'), casts); void dump;
+  const imp = make('Lurker', '{G}', 'Creature — Merfolk', '{T}: Choose target artifact card in your graveyard. You may cast that card this turn.', '1/2');
+  const e = play([imp, mill], 6, quiet(), [idle, bell, bell, idle, idle, idle, idle, idle, idle]); assert.ok(said(e, 'casts Grave Bell from the graveyard') >= 1); assert.ok(end(e).life >= 44);
+});
+test('Experience, copies from the graveyard, and what opponents lose', () => {
+  const nun = make('Grave Nun', '{G}', 'Legendary Creature — Human', "Whenever another creature you control dies, you get an experience counter.\nAt the beginning of your end step, choose target creature card in your graveyard. If that card's mana value is less than or equal to the number of experience counters you have, return it to the battlefield. Otherwise, put it into your hand.", '2/9');
+  const chop = make('Chop', '{G}', 'Enchantment', 'At the beginning of your upkeep, sacrifice another creature.'), pup = make('Pup', '{G}', 'Creature — Dog', '', '1/1'); const g = play([nun, chop, pup], 7);
+  assert.ok(said(g, 'gets an experience counter') >= 1); assert.ok(said(g, 'Grave Nun returns Pup to the battlefield') >= 1);
+  const smith = make('Path Smith', '{G}', 'Creature — Human', "{2}{R}, {T}: Create a token that's a copy of target creature card in your graveyard, except it's an artifact in addition to its other types. It gains haste. Sacrifice it at the beginning of the next end step.", '1/4'), mill = make('Mill Post', '{G}', 'Enchantment', 'When Mill Post enters, mill five cards.');
+  const f = play([smith, mill], 5, quiet(), [idle, bear, idle, idle, idle, idle, idle]); assert.ok(said(f, 'makes a copy of') >= 1); assert.ok(f.stats[0].sacrifices >= 1);
+  const thief = make('Fright', '{G}', 'Creature — God', 'Whenever an opponent sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control.', '1/1'), rip = sorc('Rip', '{1}{B}', 'Target opponent discards a card.');
+  const t = simulate([seat(0, [thief, rip]), seat(1, [bear, bear, bear], [], blankLand)], 42, 0, true, 4); assert.equal(said(t, "graveyard onto the battlefield with Fright"), 1);
+  const heat = make('Heat', '{G}', 'Creature — Minotaur', 'Haste\nAt the beginning of each of your postcombat main phases, add {R} for each 1 life your opponents have lost this turn.', '4/6'); assert.ok(said(play([heat], 3), 'adds 4 mana') >= 1);
+});
+test('Counters on the way in, undying from somewhere else, and the third time in a turn', () => {
+  const font = make('Font', '{G}', 'Creature — Angel', 'Each other Angel you control enters with an additional +1/+1 counter on it for each Angel you already control.', '1/1'), wing = make('Wing', '{1}{G}', 'Creature — Angel', '', '2/2');
+  const g = play([font, wing, wing], 5); assert.equal(end(g).power, 1 + 3 + 4);
+  const grave = make('Unhallowed', '{G}', 'Creature — Zombie', 'Whenever a Human deals damage to you, destroy it.\nOther non-Human creatures you control get +1/+1 and have undying.', '5/5'), singe = sorc('Singe', '{2}{R}', 'Singe deals 3 damage to each creature.');
+  const u = simulate([seat(0, [grave, bear]), seat(1, [singe])], 42, 0, true, 5); assert.ok(said(u, 'Test Bear returns with a +1/+1 counter') >= 1);
+  const man = make('Hasty Man', '{G}', 'Creature — Human', 'Haste', '6/6'), h = simulate([seat(0, [make('Quiet Hallow', '{G}', 'Enchantment', 'Whenever a Human deals damage to you, destroy it.')]), seat(1, [man])], 42, 0, true, 4); assert.equal(end(h).life, 34); assert.equal(end(h, 1).creatures, 0);
+  const drum = make('Drum', '{G}', 'Enchantment', 'Whenever a creature you control enters, you gain 1 life. If this is the third time this ability has resolved this turn, draw a card.'), trio = sorc('Trio', '{1}{G}', 'Create three 1/1 green Elf creature tokens.');
+  const d = play([drum, trio], 4), base = play([drum], 4); assert.equal(end(d).life, 43); assert.equal(d.stats[0].draws, base.stats[0].draws + 1);
+  const rot = make('Ghoul Caller', '{G}', 'Creature — Human', 'At the beginning of your end step, if you control no creatures with decayed, create a 2/2 black Zombie creature token with decayed.', '0/1'); const z = play([rot], 6); assert.ok(z.stats[0].sacrifices >= 1); assert.ok(end(z).creatures <= 2);
+});

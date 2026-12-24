@@ -31,6 +31,16 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Costs can ask for a creature card to be discarded (Survival of the Fittest), a kind of creature to be tapped (Cryptbreaker, Azami) or a card to be milled.
 - Where a card says to choose a creature type once, the pilot picks the type that gives it the most.
 
+## Commanders and the graveyard
+
+- Muldrotha casts one permanent card of each type a turn from the graveyard and can play lands from there. With more than one land play in a turn, more than one can come from the graveyard. Six discards a basic land first for retrace. Emry's choice is one the lands could pay for, for that turn only.
+- Meren and other cards that give experience counters keep a count for the player. Tergrid takes what opponents sacrifice or discard after it reaches the graveyard. Feldon's copy lasts until the end step.
+- K'rrik pays life for black mana in spells only when lands can't, and never below 15 life. Abilities are always paid with mana.
+- Giada, Renata and similar add their counters as a creature enters. Mikaeus gives undying to creatures that are on the battlefield with him, and destroys Humans that deal combat damage to his controller. Damage from abilities doesn't count.
+- “If this is the second time this ability has resolved this turn” is counted for each permanent.
+- Decayed Zombies can't block, and one that attacks is sacrificed at the end step, not at the end of combat.
+- **Copy simplified cards from all my decks** puts every saved Commander deck's simplifications on the clipboard.
+
 ## Graveyard rules
 
 Each player has a separate graveyard and exile zone. Pilots choose to return commanders to the command zone. Gisa and Geralf mill four on entry and allow one Zombie cast from the graveyard each turn. Gravecrawler can use its own permission. Victimize needs two targets and a sacrifice. Pilots use their own graveyard for Reanimate and prioritize creatures for Entomb. Tutors choose from eligible cards when the search resolves, shuffle and move the selection to the specified destination. These decisions are automated and can miss stronger plays.

@@ -4,7 +4,7 @@ import { listVersions, useData } from '../store/store.ts';
 import type { Version } from '../store/history.ts';
 import { useDB } from '../ui/app-context.ts';
 import { useCombos } from '../ui/use-combos.ts';
-import { Header } from '../ui/parts.tsx';
+import { copyText, Header, say } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { Watch } from './Watch.tsx';
 import { artUrl } from '../ui/shelf.tsx';
@@ -71,6 +71,12 @@ export function Playtest() {
   const checks = variant ? [...setup, variant] : setup;
   const gaps = checks.reduce((n,s) => n + (s.seat?.gaps.length ?? 0), 0);
   const ready = checks.every(s => s.seat) && (!gaps || simple);
+  /** Every saved Commander deck's simplified cards as text, to paste to whoever is adding cards. */
+  function copyGaps() {
+    const lists = saved.map(d => { const s = prepare(db, d, combos); return { name: d.name, error: s.error, gaps: [...new Set(s.seat?.gaps ?? [])] }; }), n = lists.reduce((k,l) => k + l.gaps.length, 0), bad = lists.filter(l => l.error);
+    if (!n && !bad.length) { say('Every card in your Commander decks is fully played'); return; }
+    void copyText(lists.filter(l => l.error || l.gaps.length).map(l => `${l.name}\n${l.error ? `Not checked: ${l.error}` : l.gaps.map(g => `- ${g}`).join('\n')}`).join('\n\n'), `Copied ${n} ${n === 1 ? 'card' : 'cards'} from ${lists.length} ${lists.length === 1 ? 'deck' : 'decks'}${bad.length ? `. ${bad.length} couldn’t be checked` : ''}`);
+  }
   function start() {
     if (!ready) return;
     const pairs = schedule(size, mode, 10);
@@ -116,6 +122,7 @@ export function Playtest() {
         </section>;
       })}</div>
       {failed && !combos && <p className="hint">The list of known combos couldn’t be downloaded, so pilots won’t look for them. <button className="link" onClick={retry}>Try again</button></p>}
+      {!!saved.length && !multi && <button className="btn" onClick={copyGaps}>Copy simplified cards from all my decks</button>}
       {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
       {!multi && <section className="pt-box">
         <h3>Playtest Lab</h3>
