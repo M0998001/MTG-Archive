@@ -1836,7 +1836,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   /** Damage to a player, after whatever doubles or adds to it. */
   function scorch(p:Player,q:Player,n:number,why:string,source:Pick<Piece,'kind'|'printedColors'>) {
-    const dealt=p.scripted?amped(p,source as Piece,n,q,false):n;
+    const dealt=p.scripted || q.scripted?amped(p,source as Piece,n,q,false):n;
     if(dealt!==n) log(why+' deals '+dealt+' damage instead of '+n+'.');
     drain(q,dealt,why);
   }

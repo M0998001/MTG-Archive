@@ -670,3 +670,5 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - When a cost says to tap artifacts or creatures, only creatures are tapped.
 - Costs of {W}{U}{B}{R}{G} instead of a mana cost are paid whenever a spell would cost more than five.
 - A turn with more than six thousand things to notice ends the game as incomplete, so no game can hang.
+- "All damage dealt to you is dealt to this instead" and "prevent 1 of that damage" work for combat and for burn. Pariah goes on one of the pilot's own creatures.
+- Galvanic Discharge pays just enough energy to destroy something, and nothing if it can't.

@@ -754,3 +754,13 @@ test('Creatures told to block, lands that stay creatures, and things that happen
   g = play([sorc('Sweep', '{2}', 'All creatures get -2/-2 until end of turn. If a creature would die this turn, exile it instead.')], 3, seat(1, [small])); if (said(g, 'casts Sweep')) assert.equal(end(g, 1).graveyard?.length ?? 0, 0);
   assert.equal(read(card('Bushwhack', '{2}{R}', 'Creature — Goblin', 'Haste\nWhen this creature enters, if its surge cost was paid, draw a card.', '2/1')).unread.length, 1);
 });
+test('Damage taken off or taken over, Incubators, lands with abilities of their own, and everybody putting something down', () => {
+  const dash = make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3');
+  assert.equal(end(play([make('Seraph', '{0}', 'Enchantment', 'If a source an opponent controls would deal damage to you, prevent 1 of that damage.')], 1, seat(1, [dash]))).life, 38); const hit = (text: string, type = 'Enchantment', size?: string) => end(play([make('Guard', '{0}', type, text, size)], 1, seat(1, [make('Flyer', '{0}', 'Creature — Bird', 'Haste\nFlying', '3/3')])));
+  assert.equal(hit('If a source an opponent controls would deal damage to you, prevent 1 of that damage.').life, 38); assert.equal(hit('If an artifact would deal damage to you, prevent 1 of that damage.').life, 37);
+  const crown = hit('Defender\nAll damage that would be dealt to you is dealt to this creature instead.', 'Creature — Wall', '0/3'); assert.equal(crown.life, 40); assert.equal(crown.creatures, 0);
+  let g = play([make('Shark', '{0}', 'Creature — Fish', 'Whenever you cast a noncreature spell, incubate X, where X is that spell\'s mana value.', '1/1'), make('Rock', '{2}', 'Artifact', '{T}: You gain 1 life.')], 4); has(g, 'Incubator token with Shark'); assert.equal(end(g).power, 3);
+  g = play([make('Show', '{1}', 'Sorcery', 'Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield.'), make('Ten', '{9}', 'Creature — Giant', '', '9/9')], 2); if (said(g, 'casts Show')) assert.equal(end(g).power, 9);
+  g = play([make('Killian', '{0}', 'Creature — Human', 'Spells you cast that target a creature cost {2} less to cast.', '1/1'), sorc('Costly', '{3}', 'Destroy target creature an opponent controls.')], 2, seat(1, [make('Ox', '{0}', 'Creature — Ox', '', '4/4')])); has(g, 'casts Costly');
+  assert.ok(read(card('Ravine', '', 'Land', '{T}: Add {R} or {G}.\n{2}{R}{G}: Until end of turn, this land becomes a 3/3 red and green Elemental creature with "Whenever this creature attacks, put a +1/+1 counter on it." It\'s still a land.')).actives.length === 1);
+});
