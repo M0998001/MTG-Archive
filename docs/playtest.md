@@ -103,6 +103,12 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - A card put second or third from the top of a library goes on top of it.
 - “Attach target Equipment” moves an Equipment nobody is wearing, or one from a creature that can't attack, to the best creature. It never moves an Aura.
 - Permission to cast something as though it had flash isn't used.
+- Showing a card to “behold” or “reveal” something from the hand is always done when there's one to show, since it costs nothing.
+- Teamwork taps the creatures that couldn't have attacked first, and only when what it adds is worth it.
+- “Sacrifice any number of” gives up tokens and small things first, and stops when the next one is worth more than what it buys.
+- Control “for as long as you control” something ends when that thing leaves, and the creature goes home.
+- “With a counter on it” means a +1/+1 or -1/-1 counter. “Destroyed this way” counts indestructible creatures too.
+- An ability that costs less to use for each of something is offered at that price.
 
 ## Named counters, sacrifice and free spells
 
