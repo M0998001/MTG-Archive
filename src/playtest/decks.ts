@@ -16,7 +16,7 @@ import type { DeckCard } from '../store/types.ts';
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
-  prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
+  /** Whose Aura this is, on another player's creature. */ hexer?: number; prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
@@ -118,6 +118,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: Number(c.loyalty) };
   if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
   if (prog.curse && !prog.wear) unread.push('What the Aura does');
+  if (prog.prey) return proxy ? made : { ...base, kind: 'enchantment', text: words };
   if (/Aura/.test(type)) return proxy ? made : { ...base, kind: 'aura', aura: { power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, draw: false } };
   if (prog.mana || prog.only) return { ...base, kind: 'rock', colors: prog.mana?.colors ?? 0, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
   if (/Battle/.test(type)) return made;

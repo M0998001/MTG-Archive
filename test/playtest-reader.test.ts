@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Card } from '../src/core/cards.ts';
 import { gap, piece, random, shuffle, type Piece, type Seat } from '../src/playtest/decks.ts';
 import { simulate } from '../src/playtest/game.ts';
+import { dungeons } from '../src/playtest/dungeons.ts';
 import { linesOf } from '../src/playtest/lines.ts';
 import { filterOf, read } from '../src/playtest/reader.ts';
 
@@ -407,4 +408,67 @@ test('Everybody chooses, everything is destroyed, and X or more', () => {
   const thrice = sorc('Thrice', '{2}{U}', 'Choose three. You may choose the same mode more than once.\n• Draw a card.\n• You lose 9 life.'); assert.equal(said(play([thrice], 4), 'A draws 1 with Thrice'), 3);
   const once = make('Once Each', '{G}', 'Enchantment', "Whenever a creature you control enters, choose one that hasn't been chosen this turn —\n• You gain 1 life.\n• You gain 10 life."), trio = sorc('Trio', '{1}{G}', 'Create three 1/1 green Elf creature tokens.'); assert.equal(end(play([once, trio], 4)).life, 51);
   const wild = make('Wild Tusk', '{G}', 'Creature — Dinosaur', "Haste\nWild Tusk can't attack or block unless you control four or more lands.", '4/4'); assert.equal(end(play([wild], 3), 1).life, 40); assert.equal(end(play([wild], 4), 1).life, 36);
+});
+test('Lands and artifacts fight for a turn, and go home afterwards', () => {
+  const den = make('Snake Den', '', 'Land', '{T}: Add {G}.\n{1}: This land becomes a 3/3 green Snake creature with trample until end of turn. It\'s still a land.\nWhenever this land attacks, you gain 1 life.');
+  const g = simulate([seat(0, [], [], den), quiet()], 42, 0, true, 4); assert.ok(said(g, 'turns Snake Den into a 3/3 creature') >= 2); assert.ok(end(g, 1).life <= 34); assert.ok(end(g).life > 40); assert.equal(end(g).lands, 4); assert.equal(end(g).creatures, 0);
+  const keyrune = make('Lion Stone', '{2}', 'Artifact', '{T}: Add {W}.\n{W}: This artifact becomes a 2/2 white Cat artifact creature with first strike until end of turn.'); assert.ok(end(play([keyrune], 5), 1).life < 40);
+  const quake = sorc('Quake Fist', '{G}', 'Earthbend 3.'), q = play([quake], 3); has(q, 'A earthbends'); assert.equal(end(q, 1).life, 34); assert.equal(end(q).lands, 3); assert.equal(end(q).creatures, 1);
+});
+test('A counterspell can do something else instead, and abilities can counter too', () => {
+  const charm = make('Blue Charm', '{U}{U}', 'Instant', 'Choose one —\n• Counter target spell.\n• Draw two cards.');
+  const big = make('Big Beast', '{G}{G}', 'Creature — Beast', '', '5/5'), g = simulate([seat(0, [big]), seat(1, [charm])], 42, 1, true, 3); has(g, 'counters A’s Big Beast with Blue Charm');
+  assert.equal(said(play([charm], 3), 'A draws 2 with Blue Charm'), 0); assert.equal(said(play([charm], 6), 'A draws 2 with Blue Charm'), 1);
+  const both = make('Blue Command', '{U}{U}', 'Instant', 'Choose two —\n• Counter target spell.\n• Draw a card.\n• Tap all creatures your opponents control.'), h = simulate([seat(0, [big]), seat(1, [both])], 42, 1, true, 3); has(h, 'counters A’s Big Beast with Blue Command'); has(h, 'B draws 1 with Blue Command');
+  const warden = make('Fairy Warden', '{U}', 'Creature — Faerie', 'Flying\n{U}, Sacrifice this creature: Counter target noncreature spell.', '1/1'), deal = sorc('Great Deal', '{4}', 'Draw four cards.'), w = simulate([seat(0, [deal]), seat(1, [warden])], 42, 1, true, 5); has(w, 'answers Great Deal with Fairy Warden'); assert.equal(said(w, 'A draws 4 with Great Deal'), 0);
+  const snake = make('Sudden Snake', '{1}{U}', 'Creature — Snake', 'Flash\nWhen this creature enters, counter target spell.', '2/2'), s = simulate([seat(0, [big]), seat(1, [snake])], 42, 1, true, 3); has(s, 'counters A’s Big Beast with Sudden Snake'); assert.equal(end(s, 1).creatures, 1);
+  const gone = make('Lost Thought', '{U}', 'Instant', 'Counter target spell. If that spell is countered this way, exile it instead of putting it into its owner\'s graveyard.'), x = simulate([seat(0, [big]), seat(1, [gone])], 42, 1, true, 3); assert.deepEqual(end(x).exile, ['Big Beast']);
+});
+test('Cards do things from the hand, and tokens have abilities of their own', () => {
+  const whale = make('Deep Whale', '{8}{U}', 'Creature — Whale', '{1}{U}, Discard this card: Draw two cards.', '9/9'); const g = play([whale], 3); has(g, 'A draws 2 with Deep Whale'); assert.deepEqual(end(g).graveyard, ['Deep Whale']);
+  const blood = make('Blood Cup', '{B}', 'Artifact', 'When this artifact enters, create a Blood token.'); has(play([blood], 1), 'creates a Blood token with Blood Cup');
+  const junk = make('Junk Yard', '{B}', 'Artifact', 'When this artifact enters, create a Junk token.'), j = play([junk], 2); has(j, 'activates Junk'); has(j, 'exiles 1 with Junk');
+  const eggs = make('Egg Layer', '{1}', 'Artifact', 'When this artifact enters, incubate 3.'), e = play([eggs], 4); assert.equal(end(e).creatures, 1); assert.equal(end(e).power, 3); assert.equal(e.stats[0].sacrifices, 0);
+  const stone = make('Stone Maker', '{1}', 'Artifact', 'When this artifact enters, create a tapped Powerstone token.'), robot = make('Robot', '{5}', 'Artifact Creature — Robot', '', '5/5'); has(play([stone, robot], 4), 'casts Robot'); const beast = make('Late Beast', '{5}', 'Creature — Beast', '', '5/5'); assert.equal(said(play([stone, beast], 4), 'casts Late Beast'), 0);
+  const zap = make('Zapper', '{1}', 'Artifact', 'When this artifact enters, you get {E}{E}{E}.\n{T}, Pay {E}{E}: Draw a card.'), z = play([zap], 5); assert.equal(said(z, 'A draws 1 with Zapper'), 1);
+});
+test('Creatures are borrowed for a turn, stunned, detained, swapped and saved', () => {
+  const ox = make('Strong Ox', '{G}', 'Creature — Ox', '', '4/4'), take = sorc('Come Here', '{2}{R}', 'Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.');
+  const g = simulate([seat(0, [take]), seat(1, [ox])], 42, 1, true, 3); has(g, 'A takes Strong Ox until end of turn'); has(g, 'B gets Strong Ox back'); assert.equal(end(g, 1).life, 36); assert.equal(end(g, 1).creatures, 1);
+  const troll = make('Old Troll', '{G}', 'Creature — Troll', '', '4/4'), mend = make('Mender', '{G}', 'Creature — Shaman', '{G}: Regenerate target creature.', '0/1'), burn = sorc('Break', '{2}{B}', 'Destroy target creature.');
+  const r = simulate([seat(0, [troll, mend]), seat(1, [burn])], 42, 0, true, 5); has(r, 'saves Old Troll with Mender'); assert.equal(end(r).creatures, 2);
+  const healer = make('Healer', '{W}', 'Creature — Cleric', '{T}: Prevent the next 1 damage that would be dealt to any target this turn.', '0/1'); const h = simulate([seat(0, [healer]), seat(1, [make('Swift Cat', '{G}', 'Creature — Cat', 'Shadow', '2/2')])], 42, 0, true, 4); has(h, 'A prevents 1 damage with Healer'); assert.ok(end(h).life >= 36);
+  const ward = make('Red Circle', '{W}', 'Enchantment', '{1}: The next time a red source of your choice would deal damage to you this turn, prevent that damage.'), c = simulate([seat(0, [ward]), seat(1, [make('Red Cat', '{R}', 'Creature — Cat', 'Shadow', '3/3', { colors: 8 })])], 42, 0, true, 5); assert.equal(end(c).life, 40);
+  const ice = sorc('Hold Still', '{1}{U}', 'Tap target creature an opponent controls. Put two stun counters on it.'), i = simulate([seat(0, [ice]), seat(1, [ox])], 42, 1, true, 4); assert.equal(end(i).life, 36);
+  assert.equal(end(simulate([seat(0, [make('Turnabout', '{U}', 'Sorcery', "Switch target creature's power and toughness until end of turn.")]), seat(1, [make('Zero', '{G}', 'Creature — Wall', 'Defender', '0/5')])], 42, 1, true, 3), 1).creatures, 0);
+});
+test('The top of the library is looked at, dug through and played from', () => {
+  const pathf = sorc('Pathfinding', '{G}', 'Look at the top four cards of your library. You may put a land card from among them onto the battlefield tapped. Put the rest on the bottom of your library in a random order.'); assert.equal(end(play([pathf], 1)).lands, 2);
+  const egg = sorc('Hatch', '{1}{G}', 'Reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.'), big = make('Huge Thing', '{9}', 'Creature — Beast', '', '9/9'); assert.equal(end(play([egg], 3, quiet(), [idle, idle, idle, idle, big])).creatures, 1);
+  const thief = make('Mind Thief', '{B}', 'Creature — Rogue', "Shadow\nWhenever this creature deals combat damage to a player, exile the top card of that player's library. You may play that card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast it.", '1/1');
+  const t = simulate([seat(0, [thief]), seat(1, [], Array(8).fill(bear), blankLand)], 42, 0, true, 5); has(t, "from the top of B's library with Mind Thief"); has(t, 'A casts Test Bear');
+  const scoop = sorc('Pry', '{B}', 'Target opponent reveals their hand. You may choose a creature card from it. Exile that card.'), p = simulate([seat(0, [scoop]), seat(1, [make('Costly', '{9}', 'Creature — Ox', '', '1/1')])], 42, 0, true, 2); assert.deepEqual(end(p, 1).exile, ['Costly']);
+});
+test('Being targeted, crimes, lone attackers and what leaves are noticed', () => {
+  const crook = make('Crook', '{B}', 'Creature — Rogue', 'Whenever you commit a crime, you gain 5 life. This ability triggers only once each turn.', '1/1'), poke = sorc('Poke', '{R}', 'Target opponent loses 3 life.'); assert.equal(end(play([crook], 3, quiet(), [land, poke])).life, 45);
+  const shy = make('Shy Ghost', '{W}', 'Creature — Spirit', 'When this creature becomes the target of a spell or ability, sacrifice it.', '3/3'), pat = sorc('Pat', '{G}', 'Put a +1/+1 counter on target creature you control.'); assert.equal(end(play([shy, pat], 2)).creatures, 0);
+  const lone = make('Lone Wolf', '{G}', 'Creature — Wolf', 'Shadow\nWhenever a creature you control attacks alone, it gets +3/+0 until end of turn.', '1/1'); assert.equal(end(play([lone], 2), 1).life, 36);
+  const nurse = make('Nurse', '{W}', 'Creature — Human', 'At the beginning of your end step, if a permanent left the battlefield under your control this turn, draw a card.', '1/1'), pop = make('Popper', '{1}', 'Artifact', '{T}, Sacrifice this artifact: Draw two cards.'); has(play([nurse], 4, quiet(), [land, pop]), 'A draws 1 with Nurse');
+  const bite = make('Biter', '{G}', 'Creature — Snake', 'Whenever this creature deals combat damage to a creature, destroy that creature.', '1/9'), wallOf = make('Stone', '{G}', 'Creature — Wall', '', '2/20'); assert.equal(end(simulate([seat(0, [bite]), seat(1, [wallOf])], 42, 0, true, 5, false, true), 1).creatures, 0);
+  const aura = make('Heavy Heart', '{B}', 'Enchantment — Aura', "Enchant creature\nEnchanted creature gets -1/-1.\nAt the beginning of the upkeep of enchanted creature's controller, that player loses 2 life."); void aura;
+});
+test('Fight tricks wait for the fight, and dungeons are walked room by room', () => {
+  const snare = make('Snare Shot', '{W}', 'Instant', 'Snare Shot deals 4 damage to target attacking or blocking creature.'), ox = make('Charging Ox', '{G}', 'Creature — Ox', '', '4/4'); const g = simulate([seat(0, [ox]), seat(1, [snare])], 42, 0, true, 3); has(g, 'B responds with Snare Shot'); assert.equal(end(g).creatures, 0); assert.equal(end(g, 1).life, 40);
+  const mist = make('Thick Mist', '{G}', 'Instant', 'Prevent all combat damage that would be dealt this turn. You gain 2 life.'), dragon = make('Red Dragon', '{G}', 'Creature — Dragon', 'Shadow', '7/7'), m = simulate([seat(0, [dragon]), seat(1, [mist])], 42, 0, true, 2); has(m, 'prevents all combat damage with Thick Mist'); assert.equal(end(m, 1).life, 42);
+  const delver = make('Delver', '{G}', 'Enchantment', 'At the beginning of your upkeep, venture into the dungeon.'), d = play([delver], 8); has(d, 'ventures into'); has(d, 'completes');
+  const crown = make('First In', '{G}', 'Creature — Elf', 'When this creature enters, you take the initiative.', '1/1'); has(play([crown], 3), 'A ventures into Undercity');
+  for (const [name, rooms] of Object.entries(dungeons())) for (const r of rooms) assert.ok(r.does?.length, `${name}: ${r.name}`);
+});
+test('Auras and Equipment give whatever they say, to whoever wears them', () => {
+  const rod = make('Long Rod', '{1}', 'Artifact — Equipment', 'Equipped creature gets +1/+0 for each land you control and has ward {2}.\nEquip {1}'), g = play([bear, rod], 4); assert.ok(end(g).power >= 5);
+  const lens = make('Pupil', '{G}', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature has "Whenever this creature deals combat damage to a player, draw a card" and "{T}: You gain 2 life."'), cat = make('Shade Cat', '{G}', 'Creature — Cat', 'Shadow', '1/1'); has(play([cat, lens], 4), 'A draws 1 with Pupil', 2);
+  const mine = make('Taken', '{2}{U}', 'Enchantment — Aura', 'Enchant creature\nYou control enchanted creature.'), ox = make('Prize Ox', '{G}', 'Creature — Ox', '', '5/5'); const t = simulate([seat(0, [mine]), seat(1, [ox])], 42, 1, true, 5); has(t, 'A takes control of Prize Ox'); assert.equal(end(t).creatures, 1); assert.equal(end(t, 1).creatures, 0); assert.ok(end(t, 1).life < 40);
+  const wilt = make('Slow Wilt', '{B}', 'Enchantment — Aura', "Enchant creature\nEnchanted creature gets -1/-1.\nAt the beginning of the upkeep of enchanted creature's controller, that player loses 2 life."), w = simulate([seat(0, [wilt]), seat(1, [ox])], 42, 1, true, 4); assert.equal(end(w, 1).life, 34); assert.equal(end(w).life, 28); assert.equal(end(w, 1).power, 4);
+  const hex = make('Curse of Rust', '{B}', 'Enchantment — Aura Curse', "Enchant player\nAt the beginning of enchanted player's upkeep, that player loses 1 life."), c = play([hex], 4); has(c, 'Curse of Rust goes on B'); assert.equal(end(c, 1).life, 36);
+  const strap = make('Jump Strap', '{G}', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +3/+3.\nWhen enchanted creature dies, return this card to its owner\'s hand.'), doom = sorc('Doom Bolt', '{3}{B}', 'Destroy target creature.'); const s = simulate([seat(0, [bear, strap]), seat(1, [doom])], 42, 0, true, 5); assert.equal(end(s).auras.length + s.frames.at(-1)!.table[0].graveyard.filter((n) => n === 'Jump Strap').length, 0);
 });

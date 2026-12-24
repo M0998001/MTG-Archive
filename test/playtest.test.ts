@@ -1626,7 +1626,7 @@ test('Selection, group draws and tapped lands only recognize complete rules',()=
   assert.ok(unhandled(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.')));
   assert.ok(fixture('Odd temple','',0,'Land',templeText+' Draw a card.').proxy);
   assert.ok(unhandled(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.')));
-  assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You lose 1 life.').proxy);
+  assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You skip your next turn.').proxy);
 });
 test('Ponder orders only three cards and shuffles the whole library only for a poor selection',()=>{
   const p={...graveFixture(),lands:1,library:[giant,one,plainsLand,raise]};
@@ -4859,7 +4859,7 @@ test('Library access recognizes whole effects and refuses extra costs and riders
   assert.equal(squad('Surveil 2. Draw a card.').select?.draw,1);
   assert.equal(unhandled(squad('Scry 2. Draw a card. Discard a card.')),true);
   assert.equal(unhandled(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.')),true);
-  assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever you cycle a card, scry 1.\nCycling {U}').proxy,true);
+  assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever you roll a die, scry 1.\nCycling {U}').proxy,true);
   assert.equal(witness('Flying',4,'Creature — Bird','Flying\nCycling {1}').proxy,false);
 });
 test('Library access normal cycling costs mana, discards and draws without casting',()=>{
@@ -5500,7 +5500,7 @@ test('Borrowed cards recognize complete instructions and preserve printed mana',
     [false,1,[8]],[false,6,[8,8]],[false,9,[4,4]],[false,5,[4,4]]]);
   assert.equal(pilferer.text,'');
   assert.equal(stormDino.printedColors,8);
-  assert.ok(fixture(etali,'{4}{R}{R}',6,'Legendary Creature — Elder Dinosaur',etaliText+' Draw a card.').proxy);
+  assert.ok(fixture(etali,'{4}{R}{R}',6,'Legendary Creature — Elder Dinosaur',etaliText+' You skip your next turn.').proxy);
   assert.ok(fixture(livingDeath,'{3}{B}{B}',5,'Sorcery',livingText+' Draw a card.').proxy);
 });
 test('Borrowed cards Ragavan uses Treasure to pay a foreign pip and returns a spell to its owner',()=>{
@@ -6880,7 +6880,7 @@ test('Gear expansion checks complete printed text and keeps equip costs separate
     assert.deepEqual([c.proxy,c.cost],[false,row.mv],row.name);
     assert.equal(!!c.kit,row.type.includes('Equipment'),row.name);
     assert.equal(!!c.aura,row.type.includes('Aura'),row.name);
-    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' Draw a card.'}).proxy,row.name);
+    assert.ok(piece({...cards[0],...row,keywords:[],text:row.text+' You skip your next turn.'}).proxy,row.name);
   }
   assert.equal(gearFixture('The Reaver Cleaver').kit?.cost,3);
   assert.equal(gearFixture('Excalibur, Sword of Eden').kit?.cost,2);

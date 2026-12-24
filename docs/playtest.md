@@ -45,6 +45,19 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Moraug's extra combats come after the normal one, with creatures untapped. Talion always chooses 2. Uro is always sacrificed, because pilots don't use escape. Phelia only exiles opponents' permanents. Glissa takes +1/+1 or loyalty counters and nothing else.
 - **Copy simplified cards from all my decks** puts every saved Commander deck's simplifications on the clipboard.
 
+## Lands that fight, curses, crimes and dungeons
+
+- Creature lands, keyrunes and monuments wake up just before combat, when there's mana to spare and the attack looks worth making. They go back to being lands or artifacts at the end of the turn, and the card itself goes to the graveyard if they die. Nothing wakes up to block. Earthbend prefers a basic land and adds to the same one until it has six counters.
+- Auras and Equipment give anything their text can spell out: sizes that change, ward, protection, whole abilities in quotation marks. An Aura that only harms goes on an opponent's best creature and stays its caster's card. Taking control of a creature ends when the Aura goes. Auras that could go on any permanent always go on a creature. A Curse goes on the opponent who looks strongest.
+- A modal counterspell is kept for a spell until there's mana for both, then used for its other modes. Creatures with flash that counter a spell wait the same way. Abilities on the battlefield can counter a spell too, though one that costs the permanent itself is saved for spells that cost three or more. Abilities can never be countered, so a card that offers both only counters spells. Counterspells that ask what the spell targets aren't supported.
+- Instants and abilities that need an attacking or blocking creature are used after attackers or blockers are declared. Regeneration and damage prevention are used when something would die, and free prevention abilities also take the edge off combat damage. Circles of Protection work on combat damage only.
+- “Discard this card:” abilities such as bloodrush, channel and landcycling-like searches are used from the hand when the card isn't worth waiting for.
+- Creatures borrowed until end of turn come back in the end step. “Until your next turn” on a keyword lasts until the end of the turn here.
+- Targeting an opponent, their things or their graveyard is a crime. Descend, revolt, void, hellbent, coven and the other conditions of that sort are checked as they're needed.
+- Pilots venture through the three dungeons and the Undercity, choosing rooms one at a time. In the Veils of Fear everybody discards instead of choosing.
+- Blood, Map, Junk, Lander, Mutagen, Powerstone and Incubator tokens work as printed.
+- Cards exiled from an opponent's library can be played for the time the card says, with mana of any color.
+
 ## Named counters, sacrifice and free spells
 
 - Quest, charge, oil and other counters with a name of their own are kept for each permanent, start over when it comes back, and can be counted, spent or waited for: Beastmaster Ascension, Door of Destinies, Wishclaw Talisman.

@@ -19,6 +19,7 @@ const known = legal.map((c) => !piece(c).proxy);
 console.log('Modelled, by popularity:', [100, 500, 1000, 2000, 3000, 5000, 10000, legal.length].map((n) => `top ${n}: ${known.slice(0, n).filter(Boolean).length}`).join(', '));
 
 const leads = legal.filter((c) => /Legendary/.test(c.type) && /Creature/.test(c.type)), led = leads.map((c) => !piece(c).proxy);
+const leadSet = new Set(leads);
 console.log('Commanders, by popularity:', [100, 250, 500, 1000, leads.length].map((n) => `top ${n}: ${led.slice(0, n).filter(Boolean).length}`).join(', '));
 
 const lists = JSON.parse(readFileSync(new URL('./decks/strong.json', import.meta.url), 'utf8'));
@@ -91,6 +92,9 @@ if (arg('--unread')) {
   console.log('NOPROG', [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(' | '));
   for (const [s, l] of [...only].sort((a, b) => b[1].length - a[1].length).slice(0, 900)) console.log(`ONLY ${l.length} ${s.replace(/\n/g, ' ¶ ')} <${l.slice(0, 2).join('; ')}>`);
 }
+
+// Every card that isn't played in full, with what the reader needs to try it again somewhere else.
+if (arg('--gaps')) legal.forEach((c, i) => { if (!known[i]) console.log(`REC ${JSON.stringify({ rank: c.rank, lead: leadSet.has(c) || undefined, name: c.name, mana: c.mana, mv: c.mv, type: c.type, power: c.power, toughness: c.toughness, loyalty: c.loyalty, layout: c.layout, identity: c.identity, colors: c.colors, keywords: c.keywords, produces: c.produces, flags: c.flags, text: c.text, faces: c.faces })}`); });
 
 // Print named cards, separated by |, with what is and isn't read.
 const asked = process.argv[process.argv.indexOf('--cards') + 1];
