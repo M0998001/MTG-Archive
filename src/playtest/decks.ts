@@ -26,7 +26,7 @@ export type Piece = {
   printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
-export type Seat = { /** Combos the pilot looks for. */ lines?: Line[]; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
+export type Seat = { /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
 
 export function random(seed: number) {
@@ -147,7 +147,8 @@ export function prepare(db: CardDB, list: List, book?: ComboDB): Setup {
     return { error: check.issues.filter(i => i.level === 'error').map(i => i.text).slice(0, 3).join(' ') || 'Choose a legal 100-card Commander list.' };
   const seat: Seat = { name: list.name, identity: 0, library: [], command: [], gaps: [] };
 
-  for (const { card, qty, board } of resolve(db, { cards })) {
+  for (const { card, qty, board, print } of resolve(db, { cards })) {
+    if (print) (seat.prints ??= {})[card.name] = print;
     const item = piece(card, board === 'command');
     if (item.cmd) seat.identity |= card.identity;
     if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item));

@@ -4,12 +4,23 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 
 ## What to try
 
-- Choose one table to watch an automated game. Skip to the report, review an elimination or scrub through the log. Pausing the replay changes only what you see.
+- Choose one table to watch an automated game. It opens as a full-screen table that plays itself with the real cards, described below. Leave the table for the report, an elimination or the event log. Pausing changes only what you see.
 - Select 10, 50 or 100 games for a fixed table with rotating starts. Compare the current list with a saved version or another list using the same opponent decks and shuffle seeds. Only pairs with two completed outcomes count. A zero observed difference does not prove equivalence.
 - Select Gauntlet for ten head-to-head games against each opponent or Tournament for ten per pairing. Each player starts five games per matchup. Replay seat labels refer to that duel.
 - Returning to setup retains the lineup while the screen is mounted. Leaving Playtest discards the session. Pause and resume a batch before navigating away.
 
 - Try Zombie revival against Empty libraries. Open Graveyard and Exile in the replay and step through turns to see how milling can help a Zombie deck.
+
+## Watching a game
+
+`src/playtest/film.ts` records a game as it's simulated: each beat (a turn, draw, land, spell, attack, block, damage or other event) says what happened and holds every card's place at that moment. Recording never changes a game. `src/screens/Watch.tsx` plays the beats back. It is a recording of a finished simulation, so nothing can be changed while it plays.
+
+- A spell shows large in the middle, then moves to the battlefield or graveyard. Draws, deaths and returns move too. Tapped cards tilt and dim. Attackers and blockers step forward, with arrows to what they attack, block or target. Mana activation isn't animated by itself.
+- Seat A sits at the bottom with its hand open. Opponents' hands are face down until the eye button is pressed. With three or four players the upper seat follows the action, both seats change when two opponents fight, and tapping a player's life at the top holds the view on them.
+- Pictures are the printings chosen in the deck, and matching tokens where one exists. Without a connection, cards that were never downloaded are drawn with their name and text.
+- Identical lands, and identical tokens, share one pile with a count. Rows overlap when they're crowded. Tap any card to pause and read it, or a graveyard to look through it.
+- The controls play, pause, step, jump a turn, change speed from ½× to 4× and scrub. A device set to reduce motion opens paused and doesn't animate.
+- A film stops at 6,000 beats. The report still covers the whole game.
 
 ## Graveyard rules
 

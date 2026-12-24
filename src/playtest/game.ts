@@ -30,6 +30,7 @@ import { capacity, payment, unspentColors, type Source, type Payment } from './m
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 import { cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
 import type { Line } from './lines.ts';
+import { camera, type Beat } from './film.ts';
 import type { Cost } from './reader.ts';
 
 import { ancient, chalice, cleric, connections, disciple, guide, hagra, jwari, makindi, mammoth,
@@ -47,7 +48,7 @@ export type Frame = {
   table: { poison:number; walkers:string[]; counters:string[]; auras:string[]; equipment:string[]; graveyard:string[]; exile:string[]; life: number; hand: number; lands: number; creatures: number; power: number; left: number; out: boolean; board: string[] }[];
 };
 export type Stats = { poisonGiven:number; proliferations:number; loyaltyUses:number; cycles:number; responses:number; saves:number; stopped:number; auras:number; saved:number; attachments:number; equippedDamage:number; sacrifices:number; deaths:number; drained:number; recovered:number; searched:number; tokens:number; blocked:number; turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
-export type Game = { finish?:'alternate'|'combo'; winner: number | null; reason: string; frames: Frame[]; stats: Stats[]; round: number; starter: number; exits: string[]; seed: number; simplified: boolean };
+export type Game = { finish?:'alternate'|'combo'; winner: number | null; reason: string; frames: Frame[]; /** The same game as something to watch. */ film: Beat[]; stats: Stats[]; round: number; starter: number; exits: string[]; seed: number; simplified: boolean };
 export const letter = (i: number) => 'ABCD'[i];
 function player(seat: Seat, index: number, seed: number, free: number) {
   const rnd = random(seed + Math.imul(index + 1, 104729));
@@ -224,6 +225,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   const owners=new WeakMap<Piece,Player>();
   for(const p of all) p.ownerOf=c=>owners.get(c);
   const frames: Frame[] = [], exits: string[] = [];
+  const film=record?camera(all,()=>({round,active,power,tough,ready,tapped:c=>tappedArtifacts.has(c) || tappedNexus.has(c)})):undefined;
   let overflow=false,loopLimit=false,stamp=0;
   let round = 1, active = starter, reason = '';
   const alive = () => all.filter(p => !p.out);
@@ -586,6 +588,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   const ringOf=(p:Player)=>p.artifacts.find(c=>c.kind==='oneRing');
   function log(event: string,response=false) {
     if (!record) return;
+    film!.note(event);
     frames.push({ round, active, event, response, table: all.map(p => ({
       poison:p.poison, walkers:p.walkers.map(w=>w.card.name+' · '+w.loyalty+' loyalty'),
       counters:p.board.filter(u=>u.plus!==0).map(u=>u.card.name+' · '+Math.abs(u.plus)+' × '+(u.plus>0?'+1/+1':'−1/−1'))
@@ -776,6 +779,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       drawn.add(c);
       p.stats.draws++;
     }
+    if(n>0) film?.draw(p,n);
     if(!failed) {
       const before=p.drawsThisTurn;
       p.drawsThisTurn+=n;
@@ -3053,6 +3057,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         log(q.id+' casts '+response.name+' targeting '+top.name+
           (pitch?' · exiles '+pitch.name:'')+(life?' · pays '+life+' life':'')+'.',true);
         checkHandSize(q);
+        film?.cast(q,response,[top],stack[stack.length-1].owner.index);
         const copies=response.name===fluster?all.reduce((sum,seat)=>sum+seat.spellsThisTurn,0):0;
         trigger(q,response);
         horrorTriggers(q);
@@ -3183,6 +3188,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(life) p.life-=life;
     if(c.entry==='triumph') payTriumph(p);
     log(p.id+' responds with '+c.name+(overloaded?' with overload':'')+(life?' · pays '+life+' life':'')+'.',true);
+    film?.cast(p,c,[subject],rival?.index);
     spellTarget(subject,p);
     if(!resolves(p,c,rival)) return false;
     leave(p,c);
@@ -4747,6 +4753,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const ancestry=c.kind==='body' && plan.used.some(i=>pool[i].card?.name==='Path of Ancestry') &&
       p.leaders.some(leader=>allTypes(p) || leader.subtypes.some(t=>belongs(p,c,t)));
     spend(p,pool,plan);
+    film?.cast(p,c,[wearer,victim,targeted?.unit ?? targeted?.card,host,reanimated,permanent,...targets],playerTarget?.index);
     if(choice.x) {
       p.life-=choice.x;
       log(p.id+' pays '+choice.x+' life for Toxic Deluge.');
@@ -5661,6 +5668,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     p.did.attacked=true;
     p.did.combats++;
     charging=attack;
+    film?.attack(p,attack,q,attackingWalker?.card);
     if(p.watching) {
       for(const u of attack) { u.attacking=true; u.charged=true; }
       text.newWave();
@@ -5893,6 +5901,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(!fights.length) return;
     channelEiganjo(p,q,fights.flatMap(f=>f.defenders));
     if(p.out || q.out) return;
+    film?.block(p,q,fights);
     if(!attackingWalker || fights.some(f=>f.defenders.length)) {
       for(const owner of [p,q]) {
         if(owner===q && !fights.some(f=>f.defenders.length)) continue;
@@ -7060,6 +7069,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     casualties();
   }
   function endEngines(p:Player) {
+    film?.phase('End');
     for(const act of pendingEnd.splice(0)) if(!p.out && alive().length>1) act();
     if(monarch===p) { log(p.id+' draws as the monarch.'); draw(p,1); }
     if(p.watching) { text.newWave(); text.fire('end',{p}); casualties(); if(p.out || alive().length<2) return; }
@@ -7439,6 +7449,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         u.deadly=u.portal=u.reach=u.vigilant=u.linked=u.airborne=u.twice=u.trample=u.fatal=u.hex=u.protected=false;
       }
       p.stats.turns++;
+      film?.turn(p,p.id+'’s turn');
       recalled.clear(); extra.dawn=0;
       for(const q of rivals(p)) for(const s of q.sources) if(s.card.name===skin && s.spent) {
         s.spent=false;
@@ -7505,6 +7516,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         text.newWave(); text.fire('main',{p});
         if(p.out || alive().length<2) continue;
       }
+      film?.phase('Main');
       for(const s of p.sources.slice()) if(chapters.has(s.card)) advanceSaga(p,s.card,1);
       for(const w of p.walkers.slice()) useLoyalty(p,w);
       for(const card of p.enchantments) if(card.entry==='blackMarket' && charges.get(card)) {
@@ -7591,7 +7603,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(overflow) break;
       crewUp(p);
       combat(p);
-      for(let n=0;extra.combat && n<20 && !p.out && alive().length>1 && !overflow && !loopLimit;n++) { extra.combat--; log(p.id+' takes another combat phase.'); combat(p); }
+      film?.peace();
+      for(let n=0;extra.combat && n<20 && !p.out && alive().length>1 && !overflow && !loopLimit;n++) { extra.combat--; log(p.id+' takes another combat phase.'); combat(p); film?.peace(); }
+      film?.phase('Second main');
       charging=undefined;
       if(p.watching && !p.out && !overflow && alive().length>1) {
         text.newWave(); text.fire('main2',{p});
@@ -7668,5 +7682,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   if(winner===null && !alive().length) reason='Simultaneous elimination · draw';
   else if (winner === null) reason = loopLimit?'Loop limit reached · incomplete':overflow ? 'Creature limit reached · incomplete' : 'Round limit reached · incomplete';
   log(winner === null ? reason : letter(winner) + ' wins by ' + reason + '.');
-  return { round, starter, winner, finish, reason, frames, stats: all.map(p => p.stats), exits, seed, simplified };
+  film?.end(winner===null?reason:letter(winner)+' wins');
+  return { round, starter, winner, finish, reason, frames, film: film?.beats ?? [], stats: all.map(p => p.stats), exits, seed, simplified };
 }

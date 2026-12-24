@@ -6,6 +6,7 @@ import { useDB } from '../ui/app-context.ts';
 import { useCombos } from '../ui/use-combos.ts';
 import { Header } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
+import { Watch } from './Watch.tsx';
 import { artUrl } from '../ui/shelf.tsx';
 import { generate, plans, prepare, type Seat, type Setup } from '../playtest/decks.ts';
 import { letter, type Game } from '../playtest/game.ts';
@@ -37,7 +38,7 @@ export function Playtest() {
   const db = useDB(), { decks } = useData();
   const saved = useMemo(() => decks.filter(d => d.format === 'commander'), [decks]);
   const { combos, failed, retry } = useCombos(saved.length > 0);
-  const [size, setSize] = useState(4);
+  const [size, setSize] = useState(2);
   const [choices, setChoices] = useState<Choice[]>(() => [0,1,2,3].map(i => ({
     id: i ? '' : saved[0]?.id ?? '', plan: i % plans.length, bracket: 2, seed: seed()
   })));
@@ -89,7 +90,7 @@ export function Playtest() {
         <h3>{multi ? 'Decks' : 'Players'}</h3>
         <div className="segmented" role="group" aria-label="Players">{[2,3,4].map(i =>
           <button key={i} aria-pressed={size === i} onClick={() => { setSize(i); setFirst(-1); setSimple(false); }}>{i}</button>)}</div>
-        <p className="hint">{multi ? 'Head-to-head Commander · 10 games per pairing. Each deck goes first five times in each matchup.' : '40 life each. Every seat plays automatically. Watch or skip to the result.'}</p>
+        <p className="hint">{multi ? 'Head-to-head Commander · 10 games per pairing. Each deck goes first five times in each matchup.' : '40 life each. Both sides play themselves, card by card, and you watch. More than two players works too.'}</p>
       </section>
       <div className="pt-grid">{setup.map((s,i) => {
         const x = choices[i], label = letter(i) + (i ? ' · Opponent' : ' · Your deck');
@@ -138,7 +139,7 @@ export function Playtest() {
         <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures. They hold back an attack that would only lose creatures, block when it’s a good trade, and block with anything when they’re about to die. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots of your decks look for combos that win on the spot and need nothing but their own cards, as listed by Commander Spellbook. The game takes that list’s word that the combo works. Pilots don’t negotiate or bluff, and don’t find other combos, so fast creature decks still win more here than they would at a table, and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></details>
         {!!gaps && <><p>Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>
           <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
-        <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Simulate game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
+        <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Watch a game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
       </section>
     </>}</main></>;
 }
@@ -184,7 +185,8 @@ function Session({ run, close }: { run: Run; close: () => void }) {
 }
 
 function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
-  const [index, seek] = useState(0), [playing, play] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [table, setTable] = useState(true);
+  const [index, seek] = useState(game.frames.length - 1), [playing, play] = useState(false);
   const [speed, setSpeed] = useState(1);
   const last = game.frames.length - 1, end = index === last;
   useEffect(() => {
@@ -195,8 +197,10 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
   const f = game.frames[index];
   function jump(i: number) { play(false); seek(i); }
   return <>
+    {table && <Watch game={game} seats={seats} close={() => { setTable(false); window.scrollTo(0,0); }} />}
     <Banner title={end ? game.winner === null ? 'Game incomplete' : letter(game.winner) + ' wins · ' + seats[game.winner].name : 'Watch the table'}
       sub={'Round ' + f.round + ' / ' + (end ? game.reason : 'Seat ' + letter(f.active))} art={end ? 'ember' : 'vesper'} />
+    <button className="btn btn-main" onClick={() => setTable(true)}>Watch the game</button>
     <section className="pt-table">
       <div className="pt-seats">{f.table.map((p,i) => <div key={i} className="pt-seat" aria-current={!end && f.active === i}>
         <b>{letter(i)} · {seats[i].name}</b><strong>{p.out ? 'Out' : p.life + ' life'}</strong>

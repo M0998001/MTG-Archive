@@ -683,8 +683,15 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByText('100/100 cards supported · No substitutions').count(), 2);
   assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
-  await btn(q, 'Simulate game').click();
-  await btn(q, 'Skip to report').click();
+  await btn(q, 'Watch a game').click();
+  // The game opens as a table that plays itself. Every step says what happened, and the cards are on it.
+  const table = q.getByRole('dialog', { name: 'Watch the game' }), line = table.getByLabel('Game timeline'); await table.waitFor();
+  const was = +await line.inputValue(); await q.waitForFunction((was) => +document.querySelector('.pw input[type=range]').value > was + 1, was);
+  await btn(table, 'Pause').click(); const at = +await line.inputValue(); await btn(table, 'Step forward').click(); assert.equal(+await line.inputValue(), at + 1); await btn(table, 'Step back').click(); assert.equal(+await line.inputValue(), at);
+  await btn(table, 'Next turn').click(); await btn(table, 'Next turn').click(); await btn(table, 'Next turn').click(); await table.locator('.pw-field .pw-card').first().waitFor(); await shot(q, '80-watch');
+  assert.equal(await table.locator('.pw-hand.upper button').count(), 0); await btn(table, 'Show every hand').click(); await table.locator('.pw-hand.upper button').first().waitFor();
+  await table.locator('.pw-hand:not(.upper) button').first().click(); await btn(table, 'Back to the table').click();
+  await line.fill(await line.getAttribute('max')); await table.getByRole('heading', { name: /wins|No winner/ }).waitFor(); await shot(q, '80-watch-end'); await btn(table, 'Game report').click();
   await q.getByRole('heading', { name: 'Game report' }).waitFor();
   await btn(q, 'New game').click();
   await q.getByLabel('Games', { exact: true }).selectOption('10');

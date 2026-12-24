@@ -291,3 +291,12 @@ test('A chain of triggers that never ends stops the game without crashing it', (
   const a = make('Gain Drain', '{G}', 'Enchantment', 'Whenever you gain life, each opponent loses 1 life.'), b = make('Drain Gain', '{G}', 'Enchantment', 'Whenever an opponent loses life, you gain 1 life.'), c = make('Free Cats', '{G}', 'Enchantment', 'Whenever a creature you control enters, create a 1/1 white Cat creature token.');
   assert.ok(play([a, b, five], 5).frames.length > 0); assert.match(play([c, bear], 4).reason, /incomplete/);
 });
+test('A recorded game can be watched: every card is somewhere, and a cast card is seen on its way', () => {
+  const zap = sorc('Zap', '{1}{R}', 'Zap deals 4 damage to target creature.'), g = simulate([seat(0, [make('Fast Ox', '{G}', 'Creature — Ox', 'Haste', '3/3'), zap]), seat(1, [bear, wall])], 42, 0, true, 5), film = g.film;
+  assert.equal(film.at(-1)!.kind, 'end'); assert.equal(film.filter((b) => b.kind === 'turn').length, 10);
+  for (const b of film) for (const s of b.sides) { const ids = [...s.hand, ...s.field, ...s.grave, ...s.exile, ...s.command].map((x) => x.id); assert.equal(new Set(ids).size, ids.length, b.text); }
+  const i = film.findIndex((b) => b.kind === 'cast' && b.card!.name === 'Fast Ox'), id = film[i].card!.id;
+  assert.ok(film[i - 1].sides[0].hand.some((c) => c.id === id)); assert.ok(film[i].stack.some((c) => c.id === id)); assert.ok(film.slice(i).some((b) => b.sides[0].field.some((c) => c.id === id))); assert.ok(!film.at(-1)!.stack.length);
+  const swing = film.find((b) => b.kind === 'attack')!; assert.ok(swing.sides[0].field.some((c) => c.attacking && c.tapped)); assert.equal(swing.to, 1);
+  assert.equal(film.filter((b) => / casts Fast Ox/.test(b.text)).length, 1, 'a cast is shown once'); assert.deepEqual(simulate([seat(0, [bear]), quiet()], 42, 0, false, 3).film, []);
+});

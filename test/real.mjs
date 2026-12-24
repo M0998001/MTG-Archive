@@ -55,8 +55,11 @@ try {
           for(const card of ["Thassa's Oracle",'Demonic Consultation','Phyrexian Altar'])
             assert.equal(await p.getByText('1 × '+card,{exact:true}).count(),bracket>=4?1:0);
         }
-        await p.getByRole('button',{name:'Simulate game'}).click();
-        await p.getByRole('button',{name:'Skip to report'}).click();
+        await p.getByRole('button',{name:'Watch a game'}).click();
+        const line=p.locator('.pw').getByLabel('Game timeline'); await line.waitFor(); const end=+await line.getAttribute('max');
+        // Every card on the table has a face, whichever game it is.
+        for(const part of [.3,.6,.9]) { await line.fill(String(Math.floor(end*part))); assert.equal(await p.locator('.pw button.pw-card .pw-token').count(),0,left+' '+bracket+': '+(await p.locator('.pw button.pw-card .pw-token').allInnerTexts()).join()); }
+        await line.fill(String(end)); await p.getByRole('button',{name:'Game report'}).click();
         await p.getByRole('heading',{name:'Game report'}).waitFor();
         assert.equal(await p.getByText(/combat damage to players from equipped creatures/).count(),2);
         assert.equal(await p.getByText(/life drained from opponents/).count(),2);

@@ -1111,7 +1111,7 @@ test('The One Ring spends four mana, taps once per turn and can kill before the 
   assert.equal(g.stats[0].draws,11+45);
   assert.equal(g.reason,'The One Ring');
   assert.equal(g.winner,1);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,15,false,true));
+  assert.deepEqual({...g,frames:[],film:[]},simulate(seats,42,0,false,15,false,true));
 });
 test('The One Ring prevents three opponents’ damage but allows attacks and attack triggers',()=>{
   const attacker={...oneWhite(),p:21,text:'haste|lifelink'};
@@ -1125,7 +1125,7 @@ test('The One Ring prevents three opponents’ damage but allows attacks and att
   assert.equal(attacks[2].table[0].poison,0);
   assert.equal(attacks[2].table[1].life,40);
   assert.equal(g.winner,null);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,1,false,true));
+  assert.deepEqual({...g,frames:[],film:[]},simulate(seats,42,0,false,1,false,true));
   const next=simulate(seats.slice(0,2),42,0,true,2,false,true);
   assert.equal(next.reason,'21 commander damage');
   assert.equal(next.frames.at(-1)!.table[0].life,18);
@@ -1247,7 +1247,7 @@ test('Looting discards into the graveyard, pays for flashback once and exiles on
   const last=g.frames.at(-1)!.table[0];
   assert.deepEqual(last.exile,[looting.name]);
   assert.equal(last.graveyard.length,4);
-  assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,5));
+  assert.deepEqual({...g,frames:[],film:[]},simulate([a,blank],42,0,false,5));
 });
 test('Looting saves Reanimate and puts its expensive target in the graveyard',()=>{
   const a=coloredOpening(0,{...redLand,colors:12},undefined,looting,giant,raise);
@@ -1324,7 +1324,7 @@ test('Four-player selection is identical with and without replay and keeps the o
   const before=structuredClone(seats);
   const game=simulate(seats,42,0,true,5);
   for(const c of [brainstorm,looting,frantic]) assert.ok(game.frames.some(f=>f.event.includes('casts '+c.name)));
-  assert.deepEqual({...game,frames:[]},simulate(seats,42,0,false,5));
+  assert.deepEqual({...game,frames:[],film:[]},simulate(seats,42,0,false,5));
   assert.deepEqual(game,simulate(seats,42,0,true,5));
   assert.deepEqual(seats,before);
 });
@@ -1545,7 +1545,7 @@ test('Swat must respect opponent-only targeting in a duel and can redirect Feed 
   assert.ok(g.frames.some(f=>f.event.includes('redirects Feed the Swarm')));
   assert.ok(g.frames.at(-1)!.table[2].graveyard.includes('Alternate'));
   assert.equal(g.frames.at(-1)!.table[1].creatures,1);
-  assert.deepEqual({...g,frames:[]},simulate([a,b,c],42,0,false,2));
+  assert.deepEqual({...g,frames:[],film:[]},simulate([a,b,c],42,0,false,2));
 });
 test('Swat can redirect a channel ability while its activation costs stay paid',()=>{
   const a=position(coloredOpening(0,dual,{...blocker,needs:[2],legendary:true,name:'Decoy'}),0,3,otawara);
@@ -1700,7 +1700,7 @@ test('Wheel of Fortune discards every hand before drawing seven and leaves the s
   assert.deepEqual(after.table.map(t=>t.hand),[7,7,7,7]);
   assert.ok(!discarded.table[0].graveyard.includes(fortune.name));
   assert.equal(after.table[0].graveyard.at(-1),fortune.name);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,3));
+  assert.deepEqual({...g,frames:[],film:[]},simulate(seats,42,0,false,3));
 });
 test('Windfall uses the largest actual discard and starts with the active player',()=>{
   const a=opening(0,undefined);
@@ -1987,7 +1987,7 @@ test('Impact Tremors counts creature tokens and respects player protection in a 
   const events=g.frames.filter(f=>f.event.includes('triggers Impact Tremors'));
   assert.equal(events.length,2);
   assert.deepEqual(events[1].table.map(t=>t.life),[40,40,38,38]);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,2));
+  assert.deepEqual({...g,frames:[],film:[]},simulate(seats,42,0,false,2));
   assert.deepEqual(seats,before);
 });
 test('Lotus Cobra uses landfall for one missing color without tapping or duplicating a mana source',()=>{
@@ -2274,7 +2274,7 @@ test('Modal Farewell exiles indestructible creatures, artifacts and graveyards b
   assert.ok(foe.exile.includes(blocker.name));
   assert.equal(foe.creatures,0);
   assert.equal(g.stats[1].deaths,0);
-  assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,6));
+  assert.deepEqual({...g,frames:[],film:[]},simulate([a,b],42,0,false,6));
 });
 test('Modal Austere Command chooses two modes, preserves friendly large creatures and delays death triggers',()=>{
   const a=opening(0,undefined,austere,{...blocker,cost:4,name:'Keeper'});
@@ -2476,7 +2476,7 @@ test('Land expansion separates temporary land plays, persistent permissions and 
     assert.equal(g.stats[0].draws,c===spiral || c===explore?3:2,c.name);
     assert.equal(g.frames.filter(f=>f.event.includes('puts into play with Growth Spiral')).length,Number(c===spiral));
     assert.equal(g.stats[0].misses,0);
-    assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,3));
+    assert.deepEqual({...g,frames:[],film:[]},simulate([a,blank],42,0,false,3));
   }
 });
 test('Land expansion permits stacked effects but countered spells grant no land plays or draws',()=>{
@@ -2540,7 +2540,7 @@ test('Token engines stack multiplicatively for the recipient and leave other sea
   const g=simulate([a,b],42,0,true,3);
   assert.deepEqual(g.stats.map(t=>t.tokens),[8,2]);
   assert.ok(g.frames.at(-1)!.table[0].board.includes('8 × Soldier'));
-  assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,3));
+  assert.deepEqual({...g,frames:[],film:[]},simulate([a,b],42,0,false,3));
   const removed=simulate([opening(0,undefined,lives,rally),opening(1,undefined,quick("Nature's Claim"))],42,0,true,3);
   assert.equal(removed.stats[0].tokens,2);
 });
@@ -2684,7 +2684,7 @@ test('Draw engines finish all wheel draws before applying Sheoldred life changes
   const trigger=g.frames.slice(i).find(f=>f.event.includes('Sheoldred'))!;
   assert.deepEqual(trigger.table.map(t=>t.hand),[7,7,7]);
   assert.deepEqual(g.frames.at(-1)!.table.map(t=>t.life),[58,20,20]);
-  assert.deepEqual({...g,frames:[]},simulate(seats,42,0,false,3));
+  assert.deepEqual({...g,frames:[],film:[]},simulate(seats,42,0,false,3));
 });
 test('Draw engines Crawler uses current hand size and survives an empty hand within a wheel',()=>{
   const a=opening(0,undefined,psychosis,{...fortune,needs:[1]});
@@ -2836,7 +2836,7 @@ test('Search and sacrifice Gamble can discard its own find before shuffling and 
   const a=coloredOpening(0,redLand,undefined,gamble);
   const g=simulate([a,blank],42,0,true,1);
   assert.ok(g.frames.some(f=>f.event.includes('randomly discards')));
-  assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,1));
+  assert.deepEqual({...g,frames:[],film:[]},simulate([a,blank],42,0,false,1));
   assert.deepEqual(g,simulate([a,blank],42,0,true,1));
 });
 test('Search and sacrifice Intent pays before Negate and is uncastable without a creature',()=>{
@@ -3015,7 +3015,7 @@ test('Tribal Three Tree City spends two other mana for a single color counted fr
     const legal=needs.length===4 && !needs.includes(8);
     assert.equal(resolveTurn(g,big.name),legal?3:undefined);
     assert.equal(g.frames.some(f=>f.event.includes('taps Three Tree City for 4 G')),legal);
-    assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,3));
+    assert.deepEqual({...g,frames:[],film:[]},simulate([a,blank],42,0,false,3));
   }
 });
 test('Tribal Incubator discounts opposing creatures but preserves colored requirements',()=>{
@@ -3097,7 +3097,7 @@ test('Defenses charge per attacker, keep the strongest attackers and stack acros
     const game=simulate([a,b],42,0,true,2);
     assert.equal(game.stats[0].damage,5,card.name);
     assert.ok(eventsOf(game).some(e=>e.includes('A pays 2 mana to attack B') && e.includes(card.name)));
-    assert.deepEqual({...game,frames:[]},simulate([a,b],42,0,false,2));
+    assert.deepEqual({...game,frames:[],film:[]},simulate([a,b],42,0,false,2));
   }
   const b=opening(1,undefined,defense('Ghostly Prison'),defense('Propaganda'));
   const g=simulate([a,b],42,0,true,4);
@@ -3201,7 +3201,7 @@ test('Safeguards distinguish a team wipe from single-creature protection and scr
     assert.equal(eventsOf(g).some(x=>x.includes('scries 1 with '+name)),[5,6].includes(i));
     assert.equal(g.frames.at(-1)!.table[0].counters.length,i>=8?1:0);
     assert.equal(g.stats[1].draws,name==="Dawn's Truce"?5:4);
-    assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,4));
+    assert.deepEqual({...g,frames:[],film:[]},simulate([a,b],42,0,false,4));
   }
 });
 test('Safeguards hold indestructibility against exile, mass bounce and toughness loss',()=>{
@@ -3336,7 +3336,7 @@ test('Phasing preserves attachments, counters and commander identity without a s
     assert.equal(g.stats[0].draws,6);
     assert.equal(g.stats[0].deaths,0);
     assert.equal(g.frames.at(-1)!.table[0].exile.includes(name),name===protection);
-    assert.deepEqual({...g,frames:[]},simulate([a,b],42,0,false,6));
+    assert.deepEqual({...g,frames:[],film:[]},simulate([a,b],42,0,false,6));
   }
 });
 test('Phasing survives Farewell with tokens and mana rocks, without exiling or creating them again',()=>{
@@ -3460,7 +3460,7 @@ test('Phasing Ephemerate can reuse a draw trigger and casts from exile only once
   assert.equal(g.stats[0].responses,0);
   assert.equal(eventsOf(g).filter(e=>e.includes('casts Ephemerate from exile')).length,1);
   assert.deepEqual(g.frames.at(-1)!.table[0].graveyard,[rebound]);
-  assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,4));
+  assert.deepEqual({...g,frames:[],film:[]},simulate([a,blank],42,0,false,4));
 });
 
 import { acolyte, circle, coffers, devotionTo, elder, filterAbility, filters, hues, kami,
@@ -3527,7 +3527,7 @@ test('Acceleration Coffers pays two other mana, scales with Swamps and funds max
   assert.ok(eventsOf(game).some(e=>e.includes('taps Cabal Coffers for 5 B')));
   assert.ok(eventsOf(game).some(e=>e.includes('X = 6 for Exsanguinate')));
   assert.equal(game.stats[0].drained,6);
-  assert.deepEqual({...game,frames:[]},simulate([a,blank],42,0,false,6));
+  assert.deepEqual({...game,frames:[],film:[]},simulate([a,blank],42,0,false,6));
   const noSwamps=coloredOpening(0,tribeLand(coffers),undefined,testBody('Not free',1,[]));
   assert.equal(simulate([noSwamps,blank],42,0,true,3).stats[0].spells,0);
 });
@@ -3658,7 +3658,7 @@ test('Land effects Wild Growth and Overgrowth grant additional green, Fertile Gr
     const g=simulate([a,blank],42,0,true,2);
     assert.equal(resolveTurn(g,'Payoff'),2,name);
     assert.deepEqual(g.frames.at(-1)!.table[0].auras,[name+' → Plains']);
-    assert.deepEqual({...g,frames:[]},simulate([a,blank],42,0,false,2));
+    assert.deepEqual({...g,frames:[],film:[]},simulate([a,blank],42,0,false,2));
   }
 });
 test('Land effects Sprawl needs a Forest and commits to a single color',()=>{
