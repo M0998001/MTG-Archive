@@ -129,10 +129,13 @@ export function holds(p: Player, c: Condition | undefined, self?: Piece): boolea
 /** The permanents with abilities that are always on. Kept until something comes or goes, because size and keywords are asked for constantly. */
 const kept = new WeakMap<Player, { key: unknown[]; list: Own[] }>();
 export function standing(p: Player): Own[] {
-  const key = [p.board, p.enchantments, p.artifacts, p.loose, p.sources, p.walkers, p.emblems].flatMap((x: unknown[]) => [x.length, x[x.length - 1], x[0]]), was = kept.get(p);
-  if (was && was.key.every((x, i) => x === key[i])) return was.list;
+  const was = kept.get(p), k = was?.key;
+  if (k && pileSame(p.board, k, 0) && pileSame(p.enchantments, k, 3) && pileSame(p.artifacts, k, 6) && pileSame(p.loose, k, 9) && pileSame(p.sources, k, 12) && pileSame(p.walkers, k, 15) && pileSame(p.emblems, k, 18)) return was.list;
+  const key = [p.board, p.enchantments, p.artifacts, p.loose, p.sources, p.walkers, p.emblems].flatMap((x: unknown[]) => [x.length, x[x.length - 1], x[0]]);
   const list = [...own(p)].filter((o) => o.card.prog?.statics.length); kept.set(p, { key, list }); return list;
 }
+/** Asked for constantly, so it compares in place. */
+const pileSame = (x: unknown[], k: unknown[], at: number) => k[at] === x.length && k[at + 1] === x[x.length - 1] && k[at + 2] === x[0];
 const wears = (u: Unit, c: Piece) => u.auras.includes(c) || u.equipment.includes(c);
 const applies = (s: Static, p: Player, card: Piece, u: Unit) => (s.host ? wears(u, card) : s.self ? u.card === card : !!s.filter && s.filter.who !== 'opp' && !(s.filter.other && u.card === card) && fits(s.filter, u.card, p, card) && stands(s.filter, u, true, never, no, never)) && holds(p, s.cond, card);
 
@@ -315,7 +318,7 @@ export function interpreter(g: Game) {
     switch (e.do) {
       case 'draw': return e.who === 'you' || e.who === 'each' ? (n && p.library.length > n + 4 ? 3 * n : -1) : e.who === 'opps' || e.who === 'opp' ? -2 * n : 0;
       case 'gain': return e.who === 'you' ? n * (p.life < 15 ? 0.6 : 0.2) : 0; case 'lose': if (e.half) return e.who === 'you' ? -p.life / 3 : e.who === 'each' ? 0 : Math.max(0, ...g.rivals(p).map((q) => q.life)) / 3; return e.who === 'you' ? (n >= p.life ? -99 : n * -0.3) : e.who === 'each' ? (n >= p.life ? -99 : 0) : n * (g.rivals(p).some((q) => q.life <= n) ? 20 : e.who === 'opps' ? 0.8 : 0.4);
-      case 'damage': { if (e.to === 'opps' || e.to === 'opp') return n * (g.rivals(p).some((q) => q.life <= n) ? 20 : 0.6); if (e.to === 'any') return aim(p, n, x) ? Math.max(1, n) : 0; if (typeof e.to === 'object') { const hit = pick(p, e.to, x, true).filter((r) => r.unit && g.tough(r.q, r.unit) - r.unit.damage <= n && !g.has(r.unit, 'indestructible')); return hit.reduce((k, r) => k + (r.q === p ? -r.score : r.score), 0); } return 0; }
+      case 'damage': { if (e.to === 'opps' || e.to === 'opp') return n * (g.rivals(p).some((q) => q.life <= n) ? 20 : p.plain ? 0.6 : 0.6 * sting(p)); if (e.to === 'any') { const t = aim(p, n, x); return !t ? 0 : p.plain || t.unit || t.q.life <= n ? Math.max(1, n) : n * sting(p); } if (typeof e.to === 'object') { const hit = pick(p, e.to, x, true).filter((r) => r.unit && g.tough(r.q, r.unit) - r.unit.damage <= n && !g.has(r.unit, 'indestructible')); return hit.reduce((k, r) => k + (r.q === p ? -r.score : r.score), 0); } return 0; }
       case 'destroy': case 'exile': case 'bounce': case 'until': case 'steal': { if (e.on === 'self' || e.on === 'that') return 0; const refs = pick(p, e.on, x, true).filter((r) => e.do !== 'destroy' || !r.unit || !g.has(r.unit, 'indestructible')), v = refs.reduce((k, r) => k + (r.q === p ? -1.2 * r.score : r.score), 0); return refs.length ? (e.do === 'bounce' ? v * 0.6 : v) : 0; }
       case 'double': return pick(p, e.on, x, false).reduce((k, r) => k + (r.unit ? (e.size ? (g.ready(p, r.unit) ? g.power(p, r.unit) * 0.6 : 0) : r.unit.plus) : 0), 0); case 'reveal': return p.library.length > 8 ? 3 : 0;
       case 'goad': return pick(p, e.on, x, true).length ? (g.rivals(p).length > 1 ? 2 : 0.3) : 0; case 'emblem': return 8; case 'copySpell': return 4; case 'level': return 4; case 'mark': return pick(p, e.on, x, false).some((r) => r.unit && !g.has(r.unit, e.key)) ? 2.5 : -1;
@@ -376,6 +379,8 @@ export function interpreter(g: Game) {
   /** The land worth having another of: one that makes more, or more colors, than this one does. */
   const landWorth = (c: Piece) => (c.kind !== 'land' || c.legendary || c.proxy ? -1 : (c.prog?.mana?.amount ?? 1) * 6 + [1, 2, 4, 8, 16].filter((b) => c.colors & b).length + (c.basic ? -0.5 : 0));
   const bestLand = (p: Player, self: Piece): Piece | undefined => { const all = g.alive().flatMap((q) => q.sources.map((s) => s.card)).filter((c) => c !== self && !c.prog?.triggers.some((t) => t.effects.some((e) => e.do === 'mirrorLand' || e.do === 'sacSelf'))).sort((a, b) => landWorth(b) - landWorth(a)); return all[0] && landWorth(all[0]) > (self.prog?.mana ? landWorth(self) : 0) ? all[0] : undefined; };
+  /** How much a point of damage to somebody's face is worth. Not a card, until they're low. */
+  const sting = (p: Player) => { const low = weakest(p)?.life ?? 40; return low > 25 ? 0.16 : low > 14 ? 0.35 : low > 7 ? 0.6 : 1; };
   /** Whether what's chosen is there to be hurt: true unless it has to be the pilot's own. */
   const aimsHarm = (on: On) => typeof on === 'object' && 'target' in on && on.target.who !== 'you';
   /** Keywords that only matter when something is aimed at a creature. Pointless ahead of time. */
@@ -918,7 +923,14 @@ export function interpreter(g: Game) {
   }
   const tapped = new WeakMap<Piece, number>(), key = (p: Player) => p.stats.turns * 8 + g.all.indexOf(p);
   /** Whether casting it now does anything for the pilot. */
-  function spellWorth(p: Player, c: Piece, x: number): number { return total(c.prog!.spell, p, { card: c, x, gone: c.prog!.extraSac && fuel(p, { needs: [], mana: 0, sac: c.prog!.extraSac, sacN: 1 }, { card: c })[0]?.unit }); }
+  function spellWorth(p: Player, c: Piece, x: number): number {
+    const e = c.prog!.spell[0], v = hope(p, c, x); if (p.plain || v <= 0) return v;
+    // Mana is only worth a card when it pays for something that couldn't be cast otherwise.
+    if (e?.do === 'mana' && c.prog!.spell.length === 1) { const n = amount(p, e.n, { card: c, x }) * Math.max(1, e.colors.length) - c.cost, now = p.sources.filter((s) => !s.spent).length; return n > 0 && p.hand.concat(p.command).some((d) => d !== c && d.kind !== 'land' && !d.instant && d.cost > now && d.cost <= now + n) ? v : -1; }
+    // A full hand is a reason to use what there is.
+    if (p.hand.length >= 7) return Math.max(v, (e?.do === 'damage' ? 0.6 : 0)); return v;
+  }
+  function hope(p: Player, c: Piece, x: number): number { return total(c.prog!.spell, p, { card: c, x, gone: c.prog!.extraSac && fuel(p, { needs: [], mana: 0, sac: c.prog!.extraSac, sacN: 1 }, { card: c })[0]?.unit }); }
   /** What would be given up for a cost, cheapest first. */
   function fuel(p: Player, cost: Cost, o: Own): ObjectRef[] {
     if (!cost.sac) return [];

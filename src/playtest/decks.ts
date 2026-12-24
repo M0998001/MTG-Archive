@@ -27,7 +27,7 @@ export type Piece = {
   printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
-export type Seat = { /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
+export type Seat = { /** Plays the way the pilots used to, so that new ones can be measured against them. */ plain?: boolean; /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
 
 export function random(seed: number) {

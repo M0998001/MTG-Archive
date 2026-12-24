@@ -94,7 +94,7 @@ if (arg('--unread')) {
 }
 
 // Every card that isn't played in full, with what the reader needs to try it again somewhere else.
-if (arg('--gaps')) legal.forEach((c, i) => { if (!known[i]) console.log(`REC ${JSON.stringify({ rank: c.rank, lead: leadSet.has(c) || undefined, name: c.name, mana: c.mana, mv: c.mv, type: c.type, power: c.power, toughness: c.toughness, loyalty: c.loyalty, layout: c.layout, identity: c.identity, colors: c.colors, keywords: c.keywords, produces: c.produces, flags: c.flags, text: c.text, faces: c.faces })}`); });
+if (arg('--gaps') || arg('--known')) legal.forEach((c, i) => { if (arg('--known') ? known[i] && c.rank <= 14000 : !known[i]) console.log(`REC ${JSON.stringify({ rank: c.rank, lead: leadSet.has(c) || undefined, name: c.name, mana: c.mana, mv: c.mv, type: c.type, power: c.power, toughness: c.toughness, loyalty: c.loyalty, layout: c.layout, identity: c.identity, colors: c.colors, keywords: c.keywords, produces: c.produces, flags: c.flags, text: c.text, faces: c.faces })}`); });
 
 // Print named cards, separated by |, with what is and isn't read.
 const asked = process.argv[process.argv.indexOf('--cards') + 1];

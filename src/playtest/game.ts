@@ -28,6 +28,7 @@ import { artifactFinders, closet, enchantmentFinders, hunter, loran, recommissio
 import { type Zones, animateDead, ragavan, etali, livingDeath, riseRealms, braids, konrad, buryCards, academy, bombardment, hall, intent, mapName, marauder, market, recoveryCard, rotation, ruin, sanctuary, searchLands, tax, tower, trader, arrangeTop, graveTargets, leave, mill as grind, recovery, searchLibrary, selectCards, sink, tutors } from './zones.ts';
 import { capacity, payment, unspentColors, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
+import { blocks, plan, weigh, type Attacker, type Clash } from './tactics.ts';
 import { abated, raised, vanishing, barred as unblockableBy, paid, suits, sureOf, warded, sheltered, grown, cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, kicks, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
 import type { Line } from './lines.ts';
 import { dungeons } from './dungeons.ts';
@@ -59,6 +60,13 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     library = shuffle(seat.library, rnd).map(c=>({...c}));
     hand = library.splice(0, 7);
     const lands = hand.filter(c => c.kind === 'land').length;
+    if(!seat.plain) {
+      // Lands enough to start, not so many there's nothing to do with them, and something they can pay for early.
+      const able=hand.filter(c=>c.kind!=='land' && c.cost<=4 && c.needs.every(n=>hand.some(l=>(l.kind==='land' || !!l.back) && (l.colors&n)))).length;
+      const n=lands+hand.filter(c=>c.kind!=='land' && c.back).length, keep=n>=2 && lands<=5 && (n>2 || able>=2) && (lands<5 || able>=1);
+      if((keep && hand.some(c=>c.back || c.kind==='land' && c.entry!=='bounceLand')) || stats.mulligans>=free+2) break;
+      stats.mulligans++; continue;
+    }
     if ((lands+hand.filter(c=>c.kind!=='land' && c.back).length >= 2 && lands <= 4 && hand.some(c=>c.back || c.kind==='land' && c.entry!=='bounceLand')) || stats.mulligans >= free + 3) break;
     stats.mulligans++;
   }
@@ -67,7 +75,7 @@ function player(seat: Seat, index: number, seed: number, free: number) {
     const bottom = hand.slice().sort((a,b) => extra ? Number(b.kind === 'land') - Number(a.kind === 'land') : b.cost - a.cost)[0];
     library.push(...hand.splice(hand.indexOf(bottom), 1));
   }
-  return { replaceBurial:undefined as Zones['replaceBurial'], ownerOf:undefined as Zones['ownerOf'], onBuried:undefined as undefined|((n:number)=>void), onLeave:undefined as undefined|((o:Own)=>void), onMill:undefined as undefined|((cards:Piece[])=>void), index, id: letter(index), stats, library, hand, graveyard:[] as Piece[], exile:[] as Piece[], command: seat.command.map(c => ({ ...c })), tax: new Map<Piece, number>(),
+  return { plain:!!seat.plain, replaceBurial:undefined as Zones['replaceBurial'], ownerOf:undefined as Zones['ownerOf'], onBuried:undefined as undefined|((n:number)=>void), onLeave:undefined as undefined|((o:Own)=>void), onMill:undefined as undefined|((cards:Piece[])=>void), index, id: letter(index), stats, library, hand, graveyard:[] as Piece[], exile:[] as Piece[], command: seat.command.map(c => ({ ...c })), tax: new Map<Piece, number>(),
     landLinks:new Map<Piece,LandLink>(), chosen:new Map<Piece,string>(), leaders:seat.command.slice(), noncreatureCast:false, extraPlays:0, spellsThisTurn:0, drawsThisTurn:0, startingTokens:0, bank:0, connected:new Set<number>(), poison:0, walkers:[] as Walker[], artifacts:[] as Piece[], approaches:0, loose:[] as Piece[], enchantments:[] as Piece[], treasures:0, board: [] as Unit[], lands: 0, types:0, rnd, identity:seat.identity, sources:[] as (Source & {card:Piece})[], floating:[] as Source[], life:40, anthem:0,
     taken: new Map<Piece, number>(), out: false,
     // Cards read from their own text. The first says any at the table have abilities that are always on, the second that any have others.
@@ -3690,7 +3698,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }});
       for(const unit of q.board) {
         if(artifactsOnly && (!unit.card.artifact || has(unit,'indestructible'))) continue;
-        refs.push({q,unit,card:unit.card,name:unit.card.name,score:power(q,unit)+(unit.card.cmd?4:1)});
+        refs.push({q,unit,card:unit.card,name:unit.card.name,score:p.plain?power(q,unit)+(unit.card.cmd?4:1):threat(q,unit)});
       }
     }
     if(leaving) for(const r of refs) if(r.take && r.card) { const take=r.take, {q,card}=r; r.take=to=>{ const done=take(to); if(done) q.onLeave?.({card}); return done; }; }
@@ -5590,6 +5598,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return {q,walker,attack:units.slice(0,n),capped,price,charges,triggers,loss,...paid};
   }
+  /** How much of a problem a creature is: what it hits for, how hard it is to stop, and what else it does. */
+  const threat=(q:Player,u:Unit)=>{
+    const n=Math.max(0,power(q,u)), prog=u.card.prog, often=prog?prog.triggers.filter(t=>!(t.self && (t.on==='enters' || t.on==='dies' || t.on==='cast'))).length+prog.actives.length:0;
+    return n*(has(u,'double strike')?1.8:1)+(has(u,'flying') || has(u,'unblockable') || has(u,'trample')?n*0.25:0)+(u.card.cmd?4:1)+Math.min(3,often*1.2)+(prog?.statics.some(s=>!s.self)?1.5:0)+(u.card.colors?1:0);
+  };
   /** What losing it would cost, roughly. */
   const bodyValue=(p:Player,u:Unit)=>power(p,u)+tough(p,u)/2+(u.token?0:u.card.cost/2+1)+(u.card.cmd?4:0)+(u.card.colors && p.lands<6?2:0);
   /** Evasion and limits on blocking that a card's text gives. */
@@ -5615,6 +5628,46 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const lost=risky.map(u=>bodyValue(p,u)).sort((x,y)=>y-x).slice(0,eaters.size).reduce((n,x)=>n+x,0);
     const landed=risky.map(hits).sort((x,y)=>y-x).slice(eaters.size).reduce((n,x)=>n+x,0);
     return landed*(1+round/8)>=lost?units:units.filter(u=>!risky.includes(u));
+  }
+  /** Evasion read from a card's text. */
+  const walks=(q:Player,u:Unit)=>([['plainswalk',1],['swampwalk',4],['mountainwalk',8],['forestwalk',16]] as const).some(([k,bit])=>has(u,k) && !!q.lands && !!((q.types|landTypes(q))&bit));
+  const meets=(p:Player,q:Player,u:Unit,b:Unit)=>!walks(q,u) && (!has(u,'skulk') || power(q,b)<=power(p,u)) && (!has(u,'intimidate') || !!b.card.artifact || !!((b.card.printedColors??0)&(u.card.printedColors??0)&31)) &&
+    [1,2,3,4].every(n=>!has(u,'daunt '+n) || power(q,b)>n);
+  /** Nothing this player has can block it at all. */
+  const slick=(p:Player,q:Player,u:Unit)=>has(u,'unblockable') || has(u,'protection from creatures') || (has(u,'islandwalk') && !!((q.types&2) || (q.lands && count(q,dryad)))) ||
+    u.equipment.some(c=>c.entry==='trailBoots') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic) || (has(u,'menace') && has(u,'single blocker'));
+  /** The creatures on both sides, measured for tactics.ts. */
+  function measure(p:Player,q:Player,units:Unit[],walls:Unit[],aside=false,legal=canBlock as (p:Player,q:Player,u:Unit,b:Unit)=>boolean):Clash {
+    const quick=(u:Unit)=>has(u,'first strike') || has(u,'double strike'), solid=(u:Unit)=>has(u,'indestructible');
+    const attackers=units.map((u):Attacker=>{
+      const hit=Math.max(0,power(p,u))*(has(u,'double strike')?2:1), prog=u.card.prog;
+      const prize=(prog?.triggers.some(t=>t.self && t.on==='hits')?2.5:0)+(u.equipment.concat(u.auras).some(c=>c.prog?.triggers.some(t=>t.on==='wearerHits'))?2.5:0)+(p.bearer===u && p.ring>3?3:0);
+      return {hit,value:bodyValue(p,u),tough:solid(u)?Infinity:tough(p,u)-u.damage,trample:has(u,'trample'),need:has(u,'menace')?2:1,stays:has(u,'vigilance'),prize,
+        dooms:!aside && ((u.card.cmd && (q.taken.get(u.card)??0)+hit>=21) || q.poison+(has(u,'infect')?hit:toxicValue(u.card))>=poisonLimit)};
+    });
+    return {attackers,defenders:walls.map(b=>({value:bodyValue(q,b),tough:tough(q,b)-b.damage,strikes:venom(q,b)?Infinity:Math.max(0,power(q,b))*(has(b,'double strike')?2:1)})),
+      can:units.map(u=>walls.map(b=>legal(p,q,u,b))),
+      fells:units.map(u=>walls.map(b=>slain(q,b,p,u) && !(quick(b) && !quick(u) && slain(p,u,q,b)))),stops:units.map(u=>walls.map(b=>slain(p,u,q,b) && !(quick(u) && !quick(b) && slain(q,b,p,u)))),
+      life:q.life,aside};
+  }
+  /** The attack on this player that's worth the most, everything considered. */
+  function scheme(p:Player,q:Player,units:Unit[]):{sent:Unit[];v:number} {
+    const least=Math.max(0,...p.board.filter(u=>u.card.entry==='lambholt').map(u=>power(p,u))), walls=q.board.filter(b=>!b.tapped && !has(b,"can't block") && b.card.entry!=='outcast' && (!least || power(q,b)>=least)), c=measure(p,q,units,walls,false,(p,q,u,b)=>!slick(p,q,u) && canBlock(p,q,u,b) && meets(p,q,u,b)), foes=rivals(p), must=units.flatMap((u,i)=>u.goaded || (p.scripted && has(u,'must attack'))?[i]:[]);
+    const spare=p.board.filter(u=>!units.includes(u) && !u.tapped && !has(u,"can't block")), airy=(q:Player,u:Unit)=>has(u,'flying') || has(u,'unblockable');
+    const packs=foes.map(e=>({e,hits:e.board.filter(u=>!has(u,'defender') && !has(u,"can't attack")).map(u=>({u,n:Math.max(0,power(e,u))*(has(u,'double strike')?2:1),air:airy(e,u)})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n)}));
+    const guards=(u:Unit)=>has(u,'flying') || has(u,'reach');
+    const backlash=(home:Set<number>,_dead:Set<number>,felled:Set<number>)=>{
+      const mine=spare.concat([...home].map(i=>units[i]).filter(u=>!has(u,"can't block"))); let worst=0, sum=0;
+      for(const {e,hits} of packs) {
+        let high=mine.filter(guards).length, low=mine.length-high, n=0;
+        for(const h of hits) { if(e===q && felled.size) { const j=walls.indexOf(h.u); if(j>=0 && felled.has(j)) continue; } if(h.air) { if(high>0) { high--; continue; } } else if(low>0) { low--; continue; } else if(high>0) { high--; continue; } n+=h.n; }
+        worst=Math.max(worst,n); sum+=n;
+      }
+      return foes.length>1?worst*0.75+(sum-worst)*0.25:worst;
+    };
+    const lead=foes.length>1?0.75+0.5*strength(q)/Math.max(1,...foes.map(strength)):1;
+    const best=plan(c,{worth:0.55*lead,backlash,mine:p.life},must);
+    return {sent:best.sent.sort((a,b)=>a-b).map(i=>units[i]),v:best.v-weigh(c,[],{worth:0,backlash,mine:p.life})};
   }
   function beginCombat(p:Player) {
     if(p.watching) { text.newWave(); text.fire('combat',{p}); if(p.out || alive().length<2) return false; }
@@ -5786,13 +5839,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const forced=beginCombat(p);
     if(p.out || alive().length<2) return;
     // Attack where it does the most: a kill first, then damage that gets through, then whoever is weakest. Nobody with protection from everything.
-    const sizes=new Map<Player,Unit[]>(), through=new Map<Player,number>();
+    const sizes=new Map<Player,Unit[]>(), through=new Map<Player,number>(), schemes=new Map<Player,number>(), sharp=!p.plain && !bold && !forced;
     const holdMother=p.board.some(u=>u.card.name!==mother && ready(p,u) && !has(u,'defender'));
     const units=p.board.filter(u=>(!holdMother || u.card.name!==mother) && ready(p,u) && !has(u,'defender') && !((u.auras.length || u.gained || u.pinned) && has(u,"can't attack")) && (forced || (power(p,u)>0 && u.card.name!=='Persistent Petitioners')))
       .sort((a,b)=>power(p,b)-power(p,a));
     if(!units.length || !enemies.length) return;
     for(const q of enemies) {
-      const sent=forced?units.slice():sendable(p,q,units).slice();
+      const idea=sharp && units.length*q.board.length<=900?scheme(p,q,units):undefined, sent=idea?idea.sent:forced?units.slice():sendable(p,q,units).slice(); if(idea) schemes.set(q,idea.v);
       for(const u of units) if((u.goaded || (p.scripted && has(u,'must attack'))) && !sent.includes(u)) sent.push(u);
       if(p.scripted && sent.length===1 && has(sent[0],'needs company')) sent.length=0;
       sizes.set(q,sent);
@@ -5804,7 +5857,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const menace=(q:Player)=>q.life+q.board.length*(bold?2:0)-through.get(q)!-(bold || through.get(q)!<=0?0:strength(q));
     const kills=(q:Player)=>Number(through.get(q)!>=q.life);
     const pushed=(q:Player)=>Number(units.some(u=>u.goaded===q));
-    enemies.sort((a,b)=>pushed(a)-pushed(b) || Number(through.get(a)!<0)-Number(through.get(b)!<0) || kills(b)-kills(a) || menace(a)-menace(b));
+    enemies.sort((a,b)=>pushed(a)-pushed(b) || Number(through.get(a)!<0)-Number(through.get(b)!<0) || (sharp && schemes.size===sizes.size?schemes.get(b)!-schemes.get(a)!:0) || kills(b)-kills(a) || menace(a)-menace(b));
     if(enemies.every(q=>!sizes.get(q)!.length)) { log(p.id+' holds its creatures back.'); return; }
     if(units.length>1 && alive().some(owner=>count(owner,arbiter))) {
       for(const list of sizes.values()) list.length=Math.min(1,list.length);
@@ -5824,6 +5877,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const target of options) {
         const option=attackPlan(p,enemy,units,target,forced);
         const short=units.length-option.attack.length, was=best?best.sent-best.attack.length:0;
+        if(sharp && best && best.q!==enemy && best.attack.length) continue;
         if(!best || (option.attack.length && !best.attack.length) || short<was || (short===was &&
           (option.loss<best.loss || (option.loss===best.loss && option.price<best.price)))) best={...option,sent:units.length};
       }
@@ -6075,10 +6129,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     const threshold=Math.max(0,...p.board.filter(u=>u.card.entry==='lambholt').map(u=>power(p,u)));
     const blockers=q.board.filter(u=>u.card.entry!=='outcast' && !has(u,"can't block") && (!threshold || power(q,u)>=threshold) && !barred.has(u) && !u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
-    // Evasion read from a card's text.
-    const walks=(u:Unit)=>([['plainswalk',1],['swampwalk',4],['mountainwalk',8],['forestwalk',16]] as const).some(([k,bit])=>has(u,k) && !!q.lands && !!((q.types|landTypes(q))&bit));
-    const meets=(u:Unit,b:Unit)=>!walks(u) && (!has(u,'skulk') || power(q,b)<=power(p,u)) && (!has(u,'intimidate') || !!b.card.artifact || !!((b.card.printedColors??0)&(u.card.printedColors??0)&31)) &&
-      [1,2,3,4].every(n=>!has(u,'daunt '+n) || power(q,b)>n);
     const oneBlocker=alive().some(owner=>count(owner,arbiter)>0);
     // Blocks are for good trades until the defender is in danger. Then anything in the way will do.
     const comers=attack.filter(u=>p.board.includes(u));
@@ -6089,11 +6139,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(!slain(q,b,p,u)) return true;
       return slain(p,u,q,b) && bodyValue(p,u)>=bodyValue(q,b)-1;
     }
-    const fights=comers.map(u=>{
+    const legal=(u:Unit,b:Unit)=>(!has(u,'fear') || !!b.card.artifact || !!b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(p,q,u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach'));
+    const slippery=(u:Unit)=>slick(p,q,u) || u===slips;
+    const careful=!q.plain && comers.length*blockers.length<=900 && !bold && !oneBlocker && !(p.scripted && comers.some(u=>has(u,'lure')));
+    const answer=careful?blocks(measure(p,q,comers,blockers,!!attackingWalker || protectedPlayers.has(q) || lifeLocked.has(q),(_p,_q,u,b)=>!slippery(u) && legal(u,b)),comers.map((_,i)=>i)):undefined, line=blockers.slice();
+    const fights=answer?comers.map((u,i)=>({u,defenders:(answer.get(i)??[]).map(j=>line[j])})):comers.map(u=>{
       const need=has(u,'menace')?2:1;
       const landwalk=(has(u,'islandwalk') && !!((q.types&2) || (q.lands && count(q,dryad)))) ||
         u.equipment.some(c=>c.entry==='trailBoots') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic);
-      const defenders=landwalk || u===slips || has(u,'unblockable') || has(u,'protection from creatures') || (need>1 && (oneBlocker || has(u,'single blocker')))?[]:blockers.filter(b=>(!has(u,'fear') || b.card.artifact || b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach')) && (need>1 || sensible(u,b)))
+      const defenders=landwalk || u===slips || has(u,'unblockable') || has(u,'protection from creatures') || (need>1 && (oneBlocker || has(u,'single blocker')))?[]:blockers.filter(b=>(!has(u,'fear') || b.card.artifact || b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(p,q,u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach')) && (need>1 || sensible(u,b)))
         .sort((a,b)=>Number(slain(p,u,q,b))-Number(slain(p,u,q,a)) || Number(slain(q,a,p,u))-Number(slain(q,b,p,u)) || (slain(p,u,q,a)?bodyValue(q,a)-bodyValue(q,b):power(q,b)-power(q,a))).slice(0,need);
       if(defenders.length<need) defenders.length=0;
       if(oneBlocker && defenders.length) blockers.length=0;

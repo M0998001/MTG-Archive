@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card, CardDB } from '../src/core/cards.ts';
 import { generate, plans, prepare, type Seat } from '../src/playtest/decks.ts';
-import { simulate } from '../src/playtest/game.ts';
+import { simulate as played } from '../src/playtest/game.ts';
 import { trial, summary, schedule } from '../src/playtest/lab.ts';
 
 // Small, deterministic catalog. No network or downloaded card bulk required.
@@ -5599,6 +5599,8 @@ test('Mass return Rise takes every graveyard and simultaneous watchers see earli
 });
 
 import {animateDead,animateText} from '../src/playtest/zones.ts';
+// These check the rules, so every seat keeps the pilots' older, simpler habits. How they play now is tested in tactics.test.ts.
+const simulate: typeof played = (seats, ...rest) => played(seats.map((s) => ({ plain: true, ...s })), ...rest);
 const deathAura=piece({...cards[0],name:animateDead,type:'Enchantment — Aura',text:animateText,mana:'{1}{B}',mv:2,colors:4});
 const buriedGiant={...testBody('Dormant giant',7,[],8),text:'shroud|indestructible'};
 test('Animate Dead needs a graveyard target and never enchants a creature already in play',()=>{

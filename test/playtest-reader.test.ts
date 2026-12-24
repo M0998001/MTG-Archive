@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Card } from '../src/core/cards.ts';
 import { gap, piece, random, shuffle, type Piece, type Seat } from '../src/playtest/decks.ts';
-import { simulate } from '../src/playtest/game.ts';
+import { simulate as played } from '../src/playtest/game.ts';
 import { dungeons } from '../src/playtest/dungeons.ts';
 import { linesOf } from '../src/playtest/lines.ts';
 import { filterOf, read } from '../src/playtest/reader.ts';
+// These check cards, so every seat keeps the pilots' older, simpler habits. How they play now is tested in tactics.test.ts.
+const simulate: typeof played = (seats, ...rest) => played(seats.map((s) => ({ plain: true, ...s })), ...rest);
 
 // Made-up cards, so that nothing here can be handled by name.
 const card = (name: string, mana: string, type: string, text: string, size = '', more: object = {}) => ({
@@ -370,7 +372,7 @@ test('Lands in the graveyard, tapping, and playing from exile set off what cares
 test('The Ring: a bearer, then cards, blockers and life', () => {
   const ring = make('Bright Ring', '{G}', 'Enchantment', 'At the beginning of your upkeep, the Ring tempts you.\nWhenever the Ring tempts you, you gain 1 life.'), hob = make('Small One', '{G}', 'Creature — Halfling', '', '2/2');
   const g = play([ring, hob], 7); has(g, 'The Ring tempts A', 5); has(g, 'Small One bears it'); has(g, 'draws and discards with the Ring'); has(g, 'Each opponent loses 3 life to the Ring'); assert.ok(end(g).life >= 45);
-  const w = simulate([seat(0, [ring, hob]), seat(1, [wall])], 42, 0, true, 6); assert.equal(said(w, 'blocks with Test Wall'), 0); assert.ok(end(w, 1).life < 40);
+  const w = simulate([{ ...seat(0, [ring, hob]), plain: true }, seat(1, [wall])], 42, 0, true, 6); assert.equal(said(w, 'blocks with Test Wall'), 0); assert.ok(end(w, 1).life < 40);
 });
 test('One X for two halves, three different targets, extra combats, and a lucky number', () => {
   const god = make('Small Scarab', '{G}', 'Creature — Zombie God', 'At the beginning of your upkeep, each opponent loses X life and you scry X, where X is the number of Zombies you control.\n{2}{U}{B}: Exile target creature card from a graveyard. Create a token that\'s a copy of it, except it\'s a 4/4 black Zombie.', '0/5'), mill = make('Mill Post', '{G}', 'Enchantment', 'When Mill Post enters, mill five cards.');
@@ -403,7 +405,7 @@ test('Leaving, searching, protection in a list, fog from the table, and free spe
 test('Everybody chooses, everything is destroyed, and X or more', () => {
   const dust = sorc('To Dust', '{2}', 'Each player sacrifices all permanents they control that are one or more colors.'), red = make('Red Ox', '{G}', 'Creature — Ox', '', '5/5', { colors: 8 }), gray = make('Gray Ox', '{1}', 'Artifact Creature — Ox', '', '0/4');
   const g = simulate([seat(0, [dust, gray]), seat(1, [red, gray])], 42, 0, true, 5); assert.equal(end(g, 1).creatures, 1); assert.equal(end(g).creatures, 1);
-  const coup = sorc('Coup', '{X}{W}{W}', 'Create X 1/1 white Soldier creature tokens. If X is 5 or more, destroy all other creatures.'); const c = simulate([seat(0, [coup]), seat(1, [red])], 42, 0, true, 9); assert.ok(end(c).creatures >= 1); if (end(c).creatures >= 5) assert.equal(end(c, 1).creatures, 0);
+  const coup = sorc('Coup', '{X}{W}{W}', 'Create X 1/1 white Soldier creature tokens. If X is 5 or more, destroy all other creatures.'); const c = simulate([{ ...seat(0, [coup]), plain: true }, seat(1, [red])], 42, 0, true, 9); assert.ok(end(c).creatures >= 1); if (end(c).creatures >= 5) assert.equal(end(c, 1).creatures, 0);
   const doom = sorc('Doom', '{2}{B}', 'Destroy all creatures. Draw a card for each creature destroyed this way.'); const d = simulate([seat(0, [doom]), seat(1, [red, red])], 42, 0, true, 4); has(d, 'A draws 2 with Doom');
   const thrice = sorc('Thrice', '{2}{U}', 'Choose three. You may choose the same mode more than once.\n• Draw a card.\n• You lose 9 life.'); assert.equal(said(play([thrice], 4), 'A draws 1 with Thrice'), 3);
   const once = make('Once Each', '{G}', 'Enchantment', "Whenever a creature you control enters, choose one that hasn't been chosen this turn —\n• You gain 1 life.\n• You gain 10 life."), trio = sorc('Trio', '{1}{G}', 'Create three 1/1 green Elf creature tokens.'); assert.equal(end(play([once, trio], 4)).life, 51);
@@ -569,7 +571,7 @@ test('Coins, cheaper targets, walls that move and copied lands', () => {
   const lucky = make('Lucky', '{R}', 'Enchantment', 'Whenever you win a coin flip, you gain 1 life.'); g = play([lucky, trio, trio, trio], 6); assert.ok(end(g).life > 45);
   const wall = make('Wall', '{G}', 'Creature — Wall', 'Defender', '2/2'), form = make('March', '{W}', 'Enchantment', "Creatures you control can attack as though they didn't have defender."); assert.equal(end(play([wall], 4), 1).life, 40); assert.ok(end(play([wall, form], 5), 1).life < 40);
   const reb = card('Rebuke', '{4}{W}', 'Instant', 'This spell costs {3} less to cast if it targets a tapped creature.\nDestroy target creature.'), s = read(reb); assert.deepEqual(s.unread, []); assert.equal(s.spell[0].do, 'if'); assert.equal(s.statics[0].selfCheaper, 3);
-  const twin = make('Twin Land', '', 'Land', 'You may have this land enter as a copy of any land on the battlefield.'), two = make('Rich Land', '', 'Land', '{T}: Add {C}{C}.'); g = play([two], 4, quiet(), [twin, twin, twin]); has(g, 'Twin Land becomes a copy of'); assert.ok(end(g).lands >= 2);
+  const twin = make('Twin Land', '', 'Land', 'You may have this land enter as a copy of any land on the battlefield.'), two = make('Rich Land', '', 'Land', '{T}: Add {C}{C}.'); g = simulate([{ ...seat(0, [two], [twin, twin, twin]), plain: true }, quiet()], 42, 0, true, 4); has(g, 'Twin Land becomes a copy of'); assert.ok(end(g).lands >= 2);
   assert.ok(read(card('Hex', '{B}', 'Creature — Imp', 'As long as this creature has four or more +1/+1 counters on it, it has flying and menace.', '1/1')).unread.length === 0);
 });
 test('Sieges choose a side, copies come with changes, and X says how many targets', () => {
