@@ -1,3 +1,4 @@
+import { nearly } from './refrains.ts';
 import { rooms } from './gates.ts';
 import type { ComboDB } from '../core/combos.ts';
 import { linesOf, type Line } from './lines.ts';
@@ -15,7 +16,7 @@ import { bracketFloor } from '../core/power.ts';
 import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
-export type Piece = { /** It has an Adventure. */ tale?: boolean;
+export type Piece = { /** A battle. */ siege?: boolean; /** It has an Adventure. */ tale?: boolean;
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
   /** Whose Aura this is, on another player's creature. */ hexer?: number; prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
@@ -27,7 +28,7 @@ export type Piece = { /** It has an Adventure. */ tale?: boolean;
   snow?:boolean; printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
-export type Seat = { /** Plays the way the pilots used to, so that new ones can be measured against them. */ plain?: boolean; /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
+export type Seat = { /** Cards played with some small part of them left out. */ near?: string[]; /** Plays the way the pilots used to, so that new ones can be measured against them. */ plain?: boolean; /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
 
 export function random(seed: number) {
@@ -131,6 +132,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.prey) return proxy ? made : { ...base, kind: 'enchantment', text: words };
   if (/Aura/.test(type)) return proxy ? made : { ...base, kind: 'aura', aura: { power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, draw: false } };
   if (prog.mana || prog.only || (prog.yields?.some((y) => y.tap) && !prog.wear && !prog.crew)) return { ...base, kind: 'rock', colors: prog.mana?.colors ?? 0, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
+  if (type === 'Battle — Siege') { if (prog.actives.length || prog.statics.length || prog.triggers.some((t) => t.on !== 'enters' || !t.self) || !Number(c.defense)) unread.push('What the battle does'); return proxy || unread.length ? { ...made, prog: { ...prog, unread } } : { ...base, kind: 'walker', siege: true, loyalty: Number(c.defense) }; }
   if (/Battle/.test(type)) return made;
   if (prog.sleeps?.cond && numeric) return proxy ? made : { ...base, kind: 'body', p: +c.power!, t: +c.toughness!, text: words };
   if (/Vehicle/.test(type)) return proxy || !numeric ? made : { ...base, kind: 'engine', p: +c.power!, t: +c.toughness!, text: words };
@@ -163,7 +165,7 @@ export function prepare(db: CardDB, list: List, book?: ComboDB): Setup {
     if (print) (seat.prints ??= {})[card.name] = print;
     const item = piece(card, board === 'command');
     if (item.cmd) seat.identity |= card.identity;
-    if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item));
+    if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item)); else if (card.name.split(' // ').concat(card.name).some((n) => nearly.has(n))) (seat.near ??= []).push(item.name);
     for (let i = 0; i < qty; i++) (item.cmd ? seat.command : seat.library).push(item);
   }
   if (book) {

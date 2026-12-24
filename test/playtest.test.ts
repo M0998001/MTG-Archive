@@ -4858,7 +4858,7 @@ test('Library access recognizes whole effects and refuses extra costs and riders
   assert.equal(squad('Surveil 2. Draw a card.').select?.draw,1);
   assert.equal(unhandled(squad('Scry 2. Draw a card. Discard a card.')),true);
   assert.equal(unhandled(squad('Exile the top two cards of your library. You may play them this turn. Lose 1 life.')),true);
-  assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever an opponent shuffles their library, scry 1.\nCycling {U}').proxy,true);
+  assert.equal(witness('Mystery',4,'Creature — Sphinx','Flying\nWhenever an opponent sings a song, scry 1.\nCycling {U}').proxy,true);
   assert.equal(witness('Flying',4,'Creature — Bird','Flying\nCycling {1}').proxy,false);
 });
 test('Library access normal cycling costs mana, discards and draws without casting',()=>{

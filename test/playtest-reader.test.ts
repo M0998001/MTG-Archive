@@ -51,7 +51,7 @@ test('Lines that would be played wrongly are left unread', () => {
   for (const [type, text] of [
     ['Sorcery', 'Return target spell to its owner\'s hand.'], ['Sorcery', 'Exile the top card of your library.'], ['Sorcery', 'Create a 1/1 green Elf creature token with ward {2}.'],
     ['Artifact', '{T}: Add {R}{G}. Howl.'], ['Artifact', '{2}, {T}: Add {R}{G}. Spend this mana only on Tuesdays.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• Howl at the moon.'],
-    ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been chosen —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Flying'],
+    ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been sung —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Flying'],
   ]) assert.equal(piece(card('Odd', '{1}{G}', type, text, /Vehicle/.test(type) ? '4/4' : '')).proxy, true, text);
   assert.equal(piece(card('Vision', '', 'Sorcery', 'Suspend X—{X}{U}\nDraw three cards.')).proxy, true);
   // A subject carries over to the second verb, and never to the pilot by mistake.
@@ -829,4 +829,24 @@ test('Creatures that weren’t cast, bridges, and one card a turn for everybody'
   g = play([make('Maze', '{0}', 'Creature — Spirit', 'Each player can\'t draw more than one card each turn.', '1/1'), sorc('Three', '{0}', 'Draw three cards.')], 1); assert.ok(end(g).hand <= 6);
   g = play([make('Fire', '{0}', 'Enchantment', 'At the beginning of your upkeep, discard a card, then draw two cards. When you discard a card this way, this enchantment deals damage equal to that card\'s mana value to each opponent.')], 3); assert.ok(end(g, 1).life <= 40);
   g = play([make('Kraken', '{0}', 'Creature — Fish', 'Whenever you cast a spell with {X} in its mana cost, create a 0/0 green Hydra creature token, then put X +1/+1 counters on it.', '0/1'), sorc('Surge', '{X}', 'You gain X life.')], 4); assert.equal(end(g).creatures, 2); assert.equal(end(g).power, end(g).life - 40);
+});
+test('Cards off the top until a land, delving for everything, and counters turned into creatures', () => {
+  let g = play([make('Belcher', '{0}', 'Artifact', '{T}: Reveal cards from the top of your library until you reveal a land card. This artifact deals damage equal to the number of nonland cards revealed this way to any target. If the revealed land card was a Mountain, this artifact deals double that damage instead. Put the revealed cards on the bottom of your library in any order.')], 2); assert.ok(said(g, 'before a land') >= 1);
+  g = play([make('Ant', '{0}', 'Creature — Insect', 'This creature enters with four +1/+1 counters on it.\n{2}{G}, {T}, Remove any number of +1/+1 counters from this creature: Create that many 2/2 green Insect creature tokens.', '1/1')], 4); has(g, 'creates 4 × Insect'); assert.equal(end(g).creatures, 5);
+  g = play([make('Teval', '{0}', 'Creature — Dragon', 'When this creature enters, mill six cards.\nSpells you cast have delve.', '1/1'), make('Big', '{6}', 'Creature — Ox', '', '6/6')], 2); has(g, 'delve for Big');
+});
+test('A spell taxed by counters, silence that breaks, and what a renowned creature brings', () => {
+  let g = play([make('Chalice', '{0}', 'Artifact', 'This artifact enters with two charge counters on it.\nWhenever a player casts a spell with mana value equal to the number of charge counters on this artifact, counter that spell.')], 3, seat(1, [make('Two', '{2}', 'Creature — Ox', '', '2/2'), make('Three', '{3}', 'Creature — Elk', '', '3/3')])); assert.equal(end(g, 1).creatures, 1); assert.equal(end(g, 1).power, 3);
+  g = play([make('Still', '{0}', 'Enchantment', 'When a player casts a spell, sacrifice this enchantment. If you do, each of that player\'s opponents draws three cards.')], 3, seat(1, [make('Ox', '{2}', 'Creature — Ox', '', '2/2')])); has(g, 'breaks');
+  g = play([make('Seeker', '{0}', 'Creature — Human', 'Haste\nRenown 1\nWhen this creature becomes renowned, you may search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\nWhen this creature becomes renowned, you gain 7 life.', '2/2')], 3); assert.equal(end(g).life, 47);
+});
+test('One more counter each time, lands named again, and permanents off the top until a spell', () => {
+  let g = play([make('Loyal', '{0}', 'Creature — Dog', 'If one or more +1/+1 counters would be put on this creature, that many plus one +1/+1 counters are put on it instead.', '1/1'), sorc('Grow', '{0}', 'Put a +1/+1 counter on target creature you control.')], 2); assert.equal(end(g).power, 3);
+  g = play([make('Contagion', '{0}', 'Enchantment', 'Nonbasic lands are Swamps.'), make('Ox', '{0}', 'Creature — Ox', '', '2/2')], 2); assert.equal(end(g).creatures, 1);
+  g = play([sorc('Surge', '{1}', 'Exile the top card of your library. If it\'s a permanent card, you may put it onto the battlefield. If you do, repeat this process.')], 2, quiet(), [make('Ox', '{9}', 'Creature — Ox', '', '2/2'), make('Elk', '{9}', 'Creature — Elk', '', '3/3'), make('Cow', '{9}', 'Creature — Ox', '', '4/4')]); has(g, 'permanents onto the battlefield');
+});
+test('A card read by leaving part of it out says so, and one that’s only worded another way doesn’t', async () => {
+  const { nearly } = await import('../src/playtest/refrains.ts');
+  make('Close', '{2}', 'Creature — Human', 'When this creature enters, target opponent reveals their hand. You may cast an instant or sorcery spell from among those cards without paying its mana cost.', '2/2'); assert.ok(nearly.has('Close'));
+  make('Plain', '{2}', 'Creature — Human', 'When this creature becomes renowned, you may search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\nRenown 1', '2/2'); assert.ok(!nearly.has('Plain'));
 });

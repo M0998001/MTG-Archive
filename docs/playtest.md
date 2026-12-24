@@ -685,3 +685,23 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - "Choose a creature type" for a one-off effect picks the type the pilot has the most creatures of. "First strike, vigilance, and lifelink: choose two" is always first strike and lifelink.
 - "Half your starting life total" is 20. "One or more counters" on a permanent, where something doubles or adds to them, means +1/+1 counters on creatures.
 - Creatures that hit with their toughness attack and block with it in mind.
+
+### Shown to whoever picks the deck
+
+Cards read by leaving a smaller part out, or by doing it a simpler way, are listed under the deck as "Played with a shortcut". The list is worked out from how much of a card's wording the newest layer of rules drops. Older shortcuts are only written down on this page.
+
+### Shortcuts in the eighth layer
+
+- Heartstone only helps the pilot's own creatures. Oubliette exiles until it leaves. Unsubstantiate returns creatures only. A role model always gets a +1/+1 counter. Vastwood Hydra puts all its counters on one creature.
+- An unusual discount ("costs less if…") that isn't understood is ignored, so the spell costs its full price. Permission to cast something as though it had flash is ignored in the same way.
+- Abilities the pilot has no use for are read and never used: banding, changing a card's text, color or land type, filtering mana, exchanging a life total with a power.
+- Battles are protected by the opponent who is worst defended, and go away if that player loses.
+- "Target player" on an effect that hurts picks an opponent; on one that helps, the pilot. "Each player may" is taken when it helps the pilot.
+- Votes and choices given to opponents have one fixed outcome, the likeliest one: Tyrant's Choice is always 4 life, Truth or Consequences is three cards and 3 damage, Seize the Spotlight is always fortune, and Fact or Fiction style piles are split evenly.
+- Tyrant bids of life, Choose-a-number cards and dice without a use for the exact number become a middling amount.
+- Effects that exile a hand or a card until something leaves, and cast something out of an opponent's hand, become a discard where the rest isn't understood.
+- Angel's Grace stops the pilot's life from changing. Inkshield and Arachnogenesis stop all combat damage. Other one-sided fogs do as well.
+- Vraska's −2 exiles and gives a Treasure. Ugin's Spirit draws when it leaves. Skrelv gives protection from a color. Serra's Emissary always picks creatures. Tezzeret's emblem only animates artifact creatures. Tasigur returns a random card.
+- Goblin Charbelcher, Primal Surge, Standstill, Desecration Demon, Baneful Omen and Chalice of the Void do exactly what they say. Desecration Demon's opponents only pay with small creatures.
+- Abilities that take any number of +1/+1 counters off a creature take all of them, and only when there are at least two.
+- Wild Pair finds a creature that costs 3 or less instead of one with the same total size.

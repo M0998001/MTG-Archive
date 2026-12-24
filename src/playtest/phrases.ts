@@ -1,5 +1,6 @@
 // More ways cards say things. reader.ts asks here after its own rules, so everything in this file is something it didn't already know.
 import { clauses5, conds5, effects5, events5, type Saying } from './sayings.ts';
+import { conds8, effects8, events8, type Refrain } from './refrains.ts';
 import { clauses7, conds7, effects7, events7, type Stanza } from './stanzas.ts';
 import { clauses6, conds6, effects6, events6, given6, type Verse } from './verses.ts';
 import { clauses4, conds4, effects4, events4, type Idiom } from './idioms.ts';
@@ -14,7 +15,7 @@ import { amountOf, clause, COLOR, conditionOf, costOf, effectsOf, eventOf, filte
 const creature = (more: Partial<Filter> = {}): Filter => ({ types: ['creature'], ...more });
 
 /** What sets a trigger off. */
-export function moreEvents(e: string): Head[] | undefined { return moreEvents2(e) ?? events3(e) ?? events4(e) ?? events5(e) ?? events6(e) ?? events7(e); }
+export function moreEvents(e: string): Head[] | undefined { return moreEvents2(e) ?? events3(e) ?? events4(e) ?? events5(e) ?? events6(e) ?? events7(e) ?? events8(e); }
 function moreEvents2(e: string): Head[] | undefined {
   let m; const self = (on: Event, more: Partial<Head> = {}): Head => ({ on, self: true, ...more });
   // "~ enters and at the beginning of your upkeep": two events, one ability.
@@ -142,7 +143,7 @@ function moreEvents2(e: string): Head[] | undefined {
 }
 
 /** Whether something is so. */
-export function moreConditions(s: string): Condition | undefined { return moreConditions2(s) ?? conds3(s) ?? conds4(s) ?? conds5(s) ?? conds6(s) ?? conds7(s); }
+export function moreConditions(s: string): Condition | undefined { return moreConditions2(s) ?? conds3(s) ?? conds4(s) ?? conds5(s) ?? conds6(s) ?? conds7(s) ?? conds8(s); }
 function moreConditions2(s: string): Condition | undefined {
   let m;
   switch (s) {
@@ -213,7 +214,7 @@ function moreConditions2(s: string): Condition | undefined {
 
 /** Artifact tokens with an ability of their own. */
 const GADGETS: Record<string, string> = {
-  Blood: '{1}, {T}, Discard a card, Sacrifice ~: Draw a card.', Map: '{1}, {T}, Sacrifice ~: Target creature you control explores. Activate only as a sorcery.', Junk: '{T}, Sacrifice ~: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.',
+  Blood: '{1}, {T}, Discard a card, Sacrifice ~: Draw a card.', Map: '{1}, {T}, Sacrifice ~: Target creature you control explores. Activate only as a sorcery.', Vibranium: '{T}: Add {C}.', Junk: '{T}, Sacrifice ~: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.',
   Heartwood: '{T}: Add {R} or {G}.', Lander: '{2}, {T}, Sacrifice ~: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', Mutagen: '{1}, {T}, Sacrifice ~: Put a +1/+1 counter on target creature. Activate only as a sorcery.',
 };
 export function gadget(name: string, text = GADGETS[name]): Piece {
@@ -262,7 +263,7 @@ function moreClauses2(s: string, ctx: Ctx, q: (t: string) => Amount | undefined)
     case 'goad it': case 'goad that creature': return [{ do: 'goad', on: 'that' }];
     case "target player can't gain life this turn": case "your opponents can't gain life this turn": case "players can't gain life this turn": case "damage can't be prevented this turn": case "target opponent can't cast spells this turn": return [];
   }
-  if ((m = new RegExp(`^${PLAYER}(?:creates?|incubates?) (?:(an?|one|two|three|four|five|X|that many|\\d+) )?(tapped )?(Blood|Map|Junk|Lander|Mutagen) tokens?$`).exec(s))) { const who = whoOf(m[1] ?? 'you'), n = q(m[2] ?? 'a'); return who && n !== undefined ? [{ do: 'gadget', card: gadget(m[4]), n, tapped: !!m[3], who }] : undefined; }
+  if ((m = new RegExp(`^${PLAYER}(?:creates?|incubates?) (?:(an?|one|two|three|four|five|X|that many|\\d+) )?(tapped )?(Blood|Map|Junk|Lander|Mutagen|Vibranium) tokens?$`).exec(s))) { const who = whoOf(m[1] ?? 'you'), n = q(m[2] ?? 'a'); return who && n !== undefined ? [{ do: 'gadget', card: gadget(m[4]), n, tapped: !!m[3], who }] : undefined; }
   if ((m = /^create (an?|two|three|X|that many) (tapped )?Powerstone tokens?$/.exec(s))) { const n = q(m[1]); return n === undefined ? undefined : [{ do: 'gadget', card: stone(), n, tapped: !!m[2], who: 'you' }]; }
   if ((m = /^incubate (\d+|X)$/.exec(s))) { const n = m[1] === 'X' ? undefined : +m[1]; if (!n) return; return [{ do: 'gadget', card: { ...gadget('Incubator', '{2}: Proliferate.'), prog: { ...gadget('Incubator', '{2}: Proliferate.').prog!, actives: [{ cost: { needs: [], mana: 2, gone: true }, effects: [{ do: 'token', n: 1, token: { ...creatureToken('Phyrexian', n, ''), printedColors: 0, artifact: true, craft: true }, tapped: false, who: 'you' }] }] } }, n: 1, who: 'you' }]; }
   if ((m = new RegExp(`^${PLAYER}gets? ((?:\\{E\\})+)$`).exec(s)) && (!m[1] || m[1] === 'you')) return [{ do: 'energy', n: m[2].length / 3 }];
@@ -360,7 +361,7 @@ export function wakes(type: string, more: string, p: number, t: number): Extract
 const REST = /(?:[.,]| and)? ?(?:[Tt]hen )?(?:(?:[Pp]ut|[Ss]huffle) )?(?:the rest(?: of (?:those|the revealed) cards)?|the other|all other cards revealed this way|the others) (on the bottom of your library|into your graveyard|back on top of your library|on top of your library|into your library|into your hand)(?: in (?:any|a random) order)?\.?$/;
 const PILE = { 'on the bottom of your library': 'bottom', 'into your graveyard': 'grave', 'back on top of your library': 'top', 'on top of your library': 'top', 'into your library': 'shuffle', 'into your hand': 'hand' } as const;
 /** Several sentences that only make sense together. */
-export function moreEffects(s: string, ctx: Ctx): Effect[] | undefined { return moreEffects2(s, ctx) ?? effects3(s, ctx) ?? quests(s, ctx) ?? effects4(s, ctx) ?? effects5(s, ctx) ?? effects6(s, ctx) ?? effects7(s, ctx); }
+export function moreEffects(s: string, ctx: Ctx): Effect[] | undefined { return moreEffects2(s, ctx) ?? effects3(s, ctx) ?? quests(s, ctx) ?? effects4(s, ctx) ?? effects5(s, ctx) ?? effects6(s, ctx) ?? effects7(s, ctx) ?? effects8(s, ctx); }
 function moreEffects2(s: string, ctx: Ctx): Effect[] | undefined {
   let m; const then = (rest: string | undefined, first: Effect[]): Effect[] | undefined => { if (!rest?.trim()) return first; const e = effectsOf(rest.trim(), ctx); return e && [...first, ...e]; };
   const quant = (t: string | undefined, where?: string): Amount | undefined => (t === undefined ? 1 : t === 'X' && where ? amountOf(where.replace(/^, where X is /, '')) : quantity(t));
@@ -527,7 +528,7 @@ export function worn(line: string, out: Script): boolean {
 const bare = () => ({ p: 0, t: 0, keys: [] as string[], equip: 0 });
 
 export type Extra =
-  | Quest | Idiom | Saying | Verse | Stanza
+  | Quest | Idiom | Saying | Verse | Stanza | Refrain
   | { do: 'gadget'; card: Piece; n: Amount; tapped?: boolean; who: Who }
   /** Control for a turn, untapped and with haste. */ | { do: 'borrow'; on: On; keys: string[]; p?: number }
   /** Cards from the top of the library: some of them somewhere, and the rest somewhere else. */

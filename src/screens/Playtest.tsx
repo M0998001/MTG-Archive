@@ -30,6 +30,7 @@ function Contents({ seat }: { seat: Seat }) {
   <details><summary>{seat.command.map(c => c.name).join(' + ')} · 100 cards</summary>
     <ul>{[...counts].map(([name,n]) => <li key={name}>{n} × {name}</li>)}</ul>
     {!!seat.lines?.length && <><b>Combos this pilot looks for</b><ul>{seat.lines.map((l,i) => <li key={i}>{l.cards.map(c => c.name).join(' + ')} · {l.makes}</li>)}</ul></>}
+    {!!seat.near?.length && <><b>Played with a shortcut</b><p className="hint">A smaller part of what these say is left out or done a simpler way.</p><ul>{seat.near.map(n => <li key={n}>{n}</li>)}</ul></>}
     {!!seat.gaps.length && <><b>Simplifications</b><ul>{seat.gaps.map((x,i) => <li key={i}>{x}</li>)}</ul></>}
   </details></>;
 }
@@ -73,8 +74,8 @@ export function Playtest() {
   const ready = checks.every(s => s.seat) && (!gaps || simple);
   /** Every saved Commander deck's simplified cards as text, to paste to whoever is adding cards. */
   function copyGaps() {
-    const lists = saved.map(d => { const s = prepare(db, d, combos); return { name: d.name, error: s.error, gaps: [...new Set(s.seat?.gaps ?? [])] }; }), n = lists.reduce((k,l) => k + l.gaps.length, 0), bad = lists.filter(l => l.error);
-    if (!n && !bad.length) { say('Every card in your Commander decks is fully played'); return; }
+    const lists = saved.map(d => { const s = prepare(db, d, combos); return { name: d.name, error: s.error, near: s.seat?.near?.length ?? 0, gaps: [...new Set(s.seat?.gaps ?? [])] }; }), near = lists.reduce((k,l) => k + l.near, 0), n = lists.reduce((k,l) => k + l.gaps.length, 0), bad = lists.filter(l => l.error);
+    if (!n && !bad.length) { say(near ? `Every card in your Commander decks is played. ${near} ${near === 1 ? 'takes' : 'take'} a shortcut, listed under each deck` : 'Every card in your Commander decks is fully played'); return; }
     void copyText(lists.filter(l => l.error || l.gaps.length).map(l => `${l.name}\n${l.error ? `Not checked: ${l.error}` : l.gaps.map(g => `- ${g}`).join('\n')}`).join('\n\n'), `Copied ${n} ${n === 1 ? 'card' : 'cards'} from ${lists.length} ${lists.length === 1 ? 'deck' : 'decks'}${bad.length ? `. ${bad.length} couldn’t be checked` : ''}`);
   }
   function start() {

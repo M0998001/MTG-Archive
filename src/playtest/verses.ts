@@ -35,7 +35,7 @@ export type Verse =
   /** To the bottom of the library. */ | { do: 'sweepUnder'; on: On }
   /** Out of the game for a while, with everything on it. */ | { do: 'phase'; on: On }
   /** Everything called the same goes with it. */ | { do: 'namesakes'; on: On; how: 'destroy' | 'exile' | 'bounce' }
-  /** The least of this side for the best of another. */ | { do: 'trade'; self?: boolean } | { do: 'lifeSwap' } | { do: 'smite'; who: Who }
+  /** The least of this side for the best of another. */ | { do: 'trade'; self?: boolean; /** Nothing stronger. */ max?: number } | { do: 'lifeSwap' } | { do: 'smite'; who: Who }
   /** Whoever wants to gets a new hand. */ | { do: 'refill'; n: number }
   /** This Equipment or Aura goes on something else. */ | { do: 'strap'; filter?: Filter; that?: boolean; may?: boolean }
   /** A creature becomes the Equipment it also is. */ | { do: 'refit' }
@@ -93,7 +93,7 @@ export function tidier6(text: string, c: Card): string {
   s = s.replace(/^If ~ was cast from exile, [^\n]+ instead\.$/gm, '').replace(/\. If ~ was cast from exile, [^\n.]+ instead\./g, '.');
   s = s.replace(/^If a triggered ability of a colorless spell you control or another colorless permanent you control triggers, /gm, 'If a triggered ability of another colorless permanent you control triggers, ');
   s = s.replace(/^If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead\.$/gm, 'If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.');
-  s = s.replace(/^Whenever you choose a creature as your Ring-bearer, /gm, 'Whenever the Ring tempts you, ').replace(/ by non-[A-Z][a-z]+ creatures\.$/gm, '.');
+  s = s.replace(/^Whenever you choose a creature as your Ring-bearer, /gm, 'Whenever the Ring tempts you, ').replace(/(\bdealt this turn) by non-[A-Z][a-z]+ creatures\.$/gm, '$1.');
   s = s.replace(/^(Whenever you gain life, you may pay \{X\}), where X is less than or equal to the amount of life you gained(\. If you do, draw X cards\.)$/gm, '$1$2 THIRST');
   s = s.replace(/^If one or more tokens would be created, twice that many of those tokens are created instead\.$/gm, 'TOKENS FOR ALL.').replace(/^If one or more \+1\/\+1 counters would be put on a creature, twice that many \+1\/\+1 counters are put on that creature instead\.$/gm, 'COUNTERS FOR ALL.');
   s = s.replace(/([Yy])ou mill (\w+) cards, (?:then|and) ~ deals damage to that player equal to the total mana value of those cards\./g, '$1ou mill $2 cards. Target opponent loses life equal to MILLED.').replace(/([Yy])ou mill X cards, where X is (.+?), and that player loses life equal to the total mana value of those cards\./g, '$1ou mill X cards, where X is $2. Target opponent loses life equal to MILLED.');
