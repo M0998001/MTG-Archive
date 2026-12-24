@@ -15,12 +15,21 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 
 `src/playtest/film.ts` records a game as it's simulated: each beat (a turn, draw, land, spell, attack, block, damage or other event) says what happened and holds every card's place at that moment. Recording never changes a game. `src/screens/Watch.tsx` plays the beats back. It is a recording of a finished simulation, so nothing can be changed while it plays.
 
-- A spell shows large in the middle, then moves to the battlefield or graveyard. Draws, deaths and returns move too. Tapped cards tilt and dim. Attackers and blockers step forward, with arrows to what they attack, block or target. Mana activation isn't animated by itself.
+- A spell shows large in the middle, then moves to the battlefield or graveyard. Draws, deaths and returns move too. Tapped cards tilt and dim. Attackers and blockers step forward, with arrows to what they attack, block or target, and attackers strike when damage is dealt. Lands and other mana sources tap and glow before the spell they pay for appears. Damage shows as a number on the creature or player, and what dies flares before it goes to the graveyard. The mana isn't matched to a color on screen.
 - Seat A sits at the bottom with its hand open. Opponents' hands are face down until the eye button is pressed. With three or four players the upper seat follows the action, both seats change when two opponents fight, and tapping a player's life at the top holds the view on them.
 - Pictures are the printings chosen in the deck, and matching tokens where one exists. Without a connection, cards that were never downloaded are drawn with their name and text.
 - Identical lands, and identical tokens, share one pile with a count. Rows overlap when they're crowded. Tap any card to pause and read it, or a graveyard to look through it.
 - The controls play, pause, step, jump a turn, change speed from ½× to 4× and scrub. A device set to reduce motion opens paused and doesn't animate.
+- Sound is off until the speaker button is pressed, and that choice is remembered on the device. `src/ui/sounds.ts` makes the sounds itself, so nothing is downloaded.
+- Missed land drops are in the event log but not in the film.
 - A film stops at 6,000 beats. The report still covers the whole game.
+
+## Mana for certain spells, new hands and costs
+
+- “Spend this mana only to cast creature spells” and similar lines are followed for spells: Ancient Ziggurat, Eldrazi Temple, Mishra's Workshop, Somberwald Sage. Where the text also allows abilities, the pilot doesn't use it for them. Mana “in any combination of colors” is taken as one color.
+- Timetwister and Echo of Eons shuffle hands and graveyards away before drawing seven. Winds of Change and Tolarian Winds draw as many as went. A pilot counts at most two lands in hand as worth keeping.
+- Costs can ask for a creature card to be discarded (Survival of the Fittest), a kind of creature to be tapped (Cryptbreaker, Azami) or a card to be milled.
+- Where a card says to choose a creature type once, the pilot picks the type that gives it the most.
 
 ## Graveyard rules
 

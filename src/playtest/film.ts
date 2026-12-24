@@ -83,10 +83,25 @@ export function camera(all: Seat[], look: () => Look) {
       const m = /^([A-D]) casts (.+?)(?:\.$| targeting | from | with |$)/.exec(text);
       // The cast itself has already been shown, with the card on its way.
       if (m && [...said].some((n) => text.slice(8).startsWith(n))) return;
+      // Nothing happened, so there's nothing to see. The log still says so.
+      if (/^[A-D] misses a land drop/.test(text)) return;
       const by = /^([A-D])(?= |’)/.exec(text), hit = /^([A-D]) attacks ([A-D])\b/.exec(text);
+      if (hit) {
+        const a = letterOf(hit[1]), b = letterOf(hit[2]), n = Number(/(\d+) damage/.exec(text)?.[1] ?? 0), from = beats.findLast((x) => x.kind === 'block') ?? beats.at(-1), named = /^[A-D] attacks [A-D] with /.test(text);
+        if (from && named) return shoot('damage', text, () => ({ by: a, to: b, text: [n ? `${hit[2]} takes ${n} damage.` : 'No damage gets through.', fell(from.sides, all.map((p) => side(p, look())))].filter(Boolean).join(' ') }));
+      }
       shoot(hit ? 'damage' : /^[A-D] plays /.test(text) ? 'land' : 'note', text, { ...(by ? { by: letterOf(by[1]) } : {}), ...(hit ? { to: letterOf(hit[2]) } : {}) });
     },
     end(text: string) { stack = []; shoot('end', text); },
   };
+}
+/** Says which creatures left the battlefield since then. */
+function fell(before: Side[], now: Side[]): string {
+  const count = (s: Side) => { const m = new Map<string, number>(); for (const x of s.field) if (x.row === 'body') m.set(x.name, (m.get(x.name) ?? 0) + (x.n ?? 1)); return m; };
+  const all = new Map<string, number>(), gone: string[] = []; let n = 0;
+  for (const [i, s] of before.entries()) { const left = count(now[i]); for (const [name, had] of count(s)) { const lost = had - (left.get(name) ?? 0); if (lost > 0) all.set(name, (all.get(name) ?? 0) + lost); } }
+  for (const [name, lost] of all) { const short = name.split(',')[0]; gone.push(lost > 1 ? `${lost} × ${short}` : short); n += lost; }
+  if (!n) return '';
+  return gone.length > 3 ? `${n} creatures are lost.` : `${gone.length > 1 ? `${gone.slice(0, -1).join(', ')} and ${gone.at(-1)}` : gone[0]} ${n === 1 ? 'is' : 'are'} lost.`;
 }
 const bodyLike = (x: object): x is Body => 'equipment' in x && 'auras' in x;

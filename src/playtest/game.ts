@@ -31,7 +31,7 @@ import { random, shuffle, type Piece, type Seat } from './decks.ts';
 import { cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
 import type { Line } from './lines.ts';
 import { camera, type Beat } from './film.ts';
-import type { Cost } from './reader.ts';
+import type { Cost, Filter } from './reader.ts';
 
 import { ancient, chalice, cleric, connections, disciple, guide, hagra, jwari, makindi, mammoth,
   otherLand, rebirth, stupor, witch, wizard } from './modalLands.ts';
@@ -203,7 +203,7 @@ function addSource(p:Player,c:Piece,opponents:number,tapped:boolean,extraTypes:n
   if (c.entry === 'shock' && !spent) p.life -= 2;
   if (c.kind === 'land') { p.lands++; p.types |= c.typed; }
   const lifeCost=c.name==='Ancient Tomb'?2:c.entry==='horizon' || c.entry==='coliseum'?1:['City of Brass','Mana Confluence'].includes(c.name)?1:0;
-  p.sources.push({card:c, colors, spent, lifeCost, pain:pain.has(c.name) || !!c.prog?.pain, signet:c.entry==='filter'?colors:signets.get(c.name), pair:c.entry==='bounceLand',
+  p.sources.push({card:c, ...(c.prog?.only?{only:c.prog.only}:{}), colors:c.prog?.only && !c.prog.mana && !c.typed && !c.proxy?0:colors, spent, lifeCost, pain:pain.has(c.name) || !!c.prog?.pain, signet:c.entry==='filter'?colors:signets.get(c.name), pair:c.entry==='bounceLand',
     oneColor:c.name==='Gilded Lotus' || c.entry==='lotus' || (c.prog?.mana?.amount??0)>1,
     amount:c.prog?.mana?.amount ? c.prog.mana.amount : c.name===chalice?0:c.entry==='lotus' || tripleMana.has(c.name)?3:c.name===henge || doubleMana.has(c.name) || c.entry==='bounceLand' || c.kind==='ring'?2:1});
 }
@@ -1423,6 +1423,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(still) continue;
       if(p.watching && u.card.prog?.burst && !u.card.cmd) pool.push({unit:u,...u.card.prog.burst,spent:false,burn:true});
       const granted=(p.scripted?lent(p,u):0) || (anyCreature?31:0) || grant || (greenCounters && (u.plus || u.durable)?16:0);
+      if(u.card.prog?.only) { const own=u.card.colors|granted; pool.push({unit:u,colors:own,amount:own?1:u.card.prog.only.amount,spent:false,only:u.card.prog.only}); continue; }
       if(!u.card.colors && !granted) continue;
       if(entry==='goose' || entry==='deepShadow') {
         if(granted===31) pool.push({unit:u,colors:31,amount:1,spent:false});
@@ -4342,9 +4343,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return best;
   }
+  /** The same mana, with what can only be spent on spells like this one. Every source keeps its place. */
+  function mannaFor(p:Player,pool:ReturnType<typeof available>,c:Piece) {
+    if(!pool.some(s=>s.only)) return pool;
+    return pool.map(s=>!s.only || s.spent || !fits(s.only.filter as Filter,c,p)?s:{...s,...(s.unit?{}:{original:s.original??s as Source}),
+      colors:s.colors|s.only.colors,amount:Math.max(s.colors?s.amount:0,s.only.amount),oneColor:s.oneColor || (s.only.amount>1 && !!(s.only.colors&(s.only.colors-1)))});
+  }
   function cast(p: Player,forced?:Piece,bonus=false,offer?:Permission,swordDamage?:number):boolean {
-    const pool=available(p);
-    const reserved=reserve(p,pool);
+    const common=available(p);
+    const reserved=reserve(p,common);
     const gisa=p.board.find(u=>u.card.name==='Gisa and Geralf' && !u.usedZombieCast);
     const zombies=p.graveyard.filter(x=>belongs(p,x,'Zombie') &&
       (gisa || (x.name==='Gravecrawler' && tribe(p,'Zombie')>0)));
@@ -4365,6 +4372,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // A card already moved to the stack cannot target itself in the graveyard.
     const targetsFor=(c:Piece)=>graveTargets(escaping.includes(c)?{...p,graveyard:p.graveyard.filter(x=>x!==c)}:p,c,p.life);
     const choices=candidates.map(c=>{
+      const pool=mannaFor(p,common,c);
       // Keep the printed mana value for effects like Mana Drain.
       const flashback=recasts.includes(c);
       const again=flashback?c.prog?.flashback:undefined;
@@ -4613,6 +4621,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }).sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if((bonus || offer) && !choice) return false;
+    const pool=choice?mannaFor(p,common,choice.c):common;
     if(bonus && choice) log(p.id+' casts '+choice.c.name+' without paying its mana cost with '+(swordDamage?'Buster Sword':expertise)+'.');
     if(!forced && (!choice || choice.c.name===guide || choice.c.entry==='elfGuide')) {
       const spirit=p.hand.find(x=>{
@@ -7247,10 +7256,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   /** What an activation needs, if it can be paid without using the thing itself for mana. */
   /** Creatures to tap for a cost: ones that couldn't attack anyway first. */
-  const gather=(p:Player,cost:Cost,o:Own)=>p.board.filter(u=>!u.tapped && u!==o.unit).sort((a,b)=>Number(ready(p,a))-Number(ready(p,b)) || power(p,a)-power(p,b)).slice(0,cost.crowd);
+  const gather=(p:Player,cost:Cost,o:Own)=>p.board.filter(u=>!u.tapped && u!==o.unit && (!cost.crowdOf || fits(cost.crowdOf,u.card,p))).sort((a,b)=>Number(ready(p,a))-Number(ready(p,b)) || power(p,a)-power(p,b)).slice(0,cost.crowd);
   function bill(p:Player,cost:Cost,o:Own) {
     if(abilityLimit(p)!=='none' || (cost.life && (lifeLocked.has(p) || p.life<=cost.life)) || (cost.counters && (o.unit?.plus??0)<cost.counters) ||
-      (cost.discard && p.hand.length<cost.discard)) return;
+      (cost.discard && (cost.discardOf?p.hand.filter(c=>c!==o.card && fits(cost.discardOf!,c,p)).length:p.hand.length)<cost.discard) || (cost.mill && p.library.length<=cost.mill+5)) return;
     if(cost.grave && text.buried(p,cost,o).length<cost.grave.n) return;
     const fuel=text.fuel(p,cost,o);
     if(cost.sac && fuel.length<(cost.sacN??1)) return;
@@ -7308,7 +7317,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(cost.counters) o.unit!.plus-=cost.counters;
       spend(p,b.pool,b.plan);
       if(cost.life) drain(p,cost.life,o.card.name);
-      if(cost.discard) throwAway(p,cost.discard);
+      if(cost.mill) mill(p,cost.mill);
+      if(cost.discardOf) {
+        const c=p.hand.filter(c=>c!==o.card && fits(cost.discardOf!,c,p)).sort((a,b)=>pieceWorth(p,a)-pieceWorth(p,b))[0];
+        p.hand.splice(p.hand.indexOf(c),1); buryCards(p,[c]); text.fire('discard',{p,piece:c});
+      } else if(cost.discard) throwAway(p,cost.discard);
       if(cost.grave) { const gone=text.buried(p,cost,o); for(const c of gone) p.graveyard.splice(p.graveyard.indexOf(c),1); p.exile.push(...gone); graveExit(p,gone); }
       const gone=b.fuel[0]?.unit;
       for(const r of b.fuel) giveUp(p,r,o.card.name);

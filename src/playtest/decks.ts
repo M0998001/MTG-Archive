@@ -108,7 +108,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
-  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !made.typed && !unread.length) unread.push('What it does');
+  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !made.typed && !unread.length) unread.push('What it does');
   const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters || prog.next);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');
@@ -119,7 +119,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
   if (prog.curse && !prog.wear) unread.push('What the Aura does');
   if (/Aura/.test(type)) return proxy ? made : { ...base, kind: 'aura', aura: { power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, draw: false } };
-  if (prog.mana) return { ...base, kind: 'rock', colors: prog.mana.colors, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
+  if (prog.mana || prog.only) return { ...base, kind: 'rock', colors: prog.mana?.colors ?? 0, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
   if (/Battle/.test(type)) return made;
   if (/Vehicle/.test(type)) return proxy || !numeric ? made : { ...base, kind: 'engine', p: +c.power!, t: +c.toughness!, text: words };
   return { ...base, kind: /Artifact/.test(type) ? 'engine' : 'enchantment', text: words };

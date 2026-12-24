@@ -300,3 +300,23 @@ test('A recorded game can be watched: every card is somewhere, and a cast card i
   const swing = film.find((b) => b.kind === 'attack')!; assert.ok(swing.sides[0].field.some((c) => c.attacking && c.tapped)); assert.equal(swing.to, 1);
   assert.equal(film.filter((b) => / casts Fast Ox/.test(b.text)).length, 1, 'a cast is shown once'); assert.deepEqual(simulate([seat(0, [bear]), quiet()], 42, 0, false, 3).film, []);
 });
+test('Mana that only pays for some spells pays for those and nothing else', () => {
+  const hatch = piece(card('Hatchery', '', 'Land', '{T}: Add one mana of any color. Spend this mana only to cast a creature spell.')), gift = sorc('Small Gift', '{G}', 'You gain 5 life.'); assert.equal(hatch.proxy, false);
+  const g = simulate([seat(0, [bear, gift], [], hatch), quiet()], 42, 0, true, 5); assert.equal(said(g, 'A casts Test Bear'), 1); assert.equal(said(g, 'A casts Small Gift'), 0);
+  // Beside an ordinary ability, that part still pays for anything.
+  const den = piece(card('Den', '', 'Land', '{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell.')), rock = make('Trinket', '{2}', 'Artifact', 'When Trinket enters, you gain 1 life.');
+  const h = simulate([seat(0, [bear, gift, rock], [], den), quiet()], 42, 0, true, 5); assert.equal(said(h, 'A casts Test Bear'), 1); assert.equal(said(h, 'A casts Trinket'), 1); assert.equal(said(h, 'A casts Small Gift'), 0);
+  // Three from one tap, all the same color, tapped once.
+  const sage = make('Grove Sage', '{G}', 'Creature — Druid', '{T}: Add three mana of any one color. Spend this mana only to cast creature spells.', '0/1'), big = make('Great Ox', '{4}{G}', 'Creature — Ox', '', '5/5'), costly = sorc('Costly Gift', '{4}{G}', 'You gain 5 life.');
+  assert.equal(said(play([sage, big], 3), 'A casts Great Ox'), 1); assert.equal(said(play([sage, costly], 3), 'A casts Costly Gift'), 0);
+});
+test('New hands, half a library, and costs that take a certain card', () => {
+  const twist = sorc('Fresh Start', '{2}{U}', 'Each player shuffles their hand and graveyard into their library, then draws seven cards.'), dump = sorc('Dump', '{G}', 'You mill four cards.');
+  const g = play([bear, twist], 6); assert.equal(said(g, 'draws a new hand of 7'), 1); const at = g.film.find((b) => /new hand of 7/.test(b.text))!; assert.deepEqual(at.sides.map((s) => s.hand.length), [7, 7]); assert.equal(at.sides[0].grave.length, 0);
+  const half = sorc('Deep Cut', '{U}', 'Target player mills half their library, rounded down.'), k = play([half], 1); const cut = k.film.find((b) => /mills \d+ with Deep Cut/.test(b.text))!; assert.ok(Math.abs(cut.sides[1].grave.length - cut.sides[1].left) <= 1);
+  const rite = make('Kin Rite', '{G}', 'Enchantment', '{G}, Discard a creature card: Draw two cards.'); const slow = make('Slow Ox', '{9}{G}', 'Creature — Ox', '', '9/9'), r = play([rite, slow], 3); assert.equal(said(r, 'activates Kin Rite'), 1); assert.deepEqual(end(r).graveyard, ['Slow Ox']);
+  assert.equal(said(play([rite], 3), 'activates Kin Rite'), 0);
+  const kin = sorc('Kin Count', '{1}{U}', 'Choose a creature type. Draw a card for each permanent you control of that type.'); const c = play([bear, bear, kin], 5); assert.equal(said(c, 'Kin Count names Bear'), 1); assert.equal(said(c, 'with Kin Count'), 1);
+  const loot = make('Skimmer', '{G}', 'Creature — Bird', 'Haste\nWhenever Skimmer attacks or blocks, you may draw a card. If you do, discard a card.', '1/1'); const l = play([loot], 3); assert.equal(end(l).graveyard.length, 3);
+  const quake = sorc('Shake', '{X}{R}', 'Shake deals X damage to each creature without flying and each player.'); const q = simulate([seat(0, [quake]), seat(1, [bear, bear])], 42, 0, true, 6); assert.ok(end(q).life < 40 && end(q, 1).life < 40);
+});
