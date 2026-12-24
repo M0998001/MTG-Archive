@@ -705,3 +705,16 @@ Cards read by leaving a smaller part out, or by doing it a simpler way, are list
 - Goblin Charbelcher, Primal Surge, Standstill, Desecration Demon, Baneful Omen and Chalice of the Void do exactly what they say. Desecration Demon's opponents only pay with small creatures.
 - Abilities that take any number of +1/+1 counters off a creature take all of them, and only when there are at least two.
 - Wild Pair finds a creature that costs 3 or less instead of one with the same total size.
+
+### Popular cards and commanders with shortcuts
+
+Several hundred popular cards, most of them commanders, were added by reading their main ability and leaving out or simplifying a smaller one. The deck screen lists every one of these. The usual ways it's done:
+
+- X that depends on something the reader can't measure becomes a typical number: Oona exiles three cards, Geth and Sidisi bring back something that costs 4 or less, Yisan always finds a creature that costs 3 or less.
+- "You may play that card for as long as…" conditions become this turn, or the end of the next one. Paying life for a spell instead of mana becomes paying mana.
+- Melding, melding partners, companions, "read ahead", plotting discounts and similar extras are left out.
+- Commanders that copy or reward each opponent or each player choose the outcome that's right with one opponent.
+- Eminence that triggers as combat begins or as creatures attack only works from the battlefield.
+- Deflecting Palm stops all combat damage and hits for the biggest attacker. Lim-Dûl's Vault is a tutor for 3 life. Expropriate is one extra turn and one permanent. Not every choice on Kozilek's Command is used.
+- Feather returns the spell at the next end step as written. Cards made by Mimic Vat come from any graveyard.
+- Emrakul, the Promised End, Mindslaver and other cards that take over somebody's turn still aren't supported.

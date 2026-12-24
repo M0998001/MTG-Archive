@@ -850,3 +850,13 @@ test('A card read by leaving part of it out says so, and one that’s only worde
   make('Close', '{2}', 'Creature — Human', 'When this creature enters, target opponent reveals their hand. You may cast an instant or sorcery spell from among those cards without paying its mana cost.', '2/2'); assert.ok(nearly.has('Close'));
   make('Plain', '{2}', 'Creature — Human', 'When this creature becomes renowned, you may search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\nRenown 1', '2/2'); assert.ok(!nearly.has('Plain'));
 });
+test('Attacking copies, cards out of graveyards as tokens, and spells that come back to the hand', () => {
+  const dash = make('Dash', '{0}', 'Creature — Cat', 'Haste', '5/5');
+  let g = play([make('Delina', '{0}', 'Creature — Elf', 'Haste\nWhenever this creature attacks, create a tapped and attacking token that\'s a copy of target creature you control, except it isn\'t legendary. Exile it at end of combat.', '1/1'), dash], 1); has(g, 'an attacking copy of Dash'); assert.equal(end(g, 1).life, 40 - 11); assert.equal(end(g).creatures, 2);
+  g = play([make('Pyre', '{0}', 'Creature — Giant', 'When this creature enters, sacrifice it.', '8/8'), make('Ardyn', '{1}', 'Creature — Human', 'At the beginning of combat on your turn, exile target creature card from a graveyard. Create a token that\'s a copy of that card, except it\'s a 5/5 black Demon.', '1/1')], 1); has(g, 'a copy of Pyre with Ardyn');
+  g = play([make('Feather', '{0}', 'Creature — Angel', 'Whenever you cast an instant or sorcery spell that targets a creature you control, exile that card instead of putting it into your graveyard as it resolves. If you do, return it to your hand at the beginning of the next end step.', '2/2'), sorc('Grow', '{0}', 'Put a +1/+1 counter on target creature you control.')], 3); has(g, 'Grow returns to'); assert.equal(end(g).power, 5);
+});
+test('Tokens as strong as the counters say, and sums of two counts', () => {
+  let g = play([make('Forge', '{0}', 'Artifact', 'At the beginning of combat on your turn, put an oil counter on this artifact, then create an X/1 red Phyrexian Horror creature token with trample and haste, where X is the number of oil counters on this artifact. Sacrifice that token at the beginning of the next end step.')], 2); assert.equal(end(g, 1).life, 37); assert.equal(end(g).creatures, 0);
+  g = play([make('Elf Lord', '{0}', 'Creature — Elf', 'This creature\'s power and toughness are each equal to the number of Elves you control plus the number of Elf cards in your graveyard.', '*/*'), make('Elf', '{0}', 'Creature — Elf', '', '0/1')], 2); assert.equal(end(g).power, 2);
+});
