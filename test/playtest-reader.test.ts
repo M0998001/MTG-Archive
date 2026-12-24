@@ -350,3 +350,33 @@ test('Counters on the way in, undying from somewhere else, and the third time in
   const d = play([drum, trio], 4), base = play([drum], 4); assert.equal(end(d).life, 43); assert.equal(d.stats[0].draws, base.stats[0].draws + 1);
   const rot = make('Ghoul Caller', '{G}', 'Creature — Human', 'At the beginning of your end step, if you control no creatures with decayed, create a 2/2 black Zombie creature token with decayed.', '0/1'); const z = play([rot], 6); assert.ok(z.stats[0].sacrifices >= 1); assert.ok(end(z).creatures <= 2);
 });
+const LOGS = (g: ReturnType<typeof simulate>) => g.frames.map((f) => f.event).filter((e) => !/plays (?:Prism|Nothing)/.test(e)).join(' / ');
+const has = (g: ReturnType<typeof simulate>, s: string, n = 1) => assert.ok(said(g, s) >= n, `${s} in: ${LOGS(g)}`);
+test('Artifacts that tap for mana, tokens sized by what is there, and spells cast free from exile', () => {
+  const lord = make('Smith Lord', '{G}', 'Legendary Creature — Human', 'When Smith Lord enters, create a 0/0 colorless Construct artifact creature token with "This token gets +1/+1 for each artifact you control."\nTap an untapped artifact you control: Add {U}.', '1/4'), big = sorc('Big Gift', '{4}{G}', 'You gain 5 life.');
+  const g = play([lord, big], 4); has(g, 'Construct with Smith Lord'); assert.equal(said(simulate([seat(0, [lord, big]), quiet()], 42, 0, true, 4), 'A casts Big Gift'), 1); assert.equal(said(play([make('Plain Lord', '{G}', 'Legendary Creature — Human', '', '1/4'), big], 4), 'A casts Big Gift'), 0);
+  const prime = make('First Beast', '{2}{G}', 'Creature — Dinosaur', 'When First Beast enters, each player exiles cards from the top of their library until they exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs.', '7/7');
+  const h = simulate([seat(0, [prime], [idle, five, five, five, five, five, five]), seat(1, [], Array(12).fill(bear))], 42, 0, true, 3); has(h, 'First Beast exiles'); assert.ok(end(h).creatures >= 2);
+});
+test('Lands in the graveyard, tapping, and playing from exile set off what cares about them', () => {
+  const frog = make('Bog Frog', '{G}', 'Creature — Frog', 'At the beginning of your upkeep, sacrifice Bog Frog unless you sacrifice a land.\nWhenever one or more land cards are put into your graveyard from anywhere, draw a card.', '6/6');
+  const g = play([frog], 4), base = play([], 4); assert.equal(g.stats[0].draws, base.stats[0].draws + 3); assert.equal(end(g).creatures, 1);
+  const boss = make('Dwarf Boss', '{G}', 'Creature — Dwarf', 'Haste\nWhenever a Dwarf you control becomes tapped, create a Treasure token.', '2/2'); has(play([boss], 3), 'Treasure', 2);
+  const pact = make('Pact', '{G}', 'Enchantment', 'At the beginning of your upkeep, exile the top card of your library. You may play that card this turn.\nWhenever you play a card from exile, you gain 1 life.'); assert.ok(end(play([pact], 5)).life > 40);
+  const roots = make('Roots', '{G}', 'Enchantment', 'Whenever one or more creature cards leave your graveyard, you gain 2 life.'), dig = sorc('Dig Up', '{1}{B}', 'Return target creature card from your graveyard to your hand.'), mill = make('Mill Post', '{G}', 'Enchantment', 'When Mill Post enters, mill five cards.');
+  const r = play([roots, dig, mill], 5, quiet(), [idle, bear, idle, idle, idle, idle, idle]); assert.equal(end(r).life, 42);
+});
+test('The Ring: a bearer, then cards, blockers and life', () => {
+  const ring = make('Bright Ring', '{G}', 'Enchantment', 'At the beginning of your upkeep, the Ring tempts you.\nWhenever the Ring tempts you, you gain 1 life.'), hob = make('Small One', '{G}', 'Creature — Halfling', '', '2/2');
+  const g = play([ring, hob], 7); has(g, 'The Ring tempts A', 5); has(g, 'Small One bears it'); has(g, 'draws and discards with the Ring'); has(g, 'Each opponent loses 3 life to the Ring'); assert.ok(end(g).life >= 45);
+  const w = simulate([seat(0, [ring, hob]), seat(1, [wall])], 42, 0, true, 6); assert.equal(said(w, 'blocks with Test Wall'), 0); assert.ok(end(w, 1).life < 40);
+});
+test('One X for two halves, three different targets, extra combats, and a lucky number', () => {
+  const god = make('Small Scarab', '{G}', 'Creature — Zombie God', 'At the beginning of your upkeep, each opponent loses X life and you scry X, where X is the number of Zombies you control.\n{2}{U}{B}: Exile target creature card from a graveyard. Create a token that\'s a copy of it, except it\'s a 4/4 black Zombie.', '0/5'), mill = make('Mill Post', '{G}', 'Enchantment', 'When Mill Post enters, mill five cards.');
+  const g = play([god, mill], 6, quiet(), [idle, idle, bear, bear, bear, idle, idle]); has(g, 'makes a 4/4 Zombie Test Bear'); assert.ok(end(g, 1).life <= 36);
+  const maw = make('Maw', '{G}', 'Creature — Dragon', 'Haste\nWhenever Maw attacks, it deals 4 damage to any target and 3 damage to each of up to two other targets.', '1/7'); const m = simulate([seat(0, [maw]), seat(1, [bear], [], blankLand), quiet(2)], 42, 0, true, 1); assert.deepEqual([end(m, 1).life + end(m, 2).life, end(m, 1).life !== end(m, 2).life], [72, true]);
+  const fury = make('Fury', '{G}', 'Creature — Minotaur', "Haste\nEach creature you control gets +1/+0 for each time it has attacked this turn.\nLandfall — Whenever a land you control enters, if it's your main phase, there's an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control.", '2/2');
+  const f = play([fury], 2); has(f, 'takes another combat phase'); assert.equal(end(f, 1).life, 40 - 3 - 3 - 4);
+  const king = make('Kindly', '{G}', 'Creature — Faerie', 'As Kindly enters, choose a number between 1 and 10.\nWhenever an opponent casts a spell with mana value, power, or toughness equal to the chosen number, that player loses 2 life and you draw a card.', '0/4'); assert.equal(end(simulate([seat(0, [king]), seat(1, [bear])], 42, 0, true, 3), 1).life, 38);
+  const less = make('No Hands', '{G}', 'Creature — Praetor', "Each opponent's maximum hand size is reduced by seven.", '0/4'); assert.equal(end(play([less], 3), 1).hand, 0);
+});

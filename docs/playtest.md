@@ -39,6 +39,10 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Giada, Renata and similar add their counters as a creature enters. Mikaeus gives undying to creatures that are on the battlefield with him, and destroys Humans that deal combat damage to his controller. Damage from abilities doesn't count.
 - “If this is the second time this ability has resolved this turn” is counted for each permanent.
 - Decayed Zombies can't block, and one that attacks is sacrificed at the end step, not at the end of combat.
+- The Ring goes to the strongest creature that can attack, and stays with it until it leaves. It isn't treated as legendary. Loot, blockers and life follow at the second, third and fourth temptation. The blocker is sacrificed when combat ends.
+- Urza taps artifacts such as Constructs, Clues and Food for blue. Mana rocks keep making their own mana. Etali, Primal Conqueror's pilot casts every card it can.
+- The Gitrog Monster keeps going while its pilot has lands to sacrifice. Every way a land can reach a graveyard counts.
+- Moraug's extra combats come after the normal one, with creatures untapped. Talion always chooses 2. Uro is always sacrificed, because pilots don't use escape. Phelia only exiles opponents' permanents. Glissa takes +1/+1 or loyalty counters and nothing else.
 - **Copy simplified cards from all my decks** puts every saved Commander deck's simplifications on the clipboard.
 
 ## Graveyard rules
