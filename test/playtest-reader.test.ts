@@ -236,3 +236,58 @@ test('Split cards use one half, prepared creatures cast their spell once, and ex
   assert.equal(student.proxy, false); const g = play([student], 5); assert.equal(said(g, 'casts Big Gulp, prepared by'), 1); assert.equal(end(g).life, 45);
   const spent = make('Tired Ox', '{G}', 'Creature — Ox', 'Exhaust — {G}: Put two +1/+1 counters on this creature.', '1/1'); assert.equal(end(play([spent], 5)).power, 3);
 });
+const sorc = (name: string, mana: string, text: string, type = 'Sorcery') => make(name, mana, type, text), fly = (name: string, text: string, size = '3/3', mana = '{G}', type = 'Creature — Sphinx') => make(name, mana, type, `Haste\nFlying\n${text}`, size);
+const five = sorc('Five Life', '{2}{G}', 'You gain 5 life.');
+test('A sphinx leader: cheaper from the command zone, and a free spell from what everybody mills', () => {
+  const boss = make('Old Sphinx', '{9}{U}', 'Legendary Creature — Sphinx', 'Eminence — As long as Old Sphinx is in the command zone or on the battlefield, other Sphinx spells you cast cost {1} less to cast.\nFlying\nWhenever one or more Sphinxes you control attack, each player mills that many cards. For each player, you may cast a card that player milled this way without paying its mana cost.', '9/9');
+  const kit = make('Sphinx Kit', '{1}{U}', 'Creature — Sphinx', '', '1/1'); assert.equal(end(play([kit], 1, quiet(), [], boss)).creatures, 1); assert.equal(end(play([bear], 1, quiet(), [], boss)).creatures, 0);
+  const march = make('March Sphinx', '{G}', 'Creature — Sphinx', 'Haste\nFlying\nWhenever one or more Sphinxes you control attack, each player mills that many cards. For each player, you may cast a card that player milled this way without paying its mana cost.', '1/1');
+  const g = simulate([seat(0, [march]), seat(1, [], [five, five], blankLand)], 42, 0, true, 3); assert.ok(said(g, 'Each player mills 1') >= 3); assert.ok(said(g, 'casts Five Life') >= 1); assert.ok(end(g).life >= 45);
+});
+test('Sphinxes that answer combat damage: exiling until a spell, piles, and naming what is in hand', () => {
+  const dig = fly('Digger', "Whenever this creature deals combat damage to a player, that player exiles cards from the top of their library until they exile an instant or sorcery card. You may cast that card without paying its mana cost. Then that player puts the exiled cards that weren't cast this way on the bottom of their library in a random order.");
+  const g = simulate([seat(0, [dig]), seat(1, [], [five], blankLand)], 42, 0, true, 1); assert.equal(said(g, 'Digger finds Five Life'), 1); assert.equal(end(g).life, 45);
+  const pile = fly('Piler', 'Whenever this creature deals combat damage to a player, reveal the top four cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard.'); assert.equal(said(play([pile], 1), 'of 4 cards in a pile'), 1);
+  const know = fly('Knower', 'Whenever Knower deals damage to an opponent, you may reveal your hand. If cards with at least two different mana values are revealed this way, that player loses the game.'); const k = play([know, make('Far Off', '{9}{G}', 'Creature — Ox', '', '1/1')], 1); assert.equal(k.winner, 0);
+});
+test('Sphinxes that change life totals, connive, vote, reveal, copy themselves and look ahead', () => {
+  const ten = make('Ten Maker', '{G}', 'Creature — Sphinx', "When this creature enters, target player's life total becomes 10.", '1/1'); assert.equal(end(play([ten], 1), 1).life, 10);
+  const con = fly('Schemer', 'Whenever you attack, target attacking creature connives X, where X is the number of attacking creatures.', '1/4'); assert.ok(said(play([con], 2), 'Schemer connives') === 2);
+  const vote = make('Voter', '{G}', 'Creature — Sphinx', "Council's dilemma — Whenever Voter enters or deals combat damage to a player, starting with you, each player votes for evidence or bribery. For each evidence vote, investigate. For each bribery vote, create a Treasure token.\nWhile voting, you may vote an additional time.", '1/1'); assert.equal(said(play([vote], 1), '2 votes for bribery, 1 for evidence'), 1);
+  const odd = fly('Odd Queen', "Whenever Odd Queen attacks, reveal the top card of your library. You may cast it without paying its mana cost if its mana value is odd. If you don't cast it, draw a card."); assert.equal(said(play([odd], 1, quiet(), [five]), 'casts Five Life from exile'), 1); const o = play([odd], 1, quiet(), [bear]); assert.equal(said(o, 'casts Test Bear'), 0); assert.equal(o.stats[0].draws, 1);
+  const twin = make('Twice Sphinx', '{G}', 'Creature — Sphinx', "When this creature dies, if it isn't a token, create a token that's a copy of it.", '4/2'), end1 = sorc('Doom', '{1}{B}', 'Destroy target creature.'); assert.equal(end(simulate([seat(0, [twin]), seat(1, [end1])], 42, 0, true, 3)).creatures, 1); assert.equal(end(simulate([seat(0, [twin]), seat(1, [end1, end1])], 42, 0, true, 6)).creatures, 0);
+  const sees = make('Seer', '{8}{G}', 'Creature — Sphinx', 'You may reveal this card from your opening hand. If you do, scry 3 at the beginning of your first upkeep.', '4/4'); assert.equal(said(play([sees], 3), 'scries 3 at the first upkeep'), 1);
+});
+test('Flashback for a turn, a second beginning phase, and casting copies out of the graveyard', () => {
+  const lore = fly('Lore Sphinx', "Whenever this creature attacks, target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to that card's mana cost."), one = sorc('One Life', '{G}', 'You gain 1 life.');
+  const g = play([lore, one], 3); assert.ok(said(g, 'One Life gains flashback') >= 1); assert.equal(end(g).life, 42);
+  const dawn = make('Second Dawn', '{G}', 'Creature — Sphinx', 'At the beginning of each of your postcombat main phases, there is an additional beginning phase after this phase.', '0/6'); const d = play([dawn], 3); assert.equal(said(d, 'has another beginning phase'), 3); assert.equal(d.stats[0].draws, 5);
+  const wise = make('Reciter', '{3}{G}', 'Creature — Sphinx', 'When Reciter enters, if you cast him, exile up to one target nonland card of each card type from your graveyard. Copy those cards. You may cast any number of spells with total mana value 6 or less from among the copies without paying their mana costs.', '5/5'), dump = make('Dump', '{G}', 'Creature — Fish', 'When this creature enters, mill three cards.', '0/1');
+  const r = play([dump, wise], 4, quiet(), [five, bear, bear, five, bear, five]); assert.ok(end(r).life >= 45); assert.ok(end(r).creatures >= 3);
+});
+test('Colored mana paid with life, tapping others, and creatures of any size', () => {
+  const defile = make('Blue Defiler', '{G}', 'Creature — Sphinx', 'As an additional cost to cast blue permanent spells, you may pay 2 life. Those spells cost {U} less to cast if you paid life this way. This effect reduces only the amount of blue mana you pay.', '0/1'), dear = make('Dear Fish', '{1}{U}{U}', 'Creature — Fish', '', '1/1', { colors: 2 });
+  const g = play([defile, dear], 2); assert.equal(end(g).life, 38); assert.equal(end(g).creatures, 2);
+  const moth = make('Moth', '{U}', 'Creature — Shapeshifter', 'Changeling\nTap an untapped creature you control: This creature gains flying until end of turn.', '1/1'); assert.ok(said(play([moth, wall], 4), 'activates Moth') >= 1); assert.ok(said(play([moth, wall], 4), 'activates Moth') <= 4);
+  const any = make('Any Size', '{G}', 'Creature — Shapeshifter', 'Changeling\n{X}: Until end of turn, creatures you control have base power and toughness X/X and gain all creature types.', '1/1'), pup = make('Pup', '{G}', 'Creature — Dog', '', '1/1'); const a = play([any, pup, pup], 7); assert.ok(said(a, "creatures become") >= 1); assert.ok(end(a, 1).life < 20);
+});
+test('Milling: more than asked, courts, a planeswalker, and taking the best of every graveyard', () => {
+  const more = make('More Water', '{G}', 'Legendary Artifact', 'If an opponent would mill one or more cards, they mill that many cards plus four instead.'), two = sorc('Two Off', '{1}{G}', 'Each opponent mills two cards.');
+  const left = (g: ReturnType<typeof simulate>) => end(g, 1).left; assert.equal(left(play([two], 2)) - left(play([more, two], 2)), 4);
+  const court = make('Mill Court', '{G}', 'Enchantment', "When this enchantment enters, you become the monarch.\nAt the beginning of your upkeep, any number of target players each mill two cards. If you're the monarch, each of those players mills ten cards instead."); assert.equal(said(play([court], 3), 'B mills 10 with Mill Court'), 2);
+  const mind = make('Mind Walker', '{G}', 'Legendary Planeswalker — Jace', '+1: Until your next turn, up to one target creature gets -3/-0.\n−2: Target player mills three cards. Then if a graveyard has twenty or more cards in it, you draw three cards. Otherwise, you draw a card.\n−X: Target player mills three times X cards.', '', { loyalty: '5' }); assert.ok(said(play([mind], 5), 'B mills 3 with Mind Walker') >= 1);
+  const all = sorc('Take All', '{2}{B}', "Each player mills ten cards. For each player, choose a creature or planeswalker card in that player's graveyard. Put those cards onto the battlefield under your control. Then each creature you control becomes a Phyrexian in addition to its other types.");
+  const t = simulate([seat(0, [all], [], idle), seat(1, [], [bear, bear, bear, bear], idle)], 42, 0, true, 4); assert.ok(t.frames.length > 0);
+  const lots = simulate([seat(0, [all]), seat(1, [], [bear, bear, bear, bear, bear])], 42, 0, true, 3); assert.equal(said(lots, "takes Test Bear from B's graveyard"), 1);
+});
+test('Keeping one creature type, and a counterspell that is also removal', () => {
+  const keep = sorc('Keep Kin', '{1}{U}', "Choose a creature type. Return all creatures that aren't of the chosen type to their owners' hands."), ox = make('Big Ox', '{G}', 'Creature — Ox', '', '5/5'), kin = make('Kin', '{G}', 'Creature — Cat', '', '2/2');
+  const g = simulate([seat(0, [kin, keep]), seat(1, [ox])], 42, 1, true, 2); assert.equal(said(g, 'keeps Cat'), 1); assert.equal(end(g).creatures, 1);
+  const loch = "Choose one —\n• Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n• Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.", drown = make('Deep Water', '{U}{B}', 'Instant', loch), dump = make('Dump', '{G}', 'Enchantment', 'When this enchantment enters, mill three cards.');
+  const c = simulate([seat(0, [drown]), seat(1, [dump, five])], 42, 0, true, 4); assert.equal(said(c, 'with Deep Water'), 1); assert.equal(end(c, 1).life, 40);
+  const none = simulate([seat(0, [drown]), seat(1, [bear])], 42, 0, true, 4); assert.equal(end(none, 1).creatures, 1);
+});
+test('A chain of triggers that never ends stops the game without crashing it', () => {
+  const a = make('Gain Drain', '{G}', 'Enchantment', 'Whenever you gain life, each opponent loses 1 life.'), b = make('Drain Gain', '{G}', 'Enchantment', 'Whenever an opponent loses life, you gain 1 life.'), c = make('Free Cats', '{G}', 'Enchantment', 'Whenever a creature you control enters, create a 1/1 white Cat creature token.');
+  assert.ok(play([a, b, five], 5).frames.length > 0); assert.match(play([c, bear], 4).reason, /incomplete/);
+});

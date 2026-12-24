@@ -51,7 +51,7 @@ export function mill(p: Zones, amount: number) {
 
 // Pilots always opt to move their commander back to the command zone.
 export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'library' = 'graveyard') {
-  if(c.kind==='resource') return;
+  if(c.kind==='resource' || c.phantom) return;
   c=c.front??c;
   p=p.ownerOf?.(c)??p;
   // A god asleep or a vehicle between trips is itself again anywhere else.

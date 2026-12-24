@@ -16,7 +16,7 @@ import type { DeckCard } from '../store/types.ts';
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = {
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
-  prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece;
+  prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
@@ -114,7 +114,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');
   if (body) return { ...base, kind: 'body', colors: prog.mana?.colors ?? (proxy ? made.colors : 0), entry: prog.mana?.amount === 2 ? 'doubleMana' : prog.mana?.amount === 3 ? 'tripleMana' : 'ready', text: proxy ? [...new Set([...made.text.split('|'), ...prog.keywords])].filter(Boolean).join('|') : words, p: numeric ? +c.power! : based ? 0 : made.p, t: numeric ? +c.toughness! : /^\d+$/.test(c.toughness ?? '') ? +c.toughness! : based ? 0 : made.t };
   if (/\bLand\b/.test(type)) return { ...base, kind: 'land', colors: proxy ? made.colors : (prog.mana?.colors ?? 0) | made.typed, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
-  if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.counter ? 'counter' : 'text' };
+  if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.counter && !prog.counter.or ? 'counter' : 'text' };
   if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: Number(c.loyalty) };
   if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
   if (prog.curse && !prog.wear) unread.push('What the Aura does');

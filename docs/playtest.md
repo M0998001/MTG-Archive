@@ -111,6 +111,9 @@ The most played cards and the supported combos have handling written for them. E
 - Bushido, flanking, rampage, afflict and other effects of blocking happen once blocks are set. Limits on who can block whom are followed.
 - Cumulative upkeep is paid up to four times. Cards that must be paid for each upkeep are kept while the pilot can afford it.
 - Heroic and similar triggers notice spells, not abilities, and not every kind of spell.
+- When an opponent separates cards into piles, they make the better pile as poor as they can and the pilot takes it. In a vote for Clues or Treasures, the pilot votes for Treasure and everybody else for Clues.
+- A spell that gains flashback is cast in the second main phase, if there's mana left. An added beginning phase untaps, runs the upkeep and draws. Creature types that change in play aren't tracked.
+- Pilots value milling opponents, and more when it would empty a library.
 - Regeneration is paid for when the creature would be destroyed. Effects that forbid regenerating are ignored.
 - Not read: most prevented damage, mana that can only be spent on some things, the Ring, dungeons, votes, battles, Rooms, Cases, spree, hideaway and copying an opponent's spell.
 

@@ -91,3 +91,12 @@ if (arg('--unread')) {
   console.log('NOPROG', [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} ${n}`).join(' | '));
   for (const [s, l] of [...only].sort((a, b) => b[1].length - a[1].length).slice(0, 900)) console.log(`ONLY ${l.length} ${s.replace(/\n/g, ' ¶ ')} <${l.slice(0, 2).join('; ')}>`);
 }
+
+// Print named cards, separated by |, with what is and isn't read.
+const asked = process.argv[process.argv.indexOf('--cards') + 1];
+if (arg('--cards')) for (const name of asked.split('|')) {
+  const c = legal.find((x) => x.name === name || x.name.startsWith(`${name} //`));
+  if (!c) { console.log('CARD', name, 'not found'); continue; }
+  const p = piece(c);
+  console.log(`CARD ${JSON.stringify({ name: c.name, mana: c.mana, type: c.type, pt: `${c.power}/${c.toughness}`, loyalty: c.loyalty, layout: c.layout, text: c.text, faces: c.faces?.map((f) => [f.name, f.mana, f.type, f.text]) })} KIND ${p.kind} PROXY ${!!p.proxy} UNREAD ${JSON.stringify(p.prog?.unread)}`);
+}
