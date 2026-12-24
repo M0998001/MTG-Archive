@@ -3,10 +3,10 @@
 import { amountOf, conditionOf, effectsOf, filterOf, num, quantity, type Amount, type Condition, type Ctx, type Effect, type Filter, type Who } from './reader.ts';
 
 export type Place = 'hand' | 'field' | 'grave' | 'top' | 'cast' | 'play';
-export interface Take { filter: Filter; /** Or one of these. */ alt?: Filter; n: Amount; to: Place; tapped?: boolean; attacking?: boolean; /** +1/+1 counters it comes with. */ plus?: number; /** Playable for as long as it's exiled, or this turn. */ long?: boolean; /** Shares a creature type with this. */ kin?: 'gone' | 'that' | 'mine' | 'self' }
+export interface Take { filter: Filter; /** Or one of these. */ alt?: Filter; n: Amount; to: Place; tapped?: boolean; attacking?: boolean; /** +1/+1 counters it comes with. */ plus?: number; /** Playable for as long as it's exiled, or this turn. */ long?: boolean; /** Until the end of the next turn. */ next?: boolean; /** Shares a creature type with this. */ kin?: 'gone' | 'that' | 'mine' | 'self' }
 export interface Quest {
   do: 'quest'; /** The whole library, some cards off the top, or until enough turn up. */ by: 'search' | 'top' | 'until' | /** Not a library at all. */ 'grave'; n?: Amount; who?: Who; take: Take[];
-  /** Only if nothing was taken. */ or?: Take; rest: 'shuffle' | 'bottom' | 'grave' | 'top';
+  /** Only if nothing was taken. */ or?: Take; rest: 'shuffle' | 'bottom' | 'grave' | 'top' | 'exile'; /** Cast only up to this mana value, and taken in hand if it isn't cast. */ under?: number; keep?: boolean;
   /** All together no more than this. */ total?: number; /** No two with one name. */ apart?: boolean; /** The first `keep` go there, the others somewhere else. */ split?: { keep: number; to: Place; tapped?: boolean };
   /** An opponent picks this many to go to the graveyard. */ foe?: number;
 }

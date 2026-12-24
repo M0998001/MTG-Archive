@@ -104,7 +104,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (!['normal', 'saga', 'class', 'leveler', 'case', 'prototype', 'meld'].includes(c.layout)) return made;
   const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
   const based = prog.statics.some((s) => s.base !== undefined), body = /\bCreature\b/.test(type);
-  if (body && !numeric && !(based && /^[*\d]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
+  if (body && !numeric && !(based && /^[*\d+]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
   if (prog.clone) prog.counters = undefined;
   if (body && c.toughness === '0' && prog.counters === undefined && !based && !prog.clone) unread.push('Toughness');
   if (body && /\bLand\b/.test(type)) unread.push('Both a land and a creature');

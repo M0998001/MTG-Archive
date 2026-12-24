@@ -1,4 +1,5 @@
 // More ways cards say things. reader.ts asks here after its own rules, so everything in this file is something it didn't already know.
+import { clauses4, conds4, effects4, events4, type Idiom } from './idioms.ts';
 import { mask } from './mana.ts';
 import type { Card } from '../core/cards.ts';
 import type { Piece } from './decks.ts';
@@ -10,7 +11,7 @@ import { amountOf, clause, COLOR, conditionOf, costOf, effectsOf, eventOf, filte
 const creature = (more: Partial<Filter> = {}): Filter => ({ types: ['creature'], ...more });
 
 /** What sets a trigger off. */
-export function moreEvents(e: string): Head[] | undefined { return moreEvents2(e) ?? events3(e); }
+export function moreEvents(e: string): Head[] | undefined { return moreEvents2(e) ?? events3(e) ?? events4(e); }
 function moreEvents2(e: string): Head[] | undefined {
   let m; const self = (on: Event, more: Partial<Head> = {}): Head => ({ on, self: true, ...more });
   // "~ enters and at the beginning of your upkeep": two events, one ability.
@@ -138,7 +139,7 @@ function moreEvents2(e: string): Head[] | undefined {
 }
 
 /** Whether something is so. */
-export function moreConditions(s: string): Condition | undefined { return moreConditions2(s) ?? conds3(s); }
+export function moreConditions(s: string): Condition | undefined { return moreConditions2(s) ?? conds3(s) ?? conds4(s); }
 function moreConditions2(s: string): Condition | undefined {
   let m;
   switch (s) {
@@ -227,7 +228,7 @@ function crowdOf(s: string): On | undefined {
 const PLAYER = "(?:(enchanted player|you|each opponent|target opponent|target player|each player|that player|its controller|that creature's controller|defending player|they|its owner) )?";
 
 /** One clause. `s` starts in lower case and has no full stop. */
-export function moreClauses(s: string, ctx: Ctx, q: (t: string) => Amount | undefined): Effect[] | undefined { return moreClauses2(s, ctx, q) ?? clauses3(s, ctx, q); }
+export function moreClauses(s: string, ctx: Ctx, q: (t: string) => Amount | undefined): Effect[] | undefined { return moreClauses2(s, ctx, q) ?? clauses3(s, ctx, q) ?? clauses4(s, ctx, q); }
 function moreClauses2(s: string, ctx: Ctx, q: (t: string) => Amount | undefined): Effect[] | undefined {
   let m;
   switch (s) {
@@ -355,7 +356,7 @@ function wakes(type: string, more: string, p: number, t: number): Extract<Effect
 const REST = /(?:[.,]| and)? ?(?:[Tt]hen )?(?:(?:[Pp]ut|[Ss]huffle) )?(?:the rest(?: of (?:those|the revealed) cards)?|the other|all other cards revealed this way|the others) (on the bottom of your library|into your graveyard|back on top of your library|on top of your library|into your library|into your hand)(?: in (?:any|a random) order)?\.?$/;
 const PILE = { 'on the bottom of your library': 'bottom', 'into your graveyard': 'grave', 'back on top of your library': 'top', 'on top of your library': 'top', 'into your library': 'shuffle', 'into your hand': 'hand' } as const;
 /** Several sentences that only make sense together. */
-export function moreEffects(s: string, ctx: Ctx): Effect[] | undefined { return moreEffects2(s, ctx) ?? effects3(s, ctx) ?? quests(s, ctx); }
+export function moreEffects(s: string, ctx: Ctx): Effect[] | undefined { return moreEffects2(s, ctx) ?? effects3(s, ctx) ?? quests(s, ctx) ?? effects4(s, ctx); }
 function moreEffects2(s: string, ctx: Ctx): Effect[] | undefined {
   let m; const then = (rest: string | undefined, first: Effect[]): Effect[] | undefined => { if (!rest?.trim()) return first; const e = effectsOf(rest.trim(), ctx); return e && [...first, ...e]; };
   const quant = (t: string | undefined, where?: string): Amount | undefined => (t === undefined ? 1 : t === 'X' && where ? amountOf(where.replace(/^, where X is /, '')) : quantity(t));
@@ -505,7 +506,7 @@ export function worn(line: string, out: Script): boolean {
 const bare = () => ({ p: 0, t: 0, keys: [] as string[], equip: 0 });
 
 export type Extra =
-  | Quest
+  | Quest | Idiom
   | { do: 'gadget'; card: Piece; n: Amount; tapped?: boolean; who: Who }
   /** Control for a turn, untapped and with haste. */ | { do: 'borrow'; on: On; keys: string[]; p?: number }
   /** Cards from the top of the library: some of them somewhere, and the rest somewhere else. */

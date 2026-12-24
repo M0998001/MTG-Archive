@@ -75,6 +75,14 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Artifacts and enchantments can be copied as tokens, but never a legendary one or a land.
 - Eminence works from the command zone. Cards that can be cast from the graveyard are cast like any other when there's mana.
 - “Third from the top” for the God-Eternals is optional, and never chosen.
+- Suspended cards wait in exile with a counter coming off each upkeep. Only cards without a mana cost, and spells that exile themselves with time counters, are played this way. Any other card with suspend is simply cast.
+- Manifested cards are 2/2s until the pilot can pay to turn them up.
+- Prototype and web-slinging are never used, and nothing is tapped to help with waterbending. The pilots pay the full cost.
+- A Siege's side is chosen by what it would do at that moment. A copy that says “except its name is …” keeps the name of what it copied.
+- Lands that copy lands only copy one that makes more mana, or more colors, and never a legendary one.
+- Whenever a card reveals or looks for “any number”, it's all of them.
+- Damage divided between targets goes to whatever it can kill, the best creature first, and then to the weakest opponent.
+- “Doesn't deal combat damage this turn, instead …” is only chosen when it's worth more than the damage.
 - Myriad copies attack the other opponents and leave after combat. Firebending mana is never spent.
 - Cards that could be cast face down are always cast face up, bands are never formed, and one creature never blocks two attackers. Abilities that only change a color, a creature type or a land type are never used.
 - When a cost says to discard at random, the pilot chooses.
