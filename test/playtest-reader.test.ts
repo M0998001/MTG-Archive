@@ -591,3 +591,12 @@ test('Damage is split, dice are rolled, and one opponent is singled out', () => 
   const swap = sorc('Trade In', '{1}', 'Discard any number of cards, then draw that many cards plus one.'); assert.deepEqual(read(card('T', '{1}', 'Sorcery', swap.name === 'Trade In' ? 'Discard up to two cards, then draw that many cards.' : '')).unread, []);
   const peek = sorc('Take It', '{B}', 'Target opponent reveals their hand. You choose a nonland card from it with mana value 3 or less. That player discards that card.'); g = play([peek], 1, seat(1, [one, one])); has(g, 'Take It');
 });
+test('A Saga on the back comes home as its front, and boasting, robbing and sacrificing X work', () => {
+  const face = (name: string, type: string, text: string, size: string) => ({ name, type, mana: '', text, colors: 16, power: size.split('/')[0], toughness: size.split('/')[1] });
+  const home = make('Home Cat // Home Saga', '{G}', 'Creature — Cat // Enchantment — Saga', '', '2/2', { layout: 'transform', faces: [{ ...face('Home Cat', 'Creature — Cat', '{1}{G}: Exile Home Cat, then return it to the battlefield transformed under its owner\'s control. Activate only as a sorcery.', '2/2'), mana: '{G}' }, face('Home Saga', 'Enchantment — Saga', "I — You gain 1 life.\nII — You gain 1 life.\nIII — You gain 5 life. Exile Home Saga, then return it to the battlefield (front face up).", '/')] });
+  let g = play([home], 5); assert.ok(end(g).life >= 47, LOGS(g)); has(g, 'Home Saga turns into Home Cat');
+  const boaster = make('Boaster', '{G}', 'Creature — Human', 'Haste\nBoast — {1}: You gain 3 life.', '2/2'); g = play([boaster], 4); assert.ok(end(g).life >= 43); assert.ok(end(g).life <= 40 + 4 * 3);
+  const thief = make('Taker', '{B}', 'Creature — Rogue', "Whenever Taker deals combat damage to a player, look at the top card of that player's library, then exile it face down. You may play that card for as long as it remains exiled.", '1/1'); has(play([thief], 4), "from the top of Seat 1's library".replace('Seat 1', 'B'));
+  const pack = make('Pack', '{G}', 'Creature — Elf', '{G}, Sacrifice X Elves: Target creature gets +X/-X until end of turn.', '1/1'); assert.ok(pack.prog!.actives[0].cost.sacX);
+  const poison = make('Venomous', '{G}', 'Creature — Snake', 'Haste\nWhenever Venomous deals combat damage to a player, they get that many poison counters.', '5/5'); g = play([poison], 3); assert.ok(end(g, 1).out);
+});

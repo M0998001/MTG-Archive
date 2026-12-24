@@ -83,6 +83,8 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Whenever a card reveals or looks for “any number”, it's all of them.
 - Damage divided between targets goes to whatever it can kill, the best creature first, and then to the weakest opponent.
 - “Doesn't deal combat damage this turn, instead …” is only chosen when it's worth more than the damage.
+- “Until your next turn” haste on creatures that weren't cast from the hand lasts until the end of the turn.
+- Boast is used after attacking, once a turn.
 - Myriad copies attack the other opponents and leave after combat. Firebending mana is never spent.
 - Cards that could be cast face down are always cast face up, bands are never formed, and one creature never blocks two attackers. Abilities that only change a color, a creature type or a land type are never used.
 - When a cost says to discard at random, the pilot chooses.
