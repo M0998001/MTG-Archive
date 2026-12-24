@@ -49,7 +49,7 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 
 - Creature lands, keyrunes and monuments wake up just before combat, when there's mana to spare and the attack looks worth making. They go back to being lands or artifacts at the end of the turn, and the card itself goes to the graveyard if they die. Nothing wakes up to block. Earthbend prefers a basic land and adds to the same one until it has six counters.
 - Auras and Equipment give anything their text can spell out: sizes that change, ward, protection, whole abilities in quotation marks. An Aura that only harms goes on an opponent's best creature and stays its caster's card. Taking control of a creature ends when the Aura goes. Auras that could go on any permanent always go on a creature. A Curse goes on the opponent who looks strongest.
-- A modal counterspell is kept for a spell until there's mana for both, then used for its other modes. Creatures with flash that counter a spell wait the same way. Abilities on the battlefield can counter a spell too, though one that costs the permanent itself is saved for spells that cost three or more. Abilities can never be countered, so a card that offers both only counters spells. Counterspells that ask what the spell targets aren't supported.
+- A modal counterspell is kept for a spell until there's mana for both, then used for its other modes. Creatures with flash that counter a spell wait the same way. Abilities on the battlefield can counter a spell too, though one that costs the permanent itself is saved for spells that cost three or more. Abilities can never be countered, so a card that offers both only counters spells.
 - Instants and abilities that need an attacking or blocking creature are used after attackers or blockers are declared. Regeneration and damage prevention are used when something would die, and free prevention abilities also take the edge off combat damage. Circles of Protection work on combat damage only.
 - “Discard this card:” abilities such as bloodrush, channel and landcycling-like searches are used from the hand when the card isn't worth waiting for.
 - Creatures borrowed until end of turn come back in the end step. “Until your next turn” on a keyword lasts until the end of the turn here.
@@ -57,6 +57,22 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Pilots venture through the three dungeons and the Undercity, choosing rooms one at a time. In the Veils of Fear everybody discards instead of choosing.
 - Blood, Map, Junk, Lander, Mutagen, Powerstone and Incubator tokens work as printed.
 - Cards exiled from an opponent's library can be played for the time the card says, with mana of any color.
+
+## Extra costs, cards that switch on, copies and answers
+
+- Kicker, multikicker, buyback, entwine, escalate, replicate, offspring, squad, bargain, casualty, spree and tiered costs are paid when what they add is worth it and there's mana left. A sentence that ends in “instead” replaces the one before it.
+- Unearth, embalm, eternalize, encore and scavenge are used from the graveyard. Flashback with a cost other than mana isn't.
+- Mana abilities can cost life, counters, energy, cards from the library, another creature's tap or a sacrifice. Only tokens nobody would miss are given up for mana. Mana abilities are never used just to change a color.
+- Levelers, cases, Spacecraft, Planets, Infinity Stones and “max speed” cards gain their later lines when they've earned them. Stations are charged by creatures that can't attack, or after combat, and one creature stays back to block.
+- A Room is always cast from its cheaper half, and the other door is opened later. A Room put onto the battlefield without being cast comes in with that same half open.
+- Pilots answer removal with hexproof, indestructible, blinking, phasing, “return it if it dies” and counterspells that ask what's being targeted. Those cards wait for that. A shield counter stops one destruction.
+- Copies of a spell are made only of the pilot's own spells. Creatures that copy a spell as they enter are cast like any other creature.
+- “Which colors were spent” is worked out from the lands and artifacts that paid, in the way that's best for the caster.
+- Searching can depend on what was sacrificed, take cards with different names or up to a total mana value, split them between places, let an opponent choose some, or go through an opponent's library. The opponent always sends the best cards to the graveyard.
+- Myriad copies attack the other opponents and leave after combat. Firebending mana is never spent.
+- Cards that could be cast face down are always cast face up, bands are never formed, and one creature never blocks two attackers. Abilities that only change a color, a creature type or a land type are never used.
+- When a cost says to discard at random, the pilot chooses.
+- “Defending player controls an Island” has to be true of every opponent.
 
 ## Named counters, sacrifice and free spells
 

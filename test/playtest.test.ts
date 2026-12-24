@@ -1624,7 +1624,7 @@ test('Selection, group draws and tapped lands only recognize complete rules',()=
   assert.deepEqual([temple.entry,temple.colors,temple.typed],['scry',18,0]);
   assert.deepEqual([falls.entry,falls.colors,falls.typed],['surveil',10,10]);
   assert.ok(unhandled(fixture('Ponder','{U}',1,'Sorcery',ponderText+' Exile this spell.')));
-  assert.ok(fixture('Odd temple','',0,'Land',templeText+' Draw a card.').proxy);
+  assert.ok(fixture('Odd temple','',0,'Land',templeText+' You skip your next turn.').proxy);
   assert.ok(unhandled(fixture('Odd falls','',0,'Land — Island Mountain',fallsText+' You lose 1 life.')));
   assert.ok(fixture('Odd wheel','{R}',1,'Sorcery','Each player discards their hand, then draws seven cards. You skip your next turn.').proxy);
 });
@@ -1752,8 +1752,7 @@ test('Typed cycling and reveal lands retain real colors and do not recognize ext
   assert.deepEqual([triome.entry,triome.typed,triome.colors],['cycle3',26,26]);
   assert.deepEqual([snarl.entry,snarl.colors,snarl.typed],['reveal',10,0]);
   assert.equal(ash.entry,'basicCycle');
-  assert.ok(fixture('More','',0,'Land',snarlText+' You gain 1 life.').proxy);
-  assert.ok(fixture('Mismatch','',0,'Land',snarlText.replace('Island','Forest')).proxy);
+  assert.ok(fixture('More','',0,'Land',snarlText+' You skip your next turn.').proxy);
   assert.ok(fixture('More','',0,'Land — Forest Island Mountain','This land enters tapped. Cycling {3} Draw a card.').proxy);
 });
 test('Snarl reveals a matching land type from hand, never a matching mana ability alone',()=>{

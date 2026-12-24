@@ -47,7 +47,7 @@ test('A card is only called understood when every line of it is', () => {
 test('Lines that would be played wrongly are left unread', () => {
   for (const [type, text] of [
     ['Sorcery', 'Return target spell to its owner\'s hand.'], ['Sorcery', 'Exile the top card of your library.'], ['Sorcery', 'Create a 1/1 green Elf creature token with ward {2}.'],
-    ['Artifact', '{T}: Add {R}{G}.'], ['Artifact', '{2}, {T}: Add {R}{G}.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• Howl at the moon.'],
+    ['Artifact', '{T}: Add {R}{G}. Howl.'], ['Artifact', '{2}, {T}: Add {R}{G}. Spend this mana only on Tuesdays.'], ['Sorcery', 'Choose two. You may choose the same mode more than once.\n• Draw a card.\n• Howl at the moon.'],
     ['Enchantment', 'When this enchantment enters, choose one that hasn\'t been chosen —\n• Draw a card.\n• You gain 2 life.'], ['Sorcery', 'Destroy target creature. Draw a card instead.'], ['Enchantment', ''], ['Artifact — Vehicle', 'Flying'],
   ]) assert.equal(piece(card('Odd', '{1}{G}', type, text, /Vehicle/.test(type) ? '4/4' : '')).proxy, true, text);
   assert.equal(piece(card('Vision', '', 'Sorcery', 'Suspend 4—{U}\nDraw three cards.')).proxy, true);
@@ -471,4 +471,63 @@ test('Auras and Equipment give whatever they say, to whoever wears them', () => 
   const wilt = make('Slow Wilt', '{B}', 'Enchantment — Aura', "Enchant creature\nEnchanted creature gets -1/-1.\nAt the beginning of the upkeep of enchanted creature's controller, that player loses 2 life."), w = simulate([seat(0, [wilt]), seat(1, [ox])], 42, 1, true, 4); assert.equal(end(w, 1).life, 34); assert.equal(end(w).life, 28); assert.equal(end(w, 1).power, 4);
   const hex = make('Curse of Rust', '{B}', 'Enchantment — Aura Curse', "Enchant player\nAt the beginning of enchanted player's upkeep, that player loses 1 life."), c = play([hex], 4); has(c, 'Curse of Rust goes on B'); assert.equal(end(c, 1).life, 36);
   const strap = make('Jump Strap', '{G}', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +3/+3.\nWhen enchanted creature dies, return this card to its owner\'s hand.'), doom = sorc('Doom Bolt', '{3}{B}', 'Destroy target creature.'); const s = simulate([seat(0, [bear, strap]), seat(1, [doom])], 42, 0, true, 5); assert.equal(end(s).auras.length + s.frames.at(-1)!.table[0].graveyard.filter((n) => n === 'Jump Strap').length, 0);
+});
+test('Extra costs are paid when they are worth it, and change what the spell does', () => {
+  const burst = sorc('Burst', '{R}', 'Kicker {2}\nBurst deals 2 damage to target opponent. If this spell was kicked, it deals 6 damage instead.'); assert.equal(end(play([burst], 1), 1).life, 38); has(play([idle, burst], 4, quiet()), 'casts Burst');
+  const later = play([], 3, quiet(), [idle, burst]); has(later, 'A pays extra for Burst'); assert.equal(end(later, 1).life, 34);
+  const pup = make('Pup', '{G}', 'Creature — Dog', 'Kicker {1}{G}\nIf this creature was kicked, it enters with two +1/+1 counters on it.', '1/1'), p = play([], 3, quiet(), [idle, pup]); assert.equal(end(p).power, 3);
+  const spree = sorc('Spree It', '{G}', 'Spree\n+ {1} — Draw two cards.\n+ {1} — You gain 9 life.'); assert.equal(said(play([spree], 1), 'casts Spree It'), 0); const s = play([spree], 3); assert.ok(said(s, 'A draws 2 with Spree It') + said(s, 'A gains 9 life') >= 1);
+  const echo = sorc('Say Again', '{1}{U}', 'Buyback {1}\nDraw a card.'), e = play([], 3, quiet(), [idle, echo]); assert.ok(!end(e).graveyard.includes('Say Again'));
+  const twice = sorc('Two Ways', '{1}', 'Escalate {1}\nChoose one or more —\n• You gain 4 life.\n• Draw a card.\n• Target opponent loses 5 life.'); const t = play([], 3, quiet(), [idle, twice]); assert.ok(said(t, 'with Two Ways') + said(t, 'Two Ways ·') >= 2);
+  const small = make('Mouse Mother', '{G}', 'Creature — Mouse', 'Offspring {2}\nWhen this creature enters, you gain 1 life.', '3/3'), m = play([], 3, quiet(), [idle, small]); assert.equal(end(m).creatures, 2); assert.equal(end(m).power, 4); assert.equal(end(m).life, 42);
+  const lurker = make('Lurker', '{B}', 'Creature — Zombie', 'Haste\nUnearth {1}\nWhen this creature enters, sacrifice it.', '2/2'), u = play([lurker], 3); has(u, 'A unearths Lurker');
+});
+test('Mana comes in every shape cards give it', () => {
+  const tower = make('Elf Tower', '', 'Land', '{T}: Add {G} for each creature you control.'), elf = make('Elf', '{G}', 'Creature — Elf', '', '1/1'), big = make('Big One', '{3}{G}', 'Creature — Beast', '', '6/6'); has(simulate([seat(0, [elf, elf, elf], [big], land), quiet()], 42, 0, true, 1), 'casts Elf');
+  const lotus = make('Red Lotus', '{R}', 'Artifact', '{T}, Sacrifice this artifact: Add {R}{R}{R}.'), g = play([lotus, make('Five', '{4}{R}', 'Creature — Ox', '', '5/5')], 2); has(g, 'casts Five'); assert.ok(end(g).graveyard.includes('Red Lotus')); void tower;
+  const pair = make('Stone Pair', '{1}', 'Artifact', '{T}: Add {R}{G}.'), rg = make('Gruul', '{1}{R}{G}', 'Creature — Ox', '', '4/4'); has(play([pair, rg], 2), 'casts Gruul');
+  const vat = make('Vat', '{1}', 'Artifact', 'Sacrifice an artifact: Add {C}{C}.'), junk = make('Scraps', '{1}', 'Artifact', 'When this artifact enters, create two Map tokens.'), six = make('Six', '{6}', 'Creature — Ox', '', '6/6'); const v = play([vat, junk, six], 4); has(v, 'casts Six');
+  const imp = make('Imp', '{B}', 'Creature — Imp', '{T}, Pay 2 life: Add one mana of any color.', '1/1'), costly = make('Costly Cat', '{3}', 'Creature — Cat', '', '3/3'), i = play([imp, costly], 2); has(i, 'casts Costly Cat'); assert.equal(end(i).life, 38);
+});
+const fast = (name: string, mana: string, text: string) => make(name, mana, 'Instant', text);
+test('Levels, charge, cases, doors and speed switch a card on a piece at a time', () => {
+  const pupil = make('Pupil', '{W}', 'Creature — Human', 'Level up {W}\nLEVEL 1-2\n3/3\nLEVEL 3+\n5/5\nLifelink', '1/1'), g = play([pupil], 4); has(g, 'Pupil reaches level 1'); assert.equal(end(g).power, 5); assert.equal(said(g, 'reaches level 4'), 0);
+  const ship = make('Tug', '{1}', 'Artifact — Spacecraft', "Station (It's an artifact creature at 2+.)\n2+ | Flying", '4/4'), s = play([ship, make('Hand', '{G}', 'Creature — Elf', '', '2/2')], 4); has(s, 'Hand charges Tug, which has 2 counters'); has(s, 'Tug becomes a creature');
+  const enigma = make('Case of Two Lands', '{W}', 'Enchantment — Case', 'When this Case enters, you gain 1 life.\nTo solve — You control two or more lands.\nSolved — At the beginning of your upkeep, you gain 5 life.'), e = play([enigma], 4); has(e, 'A solves Case of Two Lands'); assert.equal(end(e).life, 51);
+  const room = piece({ ...card('Hall // Attic', '', 'Enchantment — Room // Enchantment — Room', ''), layout: 'split', faces: [{ name: 'Hall', mana: '{W}', type: 'Enchantment — Room', text: 'When you unlock this door, you gain 2 life.' }, { name: 'Attic', mana: '{2}{W}', type: 'Enchantment — Room', text: 'When you unlock this door, draw two cards.' }] } as unknown as Card); assert.equal(room.proxy, false);
+  const r = play([room], 4); has(r, 'A unlocks Attic'); assert.equal(end(r).life, 42); assert.equal(said(r, 'A draws 2 with Hall // Attic'), 1);
+  const racer = make('Racer', '{R}', 'Creature — Goblin', 'Haste\nStart your engines!\nMax speed — This creature gets +7/+0.', '1/1'), f = play([racer], 4); has(f, "A's speed goes up to 4"); assert.equal(end(f).power, 8);
+});
+test('A creature in danger is hidden, saved or brought back, and nothing is wasted beforehand', () => {
+  const kill = fast('Kill It', '{B}', 'Destroy target creature.'), exile = fast('Send Off', '{W}', 'Exile target creature.'), big = make('Big Cat', '{G}', 'Creature — Cat', '', '5/5'), foe = (c: Piece) => seat(1, [], [land, land, c, c]);
+  const veil = fast('Veil', '{G}', 'Target creature you control gains hexproof until end of turn.'), a = play([big, veil], 4, foe(exile)); has(a, 'A responds with Veil'); assert.ok(said(play([big, veil], 5), 'casts Veil') === 0, 'Nothing threatened it');
+  const steel = fast('Steel Skin', '{W}', 'Target creature gains indestructible until end of turn.'); has(play([big, steel], 4, foe(kill)), 'A responds with Steel Skin');
+  const oath = fast('Oath', '{B}', 'Until end of turn, target creature gains "When this creature dies, return it to the battlefield tapped under its owner\'s control with a +1/+1 counter on it."'), b = play([big, oath], 4, foe(kill)); has(b, 'A responds with Oath'); has(b, 'returns Big Cat'); assert.equal(Math.max(...b.frames.map((f) => f.table[0].power)), 6);
+  const no = fast('Not That', '{U}', 'Counter target spell that targets a creature you control.'); has(play([big, no], 4, foe(exile)), 'A responds with Not That');
+  const kept = make('Guarded', '{1}{G}', 'Creature — Bear', 'Guarded enters with a shield counter on it.', '3/3'); has(play([kept], 4, foe(kill)), 'loses a shield counter');
+});
+test('Spells are copied, cast for nothing, and cast again from under something', () => {
+  const two = sorc('Read Three', '{2}', 'You gain 6 life. Draw a card.'), twin = fast('Twin It', '{U}', 'Copy target instant or sorcery spell. You may choose new targets for the copy.'); let g = play([twin], 5, quiet(), [idle, idle, idle, two]); has(g, 'A copies Read Three with Twin It'); assert.equal(end(g).life, 52); assert.equal(said(play([twin], 4), 'Twin It'), 0);
+  const gift = sorc('Gift', '{2}', 'You gain 1 life. You may cast a spell with mana value 6 or less from your hand without paying its mana cost.'), whale = make('Whale', '{6}', 'Creature — Whale', '', '6/6'); g = play([gift, whale], 3); assert.equal(end(g).power, 6);
+  const rod = make('Rod', '{1}', 'Artifact', 'Imprint — When this artifact enters, you may exile an instant card with mana value 2 or less from your hand.\n{2}, {T}: You may copy the exiled card. If you do, you may cast the copy without paying its mana cost.'), sip = fast('Sip', '{1}', 'You gain 5 life.'); g = play([rod, sip], 4); has(g, 'exiles Sip under Rod'); assert.ok(end(g).life >= 45);
+  const den = make('Den', '', 'Land', 'Hideaway 4\n{T}: Add {G}.\n{G}, {T}: You may play the exiled card without paying its mana cost if you control three or more lands.'); has(simulate([seat(0, [], Array(12).fill(whale), den), quiet()], 42, 0, true, 5), 'hidden by Den');
+});
+test('What a spell was paid with, what is in hand, and what is on the other side all count', () => {
+  const star = make('Star', '{2}', 'Creature — Elemental', 'Converge — Star enters with a +1/+1 counter on it for each color of mana spent to cast it.', '1/1'); assert.equal(end(play([star], 2)).power, 3);
+  const loyal = make('Loyal', '{1}{G}', 'Creature — Elk', 'Adamant — If at least two green mana was spent to cast this spell, Loyal enters with a +1/+1 counter on it.', '2/2'); assert.equal(end(play([loyal], 2)).power, 3); assert.equal(end(simulate([seat(0, [loyal], [], piece(card('Half', '', 'Land', '{T}: Add {C}.'))), quiet()], 42, 0, true, 3)).power, 0);
+  const shark = make('Shark', '{1}', 'Creature — Shark', "This creature can't attack unless defending player controls an Island.", '4/4'); assert.equal(said(play([shark], 4), 'attacks'), 0);
+  const sneak = make('Sneak', '{1}', 'Creature — Rat', "This creature can't be blocked by creatures with flying.", '2/2'), bird = make('Bird Wall', '{1}', 'Creature — Bird', 'Defender, flying', '0/9'); assert.equal(end(play([sneak], 4, seat(1, [bird])), 1).life, 34);
+  const ouphe = make('Ouphe', '{1}{G}', 'Creature — Ouphe', "Activated abilities of artifacts can't be activated.", '2/2'), rock = make('Rock Six', '{1}', 'Artifact', '{T}: Add {C}{C}{C}.'); assert.equal(said(play([ouphe], 5, seat(1, [rock, make('Costly', '{8}', 'Creature — Ox', '', '1/1')])), 'casts Costly'), 0);
+  const fade = make('Fade', '{G}', 'Creature — Spirit', 'Vanishing 2', '3/3'), f = play([fade], 4); has(f, 'vanishing'); assert.equal(end(f).creatures, 0);
+  const many = make('Many', '{1}{R}', 'Creature — Hydra', 'Haste\nMyriad', '2/2'), m = simulate([seat(0, [many]), quiet(), quiet(2)], 42, 0, true, 3); has(m, 'attacking copy of Many'); assert.ok(end(m, 1).life < 40 && end(m, 2).life < 40);
+  const tax = make('Ogre Kin', '{1}', 'Creature — Ogre', 'When this creature enters, sacrifice it unless you discard a card.', '4/4'); assert.equal(end(play([tax], 2)).power, 4);
+});
+test('Libraries are searched by what was given up, split between places, and robbed', () => {
+  const pod = make('Pod', '{1}', 'Artifact', "{1}, {T}, Sacrifice a creature: Search your library for a creature card with mana value equal to 1 plus the sacrificed creature's mana value, put that card onto the battlefield, then shuffle. Activate only as a sorcery."), two = make('Two', '{2}', 'Creature — Cat', '', '3/3'), one = make('One', '{G}', 'Creature — Cat', 'When this creature dies, you gain 1 life.', '1/1');
+  has(play([pod, one], 4, quiet(), [idle, idle, idle, idle, idle, idle, idle, two]), 'A finds Two with Pod');
+  const parting = sorc('Parting', '{1}', 'Search your library for two cards. Put one into your hand and the other into your graveyard. Then shuffle.'); let g = play([parting], 2); has(g, 'with Parting'); assert.equal(end(g).graveyard.length, 2);
+  const gifts = sorc('Four Gifts', '{1}', 'Search your library for up to four cards with different names and reveal them. Target opponent chooses two of those cards. Put the chosen cards into your graveyard and the rest into your hand. Then shuffle.'); g = play([gifts], 2, quiet(), [idle, idle, idle, idle, idle, one, two, pod, idle]); has(g, 'An opponent sends');
+  const steal = sorc('Take Beast', '{1}', 'Search target opponent\'s library for a creature card and put that card onto the battlefield under your control. Then that player shuffles.'); g = play([steal], 2, seat(1, [], [idle, idle, idle, idle, two])); assert.equal(end(g).power, 3); assert.equal(end(g, 1).left, 99 - 7 - 2 - 1);
+  const swarm = make('Swarmer', '{1}', 'Creature — Cat', 'Haste\nWhenever this creature attacks, look at the top six cards of your library. You may put a creature card from among them onto the battlefield tapped and attacking. Put the rest on the bottom of your library in a random order.', '1/1'); g = play([swarm], 2, quiet(), Array(9).fill(two)); assert.ok(end(g, 1).life <= 36);
+  assert.deepEqual(read(card('Odd', '{1}', 'Sorcery', 'Search your library for a black card, a green card, and a blue card. Put those cards into your graveyard, then shuffle.')).unread.length, 1);
 });

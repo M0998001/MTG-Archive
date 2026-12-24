@@ -1,3 +1,4 @@
+import { rooms } from './gates.ts';
 import type { ComboDB } from '../core/combos.ts';
 import { linesOf, type Line } from './lines.ts';
 import { atraxa, coreCounters, dualLands, fynn } from './counters.ts';
@@ -90,12 +91,17 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
     const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
     return land ? { ...face, back: { name: back.name, colors: [...land[1].matchAll(/\{(.)\}/g)].reduce((n, m) => n | (1 << 'WUBRG'.indexOf(m[1])), 0), entry: /pay 3 life/.test(back.text) ? 'payThree' : /enters tapped/.test(back.text) ? 'tapped' : 'ready' } } : face;
   }
+  if (c.faces?.length === 2 && /Room/.test(c.type)) {
+    // The half that costs less is cast, and the other door opens when there's mana for it.
+    const first = pips(c.faces[0].mana) <= pips(c.faces[1].mana) ? 0 : 1, f = c.faces[first], prog = rooms(c, first), only = piece({ ...c, ...f, type: 'Enchantment', mv: pips(f.mana), layout: 'normal', faces: undefined, text: '' }, made.cmd, false);
+    return prog.unread.length ? made : { ...only, name: c.name, kind: 'enchantment', prog, proxy: false, subtypes: ['Room'], text: '' };
+  }
   if (c.layout === 'split' && c.faces?.length === 2 && !/Room/.test(c.type)) {
     // One half is a complete spell. Like the other side of an Adventure, the other half isn't used.
     const half = c.faces.map((f) => piece({ ...c, ...f, mv: pips(f.mana), layout: 'normal', faces: undefined }, made.cmd)).find((x) => !x.proxy);
     return half ? { ...half, name: c.name } : made;
   }
-  if (!['normal', 'saga', 'class'].includes(c.layout)) return made;
+  if (!['normal', 'saga', 'class', 'leveler', 'case', 'prototype', 'meld'].includes(c.layout)) return made;
   const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
   const based = prog.statics.some((s) => s.base !== undefined), body = /\bCreature\b/.test(type);
   if (body && !numeric && !(based && /^[*\d]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
@@ -108,7 +114,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
-  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !made.typed && !unread.length) unread.push('What it does');
+  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.spree && !prog.yields && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !made.typed && !unread.length) unread.push('What it does');
   const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters || prog.next);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');
@@ -120,8 +126,9 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.curse && !prog.wear) unread.push('What the Aura does');
   if (prog.prey) return proxy ? made : { ...base, kind: 'enchantment', text: words };
   if (/Aura/.test(type)) return proxy ? made : { ...base, kind: 'aura', aura: { power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, draw: false } };
-  if (prog.mana || prog.only) return { ...base, kind: 'rock', colors: prog.mana?.colors ?? 0, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
+  if (prog.mana || prog.only || (prog.yields?.some((y) => y.tap) && !prog.wear && !prog.crew)) return { ...base, kind: 'rock', colors: prog.mana?.colors ?? 0, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
   if (/Battle/.test(type)) return made;
+  if (prog.sleeps?.cond && numeric) return proxy ? made : { ...base, kind: 'body', p: +c.power!, t: +c.toughness!, text: words };
   if (/Vehicle/.test(type)) return proxy || !numeric ? made : { ...base, kind: 'engine', p: +c.power!, t: +c.toughness!, text: words };
   return { ...base, kind: /Artifact/.test(type) ? 'engine' : 'enchantment', text: words };
 }
