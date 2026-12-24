@@ -6286,7 +6286,7 @@ test('Mana expansion keyword mana creatures distinguish choices from multiple ma
   assert.equal(castAt(runLibrary(manaSeat(fixed,testBody('Four',4,[])),2),'Four'),2);
   const choice=make('Flying\n{T}: Add {W} or {U}.');
   assert.equal(castAt(runLibrary(manaSeat(choice,testBody('Four',4,[])),2),'Four'),undefined);
-  assert.ok(make('Reach\n{T}: Add {G}{G}. Spend this mana only on costs that contain {X}.').proxy);
+  assert.ok(make('Reach\n{T}: Add {G}{G}. Spend this mana only to cast kicked spells.').proxy);
 });
 test('Mana expansion Clock ignores a countered casting and Goose works with Manufactor',()=>{
   const a=coloredOpening(0,dual,undefined,manaFixture('Midnight Clock'));

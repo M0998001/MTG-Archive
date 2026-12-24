@@ -660,3 +660,13 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 - Mangara watches for each opponent's second spell and for multiple attackers sent at its controller or a planeswalker they control. Eidolon of Blossoms counts its own entry. Chasm Skulker gains counters per draw and leaves blue Squids with islandwalk when it dies.
 - The pilot uses Teleportation Circle on an owned creature with a useful entry trigger or to clear burden counters from The One Ring. Returning the Ring does not grant protection. Warstorm Surge targets the weakest available opponent and uses the entering creature as the damage source.
 - Ancient Copper Dragon rolls a seeded d20 on each combat hit to a player. Crashing Drawbridge grants haste before combat when it can help a new attacker. Wonder grants flying from the graveyard while its controller has an Island. Bastion Protector checks commander status, and Cruel Celebrant sees friendly creature and planeswalker deaths.
+- Mana that may only be spent on certain spells or abilities is only offered for those. It isn't used on a cost with {X} chosen as an ability is activated.
+- Strive spells always have one target. The Marches, and spells that let creatures be tapped to make them cheaper, are cast for their full cost.
+- X that is paid with life, discarded cards or cards from a graveyard is as much as the pilot can spare: a third of its life, up to four cards while keeping one, or the whole graveyard.
+- A creature that says it can't be activated too often without being sacrificed is simply stopped one short of that.
+- An opponent's creature that's told to block does so if it legally can. One that "can't block this creature" can't block at all that turn.
+- "You're dealt damage" sees combat and burn, not life lost some other way, and an opponent that "was dealt damage" is any that lost life.
+- "Defending player controls" on an attack restriction has to be true of every opponent.
+- When a cost says to tap artifacts or creatures, only creatures are tapped.
+- Costs of {W}{U}{B}{R}{G} instead of a mana cost are paid whenever a spell would cost more than five.
+- A turn with more than six thousand things to notice ends the game as incomplete, so no game can hang.

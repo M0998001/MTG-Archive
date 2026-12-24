@@ -413,13 +413,28 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** A way to make mana that isn't just a tap for a symbol. */
 export interface Yield { colors: number; amount: Amount; /** All of one color, or one of each. */ one?: boolean; pair?: boolean; /** Any type its controller's lands make, or any color the commander has. */ mirror?: 'lands' | 'commander'; tap: boolean; cost: number; input?: number; life?: number; cond?: Condition; sac?: 'self' | Filter; crowd?: number; /** Only creatures like this. */ crowdOf?: Filter; /** A card discarded for it. */ discard?: number; tally?: number; plus?: number; energy?: number; mill?: number; also?: Effect[]; only?: Filter }
+/** What mana with a string attached can be spent on. */
+export function spendOn(raw: string): Filter | undefined {
+  let w = raw.replace(/^to (?:foretell a card from your hand|pay a disturb cost|turn permanents face up) or /, 'to ').replace(/, unlock a door, or turn a permanent face up$/, '').replace(/ or activate an equip ability$/, '').replace(/, activate an ability of (.+?), or pay a cost that contains \{C\}$/, ' or activate an ability of $1').replace(/ or cast a spell with morph$/, '');
+  if (/^on (?:costs|a cost) that contains? \{X\}$/.test(w)) return { types: ['card'], ex: true }; const none: Filter = { types: ['nothing'] };
+  const what = (t: string | undefined): true | Filter | undefined => (t ? filterOf(t.replace(/^(?:an? )/, '').replace(/ sources?$/, '')) ?? filterOf(t.replace(/^(?:an? )/, '').replace(/ source(s?)$/, ' permanent$1')) : true);
+  let m = /^to activate (?:an ability|abilities)(?: of (.+?))?(?: or (?:to )?cast (.+))?$/.exec(w); let able: true | Filter | undefined;
+  if (m) { able = what(m[1]); if (!able) return; if (!m[2]) return { ...none, able }; w = `to cast ${m[2]}`; }
+  if ((m = /^(to cast .+?),? (?:or|and) (?:to )?activate (?:an ability|abilities)(?: of (.+))?$/.exec(w))) { able = what(m[2]); if (!able) return; w = m[1]; }
+  if (!(m = /^to cast (?:an? )?(.+)$/.exec(w))) return; w = m[1]; let zoned: Filter['zoned'];
+  if ((m = /^spells?(?: with flashback)? from (exile|your graveyard|a graveyard|anywhere other than your hand)$/.exec(w))) { zoned = m[1] === 'exile' ? 'exile' : m[1][0] === 'y' || m[1][0] === 'a' && m[1][1] === ' ' ? 'grave' : 'away'; w = 'spells'; }
+  const two = /^(.+?) or (?:spells? with \{X\} in (?:their|its) mana costs?)$/.exec(w); if (two) return;
+  if (/^spells?$/.test(w)) return { types: ['card'], ...(zoned ? { zoned } : {}), ...(able ? { able } : {}) }; if (/kicked|face-down|don't own|devoid|without/.test(w)) return;
+  const f = filterOf(w.replace(/^your commander$/, 'commander').replace(/ spells? of the chosen type$/, ' of the chosen type').replace(/ spells?$/, '').replace(/ and\/or /g, ' or ').replace(/instant and sorcery/, 'instant or sorcery')) ?? filterOf(w);
+  return f && { ...f, ...(able ? { able } : {}) };
+}
 export function yieldOf(l: string, type: string): Yield | undefined {
   let m = /^(?:[A-Z][\w' -]*? — )?([^:"]+): Add (.+)$/s.exec(l); if (!m) return; let rest = `Add ${m[2]}`, cond: Condition | undefined, only: Filter | undefined;
   rest = rest.replace(/^Add (two|three|four|five|six) (\{[WUBRGC]\})\./, 'Add $1 $2.').replace(/ Activate only (.+?)\.$/, (_, w: string) => { w = w.replace(/ or if /g, ' or '); if (/^as an instant$/.test(w)) return ''; const k = w.startsWith('if ') ? conditionOf(w.slice(3)) : undefined; if (k) cond = k; else return ' !'; return ''; });
   const pay = costOf(m[1]); if (!pay || pay.x || pay.discardOf || (pay.discard ?? 0) > 1 || pay.discardSelf || pay.exileSelf || pay.exileHand || pay.lift || pay.grave || pay.gear || pay.sacX || (pay.sacN ?? 1) > 1 || (pay.crowdOf && pay.tap)) return; if ((pay.crowd ?? 0) > 1 && pay.tap) return; if (!pay.tap && !pay.sacSelf && !pay.sac && !pay.counters && !pay.tally && !pay.energy && !pay.life && !pay.crowd && !pay.discard) return; if (!pay.tap && pay.mana && (pay.crowd || pay.discard || (pay.life && !pay.sac && !pay.sacSelf))) return; if (!pay.tap && !pay.sac && pay.life && +(/Creature/.test(type) ? 0 : 1)) return;
   if (pay.needs.length > 1 && !(pay.needs.length === 2 && pay.needs[0] === pay.needs[1])) return;
-  rest = rest.replace(/ Spend this mana only (?:to cast|on) (?:an? )?(.+?)\.$/, (_, w: string) => { const f = filterOf(w.replace(/ or (?:to )?activate (?:an ability|abilities) of .+$/, '').replace(/ spells?$/, '').replace(/ and\/or /g, ' or ').replace(/instant and sorcery/, 'instant or sorcery')); if (f && !f.chosen) only = f; else return ' !'; return ''; });
-  if (rest.includes('!') || (only && (pay.mana || (!pay.tap)))) return;
+  rest = rest.replace(/ Spend this mana only (.+?)\.$/, (_, w: string) => { const f = spendOn(w); if (f) only = f; else return ' !'; return ''; });
+  if (rest.includes('!') || (only && !pay.tap)) return;
   const y: Omit<Yield, 'colors' | 'amount'> = { tap: !!pay.tap, cost: pay.mana, ...(pay.needs[0] ? { input: pay.needs[0] } : {}), ...(pay.life ? { life: pay.life } : {}), ...(cond ? { cond } : {}), ...(only ? { only } : {}), ...(pay.sacSelf ? { sac: 'self' as const } : pay.sac ? { sac: pay.sac } : {}), ...(pay.crowd ? { crowd: pay.crowd } : {}), ...(pay.crowdOf ? { crowdOf: pay.crowdOf } : {}), ...(pay.discard ? { discard: 1 } : {}), ...(pay.tally ? { tally: pay.tally } : {}), ...(pay.counters ? { plus: pay.counters } : {}), ...(pay.energy ? { energy: pay.energy } : {}), ...(pay.mill ? { mill: pay.mill } : {}) };
   const parts = rest.split(/(?<=\.)\s+(?=[A-Z~])/), first = parts[0].slice(4).replace(/\.$/, ''); let also: Effect[] = [], life = y.life ?? 0, k;
   for (const t of parts.slice(1)) { if ((k = /^~ deals (\d) damage to you\.$/.exec(t)) || (k = /^You lose (\d) life\.$/.exec(t))) { life += +k[1]; continue; } if (/^~ doesn't untap during your next untap step\.$/.test(t)) { also.push({ do: 'ice', on: 'self' }); continue; } const e = effectsOf(t); if (!e || e.some((x) => x.do === 'mana' || x.do === 'if' || x.do === 'choose')) return; also = also.concat(e); }
