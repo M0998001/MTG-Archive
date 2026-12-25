@@ -949,3 +949,21 @@ test('Rare cards do something close, and are called stand-ins', () => {
   // A card that says exactly what it does isn't in either list.
   assert.ok(!standins.has('Ox') && !nearly.has('Ox'));
 });
+test('Some cards start the game on the battlefield', () => {
+  const ley = make('Leyline', '{2}{G}{G}', 'Enchantment', 'If this card is in your opening hand, you may begin the game with it on the battlefield.\nCreatures you control get +1/+1.');
+  const g = play([ley, make('Cat', '{0}', 'Creature — Cat', 'Haste', '1/1')], 1); has(g, 'starts with Leyline on the battlefield'); assert.equal(end(g).power, 2, LOGS(g)); assert.ok(!said(g, 'casts Leyline')); assert.ok(!nearly.has('Leyline'));
+});
+test('More popular cards do exactly what they say', () => {
+  const ox = () => make('Ox', '{0}', 'Creature — Ox', '', '2/2');
+  // Eight of a kind wins.
+  let g = play([make('Works', '{0}', 'Enchantment — Aura', "Enchant artifact you control\nAt the beginning of your upkeep, create a token that's a copy of enchanted artifact. Then if you control eight or more artifacts with the same name as one another, you win the game."), make('Trinket', '{0}', 'Artifact', '{1}: You gain 1 life.')], 9); has(g, 'Trinket token with Works'); has(g, 'wins by eight Trinkets');
+  // A creature comes back wearing the enchantment.
+  g = play([ox(), sorc('Break', '{0}', 'Destroy target creature.'), make('Rouse', '{2}', 'Enchantment', "When this enchantment enters, if it's on the battlefield, it becomes an Aura with \"enchant creature put onto the battlefield with this enchantment.\" Put target creature card from a graveyard onto the battlefield under your control and attach this enchantment to it. When this enchantment leaves the battlefield, that creature's controller sacrifices it.")], 4, seat(1, [ox()])); has(g, 'graveyard with Rouse'); assert.ok(!nearly.has('Rouse'));
+  // One attacker is all that gets through.
+  const cats = Array.from({ length: 5 }, (_, i) => make(`Cat ${i}`, '{0}', 'Creature — Cat', '', '1/1'));
+  g = play([make('Grounds', '{0}', 'Enchantment', 'No more than one creature can attack each combat.\nNo more than one creature can block each combat.')], 2, seat(1, cats)); assert.ok(end(g).life >= 38, LOGS(g));
+  // The most common color stays, for each of them.
+  g = play([sorc('Sweep', '{0}', "Each player chooses a color. Then exile each permanent unless it's colorless or it's only the color its controller chose.")], 2, seat(1, [make('Elf', '{0}', 'Creature — Elf', '', '1/1')])); assert.ok(!standins.has('Sweep') && !nearly.has('Sweep'));
+  // Something for whatever kind of card turned up.
+  g = play([make('Sifter', '{0}', 'Legendary Creature — Human', 'When Sifter enters and at the beginning of your upkeep, mill a card. If a land card is milled this way, create a Treasure token. If a creature card is milled this way, create a 1/1 green Insect creature token. If a noncreature, nonland card is milled this way, create a Blood token.', '1/1')], 3); has(g, 'with Sifter'); assert.ok(!nearly.has('Sifter'));
+});

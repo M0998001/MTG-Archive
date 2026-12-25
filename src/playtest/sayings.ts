@@ -247,7 +247,7 @@ export function clauses5(s: string, ctx: Ctx, _q: (t: string) => Amount | undefi
   if ((m = /^(return) (one or two|four|five|six) target (.+)$/.exec(s))) { const f = filterOf(m[3].replace(/ to (?:its|their) owners?'?s? hands?$/, '')); return f && !/card/.test(m[3]) && / to /.test(m[3]) ? [{ do: 'bounce', on: { target: f, upTo: m[2] === 'one or two' ? 2 : num(m[2]), optional: true } }] : undefined; }
   if ((m = /^put up to (two|three|four) target cards from your graveyard on the bottom of your library in any order$/.exec(s))) return [{ do: 'recycle', who: 'you', n: num(m[1]) }];
   if ((m = /^you may play up to (two|three) additional lands this turn$/.exec(s))) return Array(num(m[1])).fill({ do: 'landDrop' });
-  if ((m = /^your life total becomes (\d+)$/.exec(s))) return [{ do: 'setLife', n: +m[1] }];
+  if ((m = /^your life total becomes (\d+)$/.exec(s))) return [{ do: 'setLife', n: +m[1], mine: true }];
   if ((m = /^(~|it|that creature|target creature(?: you control)?) must be blocked this turn if able$/.exec(s))) { const on = onOf(m[1]); return on && [{ do: 'pump', p: 0, t: 0, keys: ['lure'], on }]; }
   if ((m = /^discard cards equal to (.+)$/.exec(s))) { const n = amountOf(m[1]); return n === undefined ? undefined : [{ do: 'discard', n, who: 'you' }]; }
   if (/^attach target (?:Aura or )?Equipment(?: you control)? to target (?:.+? )?creature(?: you control)?$/.test(s)) return [{ do: 'rearm' }];

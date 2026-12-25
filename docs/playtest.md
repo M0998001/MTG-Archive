@@ -728,7 +728,19 @@ About forty of the most played cards that used to be approximated now do what th
 
 - Plargg's opponent takes away the best spell. Fandaniel's opponents give up a creature only when the life loss would be 6 or more, or fatal.
 - Gix discards cards the hand can spare. Volatile Stormdrake swaps only for something better than itself.
-- Ulamog enters with seven counters, which is usual but not counted.
+
+About 280 more were made exact on December 25, 2026, half of them commanders. Among them: Mechanized Production, Necromancy, Dance of the Dead, Expropriate, Villainous Wealth, Mimic Vat, Astral Dragon, Lim-Dûl's Vault, Aminatou's Augury, Avatar's Wrath, Wedding Ring, Tragic Arrogance, Selective Obliteration, Reins of Power, Tasha, Balor, Consuming Tide, Mirri, Mari, Gonti, Breena, Hazel, Yedora, Slicer, Yes Man, Golbez, Faramir, Oona, Kotis, Maralen, Zurzoth, Lonis, Satya, Yusri, Azula, Keranos, Etrata, Yisan, Osgir, Geth, Davros, Kain, Arna and Jon Irenicus. Each has its own rule in `deed()` in `interpreter.ts`, reached from the card's words in `refrains.ts`. Three things work for every card that says them:
+
+- A card that can begin the game on the battlefield does, when it's in the opening hand. The Chancellors that do something at the first upkeep do that too.
+- "No more than one (or two) creatures can attack" and "can block" are limits, not a price.
+- "Your life total becomes" changes the life of the player it names.
+
+What the pilot decides for itself on these cards:
+
+- Votes and choices made by opponents are simple. With Expropriate an opponent votes for time only when its best permanent is worth more than an extra turn. With Ensnared by the Mara an opponent above 18 life takes the damage.
+- "May" effects that would hurt are skipped: Lim-Dûl's Vault stops at 12 life paid, G'raha Tia keeps 8 life, and Slicer turns into a car when there's only one opponent.
+- Cards with several prices (Tifa's and Cloud's Limit Breaks) use the dearest one there's mana for.
+- Extraplanar Lens counts any land with the basic type, not only lands with the same name. It's still listed as a shortcut.
 
 ### Cards nobody plays much
 

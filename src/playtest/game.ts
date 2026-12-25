@@ -1905,7 +1905,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   const redSource={kind:'enchantment' as const,printedColors:8};
   const copied=new WeakMap<Piece,number>();
   /** A spell that has flashback for the rest of the turn. */
-  const recalled=new Map<Player,Piece>(), foreseen=new Map<Player,number>();
+  const recalled=new Map<Player,Piece>(), foreseen=new Map<Player,number>(), overtures: {p:Player;c:Piece}[]=[];
   let morbid=false, monarch:Player|undefined;
   const chosenX=new WeakMap<Piece,number>(), lore=new WeakMap<Piece,number>();
   const coin={...resource('Food'),name:'Treasure',subtypes:['Treasure']}, somewhere={...creatureToken('Land',0,''),kind:'land',subtypes:[]};
@@ -3006,6 +3006,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     const plan=foreseen.get(p);
     if(plan) { foreseen.delete(p); arrangeTop(p,'scry',plan); log(p.id+' scries '+plan+' at the first upkeep.'); }
+    for(const o of overtures.splice(0)) if(!o.p.out && alive().length>1) { log(o.p.id+' revealed '+o.c.name+' from the opening hand.'); text.run(o.p,o.c.prog!.overture!,{card:o.c}); }
     for(const act of pendingUpkeep.splice(0)) if(alive().length>1) act();
     for(const {caster,target} of denials.splice(0)) {
       if(caster.out) continue;
@@ -5736,13 +5737,16 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     return {price,charges};
   }
+  /** How many creatures may attack this player, or block, in one combat. */
+  const crowdCap=(q:Player)=>Math.min(Infinity,...alive().flatMap(o=>o.scripted?standing(o).flatMap(({card})=>card.prog!.statics.flatMap(s=>s.attackCap && (s.capAll || o===q) && holds(o,s.cond,card)?[s.attackCap]:[])):[]));
+  const wallCap=()=>Math.min(Infinity,...alive().flatMap(o=>count(o,arbiter)>0?[1]:o.scripted?standing(o).flatMap(({card})=>card.prog!.statics.flatMap(s=>s.blockCap && holds(o,s.cond,card)?[s.blockCap]:[])):[]));
   function attackPlan(p:Player,q:Player,units:Unit[],walker?:Walker,forced=false) {
     const {price,charges}=attackTax(q,!!walker);
     const capped=!walker && q.artifacts.some(c=>c.name==='Crawlspace');
     const triggers=q.enchantments.filter(c=>c.name===ravens || c.name==='Blood Reckoning' ||
       (!walker && c.name==='Hissing Miasma'));
     const loss=triggers.length+triggers.filter(c=>c.name===ravens).length*(count(q,vito)+copies(q,bond));
-    const limit=Math.min(capped?2:Infinity,units.length,loss && !(forced && !price)?Math.floor((p.life-1)/loss):Infinity);
+    const limit=Math.min(capped?2:Infinity,crowdCap(q),units.length,loss && !(forced && !price)?Math.floor((p.life-1)/loss):Infinity);
     const sources=price?available(p):[];
     function afford(n:number) {
       if(!price || !n) return {pool:[],plan:undefined};
@@ -6306,7 +6310,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     const threshold=Math.max(0,...p.board.filter(u=>u.card.entry==='lambholt').map(u=>power(p,u)));
     const blockers=q.board.filter(u=>u.card.entry!=='outcast' && !has(u,"can't block") && (!threshold || power(q,u)>=threshold) && !barred.has(u) && !u.tapped && u.card.name!=='Gravecrawler' && u.card.name!=='Carrion Feeder');
-    const blockers0=blockers.slice(), oneBlocker=alive().some(owner=>count(owner,arbiter)>0);
+    const blockers0=blockers.slice(), mostBlockers=wallCap(), oneBlocker=mostBlockers<Infinity; let walled=0;
     // Blocks are for good trades until the defender is in danger. Then anything in the way will do.
     const comers=attack.filter(u=>p.board.includes(u));
     let coming=comers.reduce((n,u)=>n+danger(u),0);
@@ -6324,10 +6328,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const wall=need(u);
       const landwalk=(has(u,'islandwalk') && !!((q.types&2) || (q.lands && count(q,dryad)))) ||
         u.equipment.some(c=>c.entry==='trailBoots') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic);
-      const defenders=landwalk || u===slips || has(u,'unblockable') || has(u,'protection from creatures') || (wall>1 && (oneBlocker || has(u,'single blocker')))?[]:blockers.filter(b=>(!has(u,'fear') || b.card.artifact || b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(p,q,u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach')) && (wall>1 || sensible(u,b)))
+      const defenders=landwalk || u===slips || has(u,'unblockable') || has(u,'protection from creatures') || ((wall>1 && wall>mostBlockers-walled) || wall>1 && (mostBlockers<2 || has(u,'single blocker')))?[]:blockers.filter(b=>(!has(u,'fear') || b.card.artifact || b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(p,q,u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach')) && (wall>1 || sensible(u,b)))
         .sort((a,b)=>Number(slain(p,u,q,b))-Number(slain(p,u,q,a)) || Number(slain(q,a,p,u))-Number(slain(q,b,p,u)) || (slain(p,u,q,a)?bodyValue(q,a)-bodyValue(q,b):power(q,b)-power(q,a))).slice(0,wall);
       if(defenders.length<wall) defenders.length=0;
-      if(oneBlocker && defenders.length) blockers.length=0;
+      walled+=defenders.length;
+      if(oneBlocker && walled>=mostBlockers) blockers.length=0;
       else for(const b of defenders) blockers.splice(blockers.indexOf(b),1);
       if(defenders.length && !has(u,'trample')) coming-=danger(u);
       return {u,defenders};
@@ -8083,6 +8088,16 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       // The luck counter belongs to this instance, not future land plays.
       p.sources[p.sources.length-1].colors=31;
       log(p.id+' starts with '+gemstone+' and a luck counter · exiles '+exile.name+'.');
+    }
+    // Some cards can be on the battlefield before anybody plays. Whoever starts puts theirs down first.
+    for(let step=0;step<all.length;step++) {
+      const p=all[(starter+step)%all.length];
+      for(const c of p.hand.filter(c=>c.prog?.early)) {
+        p.hand.splice(p.hand.indexOf(c),1);
+        log(p.id+' starts with '+c.name+' on the battlefield.');
+        if(c.kind==='body') { enter(p,c,false,false); onEntry(p,c); } else if(!placePermanent(p,c,[c])) p.hand.push(c);
+      }
+      for(const c of p.hand) if(c.prog?.overture && !c.prog.overture.some(e=>e.do==='setLife' && e.n<p.life)) overtures.push({p,c});
     }
     let runs=0;
     for (let turn = 0; turn < limit * all.length && alive().length > 1; turn++) {
