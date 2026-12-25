@@ -49,6 +49,8 @@ export function simpleGear(raw:string):Gear|undefined {
     'deathtouch','haste','reach','menace','hexproof','indestructible','shroud','infect','defender'].includes(k))) return;
   return {power:Number(m[1]??0),toughness:Number(m[2]??0),cost:Number(m[4]),keywords};
 }
+/** For something attached that was never read as Equipment, such as a copy of a creature that can turn into one. */
+const BARE:Gear={power:0,toughness:0,cost:99,keywords:[]};
 export function equipment(c:{name:string;kit?:Gear}) {
-  return c.kit??gear.get(c.name)!;
+  return c.kit??gear.get(c.name)??BARE;
 }

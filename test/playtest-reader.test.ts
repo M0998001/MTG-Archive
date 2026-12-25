@@ -885,3 +885,7 @@ test('Things that get up for a turn go back to what they were, and tokens become
   has(g, 'Hall becomes a 4/4 creature'); assert.equal(end(g).creatures, 1); has(g, 'A draws 1 with Hall'); assert.ok(end(g).life > 40);
   g = play([make('Fay', '{0}', 'Creature — Elf', 'If you would create one or more tokens, you may instead create that many 2/2 green Cat creature tokens with haste or that many 3/1 green Dog creature tokens with vigilance.', '1/1'), sorc('Pair', '{3}', 'Create two 1/1 white Soldier creature tokens.')], 4); assert.ok(end(g).power >= 5, LOGS(g));
 });
+test('A copy of a creature that can become Equipment stays a creature, and nothing breaks', () => {
+  const lizard = make('Lizard', '{0}', 'Artifact Creature — Equipment Lizard', 'Equipped creature gets +1/+1.\nReconfigure {1}', '1/1'), ox = make('Ox', '{0}', 'Creature — Ox', 'Haste', '4/4');
+  const g = play([lizard, ox, make('Twin', '{0}', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield.', '0/0'), sorc('Again', '{0}', "Create a token that's a copy of target creature you control.")], 5); assert.ok(end(g).creatures >= 2);
+});
