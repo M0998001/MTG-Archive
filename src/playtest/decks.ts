@@ -136,7 +136,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body && /\bLand\b/.test(type) && c.name !== 'Dryad Arbor') unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
-  if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:mimeo|wrecking|dicehydra|blitzball)"/.test(JSON.stringify(prog))) unread.push('X');
+  if (prog.x && c.loyalty !== 'X' && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:mimeo|wrecking|dicehydra|blitzball|mazelost|clowncar)"/.test(JSON.stringify(prog))) unread.push('X');
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
@@ -147,7 +147,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body) return { ...base, ...(prog.wear && /Equipment/.test(type) ? { kit: { cost: 99, power: prog.wear.p, toughness: prog.wear.t, keywords: prog.wear.keys } } : {}), kind: 'body', colors: prog.mana?.colors ?? (proxy ? made.colors : 0), entry: prog.mana?.amount === 2 ? 'doubleMana' : prog.mana?.amount === 3 ? 'tripleMana' : 'ready', text: proxy ? [...new Set([...made.text.split('|'), ...prog.keywords])].filter(Boolean).join('|') : words, p: numeric ? +c.power! : based ? 0 : made.p, t: numeric ? +c.toughness! : /^\d+$/.test(c.toughness ?? '') ? +c.toughness! : based ? 0 : made.t };
   if (/\bLand\b/.test(type)) return { ...base, kind: 'land', colors: proxy ? made.colors : (prog.mana?.colors ?? 0) | made.typed, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
   if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.swerve ? 'swat' : prog.counter && !prog.counter.or ? 'counter' : 'text' };
-  if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: c.loyalty === 'X' ? 4 : Number(c.loyalty) };
+  if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: c.loyalty === 'X' ? 0 : Number(c.loyalty) };
   if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
   if (prog.curse && !prog.wear) unread.push('What the Aura does');
   if (prog.plot) return proxy ? made : { ...base, kind: 'landAura', colors: 0, text: words };

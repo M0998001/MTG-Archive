@@ -1009,6 +1009,17 @@ test('Cards that change how the whole table works', () => {
   g = play([make('Esix, Fractal Bloom', '{0}', 'Legendary Creature — Fractal', 'The first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix, Fractal Bloom and create that many tokens that are copies of that creature.', '4/4'), make('Ox', '{3}', 'Creature — Ox', '', '5/5'), make('Nest', '{0}', 'Enchantment', 'At the beginning of your upkeep, create a 1/1 green Snake creature token.')], 7);
   assert.ok(said(g, 'creates copies of Ox instead') > 0, LOGS(g));
 });
+test('Cards that notice exile, time and what a spell hit', () => {
+  // Damage from one spell to one creature goes on to the opponent.
+  let g = play([make('Imodane, the Pyrohammer', '{0}', 'Legendary Creature — Human Knight', 'Whenever an instant or sorcery spell you control that targets only a single creature deals damage to that creature, Imodane deals that much damage to each opponent.', '4/4'), make('Zap', '{0}', 'Sorcery', 'Zap deals 3 damage to target creature.')], 5, seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]));
+  assert.ok(said(g, 'Imodane, the Pyrohammer deals 3 damage to each opponent') > 0, LOGS(g));
+  // Cards leaving the graveyard for exile are counted.
+  g = play([make('Ketramose, the New Dawn', '{0}', 'Legendary Creature — God', 'Whenever one or more cards are put into exile from graveyards and/or the battlefield during your turn, you draw a card and lose 1 life.', '4/4'), make('Banish', '{0}', 'Sorcery', 'Exile target creature.')], 5, seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]));
+  assert.ok(said(g, 'draws a card and loses 1 life with Ketramose') > 0, LOGS(g));
+  // Time counters come off faster.
+  g = play([make('The Tenth Doctor', '{0}', 'Legendary Creature — Time Lord Doctor', 'Whenever you attack, exile cards from the top of your library until you exile a nonland card. Put three time counters on it. If it doesn\'t have suspend, it gains suspend.\nTimey-Wimey — {7}: Time travel three times. Activate only as a sorcery.', '3/5')], 5, undefined, Array.from({ length: 20 }, (_, i) => make(`Ox ${i}`, '{9}', 'Creature — Ox', '', '2/2')));
+  assert.ok(said(g, 'time counters with The Tenth Doctor') > 0, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);

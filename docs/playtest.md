@@ -767,6 +767,12 @@ These came with rules that hold for the whole table: being the nearest opponent 
 
 A few choices belong to the pilot and are made simply: a creature spell with flash is still cast in its own main phase unless it counters something, a card name or a color is chosen from what has been seen, an opponent dividing cards gives the pile that looks worse, and an exchange of text boxes is never made.
 
+On the afternoon of December 25 another 200 or so followed. Among them: Knowledge Pool, Memory Jar, Lich and the cards like it, Transcendence, Phyrexian Unlife, Undead Alchemist, Kaho, Zirilan, Georgiou, Warp World, Emergent Ultimatum, Paradoxical Outcome, Xanathar, Grothama, Ketramose, The War Doctor, The Tenth Doctor, Nissa, Worldsoul Speaker, Falco Spara, Iroh, Avatar Aang, Imodane, Taii Wakeen, Leori, Ulalek, Verrak, Ashnod the Uncaring, Firebender Ascension, Aboleth Spawn, Delay, Mirrorform and Finale of Promise.
+
+They brought more rules for the whole table: some cards let a player go on at 0 life or less, cards going to exile are noticed wherever they came from, time counters on suspended cards can be hurried along, spells can be paid for with energy or with a counter off a creature, and an ability can be copied because of what was paid for it.
+
+Three limits to know about. Verrak and Ashnod copy an ability only after it has happened once. Ranar goes by whose turn it is when a permanent is exiled. Vexing Puzzlebox rolls its die or taps for mana to spend at once, and Hex Parasite always pays mana, not life.
+
 These work for every card that says them:
 
 - "When you cycle this card" happens. Until this change the pilot cycled the card and nothing more, though the app said the card was fully played. Cards that cycle for {X}, like Shark Typhoon, can be cycled too.

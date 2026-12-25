@@ -293,6 +293,7 @@ export function lines3(l: string, out: Script, c: Card): boolean {
   if ((m = /^(.+?) spells you cast have storm\.$/.exec(l))) { const f = filterOf(low(m[1]).replace(/ and /g, ' or ')); if (!f) return false; out.triggers.push({ on: 'cast', who: 'you', filter: f, effects: [{ do: 'gale', n: { of: 'castings', times: 1, plus: -1 } }] }); return true; }
   if ((m = /^Ward—(?:\{(\d)\}, )?Pay (\d+) life\.$/.exec(l)) && (m[1] || +m[2] > 9)) { if (m[1]) out.ward = +m[1]; out.wardLife = +m[2]; return true; }
   if (l === 'Fuse' || /^When ~ dies or is put into exile from the battlefield, you may put it into its owner's library third from the top\.$/.test(l)) return true;
+  if ((m = /^You may cast ~ from your graveyard by discarding (a|two|three) cards? in addition to paying its other costs\.$/.exec(l))) { out.recast = true; out.recastToss = m[1] === 'a' ? 1 : m[1] === 'two' ? 2 : 3; return true; }
   if ((m = /^You may cast ~ from your graveyard(?: or from exile)?(?: (?:as long as|if) (.+))?\.$/.exec(l))) { const k = m[1] ? conditionOf(m[1]) : true; if (!k) return false; out.recast = k; return true; }
   if ((m = /^You can't cast ~ unless (.+)\.$/.exec(l))) { const k = conditionOf(m[1]); if (!k) return false; out.castWhen = k; return true; }
   if ((m = /^~ enters with (?:X|a number of) \+1\/\+1 counters on (?:it|~),? (?:where X is|equal to) (.+)\.$/.exec(l)) && out.counters === undefined) { const n = amountOf(m[1]); if (n === undefined || typeof n === 'number') return false; out.counters = n; return true; }
