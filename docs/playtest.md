@@ -229,7 +229,7 @@ Jace Beleren and Ajani, Caller of the Pride have loyalty costs, once-per-turn ac
 The most played cards and the supported combos have handling written for them. Every other card goes to `reader.ts`, which turns its printed text into abilities: when they happen, what they cost, what they do and to what. `interpreter.ts` then plays those through the same functions as the hand-written cards, so removal can be answered, tokens double and draws count.
 
 - A line is understood completely or not at all. One unread line keeps the card on the simplifications list, with that line quoted. The rest of the card still works if it's a creature, an artifact or an enchantment. An instant, a sorcery, a planeswalker, an Equipment or an Aura with an unread line isn't played from its text.
-- Optional extras are always declined: kicker, cycling costs other than early land search, foretell, evoke, morph, ninjutsu, unleash, devour, enlist, impending, outlast and similar. Riot always takes the counter, and backup always goes on the creature itself. Flash permission is accepted but the pilot casts in its own main phase.
+- Some optional extras are always declined: cycling costs other than early land search, unleash, enlist, bestow, mutate, cipher, emerge, conspire, awaken, reinforce, assist, splice and similar. Riot always takes the counter, and backup always goes on the creature itself. Flash permission is accepted but the pilot casts in its own main phase.
 - The pilot values an effect before choosing a mode, a target, X or an activation, and skips anything that wouldn't help it. Ordinary "target" effects must have a target.
 - Triggers are found when something happens and resolve one after another, starting with whoever's turn it is. A chain longer than 250, or 4,000 triggers in a turn, ends the game as incomplete.
 - A card that transforms uses both faces, and counts as understood only if both are. Day and night follow the number of spells cast each turn. The other half of an Adventure or modal card isn't used, except a land on the back.
@@ -715,6 +715,24 @@ Several hundred popular cards, most of them commanders, were added by reading th
 - Melding, melding partners, companions, "read ahead", plotting discounts and similar extras are left out.
 - Commanders that copy or reward each opponent or each player choose the outcome that's right with one opponent.
 - Eminence that triggers as combat begins or as creatures attack only works from the battlefield.
-- Deflecting Palm stops all combat damage and hits for the biggest attacker. Lim-Dûl's Vault is a tutor for 3 life. Expropriate is one extra turn and one permanent. Not every choice on Kozilek's Command is used.
+- Lim-Dûl's Vault is a tutor for 3 life. Expropriate is one extra turn and one permanent. Not every choice on Kozilek's Command is used.
 - Feather returns the spell at the next end step as written. Cards made by Mimic Vat come from any graveyard.
-- Emrakul, the Promised End, Mindslaver and other cards that take over somebody's turn still aren't supported.
+- Dice, Bobbleheads and d20 tables that aren't understood use a middling result.
+- The least popular commanders are the loosest. Many of them do their main job on a simpler trigger or with a typical number, and leave out a second ability completely. Partner-style extras, "exiled with" piles, extra upkeeps, votes, clashes, guesses and copies of permanent spells are the parts most often simplified. A few examples: Sokrates draws a card for each side instead of preventing damage, Donal makes a plain 1/1 flyer instead of a copy, Jon Irenicus just draws a card, and the Myojin each use their power once.
+- Bello, Bard of the Brambles leaves mana rocks alone, so the pilot keeps its mana. Valgavoth casts at most two cards a turn from opponents' exile, paying life, and doesn't play lands that way. Laelia grows when she attacks and when a spell is cast from exile. Jinnie Fay makes Cats before combat and Dogs otherwise, and only in place of small tokens.
+- Counters can't be stopped from going on things, abilities that only change a card's type or an opponent's hexproof are left out, and Paradox-style extra upkeeps aren't supported.
+
+### Other ways to play a card
+
+These are paid for and used like any other choice: dash, blitz, evoke (with mana or by exiling a card), warp, spectacle, surge, prowl, freerunning, madness, foretell, plot, miracle, escape, jump-start, retrace, harmonize, mayhem, ninjutsu, sneak, prototype, impending, rebound, morph, megamorph, disguise and web-slinging. Cards that give one of these to other cards work too.
+
+- The pilot plays a card normally when it can, and uses another way when it can't, or when that way is clearly better. Foretell and plot are only used on cards it can't cast this turn.
+- Ninjas come in when an attacker isn't blocked, for as much mana as is left at that point. The attacker returned is the one that costs least to lose.
+- A creature cast with impending is asleep for the right number of turns, using stun counters.
+
+### Searches and stolen turns
+
+- Aven Mindcensor, Stranglehold, Ashiok, Leonin Arbiter, Mindlock Orb and Shadow of Doubt stop or shrink searches. Nobody pays Leonin Arbiter's cost.
+- Opposition Agent takes cards that would go to the searching player's hand. Lands put straight onto the battlefield aren't taken.
+- A player whose turn is controlled casts nothing and plays nothing. With three or more players, their creatures attack someone other than the player in control. Emrakul's extra turn afterwards does happen.
+- Deflecting Palm and similar cards stop the biggest attacker and send its damage back.

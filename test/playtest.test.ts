@@ -5796,7 +5796,7 @@ test('Specialists match complete Oracle instructions and reject modified texts',
   assert.equal(rogueCard.text,'shadow');
   assert.equal(sagaLand.colors,32);
   assert.ok(fixture(malfunction,'{1}{R}',2,'Instant',malfunctionText+' Draw a card.').proxy);
-  assert.ok(fixture(breach,'{1}{R}',2,'Enchantment',breachText+' Draw a card.').proxy);
+  assert.ok(fixture(breach,'{1}{R}',2,'Enchantment',breachText+' Sing a song.').proxy);
   assert.ok(piece({...cards[0],layout:'saga',name:saga,type:"Enchantment Land — Urza's Saga",text:sagaText+' Draw a card.'}).proxy);
 });
 test('Specialists Saga advances after draw, finds Sol Ring and sacrifices once',()=>{

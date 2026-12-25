@@ -712,7 +712,7 @@ test('Things that happen only if, the biggest of a kind, tolls on attacking, and
   g = play([make('Drowsy', '{3}', 'Creature — Dragon', "When this creature enters, tap target creature an opponent controls. That creature doesn't untap during its controller's untap step for as long as you control this creature.", '1/1')], 7, seat(1, [dash])); has(g, 'Drowsy holds on to Dash'); assert.ok(end(g).life >= 31);
   g = play([sorc('Hauler', '{2}', 'Return any number of target creature cards with total mana value 3 or less from your graveyard to the battlefield.'), make('Mill', '{0}', 'Artifact', 'When this artifact enters, mill four cards.')], 3, quiet(), [idle, small, { ...small, name: 'Small Two' }, big, idle, idle]); if (said(g, 'casts Hauler')) has(g, 'with Hauler');
   const rise = make('Rise', '{0}', 'Enchantment', 'Whenever one or more creatures you control leave the battlefield without dying, you gain 3 life.'); g = play([rise, small, sorc('Lift', '{1}', 'Return target creature you control to its owner\'s hand. Draw two cards.')], 2); assert.equal(end(g).life, said(g, 'casts Lift') ? 43 : 40);
-  assert.equal(read(card('Blank Grant', '{1}', 'Creature — Elf', 'Each instant card in your hand has miracle {2}.', '1/1')).unread.length, 1);
+  assert.equal(read(card('Blank Grant', '{1}', 'Creature — Elf', 'Each instant card in your hand sings {2}.', '1/1')).unread.length, 1);
 });
 test('Mana with a string attached, lands that get up and fight, and creatures that turn damage into counters', () => {
   const idle0 = make('Statue', '{0}', 'Creature — Wall', 'Defender', '0/3'), dash = make('Dash', '{0}', 'Creature — Cat', 'Haste', '3/3');
@@ -859,4 +859,29 @@ test('Attacking copies, cards out of graveyards as tokens, and spells that come 
 test('Tokens as strong as the counters say, and sums of two counts', () => {
   let g = play([make('Forge', '{0}', 'Artifact', 'At the beginning of combat on your turn, put an oil counter on this artifact, then create an X/1 red Phyrexian Horror creature token with trample and haste, where X is the number of oil counters on this artifact. Sacrifice that token at the beginning of the next end step.')], 2); assert.equal(end(g, 1).life, 37); assert.equal(end(g).creatures, 0);
   g = play([make('Elf Lord', '{0}', 'Creature — Elf', 'This creature\'s power and toughness are each equal to the number of Elves you control plus the number of Elf cards in your graveyard.', '*/*'), make('Elf', '{0}', 'Creature — Elf', '', '0/1')], 2); assert.equal(end(g).power, 2);
+});
+test('Other ways to play a card: ninjas, dashes, later, twice, smaller and back again', () => {
+  const cat = make('Cat', '{0}', 'Creature — Cat', 'Haste', '1/1');
+  let g = play([cat, make('Ninja', '{4}{U}{U}', 'Creature — Human Ninja', 'Ninjutsu {U} ({U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)', '5/5')], 2); has(g, 'Ninja'); assert.ok(end(g, 1).life <= 35, LOGS(g));
+  g = play([make('Bolt Boy', '{5}{R}', 'Creature — Goblin', 'Blitz {R}', '4/4')], 1); assert.equal(end(g, 1).life, 36); assert.equal(end(g).creatures, 0);
+  g = play([make('Later', '{7}{G}', 'Creature — Elk', 'Foretell {G}', '6/6')], 3); assert.equal(end(g).creatures, 1);
+  g = play([make('Small First', '{9}', 'Artifact Creature — Golem', 'Prototype {1}{G} — 2/2', '9/9')], 2); assert.equal(end(g).power, 2);
+  g = play([make('Bouncer', '{3}{G}{G}{G}', 'Creature — Elemental', 'When this creature enters, draw a card.\nEvoke {G}', '3/3')], 1); has(g, 'A draws 1 with Bouncer'); assert.equal(end(g).creatures, 0);
+  g = play([sorc('Again', '{G}', 'Draw a card.\nHarmonize {1}{G}')], 3); assert.equal(said(g, 'A draws 1 with Again'), 2);
+});
+test('Watched searches', () => {
+  const find = sorc('Find', '{0}', 'Search your library for a creature card, reveal it, put it into your hand, then shuffle.'), ox = make('Ox', '{9}', 'Creature — Ox', '', '2/2');
+  const foe = () => seat(1, [find], Array.from({ length: 30 }, () => ox));
+  let g = play([make('Lock', '{0}', 'Artifact', "Your opponents can't search libraries.")], 2, foe()); assert.equal(said(g, 'B finds'), 0, LOGS(g));
+});
+test('A turned-back blow, someone else’s turn, and spells that ripple', () => {
+  const brute = make('Brute', '{0}', 'Creature — Ogre', 'Haste', '6/6');
+  let g = play([make('Palm', '{0}', 'Instant', 'The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, Palm deals that much damage to that source\'s controller.')], 1, seat(1, [brute])); has(g, 'Palm prevents 6 damage from Brute'); assert.equal(end(g, 1).life, 34); assert.equal(end(g).life, 40);
+  g = play([make('Yoke', '{0}', 'Artifact', '{1}, {T}, Sacrifice this artifact: You control target player during that player\'s next turn.')], 4, seat(1, [make('Big', '{2}', 'Creature — Ox', '', '3/3')])); has(g, 'Yoke');
+  const elk = () => make('Elk', '{G}', 'Creature — Elk', '', '1/1'); g = play([make('Drum', '{0}', 'Artifact', 'Spells you cast have ripple 4.'), elk()], 2, quiet(), [elk(), elk(), elk(), elk(), elk(), elk()]); has(g, 'ripples into');
+});
+test('Things that get up for a turn go back to what they were, and tokens become cats and dogs', () => {
+  let g = play([make('Bard', '{0}', 'Creature — Raccoon', 'During your turn, each non-Equipment artifact and non-Aura enchantment you control with mana value 4 or greater is a 4/4 Elemental creature in addition to its other types and has indestructible, haste, and "Whenever this creature deals combat damage to a player, draw a card."', '3/3'), make('Hall', '{4}', 'Enchantment', 'At the beginning of your upkeep, you gain 1 life.')], 5);
+  has(g, 'Hall becomes a 4/4 creature'); assert.equal(end(g).creatures, 1); has(g, 'A draws 1 with Hall'); assert.ok(end(g).life > 40);
+  g = play([make('Fay', '{0}', 'Creature — Elf', 'If you would create one or more tokens, you may instead create that many 2/2 green Cat creature tokens with haste or that many 3/1 green Dog creature tokens with vigilance.', '1/1'), sorc('Pair', '{3}', 'Create two 1/1 white Soldier creature tokens.')], 4); assert.ok(end(g).power >= 5, LOGS(g));
 });

@@ -111,7 +111,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body && c.toughness === '0' && prog.counters === undefined && !based && !prog.clone && !prog.statics.some((s) => s.self && s.t !== undefined && s.t !== 0 && !s.cond)) unread.push('Toughness');
   // A creature that makes two mana of any one color is one of the more particular ways to make it.
   if (body && prog.mana && prog.mana.amount > 1 && !one(prog.mana.colors) && !prog.mana.chosen) { (prog.yields ??= []).push({ colors: prog.mana.colors, amount: prog.mana.amount, one: true, tap: true, cost: 0 }); delete prog.mana; }
-  if (body && /\bLand\b/.test(type)) unread.push('Both a land and a creature');
+  if (body && /\bLand\b/.test(type) && c.name !== 'Dryad Arbor') unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
   if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true/.test(JSON.stringify(prog))) unread.push('X');
