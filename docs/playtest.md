@@ -710,15 +710,15 @@ Cards read by leaving part of the text out, or by doing it a simpler way, are li
 
 Several hundred popular cards, most of them commanders, were added by reading their main ability and leaving out or simplifying a smaller one. The deck screen lists every one of these. The usual ways it's done:
 
-- X that depends on something the reader can't measure becomes a typical number: Oona exiles three cards, Geth and Sidisi bring back something that costs 4 or less, Yisan always finds a creature that costs 3 or less.
+- X that depends on something the reader can't measure becomes a typical number: for example a cost or a size worked out from something in the middle of a spell.
 - "You may play that card for as long as…" conditions become this turn, or the end of the next one. Paying life for a spell instead of mana becomes paying mana.
 - Melding, melding partners, companions, "read ahead", plotting discounts and similar extras are left out.
 - Commanders that copy or reward each opponent or each player choose the outcome that's right with one opponent.
-- Eminence that triggers as combat begins or as creatures attack only works from the battlefield.
-- Lim-Dûl's Vault is a tutor for 3 life. Expropriate is one extra turn and one permanent. Not every choice on Kozilek's Command is used.
-- Feather returns the spell at the next end step as written. Cards made by Mimic Vat come from any graveyard.
+- Eminence that triggers as creatures attack only works from the battlefield.
+- Not every choice on Kozilek's Command is used.
+- Feather returns the spell at the next end step as written.
 - Dice, Bobbleheads and d20 tables that aren't understood use a middling result.
-- The least popular commanders are the loosest. Many of them do their main job on a simpler trigger or with a typical number, and leave out a second ability completely. Partner-style extras, "exiled with" piles, extra upkeeps, votes, clashes, guesses and copies of permanent spells are the parts most often simplified. A few examples: Sokrates draws a card for each side instead of preventing damage, Donal makes a plain 1/1 flyer instead of a copy, Jon Irenicus just draws a card, and the Myojin each use their power once.
+- The least popular commanders are the loosest. Many of them do their main job on a simpler trigger or with a typical number, and leave out a second ability completely. Partner-style extras, "exiled with" piles, extra upkeeps, votes, clashes, guesses and copies of permanent spells are the parts most often simplified. A few examples: Sokrates draws a card for each side instead of preventing damage, and Obosh adds 2 damage instead of doubling it.
 - Bello, Bard of the Brambles leaves mana rocks alone, so the pilot keeps its mana. Valgavoth casts at most two cards a turn from opponents' exile, paying life, and doesn't play lands that way. Jinnie Fay makes Cats before combat and Dogs otherwise, and only in place of small tokens.
 - Counters can't be stopped from going on things, melding isn't supported because the card data doesn't include the finished cards, abilities that only change a card's type or an opponent's hexproof are left out, and Paradox-style extra upkeeps aren't supported.
 
@@ -741,6 +741,22 @@ What the pilot decides for itself on these cards:
 - "May" effects that would hurt are skipped: Lim-Dûl's Vault stops at 12 life paid, G'raha Tia keeps 8 life, and Slicer turns into a car when there's only one opponent.
 - Cards with several prices (Tifa's and Cloud's Limit Breaks) use the dearest one there's mana for.
 - Extraplanar Lens counts any land with the basic type, not only lands with the same name. It's still listed as a shortcut.
+
+Later on December 25 about 320 more followed, nearly all of them commanders. Among them: Mycosynth Gardens, The Darkness Crystal, Agatha's Soul Cauldron, Ugin the Ineffable, The Skullspore Nexus, Port Razer, Lazotep Quarry, Thorin, Jacob Frye, Blitzwing, Zedruu, Quintorius Loremaster, Strago and Relm, Narset Enlightened Master, Emissary Green, Volo, Yidris, Vaevictis, Neriv, Iroh Tea Master, Brenard, Zenos, Bumi, Terra, Garnet, Arwen, Goldberry, Shredder, Toralf, Olivia, Valki, Hofri, Kethis, Lobelia, Frodo, Black Panther, Niko, Inalla, Arahbo, Winota, Altaïr, Vren, Medomai, Cecil, five Myojin, Missy, Winter, Sarulf, Mysterio, Mathas, Obzedat, Leonardo da Vinci, Megatron, Lorcan, Zimone, Queen Kayla, God-Eternal Kefnet, Kathril and Edea.
+
+These work for every card that says them:
+
+- A card that names a kind of permanent that isn't a creature (Equipment, Aura, Saga, Vehicle, Desert, Gate) sees every one of them. Until this change it only saw the ones that were creatures, or whose name was the kind, so "Whenever an Equipment you control enters" did nothing.
+- "Eminence" at the beginning of combat, and when a creature enters, works from the command zone.
+- "Whenever a player loses the game", "is dealt excess noncombat damage", "you draw your first card each turn" and "the first ability of a creature you activate" are noticed.
+- "If you would create one or more Treasure tokens, create an additional one" and an attack that costs mana for each counter on the attacker are rules, not triggers.
+
+What the pilot decides for itself on these cards:
+
+- Guesses (Gollum, The Seventh Doctor) are an even chance. With Círdan everybody votes for themselves about four times in five.
+- When an opponent may draw a card in exchange for peace (The Second Doctor, Willie Lumpkin), it does when its creatures aren't much of a threat. The ones it has then don't attack that player on its next turn.
+- Damage "divided as you choose" can all go to one target. An ability that is only useful in answer to an opponent, such as making a creature indestructible, is used on the pilot's own turn if at all.
+- An effect that lets the pilot cast "from among" cards in a graveyard this turn moves them to exile for the turn, and puts back what wasn't cast.
 
 ### Cards nobody plays much
 

@@ -649,6 +649,11 @@ export function statics7(line: string): Static[] | undefined {
       return [{ dmg: { times: 2, creature: true, perm: true, ...(k[2] ? { combat: true } : {}), ...(host ? { host: true } : { of: f! }) }, ...more }];
     }
   }
+  if (/^Each creature with one or more counters on it can't attack you or planeswalkers you control unless its controller pays \{X\}, where X is the number of counters on that creature\.$/.test(s)) return [{ rule: 'counterToll', ...more }];
+  if (/^During your end step, Warrior tokens you control have "~ can't be sacrificed\."$/.test(s)) return [{ rule: 'standfast', ...more }];
+  if (/^Noncreature spells with mana value 4 or greater or with \{X\} in their mana costs can't be cast\.$/.test(s)) return [{ rule: 'smallOnly', ...more }];
+  if (/^Instant, sorcery, and Dragon spells you control can't be countered\.$/.test(s)) return [{ sureOf: { types: ['instant', 'sorcery'] }, ...more }, { sureOf: { types: ['card'], subs: ['Dragon'] }, ...more }];
+  if (/^If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token\.$/.test(s)) return [{ rule: 'spareTreasure', ...more }];
   if (/^Treasures you control have "\{T\}, Sacrifice ~: Add two mana of any one color\."$/.test(s)) return [{ rule: 'richTreasure', ...more }];
   if ((m = /^Creatures can't attack you( or planeswalkers you control)? unless their controller pays \{(\d|X)\}(?: for each (?:creature they control that's attacking you|of those creatures)(?: or a planeswalker you control)?)?(?:, where X is (.+))?\.$/.exec(s))) { const n = m[2] === 'X' ? (m[3] ? amountOf(m[3]) : undefined) : +m[2]; return n === undefined ? undefined : [{ toll: { n, ...(m[1] ? { walkers: true } : {}) }, ...more }]; }
   if ((m = /^You can't (cast creature spells|play lands)\.$/.exec(s))) return [{ rule: m[1] === 'play lands' ? 'noLands' : 'noBodies', ...more }];

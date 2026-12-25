@@ -309,6 +309,7 @@ export function statics5(line: string): Static[] | undefined {
   if (/^[Ww]henever you tap a land for mana, add one mana of any type that land produced\.$/.test(s) && cond) return [{ rule: 'landMana', ...more }];
   if ((m = /^(.+?) spells with (flying|defender) you cast cost \{(\d)\} less to cast\.$/.exec(s))) { const f = filterOf(low(m[1])); return f && [{ cheaper: { filter: { ...f, has: m[2] }, n: +m[3] }, ...more }]; }
   if ((m = /^([A-Z][a-z]+) spells can't be countered\.$/.exec(s))) { const f = filterOf(m[1]); return f?.subs && [{ sureOf: f, ...more }]; }
+  if ((m = /^Each creature spell you cast with toughness greater than its power costs \{(\d)\} less to cast\.$/.exec(s))) return [{ cheaper: { filter: { types: ['creature'], stout: true }, n: +m[1] }, ...more }];
   if ((m = /^(.+?) spells you cast with mana value (\d+) or greater cost \{(\d)\} less to cast\.$/.exec(s))) { const f = filterOf(low(m[1])) ?? filterOf(m[1]); return f && [{ cheaper: { filter: { ...f, minMv: +m[2] }, n: +m[3] }, ...more }]; }
   if ((m = /^Spells you cast cost \{(\d)\} less to cast for each (.+)\.$/.exec(s))) { const per = amountOf(m[2]); return per !== undefined && typeof per !== 'number' ? [{ cheaper: { filter: { types: ['card'] }, n: { ...per, times: per.times * +m[1] } }, ...more }] : undefined; }
   if ((m = /^Spells you cast cost \{(\d)\} less to cast\.$/.exec(s))) return [{ cheaper: { filter: { types: ['card'] }, n: +m[1] }, ...more }];

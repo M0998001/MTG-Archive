@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { Card } from '../src/core/cards.ts';
 import { gap, piece, random, shuffle, type Piece, type Seat } from '../src/playtest/decks.ts';
 import { simulate as played } from '../src/playtest/game.ts';
@@ -966,4 +967,27 @@ test('More popular cards do exactly what they say', () => {
   g = play([sorc('Sweep', '{0}', "Each player chooses a color. Then exile each permanent unless it's colorless or it's only the color its controller chose.")], 2, seat(1, [make('Elf', '{0}', 'Creature — Elf', '', '1/1')])); assert.ok(!standins.has('Sweep') && !nearly.has('Sweep'));
   // Something for whatever kind of card turned up.
   g = play([make('Sifter', '{0}', 'Legendary Creature — Human', 'When Sifter enters and at the beginning of your upkeep, mill a card. If a land card is milled this way, create a Treasure token. If a creature card is milled this way, create a 1/1 green Insect creature token. If a noncreature, nonland card is milled this way, create a Blood token.', '1/1')], 3); has(g, 'with Sifter'); assert.ok(!nearly.has('Sifter'));
+});
+test('A card that names a kind of permanent sees the ones that are not creatures', () => {
+  const blade = make('Blade', '{2}', 'Artifact — Equipment', 'Equipped creature gets +1/+0.\nEquip {9}');
+  let g = play([make('Smith', '{0}', 'Creature — Dwarf', 'Whenever an Equipment you control enters, create a 1/1 white Soldier creature token.', '1/1'), blade], 3); assert.equal(end(g).creatures, 2, LOGS(g));
+  g = play([make('Sage', '{0}', 'Creature — Human', 'Whenever you cast an Aura spell, you gain 5 life.', '1/1'), make('Growth', '{0}', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1.')], 2); assert.equal(end(g).life, 45, LOGS(g));
+});
+test('Many commanders do exactly what they say', () => {
+  const ox = () => make('Ox', '{0}', 'Creature — Ox', '', '2/2'), exact = (name: string) => assert.ok(!standins.has(name) && !nearly.has(name), name);
+  // As many tokens as there are lands, when that's a prime number.
+  let g = play([make('Zim', '{0}', 'Legendary Creature — Human Wizard', 'At the beginning of your end step, if a land entered the battlefield under your control this turn and you control a prime number of lands, create Primo, the Indivisible, a legendary 0/0 green and blue Fractal creature token, then put that many +1/+1 counters on it.', '1/1')], 3); has(g, 'controls 2 lands and creates Primo with 2 counters'); has(g, 'controls 3 lands and creates Primo'); exact('Zim');
+  // Gone for the turn, back for the next upkeep.
+  g = play([make('Obz', '{0}', 'Legendary Creature — Spirit Advisor', "At the beginning of your end step, you may exile Obz. If you do, return it to the battlefield under its owner's control at the beginning of your next upkeep. It gains haste.", '5/5')], 3); has(g, "Obz is exiled until A's next upkeep"); has(g, 'Obz returns'); exact('Obz');
+  // A bounty pays everyone else.
+  g = play([make('Math', '{0}', 'Legendary Creature — Vampire Warrior', 'At the beginning of your end step, put a bounty counter on target creature an opponent controls. For as long as that creature has a bounty counter on it, it has "When this creature dies, each opponent draws a card and gains 2 life."', '3/3'), sorc('Break', '{3}', 'Destroy target creature.')], 4, seat(1, [ox()])); has(g, 'puts a bounty on Ox'); has(g, 'gains 2 life for the bounty'); exact('Math');
+  // What's on the bottom of the library, if it's small enough.
+  g = play([make('Gren', '{0}', 'Legendary Creature — Goblin Rogue', "{2}: Put the bottom card of your library into your graveyard. If it's a creature card with power less than or equal to Gren's power, put it onto the battlefield.", '2/2')], 4, quiet(), [ox()]); has(g, 'from the bottom of the library'); exact('Gren');
+  // A Treasure more than it says.
+  g = play([make('Jol', '{0}', 'Legendary Creature — Human Warrior', 'If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.', '2/2'), sorc('Coin', '{2}', 'Create a Treasure token.')], 3); has(g, '2 Treasure'); exact('Jol');
+});
+test('No two of the one-card rules share a name', () => {
+  const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
+  const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
+  assert.ok(names.length > 500); assert.deepEqual(twice, []);
 });

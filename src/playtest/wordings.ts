@@ -287,6 +287,8 @@ const IDLE = /^(?:~ becomes the color of your choice until end of turn|~ becomes
 /** Whole lines. True when one is taken care of. */
 export function lines3(l: string, out: Script, c: Card): boolean {
   let m; const spell = /Instant|Sorcery/.test(c.type), upkeep = (e: Effect[]) => { out.triggers.push({ on: 'upkeep', who: 'you', effects: e }); return true; };
+  if ((m = /^Eminence — At the beginning of combat on your turn, if ~ is in the command zone or on the battlefield, (.+)$/.exec(l))) { const e = effectsOf(cap(m[1])); if (!e) return false; out.triggers.push({ on: 'combat', who: 'you', eminent: true, effects: e }); return true; }
+  if ((m = /^Eminence — Whenever another nontoken (.+?) you control enters, if ~ is in the command zone or on the battlefield, (.+)$/.exec(l))) { const f = filterOf(m[1]), e = effectsOf(cap(m[2])); if (!f || !e) return false; out.triggers.push({ on: 'enters', filter: { ...f, who: 'you', other: true, token: false }, eminent: true, effects: e }); return true; }
   if ((m = /^Eminence — Whenever you cast another (.+?) spell, if ~ is in the command zone or on the battlefield, (.+)$/.exec(l))) { const f = filterOf(m[1]), e = effectsOf(cap(m[2])); if (!f || !e) return false; out.triggers.push({ on: 'cast', who: 'you', filter: { ...f, other: true }, eminent: true, effects: e }); return true; }
   if ((m = /^(.+?) spells you cast have storm\.$/.exec(l))) { const f = filterOf(low(m[1]).replace(/ and /g, ' or ')); if (!f) return false; out.triggers.push({ on: 'cast', who: 'you', filter: f, effects: [{ do: 'gale', n: { of: 'castings', times: 1, plus: -1 } }] }); return true; }
   if ((m = /^Ward—(?:\{(\d)\}, )?Pay (\d+) life\.$/.exec(l)) && (m[1] || +m[2] > 9)) { if (m[1]) out.ward = +m[1]; out.wardLife = +m[2]; return true; }
