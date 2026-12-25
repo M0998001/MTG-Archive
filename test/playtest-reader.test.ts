@@ -924,3 +924,14 @@ test('Cipher, devour, emerge, transmute and a named card', () => {
   g = play([make('Drift', '{5}{G}{G}{G}', 'Creature — Spirit', 'Transmute {1}{G}', '0/5')], 3, quiet(), [make('Eight', '{8}', 'Creature — Ox', '', '8/8')]); has(g, 'Drift');
   g = play([make('Needle', '{2}', 'Artifact', "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.")], 4, seat(1, [make('Pinger', '{0}', 'Creature — Wizard', '{T}: This creature deals 1 damage to any target.', '0/1')]), []); has(g, 'names Pinger'); assert.ok(end(g).life >= 38, LOGS(g));
 });
+test('Popular cards do exactly what they say', () => {
+  // Steal it, then cast it.
+  let g = play([make('Taker', '{1}{G}', 'Creature — Pirate', 'When this creature enters, exile another target creature or artifact until this creature leaves the battlefield. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.', '2/3')], 4, seat(1, [make('Ox', '{0}', 'Creature — Ox', '', '2/2')]));
+  has(g, 'exiles Ox'); has(g, 'casts Ox from exile'); assert.equal(end(g).creatures, 2); assert.equal(end(g, 1).creatures, 0);
+  // Three lands gone, three Elephants for their owner.
+  g = play([make('Terastodon', '{2}{G}', 'Creature — Elephant', 'When this creature enters, you may destroy up to three target noncreature permanents. For each permanent put into a graveyard this way, its controller creates a 3/3 green Elephant creature token.', '9/9')], 5, seat(1, [make('Relic', '{0}', 'Artifact', '{T}: You gain 1 life.')]));
+  has(g, 'destroys'); assert.ok(end(g, 1).creatures >= 1, LOGS(g));
+  // Grows for every pile exiled off the library.
+  g = play([make('Laelia', '{0}', 'Legendary Creature — Spirit', 'Haste\nWhenever Laelia attacks, exile the top card of your library. You may play that card this turn.\nWhenever one or more cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on Laelia.', '2/2')], 2);
+  assert.ok(end(g).power >= 3, LOGS(g));
+});

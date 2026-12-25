@@ -719,8 +719,20 @@ Several hundred popular cards, most of them commanders, were added by reading th
 - Feather returns the spell at the next end step as written. Cards made by Mimic Vat come from any graveyard.
 - Dice, Bobbleheads and d20 tables that aren't understood use a middling result.
 - The least popular commanders are the loosest. Many of them do their main job on a simpler trigger or with a typical number, and leave out a second ability completely. Partner-style extras, "exiled with" piles, extra upkeeps, votes, clashes, guesses and copies of permanent spells are the parts most often simplified. A few examples: Sokrates draws a card for each side instead of preventing damage, Donal makes a plain 1/1 flyer instead of a copy, Jon Irenicus just draws a card, and the Myojin each use their power once.
-- Bello, Bard of the Brambles leaves mana rocks alone, so the pilot keeps its mana. Valgavoth casts at most two cards a turn from opponents' exile, paying life, and doesn't play lands that way. Laelia grows when she attacks and when a spell is cast from exile. Jinnie Fay makes Cats before combat and Dogs otherwise, and only in place of small tokens.
+- Bello, Bard of the Brambles leaves mana rocks alone, so the pilot keeps its mana. Valgavoth casts at most two cards a turn from opponents' exile, paying life, and doesn't play lands that way. Jinnie Fay makes Cats before combat and Dogs otherwise, and only in place of small tokens.
 - Counters can't be stopped from going on things, melding isn't supported because the card data doesn't include the finished cards, abilities that only change a card's type or an opponent's hexproof are left out, and Paradox-style extra upkeeps aren't supported.
+
+### What the most popular shortcuts do now
+
+About forty of the most played cards that used to be approximated now do what they say: Laelia, Malcolm, Gix, Ulamog the Defiler, Plargg and Nassari, both Kefkas, Fandaniel, Abdel Adrian, Zada, Lord of the Nazgûl, Sephiroth, Florian, Neheb, Locke, Old Stickfingers, Kellan the Kid, Zara, Roxanne, Tibalt's Trickery, Commandeer, Desertion, Terastodon, Valakut Exploration, Ancient Brass Dragon, Hit the Mother Lode, Improvisation Capstone, Volatile Stormdrake, Mizzix's Mastery, Hostage Taker, Hurl Through Hell, Abstruse Appropriation, Replicating Ring and Nissa, Who Shakes the World. What's left to the pilot is how it chooses:
+
+- Plargg's opponent takes away the best spell. Fandaniel's opponents give up a creature only when the life loss would be 6 or more, or fatal.
+- Gix discards cards the hand can spare. Volatile Stormdrake swaps only for something better than itself.
+- Ulamog enters with seven counters, which is usual but not counted.
+
+### Cards nobody plays much
+
+The cards beyond the most popular ten thousand are the loosest in the app. Each one was matched by its own wording, and it does its main job, but piles chosen by opponents, votes, Attractions, dungeons, time travel, "this turn only" conditions and exact numbers are often replaced with something close. Abilities the pilot would never use are listed as left out. Every one of these is named under "Played with a shortcut" when a deck contains it.
 
 ### Other ways to play a card
 

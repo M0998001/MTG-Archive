@@ -359,6 +359,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     p.exile.push(...cards);
     for(const card of cards) access.set(card,p.stats.turns+Number(nextTurn));
     log(p.id+' exiles '+cards.length+' with '+name+' · playable '+(nextTurn?'through next turn':'this turn')+'.');
+    if(p.watching && cards.length) text.fire('depart',{p});
   }
   function select(p:Player,c:Piece) {
     const s=c.select!;
@@ -8030,6 +8031,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(!hit) return;
       p.exile.push(hit);
       log(p.id+(upTo===undefined?' cascades into ':' discovers ')+hit.name+'.');
+      if(p.watching) text.fire('depart',{p});
       castExiled(p,{card:hit,owner:p,source:upTo===undefined?'cascade':'discover'});
       if(p.exile.includes(hit)) { p.exile.splice(p.exile.indexOf(hit),1); if(upTo===undefined) p.library.push(hit); else p.hand.push(hit); }
     },
