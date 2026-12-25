@@ -983,6 +983,8 @@ test('Many commanders do exactly what they say', () => {
   g = play([make('Math', '{0}', 'Legendary Creature — Vampire Warrior', 'At the beginning of your end step, put a bounty counter on target creature an opponent controls. For as long as that creature has a bounty counter on it, it has "When this creature dies, each opponent draws a card and gains 2 life."', '3/3'), sorc('Break', '{3}', 'Destroy target creature.')], 4, seat(1, [ox()])); has(g, 'puts a bounty on Ox'); has(g, 'gains 2 life for the bounty'); exact('Math');
   // What's on the bottom of the library, if it's small enough.
   g = play([make('Gren', '{0}', 'Legendary Creature — Goblin Rogue', "{2}: Put the bottom card of your library into your graveyard. If it's a creature card with power less than or equal to Gren's power, put it onto the battlefield.", '2/2')], 4, quiet(), [ox()]); has(g, 'from the bottom of the library'); exact('Gren');
+  // Whoever is hurt by it stops gaining life.
+  g = play([make('Nem', '{0}', 'Creature — Spirit', "Whenever this creature is dealt damage, it deals that much damage to any other target. If a player is dealt damage this way, they can't gain life for the rest of the game.", '3/9'), sorc('Shock', '{1}', 'Shock deals 2 damage to target creature you control.')], 3); exact('Nem');
   // A Treasure more than it says.
   g = play([make('Jol', '{0}', 'Legendary Creature — Human Warrior', 'If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.', '2/2'), sorc('Coin', '{2}', 'Create a Treasure token.')], 3); has(g, '2 Treasure'); exact('Jol');
 });

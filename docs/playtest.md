@@ -742,7 +742,7 @@ What the pilot decides for itself on these cards:
 - Cards with several prices (Tifa's and Cloud's Limit Breaks) use the dearest one there's mana for.
 - Extraplanar Lens counts any land with the basic type, not only lands with the same name. It's still listed as a shortcut.
 
-Later on December 25 about 320 more followed, nearly all of them commanders. Among them: Mycosynth Gardens, The Darkness Crystal, Agatha's Soul Cauldron, Ugin the Ineffable, The Skullspore Nexus, Port Razer, Lazotep Quarry, Thorin, Jacob Frye, Blitzwing, Zedruu, Quintorius Loremaster, Strago and Relm, Narset Enlightened Master, Emissary Green, Volo, Yidris, Vaevictis, Neriv, Iroh Tea Master, Brenard, Zenos, Bumi, Terra, Garnet, Arwen, Goldberry, Shredder, Toralf, Olivia, Valki, Hofri, Kethis, Lobelia, Frodo, Black Panther, Niko, Inalla, Arahbo, Winota, Altaïr, Vren, Medomai, Cecil, five Myojin, Missy, Winter, Sarulf, Mysterio, Mathas, Obzedat, Leonardo da Vinci, Megatron, Lorcan, Zimone, Queen Kayla, God-Eternal Kefnet, Kathril and Edea.
+Later on December 25 about 380 more followed, most of them commanders. Among them: Mycosynth Gardens, The Darkness Crystal, Agatha's Soul Cauldron, Ugin the Ineffable, The Skullspore Nexus, Port Razer, Lazotep Quarry, Thorin, Jacob Frye, Blitzwing, Zedruu, Quintorius Loremaster, Strago and Relm, Narset Enlightened Master, Emissary Green, Volo, Yidris, Vaevictis, Neriv, Iroh Tea Master, Brenard, Zenos, Bumi, Terra, Garnet, Arwen, Goldberry, Shredder, Toralf, Olivia, Valki, Hofri, Kethis, Lobelia, Frodo, Black Panther, Niko, Inalla, Arahbo, Winota, Altaïr, Vren, Medomai, Cecil, five Myojin, Missy, Winter, Sarulf, Mysterio, Mathas, Obzedat, Leonardo da Vinci, Megatron, Lorcan, Zimone, Queen Kayla, God-Eternal Kefnet, Kathril and Edea. Popular cards that aren't commanders include Screaming Nemesis, Turnabout, Mnemonic Deluge, Surge to Victory, Cloudstone Curio, Orzhov Advokist, Court of Vantress, Worldwalker Helm, Master Biomancer, Lux Artillery, Reckoner Bankbuster, Mechtitan Core and Norn's Decree.
 
 These work for every card that says them:
 
@@ -753,6 +753,7 @@ These work for every card that says them:
 
 What the pilot decides for itself on these cards:
 
+- A choice made once, as a card enters, is always the one that suits the pilot: Mirrodin Besieged makes Myr, and Tiller Engine untaps the land. Cloudstone Curio returns at most one permanent a turn.
 - Guesses (Gollum, The Seventh Doctor) are an even chance. With Círdan everybody votes for themselves about four times in five.
 - When an opponent may draw a card in exchange for peace (The Second Doctor, Willie Lumpkin), it does when its creatures aren't much of a threat. The ones it has then don't attack that player on its next turn.
 - Damage "divided as you choose" can all go to one target. An ability that is only useful in answer to an opponent, such as making a creature indestructible, is used on the pilot's own turn if at all.

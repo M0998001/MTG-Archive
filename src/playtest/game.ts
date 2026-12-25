@@ -730,6 +730,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function gainLife(p:Player,n:number) {
     if(n<=0 || p.out || steady(p)) return;
     if(p.scripted && rivals(p).some(q=>ruled(q,'bitter'))) { log(p.id+' loses '+n+' life instead of gaining it.'); drain(p,n,'a bitter blessing'); return; }
+    if(p.emblems.some(c=>c.name==='No more life gain')) return;
     if(p.scripted && all.some(q=>!q.out && (ruled(q,'noGainAll') || (q!==p && ruled(q,'noGain'))))) return;
     n=(n+ruled(p,'lifePlus'))*2**(archives(p)+ruled(p,'life2'));
     p.life+=n;
