@@ -688,7 +688,7 @@ The pilot ranks supported choices by mana value and creature size, avoids duplic
 
 ### Shown to whoever picks the deck
 
-Cards read by leaving a smaller part out, or by doing it a simpler way, are listed under the deck as "Played with a shortcut". The list is worked out from how much of a card's wording the newest layer of rules drops. Older shortcuts are only written down on this page.
+Cards read by leaving part of the text out, or by doing it a simpler way, are listed under the deck as "Played with a shortcut". The list is worked out from how much of a card's wording the newest layer of rules drops. Older shortcuts are only written down on this page.
 
 ### Shortcuts in the eighth layer
 

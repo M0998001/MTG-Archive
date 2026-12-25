@@ -29,9 +29,9 @@ function Contents({ seat }: { seat: Seat }) {
   return <><span className="hint">{100-missing}/100 cards supported{!missing && ' · No substitutions'}{!!seat.lines?.length && ` · ${seat.lines.length} winning ${seat.lines.length === 1 ? 'combo' : 'combos'} known`}</span>
   <details><summary>{seat.command.map(c => c.name).join(' + ')} · 100 cards</summary>
     <ul>{[...counts].map(([name,n]) => <li key={name}>{n} × {name}</li>)}</ul>
-    {!!seat.lines?.length && <><b>Combos this pilot looks for</b><ul>{seat.lines.map((l,i) => <li key={i}>{l.cards.map(c => c.name).join(' + ')} · {l.makes}</li>)}</ul></>}
-    {!!seat.near?.length && <><b>Played with a shortcut</b><p className="hint">A smaller part of what these say is left out or done a simpler way.</p><ul>{seat.near.map(n => <li key={n}>{n}</li>)}</ul></>}
-    {!!seat.gaps.length && <><b>Simplifications</b><ul>{seat.gaps.map((x,i) => <li key={i}>{x}</li>)}</ul></>}
+    {!!seat.lines?.length && <><b className="part">Combos this pilot looks for</b><ul>{seat.lines.map((l,i) => <li key={i}>{l.cards.map(c => c.name).join(' + ')} · {l.makes}</li>)}</ul></>}
+    {!!seat.near?.length && <><b className="part">Played with a shortcut</b><p className="hint">Part of what these say is left out or done a simpler way. Less popular cards are looser.</p><ul>{seat.near.map(n => <li key={n}>{n}</li>)}</ul></>}
+    {!!seat.gaps.length && <><b className="part">Simplifications</b><ul>{seat.gaps.map((x,i) => <li key={i}>{x}</li>)}</ul></>}
   </details></>;
 }
 

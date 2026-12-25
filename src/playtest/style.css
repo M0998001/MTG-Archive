@@ -96,3 +96,5 @@
 @media (min-width: 900px) and (min-height: 521px) { .pw-foot { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,1.2fr); align-items: center; gap: 20px; padding-inline: 16px; } .pw-controls { grid-area: 1/1; } .pw-time { grid-area: 1/2; } .pw-foot > p { grid-area: 1/3; } }
 @media (max-height: 520px) { .pw[open] { grid-template: "top foot" auto "table foot" minmax(0,1fr) / minmax(0,1fr) 210px; } .pw-top { grid-area: top; min-height: 44px; } .pw-table { grid-area: table; } .pw-foot { grid-area: foot; display: flex; flex-direction: column; justify-content: center; gap: 8px; } .pw-time { flex-wrap: wrap; justify-content: center; } .pw-time input[type=range] { flex: 1 0 100%; } .pw-foot > p { max-height: 6em; } .pw-controls { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { .pw-ghost { display: none; } .pw-tile.paid > .pw-card::before { content: none; } .pw-plate.hit .pw-art { animation: none; } .pw-ouch, .pw-life em, .pw-turn { animation: none; } .pw-turn { opacity: 1; } .pw-card, .pw-on { transition: none; } }
+
+details > b.part { display: block; margin-top: 16px; }

@@ -1427,9 +1427,25 @@ function trimmed(from: string, to: string): boolean {
   if (/\b[A-Z]{4,}\b/.test(to) && !/\b[A-Z]{4,}\b/.test(from)) return /\bNOTHING\./.test(to);
   const kept = new Set(words(to)); return new Set(words(from).filter((w) => !kept.has(w))).size > 3;
 }
+/** The plain text a rule has to start with. Looking for that first is far quicker than trying every rule on every card. */
+function opening(re: RegExp): string {
+  if (re.ignoreCase) return '';
+  const src = re.source; let out = '', depth = 0;
+  for (let i = 0, set = false; i < src.length; i++) { const c = src[i]; if (c === '\\') i++; else if (set) set = c !== ']'; else if (c === '[') set = true; else if (c === '(') depth++; else if (c === ')') depth--; else if (c === '|' && !depth) return ''; }
+  for (let i = src[0] === '^' ? 1 : 0; i < src.length; i++) {
+    let c = src[i], n = i + 1;
+    if (c === '\\') { c = src[n++]; if (c === 'n') c = '\n'; else if (/\w/.test(c)) break; } else if ('^$.*+?()[]{}|'.includes(c)) break;
+    if ('?*{'.includes(src[n] ?? ' ')) break;
+    out += c; i = n - 1;
+    if (src[n] === '+') break;
+  }
+  return out;
+}
+const OPENINGS = SAME.map(([re]) => opening(re));
+
 export function tidier8(text: string, c: Card): string {
   let s = text;
-  for (const [a, b] of SAME) { const t = s.replace(a, b as string); if (t !== s && trimmed(s, t)) nearly.add(c.name); s = t; }
+  for (let i = 0; i < SAME.length; i++) { if (OPENINGS[i] && !s.includes(OPENINGS[i])) continue; const [a, b] = SAME[i], t = s.replace(a, b as string); if (t !== s && trimmed(s, t)) nearly.add(c.name); s = t; }
   if (!/Saga/.test(c.type)) s = s.replace(/\blore (counters?) on (~|it)\b/g, 'charge $1 on $2').replace(/^(Transfigure) ((?:\{[^}]+\})+)$/gm, (_m, _k, k: string) => `${k}, Sacrifice ~: Search your library for a creature card with mana value ${c.mv}, put it onto the battlefield, then shuffle. Activate only as a sorcery.`);
   if (/Creature/.test(c.type)) s = s.replace(/^Storm$/gm, 'When you cast ~, DOUBLE STORM.');
   if (/^(?:Regenerate|Exile|Counterspell|Destroy)$/.test(c.name)) s = s.replace(/^~ target /gm, `${c.name} target `);
