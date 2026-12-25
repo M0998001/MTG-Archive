@@ -1028,6 +1028,9 @@ test('Cards that trade, phase and transform what is there', () => {
   // Damage is counted instead of taken.
   g = play([make('Nine Lives', '{0}', 'Enchantment', "If a source would deal damage to you, prevent that damage and put an incarnation counter on Nine Lives.\nWhen there are nine or more incarnation counters on Nine Lives, exile it.\nWhen Nine Lives leaves the battlefield, you lose the game.")], 5, foe());
   assert.equal(end(g).life, 40, LOGS(g));
+  // Living at 0 life or less doesn't help against a card that says the game is lost.
+  g = play([make('Last Book', '{0}', 'Artifact', "You don't lose the game for having 0 or less life.\nAt the beginning of your end step, you lose the game.")], 5, foe());
+  assert.ok(g.frames.at(-1)!.event.startsWith('B wins'), LOGS(g));
   // Everybody else gets a copy too.
   g = play([make('Hive Mind', '{0}', 'Enchantment', 'Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy.'), make('Insight', '{0}', 'Sorcery', 'Draw two cards.')], 3, foe());
   assert.ok(said(g, 'copies Insight with Hive Mind') > 0, LOGS(g));

@@ -697,11 +697,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   /** Somebody was kept from losing. They still will, once nothing keeps them from it. */
   let spared=false;
   const mirroring=new WeakSet<Player>();
-  function lose(p: Player, why: string) {
+  function lose(p: Player, why: string, beaten=false) {
     if(p.out) return;
     if(p.scripted && ruled(p,'deathless')) { spared=true; return; }
-    if(p.scripted && p.life<=0 && p.poison<poisonLimit && ruled(p,'unlife')) return;
-    if(p.scripted && p.life<=0 && p.poison<poisonLimit && ruled(p,'zeroLife')) return;
+    if(!beaten && p.scripted && p.life<=0 && p.poison<poisonLimit && ruled(p,'unlife')) return;
+    if(!beaten && p.scripted && p.life<=0 && p.poison<poisonLimit && ruled(p,'zeroLife')) return;
     if(p.scripted && ruled(p,'lichMirror') && !mirroring.has(p)) { mirroring.add(p); try { for(const q of all) for(const u of q.board.slice()) if((owners.get(u.card.front??u.card)??q)===p) remove(q,u,'library'); for(const pile of [p.hand,p.graveyard,p.artifacts,p.enchantments]) for(const c of pile.splice(0)) if(!c.phantom && c.kind!=='resource') (c.cmd?p.command:p.library).push(c.front??c); for(const s of p.sources.splice(0)) if(!s.card.phantom && s.card.kind!=='body') p.library.push(s.card.front??s.card); for(const w of p.walkers.splice(0)) if(!w.card.phantom) (w.card.cmd?p.command:p.library).push(w.card.front??w.card); for(const c of p.loose.splice(0)) if(!c.phantom) p.library.push(c.front??c); p.lands=0; p.treasures=0; for(let i=p.library.length-1;i>0;i--) { const j=Math.floor(p.rnd()*(i+1)); [p.library[i],p.library[j]]=[p.library[j],p.library[i]]; } p.life=20; p.poison=0; log(p.id+' starts over with Lich’s Mirror: seven new cards and 20 life.'); draw(p,7); } finally { mirroring.delete(p); } return; }
     if(p.scripted && p.life<=0 && p.poison<10 && ruled(p,'worship')) { p.life=1; log(p.id+' stays at 1 life.'); return; }
     if(p.scripted && p.poison<poisonLimit && ruled(p,'lifeSupport')) { const c=standing(p).find(({card})=>card.prog!.statics.some(s=>s.rule==='lifeSupport'))!.card, i=p.artifacts.indexOf(c); if(i>=0) p.artifacts.splice(i,1); else { const s=p.sources.findIndex(s=>s.card===c); if(s>=0) p.sources.splice(s,1); } p.exile.push(c.front??c); p.life=1; log(c.name+' is exiled, and '+p.id+' has 1 life instead of losing.'); return; }
@@ -8063,7 +8063,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     keep:(p,source,cards)=>{ held.push({p,source,cards}); releaseHeld(); },
     crowd:gather,
     isMonarch:p=>monarch===p,
-    beat:(q,why)=>{ if(!q.out && alive().length>1) lose(q,why); },
+    beat:(q,why)=>{ if(!q.out && alive().length>1) lose(q,why,true); },
     dawn:()=>{ extra.dawn++; },
     // Cast the best of these for nothing. The cards are in their owner's graveyard, and stay there if nothing can be cast.
     gift(p,owner,cards,why,only) {
