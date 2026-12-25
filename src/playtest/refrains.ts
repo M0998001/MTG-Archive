@@ -71,6 +71,104 @@ const alone = (text: string, type = 'Enchantment'): Script | undefined => { cons
 /** Sayings of whole cards or single lines, put in words that are already understood. */
 const SAME: [RegExp, string | ((m: string, ...k: string[]) => string)][] = [
   // FIRST: what the most popular cards do exactly.
+  [/^At the beginning of your end step, if one or more creatures died this turn, you gain that much life and distribute that many \+1\/\+1 counters[^\n]*$/gm, 'At the beginning of your end step, DEED feastdead.\u2060'],
+  [/^Whenever you cast a spell that's one or more colors, you may gain 1 life for each of that spell's colors\.[^\n]*$/gm, 'Whenever you cast a spell, DEED cornucopia.\u2060'],
+  [/^Choose target creature\. Roll X six-sided dice\. For each even result, put two -1\/-1 counters[^\n]*$/gm, 'DEED murderdice.\u2060'],
+  [/^• Target opponent sacrifices a creature or planeswalker they control with the greatest mana value[^\n]*$/gm, '• DEED rivsac.\u2060'],
+  [/^• Exile the top three cards of your library\. Until your next end step, you may play those cards\.$/gm, '• DEED rivexile.\u2060'],
+  [/^• Exile target player's graveyard\.$/gm, '• DEED exilegrave.\u2060'],
+  [/^Destroy target creature\. It can't be regenerated\. Its controller reveals cards from the top of their library until they reveal a creature card\.[^\n]*$/gm, 'DEED polymorph.\u2060'],
+  [/^Exile two target creatures\. For each of those creatures, its controller reveals cards from the top of their library until[^\n]*$/gm, 'DEED divergent.\u2060'],
+  [/^Each player sacrifices a nontoken creature of their choice\. Roll a d20 and add the toughness of the creature you sacrificed this way\.[^\n]*\n1—14 \| Return a creature card put into a graveyard this way to the battlefield under your control\.[^\n]*\n15\+ \| Return up to two creature cards[^\n]*$/gm, 'DEED danse2.\u2060'],
+  [/^When ~ enters, each opponent may search their library for up to three basic land cards\. They each put one[^\n]*$/gm, 'When ~ enters, DEED rootweaver.\u2060'],
+  [/^Whenever ~ deals combat damage to a player, that player exiles cards from the top of their library until they exile a nonland card\. You may cast that card by paying life equal[^\n]*$/gm, 'Whenever ~ deals combat damage to a player, DEED bismuth.\u2060'],
+  [/^Whenever one or more creatures your opponents control are dealt excess noncombat damage, create a Treasure token\.$/gm, 'Whenever a creature an opponent controls is dealt excess noncombat damage, DEED galleonhit.\u2060'],
+  [/^Amass Zombies 2, then the Army you amassed deals damage equal to its power to each non-Army creature\.[^\n]*$/gm, 'DEED widebrutal.\u2060'],
+  [/^III — Choose any number of artifact tokens and\/or creature tokens you control with different names\.[^\n]*$/gm, 'III — DEED bretagard3.\u2060'],
+  [/^If ~ would be put into a graveyard from the battlefield, instead exile it and take an extra turn after this one\.$/gm, 'When ~ is put into a graveyard from the battlefield, DEED nexusgo.\u2060'],
+  [/^Untap all creatures\. Until end of turn, whenever a creature an opponent controls blocks, draw a card\.$/gm, 'DEED draught.\u2060'],
+  [/^Tap all creatures target player controls\. You may pay any amount of \{E\}\. If you do, choose up to that many creatures[^\n]*$/gm, 'DEED suppressray.\u2060'],
+  [/^When ~ dies, choose one or more\. Each mode must target a different player\.[^\n]*\n• Target opponent sacrifices a creature of their choice\.[^\n]*(?:\n•[^\n]*)*$/gm, 'When ~ dies, DEED vindictive.\u2060'],
+  [/^Choose up to two target creatures you don't control\. For each of those creatures, create a token that's a copy[^\n]*$/gm, 'DEED hatemirage.\u2060'],
+  [/^When ~ dies, return another target non-Rogue creature card with equal or lesser power from your graveyard to the battlefield\.$/gm, 'When ~ dies, DEED launderer.\u2060'],
+  [/^~ deals 5 damage to target creature\. Each creature you control gains trample and gets \+X\/\+0 until end of turn, where X is the amount of excess[^\n]*$/gm, 'DEED overwhelm.\u2060'],
+  [/^\{2\}\{W\}: Choose another player\. That player gains control of target Treasure you control\. You draw a card\.$/gm, '{2}{W}: DEED financier.\u2060'],
+  [/^\+1: Up to one target creature gets -2\/-1 until your next turn\.$/gm, '+1: DEED lilup.\u2060'],
+  [/^−7: You get an emblem with "At the beginning of your end step, create X 2\/2 black Zombie creature tokens, where X is two plus[^\n]*$/gm, '−7: DEED lilemblem.\u2060'],
+  [/^Target player creates X 2\/2 black Zombie creature tokens, then up to one target creature gets -1\/-1 until end of turn for each Zombie[^\n]*$/gm, 'DEED darksalvation.\u2060'],
+  [/^Whenever one or more permanent cards are put into your graveyard from anywhere while ~ has a -1\/-1 counter on it, remove[^\n]*$/gm, 'Whenever one or more permanent cards are put into your graveyard from anywhere, DEED moonshadow.\u2060'],
+  [/^Whenever ~ deals combat damage to a player, you may collect evidence X\. When you do, ~ deals X damage[^\n]*$/gm, 'Whenever ~ deals combat damage to a player, DEED incinerator.\u2060'],
+  [/^\{T\}: Target creature card in your graveyard gains embalm until end of turn\. The embalm cost is equal to its mana cost\.[^\n]*$/gm, '{T}: DEED cursecloth.\u2060'],
+  [/^Exchange control of two target permanents that share a permanent type\.$/gm, 'DEED rolereversal.\u2060'],
+  [/^Choose any number of target creatures, planeswalkers, and\/or players\. For each of them, exile the top card of your library,[^\n]*$/gm, 'DEED soulerupt.\u2060'],
+  [/^When ~ enters, you may exile a nonland card with mana value 3 or less from your hand\. If you do, it becomes plotted\.[^\n]*$/gm, 'When ~ enters, DEED reawakened.\u2060'],
+  [/^Whenever an artifact, creature, or enchantment enters, its controller chooses target permanent another player controls[^\n]*$/gm, 'Whenever ANYTHING ARRIVES, DEED confusion.\u2060'],
+  [/^Whenever ~ attacks, you and defending player each discard a card or sacrifice a permanent\. You draw a card for each land[^\n]*$/gm, 'Whenever ~ attacks, DEED wastewaker.\u2060'],
+  [/^When ~ enters, if you cast it from your hand and there are five or more other creatures on the battlefield, destroy all other creatures\.$/gm, 'When ~ enters, if you cast it from your hand, DEED regent5.\u2060'],
+  [/^When ~ enters and at the beginning of your upkeep, exile the top four cards of your library\. Put all permanent cards exiled this way[^\n]*$/gm, 'When ~ enters and at the beginning of your upkeep, DEED deepspace.\u2060'],
+  [/^Choose one\. If you control a commander as you cast ~, you may choose both instead\.[^\n]*\n• Until end of turn, any number of target lands you control become 1\/1 Elemental creatures with vigilance, indestructible, and haste\. They're still lands\.[^\n]*(?:\n•[^\n]*)*$/gm, 'DEED kamahlwill.\u2060'],
+  [/^Exile target nonland permanent\. Its controller incubates X, where X is its mana value\.[^\n]*$/gm, 'DEED excise.\u2060'],
+  [/^\{4\}, \{T\}, Exile ~: Return to the battlefield tapped all artifact, creature, enchantment, and land cards in your graveyard[^\n]*$/gm, '{4}, {T}, Exile ~: DEED pendant.\u2060'],
+  [/^When ~ enters, exile target spell an opponent controls\.$/gm, 'When ~ enters, counter target spell. DEED jackstore.\u2060'],
+  [/^Whenever ~ attacks, if a card is exiled with it, you may cast the exiled card without paying its mana cost\.$/gm, 'Whenever ~ attacks, DEED jackcast.\u2060'],
+  [/^When ~ enters, if you cast it, counter target spell\. If that spell is countered this way, exile it[^\n]*$/gm, 'When ~ enters, counter target spell. DEED dragonstore.\u2060'],
+  [/^\{T\}: Exile target artifact card from a graveyard\.$/gm, '{T}: DEED welder.\u2060'],
+  [/^~ has all activated abilities of all cards exiled with it\.$/gm, 'CAGED.\u2060'],
+  [/^Pay \{E\}\{E\}: Choose target creature card in a graveyard\. Exile it with a brain counter on it\. Activate only as a sorcery\.$/gm, 'Pay {E}{E}: DEED rexbrain. Activate only as a sorcery.\u2060'],
+  [/^~ has all activated abilities of all cards in exile with brain counters on them\.$/gm, 'CAGED.\u2060'],
+  [/^\{R\}\{W\}, Exile ~: Exile all creatures you control\. At the beginning of the next combat, return[^\n]*$/gm, '{R}{W}, Exile ~: DEED initiative2.\u2060'],
+  [/^0: Roll a six-sided die\.\n1 or 2 — [^\n]*\n3 — [^\n]*\n4 or 5 — [^\n]*\n6 — [^\n]*$/gm, '0: DEED comet.\u2060'],
+  [/^For each opponent, choose up to one target artifact or enchantment that player controls\. For each permanent chosen this way, its controller may exile it\.[^\n]*$/gm, 'DEED disorient.\u2060'],
+  [/^Draw three cards\. Then target opponent faces a villainous choice — They discard three cards, or you may cast a spell from your hand[^\n]*$/gm, 'DEED greatplan.\u2060'],
+  [/^At the beginning of the end step, if three or more cards have been exiled with ~, sacrifice it\.[^\n]*$/gm, 'At the beginning of each end step, DEED colfenor.\u2060'],
+  [/^Whenever ~ deals combat damage to a player, you may look at that player's hand\. If you do, you may cast a spell from among those cards[^\n]*$/gm, 'Whenever ~ deals combat damage to a player, DEED mindleech.\u2060'],
+  [/^Whenever a player casts an instant or sorcery spell, each other player copies that spell\.[^\n]*$/gm, 'Whenever ANYBODY CASTS MAGIC, DEED hivemind.\u2060'],
+  [/^At the beginning of your upkeep, reveal the top card of your library\. Any opponent may have you put that card into your graveyard\.[^\n]*$/gm, 'At the beginning of your upkeep, DEED sinprodder.\u2060'],
+  [/^At the beginning of your upkeep, repeat the following process for each opponent in turn order\. Reveal the top card[^\n]*$/gm, 'At the beginning of your upkeep, DEED racket.\u2060'],
+  [/^III — Each player chooses three nonland permanents they control\. Destroy all other nonland permanents\.$/gm, 'III — DEED fallciv.\u2060'],
+  [/^Whenever ~ deals combat damage to a player, if it has fewer than four \+1\/\+1 counters on it, put a \+1\/\+1 counter on it\.[^\n]*$/gm, 'Whenever ~ deals combat damage to a player, DEED ayara2.\u2060'],
+  [/^When ~ dies, you may pay an amount of \{E\} equal to target nonland permanent's mana value\.[^\n]*$/gm, 'When ~ dies, DEED behemoth.\u2060'],
+  [/^When ~ enters, if you cast it from your hand, return all permanents to their owners' hands except for Giants, Wizards, and lands\.$/gm, 'When ~ enters, if you cast it from your hand, DEED cyclonesummon.\u2060'],
+  [/^Choose an opponent\. You and that player each draw three cards\.[^\n]*\nChoose an opponent\. Untap all nonland permanents[^\n]*$/gm, 'DEED intoffer.\u2060'],
+  [/^You have no maximum hand size and don't lose the game for having 0 or less life\.$/gm, 'You have no maximum hand size.\nYou don\'t lose the game for having 0 or less life.\u2060'],
+  [/^Whenever a nontoken artifact is put into your graveyard from the battlefield, return that card to your hand unless target opponent has[^\n]*$/gm, 'Whenever a nontoken artifact is put into your graveyard from the battlefield, DEED piarevolt.\u2060'],
+  [/^At the beginning of combat on your turn, roll two six-sided dice\. For each result of 1, ~ gets \+1\/\+1 until end of turn\.[^\n]*(?:\n•[^\n]*)*$/gm, 'At the beginning of combat on your turn, DEED celebr.\u2060'],
+  [/^~'s power and toughness are each equal to half the highest life total among your opponents, rounded up\.$/gm, 'HALF THE HIGHEST LIFE.\u2060'],
+  [/^Damage that would be dealt by ~ can't be prevented\.$/gm, '\u2060'],
+  [/^When ~ enters, each creature target opponent controls loses all abilities, becomes a Coward[^\n]*$/gm, 'When ~ enters, DEED colossus2.\u2060'],
+  [/^Remove any number of counters from among permanents on the battlefield\. You draw cards and lose life equal[^\n]*$/gm, 'DEED eventide.\u2060'],
+  [/^Whenever an opponent activates an ability of a permanent that isn't a mana ability, you create a 1\/1 white Zombie[^\n]*$/gm, 'Whenever OPPONENT USES, DEED wizened.\u2060'],
+  [/^~ deals 7 damage to each creature\. If ~ was cast from exile, for each opponent, choose[^\n]*$/gm, '~ deals 7 damage to each creature. DEED meteor7.\u2060'],
+  [/^Permanents you control gain indestructible until end of turn\. If ~ was cast from exile, prevent all damage[^\n]*$/gm, 'Permanents you control gain indestructible until end of turn. DEED holyexile.\u2060'],
+  [/^• Put two \+1\/\+1 counters on up to one creature\. It gains lifelink until end of turn\.$/gm, '• Put two +1/+1 counters on target creature you control. It gains lifelink until end of turn.\u2060'],
+  [/^• Return up to two creature cards from your graveyard to your hand\.$/gm, '• Return up to two target creature cards from your graveyard to your hand.\u2060'],
+  [/^When ~ enters, if ~ was kicked, create a token that's a copy of ~, except it's not legendary and its starting loyalty is 1\.$/gm, 'When ~ enters, if ~ was kicked, DEED jacetwin.\u2060'],
+  [/^Enchant enchantment[^\n]*\nYou control enchanted enchantment\.$/gm, 'LOOSE.\nWhen ~ enters, DEED stealench.\u2060'],
+  [/^You may cast spells from the top of your library by sacrificing a nonland permanent in addition[^\n]*$/gm, 'TOP FOR SACRIFICE.\u2060'],
+  [/^~ deals 3 damage to target creature or planeswalker\. If you revealed a Dragon card or chose a Dragon as you cast ~,[^\n]*$/gm, 'DEED dragonfire3.\u2060'],
+  [/^When ~ enters, you may sacrifice a nontoken creature\. If you do, draw X cards, then mill X cards, where X is that creature's power\.$/gm, 'When ~ enters, DEED wretched.\u2060'],
+  [/^\{1\}\{W\}: Put a divinity counter on target creature you control of the chosen type\.$/gm, '{1}{W}: DEED kindredboon.\u2060'],
+  [/^Each creature you control with a divinity counter on it has indestructible\.$/gm, 'DIVINE KEEP.\u2060'],
+  [/^Whenever ~ or another enchantment you control enters, until end of turn, ~ becomes a legendary 6\/6 Nightmare God[^\n]*$/gm, 'Whenever ~ or another enchantment you control enters, DEED cacophony.\u2060'],
+  [/^Destroy all artifacts you don't control, then exile the top X cards of your library, where X is the number of artifacts[^\n]*$/gm, 'Destroy all artifacts your opponents control. DEED anzragramp.\u2060'],
+  [/^\{2\}\{G\}\{G\}\{U\}, \{T\}, Sacrifice ~: Create a token that's a copy of target creature you control, except it enters with an additional[^\n]*$/gm, '{2}{G}{G}{U}, {T}, Sacrifice ~: DEED mirrorlake. Activate only as a sorcery.\u2060'],
+  [/^Counter target spell\. At the beginning of your next first main phase, add X mana in any combination of colors, where X is that spell's[^\n]*$/gm, 'Counter target spell. DEED plasmcapture.\u2060'],
+  [/^Will of the Planeswalkers — Starting with you, each player votes for planeswalk or chaos\.[^\n]*$/gm, '\u2060'],
+  [/^When enchanted creature dies, that creature's controller may search their library for a creature card, put that card onto the battlefield[^\n]*$/gm, 'When enchanted creature dies, search your library for a creature card, put it onto the battlefield, then shuffle.\u2060'],
+  [/^\{T\}, Sacrifice ~: Destroy target legendary permanent that's an artifact, creature, or enchantment\.$/gm, '{T}, Sacrifice ~: Destroy target legendary artifact, creature, or enchantment.\u2060'],
+  [/^\{4\}, \{T\}, Sacrifice ~: Return each creature card exiled with ~ to the battlefield under its owner's control\.$/gm, '{4}, {T}, Sacrifice ~: DEED endlesssands.\u2060'],
+  [/^When you cast ~, any player may pay half their life, rounded up\.[^\n]*\nTake an extra turn after this one\.$/gm, 'DEED extort2.\u2060'],
+  [/^If a source would deal damage to you, prevent that damage and put an incarnation counter on ~\.$/gm, 'NINE LIVES.\u2060'],
+  [/^When there are nine or more incarnation counters on ~, exile it\.$/gm, '\u2060'],
+  [/^Whenever a player taps a nonbasic land for mana, ~ deals 1 damage to that player\.$/gm, 'NONBASIC BARBS.\u2060'],
+  [/^When ~ enters, untap all creatures, then those creatures phase out until ~ leaves the battlefield\. Put a time counter on ~ for each creature that phased out this way\.[^\n]*\nVanishing$/gm, 'When ~ enters, DEED outoftime.\nAt the beginning of your upkeep, DEED outoftick.\u2060'],
+  [/^If you would get one or more \{E\}, you get twice that many \{E\} instead\.[^\n]*\n\{T\}: You get \{E\}, then you may pay one or more \{E\}\.[^\n]*$/gm, 'ENERGY TWICE.\n{T}: DEED refinery.\u2060'],
+  [/^If you would get one or more \{E\}, you get that many plus one \{E\} instead\.$/gm, 'ENERGY PLUS.\u2060'],
+  [/^\{T\}: Draw a card\. Activate only if you've paid or lost four or more \{E\} this turn\.$/gm, '{T}: DEED generatorium.\u2060'],
+  [/^Lands you control and land cards you own that aren't on the battlefield are Deserts in addition to their other types\.$/gm, 'ALL DESERT.\u2060'],
+  [/^Whenever ~ deals combat damage to a player, put the top two cards of that player's library onto the battlefield face down[^\n]*$/gm, 'Whenever ~ deals combat damage to a player, DEED cybership.\u2060'],
+  [/^At the beginning of enchanted player's upkeep, that player reveals cards from the top of their library until they reveal a creature card\.[^\n]*$/gm, 'At the beginning of each opponent\'s upkeep, DEED unbinding.\u2060'],
+  [/^Whenever a creature with toughness 4 or greater is put into your graveyard from the battlefield, you may exile it\.$/gm, 'Whenever a creature with toughness 4 or greater is put into your graveyard from the battlefield, DEED urnstore.\u2060'],
   [/^Whenever a creature you control attacking causes a triggered ability of that creature to trigger[^\n]*$/gm, 'ASCENSION.\u2060'],
   [/^Whenever a creature entering under an opponent's control causes a triggered ability of that creature to trigger[^\n]*$/gm, 'ABOLETH.\u2060'],
   [/^Counter target spell\. If the spell is countered this way, exile it with three time counters on it[^\n]*$/gm, 'Counter target spell. If that spell is countered this way, exile it instead of putting it into its owner\'s graveyard. DEED delayed.\u2060'],
@@ -450,7 +548,7 @@ const SAME: [RegExp, string | ((m: string, ...k: string[]) => string)][] = [
   [/^When ~ enters, search your library for up to X Plains cards, where X is the number of players who control more lands than you\.[^\n]*$/gm, 'When ~ enters, DEED oreskos.\u2060'],
   [/^Flip a coin until you lose a flip or choose to stop flipping\. If you lose a flip, ~ has no effect\.[^\n]*$/gm, 'DEED gambit.\u2060'],
   [/^\{3\}, \{T\}: Target player mills two cards\. If two cards that share a color were milled this way, repeat this process\.$/gm, '{3}, {T}: DEED grindstone.\u2060'],
-  [/^Whenever a face-down permanent you control enters, search your library for a basic land card, put it onto the battlefield tapped, then shuffle\.$/gm, 'Whenever a face-down permanent you control enters, search your library for a basic land card, put it onto the battlefield tapped, then shuffle.\u2060'],
+  [/^Whenever a face-down permanent you control enters, search your library for a basic land card, put it onto the battlefield tapped, then shuffle\.$/gm, 'Whenever FACE DOWN COMES, search your library for a basic land card, put it onto the battlefield tapped, then shuffle.\u2060'],
   [/^Until end of turn, whenever a player casts an instant or sorcery spell, that player copies it and may choose new targets for the copy\.$/gm, 'Until end of turn, whenever you cast an instant or sorcery spell, copy it.\u2060'],
   [/^At the beginning of combat on your turn, put a \+1\/\+1 counter on target creature\. Whenever that creature attacks the monarch this turn[^\n]*$/gm, 'At the beginning of combat on your turn, DEED okoye2.\u2060'],
   [/^If a nontoken creature an opponent owns would die or a creature card not on the battlefield would be put into an opponent's graveyard[^\n]*$/gm, 'If a creature an opponent controls would die, exile it instead.\nWhenever a creature card is put into an opponent\'s graveyard from anywhere, DEED foremost.\u2060'],
@@ -11457,6 +11555,9 @@ export function events8(e: string): Head[] | undefined {
   if (e === 'BENDING') return [{ on: 'bent', who: 'you' }]; if (e === 'FOE COUNTED') return [{ on: 'counted', who: 'opp' }, { on: 'withered', who: 'any' }];
   if (e === 'GRAVE CAST') return [{ on: 'cast', who: 'you', grave: true, filter: { types: ['card'] } }];
   if (e === 'ANYBODY HURT') return [{ on: 'stung', who: 'any' }];
+  if (e === 'ANYBODY CASTS MAGIC') return [{ on: 'cast', who: 'any', filter: { types: ['instant', 'sorcery'] } }]; if (e === 'OPPONENT USES') return [{ on: 'used', who: 'opp', once: true }];
+  if (e === 'FACE DOWN COMES') return [{ on: 'enters', filter: { types: ['creature'], who: 'you', masked: true } }];
+  if (e === 'ANYTHING ARRIVES') return [{ on: 'enters', who: 'any', filter: { types: ['artifact', 'creature', 'enchantment'] } }];
   if (e === 'VANISHED') return [{ on: 'vanished' }]; if (e === 'YOUR BLOW') return [{ on: 'blow', who: 'you' }];
   if (/^a creature an opponent controls blocks$/.test(e)) return [{ on: 'blocks', filter: { types: ['creature'], who: 'opp' } }];
   if (/^a creature attacks or blocks$/.test(e)) return [{ on: 'attacks', filter: { types: ['creature'] } }, { on: 'blocks', filter: { types: ['creature'] } }];
@@ -11512,7 +11613,7 @@ export function effects8(raw: string, ctx: Ctx): Effect[] | undefined {
   if ((m = /^[Cc]reate an X\/1 (.+? creature token(?: with .+?)?), where X is ([^.]+)\.(?: Sacrifice (?:it|that token) at the beginning of the next end step\.)?$/.exec(s))) { const t = tokenOf(`1/1 ${m[1]}`), n = amountOf(m[2]); return t && n !== undefined ? [{ do: 'token', n: 1, token: t.token, tapped: false, who: 'you', size: n, thin: true }, ...(/Sacrifice/.test(s) ? [{ do: 'later', then: [{ do: 'sacOn', on: 'made' }] } as Effect] : [])] : undefined; }
   if ((m = /^[Yy]ou (?:gain )?control (?:of )?target (?:player|opponent) during (?:that player's|their) next turn\.( After that turn, that player takes an extra turn\.)?$/.exec(s))) return [{ do: 'puppet', ...(m[1] ? { again: true } : {}) }];
   if ((m = /^PALMED( ALL)?( AND DRAWN)?\.$/.exec(s))) return [{ do: 'palm', ...(m[1] ? { all: true } : {}), ...(m[2] ? { draw: true } : {}) }]; if (s === 'FEAST.') return [{ do: 'feast' }]; if (s === 'STASHED.') return [{ do: 'stash' }]; if (s === 'REGATHER.') return [{ do: 'regather', n: 3 }]; if (s === 'BOUNCEBACK.') return [{ do: 'bounceback' }]; if (s === 'UPROOTED.') return [{ do: 'uproot', min: 4 }]; if (s === 'RIPPLES.') return [{ do: 'ripple', n: 4 }];
-  if ((m = /^DEED (\w+)\.$/.exec(s))) return [{ do: 'deed', k: m[1], ...(/^(?:sticks|oona|webout|osgir|geth|cyber|saruman|gardens|quarry|valkix|lithoform|disorderx|killwave|negotiate|mimeo|sita|greentwilight|epicx|emptylab|kahocast|epiphany|taiiplus|hexparasite|finalepromise)$/.test(m[1]) ? { x: true } : {}) }]; if ((m = /^IMPOUND (.+)\.$/.exec(s))) { const f = filterOf(m[1]); return f && [{ do: 'impound', on: { target: { ...f, who: 'opp' }, upTo: 1 } }]; }
+  if ((m = /^DEED (\w+)\.$/.exec(s))) return [{ do: 'deed', k: m[1], ...(/^(?:sticks|oona|webout|osgir|geth|cyber|saruman|gardens|quarry|valkix|lithoform|disorderx|killwave|negotiate|mimeo|sita|greentwilight|epicx|emptylab|kahocast|epiphany|taiiplus|hexparasite|finalepromise|murderdice|darksalvation)$/.test(m[1]) ? { x: true } : {}) }]; if ((m = /^IMPOUND (.+)\.$/.exec(s))) { const f = filterOf(m[1]); return f && [{ do: 'impound', on: { target: { ...f, who: 'opp' }, upTo: 1 } }]; }
   if (s === 'NEEDLED.') return [{ do: 'needle' }]; if (s === 'CIPHERED.') return [{ do: 'cipher' }]; if ((m = /^DEVOURS (\d+)\.$/.exec(s))) return [{ do: 'devour', n: +m[1] }];
   if (s === 'FEATHERED.') return [{ do: 'feather' }]; if (/^[Rr]emove an? [a-z]+ counter from ~\.?$/.test(s) && !/\b(?:time|loyalty|lore|shield|stun) /.test(s)) return [{ do: 'tally', n: -1 }];
   if (s === 'OMEN.') return [{ do: 'omen' }]; if (s === 'Whirl.') { const e = effectsOf('~ deals X damage to any target.', ctx); return e && [{ do: 'whirl', then: e }]; } if (s === 'BUTT FIRST.') return [{ do: 'pump', p: 0, t: 0, keys: ['butts'], on: { target: { types: ['creature'], who: 'you' }, upTo: 1 } }];
@@ -11752,6 +11853,10 @@ export function statics8(line: string): Static[] | undefined {
     case 'HURT TWICE.': return [{ rule: 'again hurt', ...more }]; case 'HISTORIC TOP.': return [{ topCast: { types: [], historic: true }, topOnce: true, topFood: true, ...more }]; case 'SIZED BY COUNTERS.': return [{ self: true, p: { of: 'tally', times: 1 }, t: { of: 'tally', times: 1 }, keys: [], ...more }]; case 'IROH.': return [{ rule: 'iroh', ...more }]; case 'DJERU.': return [{ rule: 'djeru', ...more }];
     case 'ASCENSION.': return [{ rule: 'ascension', ...more }]; case 'ABOLETH.': return [{ rule: 'aboleth', ...more }]; case 'TOP GOBLIN.': return [{ borrows: 'top', borrowOf: 'Goblin' }]; case 'BASICS THRICE.': return [{ rule: 'basicThrice', ...more }];
     case 'SOLO SNEAK.': return [{ host: true, keys: ['unblockable'], cond: { is: 'hostSolo' } }]; case 'FRESH SHIELD.': return [{ host: true, keys: ['hexproof'], cond: { is: 'newcomer' } }]; case 'TWO BLADES.': return [{ host: true, keys: ['double strike'], cond: { is: 'armed2' } }]; case 'RIGHTEOUS.': return [{ host: true, keys: ['double strike'], cond: { is: 'tally', min: 4 } }];
+    case 'HALF THE HIGHEST LIFE.': return [{ self: true, base: { of: 'halfLife', times: 1 }, baseT: { of: 'halfLife', times: 1 }, keys: [], ...more }]; case 'TOP FOR SACRIFICE.': return [{ topCast: { types: ['card'] }, topToll: 'sacrifice', cond: { is: 'control', filter: { types: ['permanent'], who: 'you', token: true }, min: 1 } }];
+    case 'DIVINE KEEP.': return [{ filter: { types: ['creature'], who: 'you', has: 'divinity' }, keys: ['indestructible'], ...more }]; case 'NINE LIVES.': return [{ rule: 'nineLives', ...more }]; case 'NONBASIC BARBS.': return [{ rule: 'barbsNon', ...more }]; case 'ENERGY TWICE.': return [{ rule: 'energyTwice', ...more }]; case 'ENERGY PLUS.': return [{ rule: 'energyPlus', ...more }];
+    case 'ALL DESERT.': return [{ sub: { filter: { types: ['land'], who: 'you' }, kind: 'Desert', all: true }, ...more }];
+    case 'CAGED.': return [{ borrows: 'cage' }];
     case 'COWARDS.': return [{ clumsy: { who: { types: ['creature'], subs: ['Coward'] }, whom: { types: ['creature'], subs: ['Warrior'] } }, ...more }];
     case 'WARD XP.': return [{ self: true, wardOf: { of: 'xp', times: 1 }, ...more }]; case 'TALLEST DEAD.': return [{ self: true, p: { of: 'graveTop', stat: 'p', filter: { types: ['creature'] }, all: true, times: 1 }, ...more }];
     case 'STOLEN MERCENARIES.': return [{ sub: { filter: { types: ['creature'], foreign: true }, kind: 'Mercenary' }, ...more }]; case 'ALL ASSASSINS.': return [{ sub: { filter: { types: ['creature'] }, kind: 'Assassin', all: true }, ...more }];

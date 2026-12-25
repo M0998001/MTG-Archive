@@ -262,7 +262,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   // Every way into a graveyard ends in this one push, so what cares about it can't miss one.
   // What left the battlefield, for whatever cares. Said once everything leaving with it has gone.
   const departed:{p:Player;o:Own}[]=[], cares=(on:string)=>JSON.stringify(read).includes('"on":"'+on+'"');
-  const leaving=cares('left') || /"is":"(?:revolt|void)"/.test(JSON.stringify(read));
+  const leaving=cares('left') || /"is":"(?:revolt|void)"|"k":"(?:outoftime|calix3)"/.test(JSON.stringify(read));
   if(leaving) for(const p of all) p.onLeave=o=>{ departed.push({p,o}); };
   if(cares('milled')) for(const p of all) p.onMill=cards=>{ if(!p.out) { const lot=text.newWave(); for(const c of cards) text.fire('milled',{p,piece:c,lot}); } };
   /** What limits this player's untap step. */
@@ -1704,7 +1704,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   // No unused mana crosses a phase or turn boundary. Untapped sources remain available.
   function spend(p:Player,pool:ReturnType<typeof available>,plan:Payment) {
-    if(p.scripted) { const barbs=alive().reduce((n,q)=>n+(q.scripted?ruled(q,'barbs'):0),0); if(barbs) { const k=new Set([...plan.used].map(i=>pool[i]).filter(s=>(s.card ?? (s.original as {card?:Piece}|undefined)?.card)?.kind==='land')).size; if(k) { log(p.id+' takes '+k*barbs+' for tapping lands.'); drain(p,k*barbs,'tapping lands'); } } }
+    if(p.scripted) { const barbs=alive().reduce((n,q)=>n+(q.scripted?ruled(q,'barbs'):0),0); const fires=alive().reduce((n,q)=>n+(q.scripted?ruled(q,'barbsNon'):0),0); if(fires) { const k=new Set([...plan.used].map(i=>pool[i]).filter(s=>{ const c=(s.card ?? (s.original as {card?:Piece}|undefined)?.card); return c?.kind==='land' && !c.basic; })).size; if(k) { log(p.id+' takes '+k*fires+' for tapping nonbasic lands.'); drain(p,k*fires,'tapping lands'); } } if(barbs) { const k=new Set([...plan.used].map(i=>pool[i]).filter(s=>(s.card ?? (s.original as {card?:Piece}|undefined)?.card)?.kind==='land')).size; if(k) { log(p.id+' takes '+k*barbs+' for tapping lands.'); drain(p,k*barbs,'tapping lands'); } } }
     if(plan.life) drain(p,plan.life,'mana payment');
     p.did.expended+=Math.max(0,[...plan.used].reduce((n,i)=>n+(pool[i].amount??1),0)-leftovers(pool,plan).length);
     p.floating.push(...leftovers(pool,plan));
@@ -8018,7 +8018,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(cost.evidence) { const gone=evidence(p,cost.evidence,o)!; for(const c of gone) p.graveyard.splice(p.graveyard.indexOf(c),1); p.exile.push(...gone); graveExit(p,gone); log(p.id+' collects evidence: '+gone.map(c=>c.name).join(', ')+'.'); }
       if(cost.forage) { const food=objects(p,false,[p],true).find(r=>r.card?.name==='Food'); if(food) giveUp(p,food,o.card.name); else { const gone=p.graveyard.filter(c=>c!==o.card).sort((a,b)=>pieceWorth(p,a)-pieceWorth(p,b)).slice(0,3); for(const c of gone) p.graveyard.splice(p.graveyard.indexOf(c),1); p.exile.push(...gone); graveExit(p,gone); } }
       if(cost.craft) { const m=material(p,cost.craft,o)!; if(m.card) { p.graveyard.splice(p.graveyard.indexOf(m.card),1); p.exile.push(m.card); graveExit(p,[m.card]); } else if(m.ref!.unit) remove(p,m.ref!.unit,'exile'); else m.ref!.take?.('exile'); log(p.id+' crafts with '+(m.card?.name??m.ref!.name)+'.'); }
-      if(cost.energy) p.energy-=cost.energy;
+      if(cost.energy) { p.energy-=cost.energy; text.volt(p,cost.energy); }
       if(cost.lift) for(const r of lifted(p,cost)) { if(r.unit) remove(p,r.unit,'hand'); else r.take?.('hand'); log(p.id+' returns '+r.name+' to hand.'); }
       if(cost.gear) for(const c of idleGear(p,o).slice(0,cost.gear)) tappedArtifacts.add(c);
       if(cost.untap && o.unit) o.unit.tapped=false;

@@ -1020,6 +1020,18 @@ test('Cards that notice exile, time and what a spell hit', () => {
   g = play([make('The Tenth Doctor', '{0}', 'Legendary Creature — Time Lord Doctor', 'Whenever you attack, exile cards from the top of your library until you exile a nonland card. Put three time counters on it. If it doesn\'t have suspend, it gains suspend.\nTimey-Wimey — {7}: Time travel three times. Activate only as a sorcery.', '3/5')], 5, undefined, Array.from({ length: 20 }, (_, i) => make(`Ox ${i}`, '{9}', 'Creature — Ox', '', '2/2')));
   assert.ok(said(g, 'time counters with The Tenth Doctor') > 0, LOGS(g));
 });
+test('Cards that trade, phase and transform what is there', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]);
+  // Everything phases out, and comes back when the last time counter is gone.
+  let g = play([make('Out of Time', '{2}', 'Enchantment', 'When Out of Time enters, untap all creatures, then those creatures phase out until Out of Time leaves the battlefield. Put a time counter on Out of Time for each creature that phased out this way.\nVanishing')], 6, foe());
+  assert.ok(said(g, 'phases out for 1 turn') > 0 && said(g, 'phases back in') > 0, LOGS(g));
+  // Damage is counted instead of taken.
+  g = play([make('Nine Lives', '{0}', 'Enchantment', "If a source would deal damage to you, prevent that damage and put an incarnation counter on Nine Lives.\nWhen there are nine or more incarnation counters on Nine Lives, exile it.\nWhen Nine Lives leaves the battlefield, you lose the game.")], 5, foe());
+  assert.equal(end(g).life, 40, LOGS(g));
+  // Everybody else gets a copy too.
+  g = play([make('Hive Mind', '{0}', 'Enchantment', 'Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy.'), make('Insight', '{0}', 'Sorcery', 'Draw two cards.')], 3, foe());
+  assert.ok(said(g, 'copies Insight with Hive Mind') > 0, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);

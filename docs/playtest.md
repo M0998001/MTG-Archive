@@ -771,6 +771,8 @@ On the afternoon of December 25 another 200 or so followed. Among them: Knowledg
 
 They brought more rules for the whole table: some cards let a player go on at 0 life or less, cards going to exile are noticed wherever they came from, time counters on suspended cards can be hurried along, spells can be paid for with energy or with a counter off a creature, and an ability can be copied because of what was paid for it.
 
+About 90 more came that evening: Out of Time, Hive Mind, Nine Lives, Temporal Extortion, Confusion in the Ranks, Role Reversal, Polymorph, Divergent Transformations, Danse Macabre, Soulfire Eruption, Fall of the First Civilization, Cyclone Summoner, Curse of Unbinding, Sin Prodder, Protection Racket, Comet, Stellar Pup, Aether Refinery, Izzet Generatorium, Myr Welder, Transcendent Dragon, Smirking Spelljacker, Liliana, the Last Hope, Kamahl's Will, Legion's Initiative and Ugin's Nexus among them. Creatures can phase out for as long as a card stays, and a card can have what the cards exiled with it could do.
+
 Three limits to know about. Verrak and Ashnod copy an ability only after it has happened once. Ranar goes by whose turn it is when a permanent is exiled. Vexing Puzzlebox rolls its die or taps for mana to spend at once, and Hex Parasite always pays mana, not life.
 
 These work for every card that says them:
