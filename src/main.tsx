@@ -1,4 +1,4 @@
-import { Component, useEffect, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCards, updateCards, type LoadedDB } from './core/loader.ts';
 import { startCloud, useCloud } from './store/cloud.ts';
@@ -18,7 +18,6 @@ import { Search, Searches } from './screens/Search.tsx';
 import { CardPage } from './screens/CardPage.tsx';
 import { DeckPage } from './screens/DeckPage.tsx';
 import { Scan } from './screens/Scan.tsx';
-import { Playtest } from './screens/Playtest.tsx';
 import { Stats } from './screens/Stats.tsx';
 import { Settings } from './screens/Settings.tsx';
 import { GoalPage, Goals } from './screens/Goals.tsx';
@@ -34,6 +33,10 @@ import { FrameGuard, Rail, Side, SideEmpty, type Area } from './ui/frame.tsx';
 import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
 import { SharedPage } from './screens/SharedPage.tsx';
+
+/** The playtest pilots know thousands of cards, which is more than the rest of the app together. They arrive once everything else is up. */
+const playtest = () => import('./screens/Playtest.tsx');
+const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 
 const TABS: Area[] = [
   ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'build', 'artwork', 'compare']],
@@ -92,7 +95,7 @@ function Screen() {
     case 'decks': return <Collection key="decks" decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
-    case 'playtest': return <Playtest />;
+    case 'playtest': return <Suspense fallback={<><Header title="Playtest" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest /></Suspense>;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
     case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;
@@ -212,6 +215,8 @@ loadStore().finally(() => void startCloud());
 createRoot(document.getElementById('root')!).render(<App />);
 
 watchArt();
+// Fetched early anyway, so it's there with no connection and still fits this version after an update.
+setTimeout(() => void playtest().catch(() => {}), 6000);
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
