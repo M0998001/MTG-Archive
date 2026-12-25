@@ -29,7 +29,7 @@ import { type Zones, animateDead, ragavan, etali, livingDeath, riseRealms, braid
 import { capacity, payment, unspentColors, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 import { blocks, plan, weigh, type Attacker, type Clash } from './tactics.ts';
-import { counting, delving, swells, lentCycling, helped, moonlight, hoarding, lentOnly, lentMany, geared, pipped, fixed, gagged, soak, tintOf, abated, banned, lentTo, aided, freed, haunts, raised, overkill, swapHit, typesIn, diverted, untimely, vanishing, barred as unblockableBy, paid, suits, sureOf, warded, sheltered, grown, cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, kicks, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
+import { counting, delving, swells, lentCycling, helped, moonlight, hoarding, lentOnly, lentMany, geared, pipped, fixed, gagged, soak, tintOf, abated, banned, lentTo, aided, freed, haunts, raised, overkill, lastHit, loreNow, tallied, wakened, swapHit, typesIn, diverted, untimely, vanishing, barred as unblockableBy, paid, suits, sureOf, warded, sheltered, grown, cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, kicks, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
 import type { Line } from './lines.ts';
 import { dungeons } from './dungeons.ts';
 import { camera, type Beat } from './film.ts';
@@ -87,6 +87,11 @@ function player(seat: Seat, index: number, seed: number, free: number) {
 }
 function protectedFrom(u:Unit,source:Piece) {
   const colors=(source.printedColors??0)&31, bans=u.controller?.scripted?banned(u.controller,u):undefined, to=u.card.prog?.immuneTo, hex=source.kind==='body'?undefined:u.card.prog?.hexTypes;
+  if(source.kind==='aura' && u.card.prog?.statics.some(s=>s.keys?.includes('no auras'))) return true;
+  if(source.kind!=='land' && u.card.prog?.statics.some(s=>s.keys?.includes('unscarred')) && source.cost!==tallied(u.card.front??u.card)) return true;
+  if(source.kind!=='body' && source.kind!=='equipment' && !(colors&16) && u.card.prog?.statics.some(s=>s.keys?.includes('green only'))) return true;
+  if(u.card.artifact && u.controller?.scripted && ruled(u.controller,'rebbec') && source.kind!=='land' && u.controller.table.length && [...u.controller.artifacts,...u.controller.board.map(b=>b.card).filter(c=>c.artifact)].some(c=>c!==source && c.cost===source.cost)) return true;
+  if(source.kind!=='land' && u.card.prog?.statics.some(s=>s.immuneMv!==undefined && source.cost<=s.immuneMv)) return true;
   if(source.kind!=='body' && u.card.prog?.hexColors && (colors & u.card.prog.hexColors)) return true;
   if((to || hex || bans?.length) && [...(to??[]),...(hex??[]),...(bans??[])].some(t=>source.subtypes.includes(t) || (t==='artifact'?!!source.artifact:t==='creature'?source.kind==='body':t==='enchantment'?!!source.enchantment:t==='instant'?!!source.instant:t==='sorcery'?!!source.spell && !source.instant:
     t==='walker'?source.kind==='walker':t==='land'?source.kind==='land':t==='everything'?true:t==='Ring-bearer'?source.kind==='body' && (u.controller?.table ?? []).some(q=>q.bearer?.card===source):t==='colored'?!!colors:t==='multicolored'?!!(colors&(colors-1)):t==='monocolored'?!!colors && !(colors&(colors-1)):false))) return true;
@@ -695,6 +700,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(p.out) return;
     if(p.scripted && ruled(p,'deathless')) { spared=true; return; }
     if(p.scripted && p.life<=0 && p.poison<10 && ruled(p,'worship')) { p.life=1; log(p.id+' stays at 1 life.'); return; }
+    if(p.scripted && p.poison<poisonLimit && ruled(p,'lifeSupport')) { const c=standing(p).find(({card})=>card.prog!.statics.some(s=>s.rule==='lifeSupport'))!.card, i=p.artifacts.indexOf(c); if(i>=0) p.artifacts.splice(i,1); else { const s=p.sources.findIndex(s=>s.card===c); if(s>=0) p.sources.splice(s,1); } p.exile.push(c.front??c); p.life=1; log(c.name+' is exiled, and '+p.id+' has 1 life instead of losing.'); return; }
     p.out = true;
     if(p.lead) { p.lead=false; const next=all[active].out?rivals(p)[0]:all[active]; if(next && next!==p) seize(next); }
     if(monarch===p) { monarch=undefined; p.crowned=false; if(!all[active].out) crown(all[active]); else { const next=alive()[0]; if(next) crown(next); } }
@@ -863,6 +869,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(n>0 && diverted.has(p.did)) { diverted.delete(p.did); const c=p.library.shift(); if(c) { p.exile.push(c); text.permit(p,c); log(p.id+' exiles '+c.name+' instead of drawing it, and can play it this turn.'); } if(!--n) return; }
     if(all.some(q=>q.scripted && !q.out && ruled(q,'noDraws')>0)) { log('Nobody can draw cards.'); return; }
     if(p.scripted && n>0 && !p.hand.length && ruled(p,'phial')) n+=1;
+    if(p.scripted && n>0 && p.library.length>1 && ruled(p,'choosy')) { const back:Piece[]=[]; for(let i=0;i<n && i<p.library.length;i++) { const land=p.lands+p.hand.filter(c=>c.kind==='land').length<5; const j=p.library.findIndex((c,k)=>k>=i && (c.kind==='land')===land); if(j>i) back.push(...p.library.splice(i,j-i)); } p.library.push(...back); }
     const bottom=p.scripted && ruled(p,'bottomDraw')>0;
     if(p.scripted && n>0 && p.library.length>3 && ruled(p,'bestOf3')) for(let i=0;i<n && p.library.length>i+3;i++) { const seen=p.library.splice(i,3).sort((a,b)=>Number((b.kind==='land')===(p.lands<4))-Number((a.kind==='land')===(p.lands<4)) || pieceWorth(p,b)-pieceWorth(p,a)); p.library.splice(i,0,seen[0]); p.library.push(seen[1],seen[2]); if(!i) log(p.id+' picks the best of three to draw.'); }
     for (let i = 0; i < n; ++i) {
@@ -870,6 +877,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if (!c) {
         if(count(p,maniac)) { win(p,maniac); return; }
         if(ruled(p,'emptyWin')) { win(p,'an empty library'); return; }
+        if(p.scripted && ruled(p,'archive')) { const u=p.board.find(u=>u.card.prog?.statics.some(s=>s.rule==='archive')); if(u) { u.plus+=5*growthFactor(p); log(u.card.name+' gets five +1/+1 counters instead of a card.'); } continue; }
         if(p.scripted && ruled(p,'tombs')) { if(text.exhume(p)) continue; }
         if(failed) failed.push(p);
         else lose(p, 'empty library');
@@ -921,6 +929,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return ' · each player draws '+n;
   }
   function growthAmount(p:Player) {
+    if(p.scripted && all.some(q=>!q.out && ruled(q,'solemn'))) return 0;
     // Apply the controller's additive replacements before doubling.
     return (1+copies(p,'Hardened Scales')+count(p,'Conclave Mentor')+count(p,kami)+ruled(p,'counters1'))*growthFactor(p);
   }
@@ -1007,6 +1016,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(let i=0;i<paired;i++) p.artifacts.push(resource('Clue'),resource('Food'));
       log(p.id+' creates '+paired+' Clue and '+paired+' Food with '+manufactor+'.');
     }
+    if(p.scripted && n>0 && ruled(p,'visitor')) { createBodies(p,n,{...creatureToken('Dragon',5,'flying'),printedColors:8}); log(p.id+' creates '+(n===1?'a Dragon':n+' Dragons')+' instead of Treasure.'); return 0; }
     p.treasures+=n;
     const made=makers?2*paired+n:n;
     p.stats.tokens+=made;
@@ -1236,6 +1246,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const total=n*tokenFactor(p);
     if(p.watching) text.newWave();
     if(p.scripted && card.kind==='body' && !card.legendary && card.p<3 && ruled(p,'jinnie')) card=p.turn && !p.did.attacked?{...creatureToken('Cat',2,'haste'),printedColors:16}:{...creatureToken('Dog',3,'vigilance'),t:1,printedColors:16};
+    if(p.scripted && card.kind==='body' && ruled(p,'mirrormind') && !mirrored.has(all[active].did)) { const host=p.board.filter(u=>[...u.auras,...u.equipment].some(c=>c.prog?.statics.some(s=>s.rule==='mirrormind'))).sort((a,b)=>b.card.cost-a.card.cost)[0]; if(host && !host.hiddenCard && host.card.cost+host.card.p>card.cost+card.p) { mirrored.add(all[active].did); card={...(host.card.front??host.card),cmd:false}; log(p.id+' creates copies of '+card.name+' instead.'); } }
+    if(p.scripted && p.turn && card.kind==='body' && ruled(p,'esix') && !sixed.has(p.did)) { const best=all.flatMap(q=>q.board).filter(u=>u.card.name!=='Esix, Fractal Bloom' && !u.hiddenCard).sort((a,b)=>b.card.cost-a.card.cost || b.card.p-a.card.p)[0]; if(best && best.card.cost>=2 && best.card.p+best.card.t>card.p+card.t) { sixed.add(p.did); card={...(best.card.front??best.card),cmd:false}; log(p.id+' creates copies of '+card.name+' instead with Esix, Fractal Bloom.'); } }
     if(p.scripted && ruled(p,'visit') && card.kind==='body') card={...creatureToken('Angel',4,'flying|vigilance'),white:true,printedColors:1};
     const start=p.board.length;
     // A group must be present before the first Crusade trigger resolves.
@@ -1322,7 +1334,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   function source(p:Player,c:Piece,opponents:number,tapped=false) {
     const had=p.sources.length;
     place(p,c,opponents,tapped);
-    if(p.scripted && p.sources.length>had && c.kind==='land' && ruled(p,'landsUp')) p.sources[p.sources.length-1].spent=false;
+    if(p.scripted && p.sources.length>had && c.kind==='land' && (ruled(p,'landsUp') || all.some(q=>!q.out && ruled(q,'brightAll')))) p.sources[p.sources.length-1].spent=false;
   }
   function place(p:Player,c:Piece,opponents:number,tapped=false) {
     if(!c.proxy && c.name===mirror) {
@@ -1444,7 +1456,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     counting(true); try { return reckon(p); } finally { counting(false); }
   }
   function reckon(p: Player) {
-    const types=landTypes(p), extra=granted(p,types), lands=p.scripted?rich(p):[], still=p.scripted && (ruled(p,'stillAll') || rivals(p).some(q=>ruled(q,'stillBodies') || ruled(q,'stillAll')));
+    const types=landTypes(p), extra=granted(p,types), lands=p.scripted?rich(p):[], still=p.scripted && (ruled(p,'stillAll') || rivals(p).some(q=>ruled(q,'stillBodies') || ruled(q,'stillAll') || ruled(q,'stillOpp')));
     const pool: (Source & {unit?:Unit; original?:Source; treasure?:boolean; card?:Piece; food?:Piece; burn?:boolean; item?:Piece; /** What else using it does. */ then?:()=>void; /** The same, when its other way of making mana is used. */ other?:()=>void})[] = [...p.floating];
     const limit=abilityLimit(p);
     if(limit==='all') return pool;
@@ -1962,9 +1974,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(u.card.prog?.endures && !u.token && owner.graveyard.includes(u.card) && !owner.out && !overflow) {
             owner.graveyard.splice(owner.graveyard.indexOf(u.card),1);
             graveExit(owner,[u.card]);
+            const stone=u.card.prog.endures==='artifact';
             u.card.kind='enchantment';
-            owner.enchantments.push(u.card);
-            log(u.card.name+' returns as an enchantment.');
+            (stone?owner.artifacts:owner.enchantments).push(u.card);
+            log(u.card.name+(stone?' returns as an artifact.':' returns as an enchantment.'));
             came(owner,u.card);
           }
           if(back && !u.token && (back==='plus'?u.plus<=0:u.plus>=0) && owner.graveyard.includes(u.card) && !owner.out && !overflow) {
@@ -2135,6 +2148,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   /** The end step is happening. */
   let closing=false;
   function sacrifice(p:Player,u:Unit,why:string) {
+    if((closing || parting) && u.token && p.scripted && ruled(p,'multiplied')) return;
+    if(u.card.prog?.statics.some(s=>s.keys?.includes('unsacrificed'))) { log(u.card.name+' can\'t be sacrificed.'); return; }
     if(closing && u.token && p.turn && p.scripted && u.card.subtypes.includes('Warrior') && ruled(p,'standfast')) { log(u.card.name+' can\'t be sacrificed.'); return; }
     p.stats.sacrifices++;
     if(u.token) batTriggers(p,1);
@@ -2389,6 +2404,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     log(p.id+' resolves '+consult+' naming a card absent from the deck and exiles '+n+' cards.');
   }
   function addPoison(p:Player,q:Player,n:number) {
+    if(q.scripted && (ruled(q,'melira') || all.some(x=>!x.out && ruled(x,'solemn')))) return;
     q.poison+=n;
     if(q!==p) p.stats.poisonGiven+=n;
   }
@@ -3712,6 +3728,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function payWard(p:Player,q:Player,c:Piece,u:Unit) {
     if(c.entry==='voidRend' || c.entry==='decay' || q===p || (c.spell && (count(p,squelcher) || veiled.has(p)))) return true;
+    if(p.scripted && ruled(p,'nowhere')) return true;
+    if(q.scripted && ruled(q,'glass') && glassed.get(u)!==all[active].did) { glassed.set(u,all[active].did); log(u.card.name+' counters '+c.name+', the first thing to target it this turn.'); return false; }
     const times=repeats(q,u.card);
     const granted=2*u.equipment.filter(x=>x.entry==='regalia').length+
       (u.card.legendary?copies(q,'Flowering of the White Tree'):0)+(u.card.prog?.ward??0)+(q.scripted?warded(q,u):0);
@@ -5121,7 +5139,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(c.prog?.xBy && choice.textX) { const n=choice.textX; if(c.prog.xBy==='life') p.life-=n; else if(c.prog.xBy==='discard') throwAway(p,n); else { const gone=p.graveyard.filter(x=>x!==c).slice(0,n); p.graveyard=p.graveyard.filter(x=>!gone.includes(x)); p.exile.push(...gone); graveExit(p,gone); } log(p.id+' '+(c.prog.xBy==='life'?'pays '+n+' life':c.prog.xBy==='discard'?'discards '+n:'exiles '+n+' from the graveyard')+' for '+c.name+'.'); }
     if(c.prog || p.watching) { paid.set(c,{masks:plan.used.flatMap(i=>Array<number>(Math.min(8,pool[i].amount)).fill(pool[i].colors)),needs:c.needs,gold:plan.used.some(i=>pool[i].treasure),golds:plan.used.filter(i=>pool[i].treasure).length,rocks:plan.used.filter(i=>{ const s=pool[i] as unknown as {treasure?:boolean;unit?:Unit;card?:Piece;original?:{card?:Piece}}, o=s.unit?.card ?? s.card ?? s.original?.card; return s.treasure || !!o?.artifact || o?.kind==='rock'; }).reduce((n,i)=>n+Math.min(8,pool[i].amount),0)}); }
     if(p.watching) for(const i of plan.used) { const s=pool[i], from=s.unit?.card ?? (s as unknown as {card?:Piece}).card ?? (s as unknown as {original?:{card?:Piece}}).original?.card; if(from?.prog?.riders) text.ridden(p,from,c); }
-    { const g=gifts.get(c); if(g) { log(p.id+' casts '+c.name+' for nothing with '+g.card.name+'.'); if(g.once) p.did.risen.push(g.card); } }
+    { const g=gifts.get(c); if(g) { if(g.life) p.life-=c.cost; log(p.id+' casts '+c.name+(g.life?' for '+c.cost+' life':' for nothing')+' with '+g.card.name+'.'); if(g.once) p.did.risen.push(g.card); } }
     kicks.delete(c);
     for(const {a,n} of choice.extras) {
       if(a.kick) kicks.set(c,n);
@@ -5723,6 +5741,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(p.scripted && c.kind==='body' && ruled(p,'noBodies')) return true;
     if(p.graveyard.includes(c) && all.some(q=>!q.out && ruled(q,'graveLock'))) return true;
     if(untimely(p,c)) return true;
+    if(p.scripted && c.kind!=='body' && (p.graveyard.includes(c) || p.exile.includes(c)) && all.some(q=>!q.out && ruled(q,'jailer'))) return true;
+    if(p.scripted && p.did.attacked && rivals(p).some(q=>ruled(q,'arbiter'))) return true;
     if(p.scripted && ((ruled(p,'mySpell') && p.spellsThisTurn>0) || gagged(p,c))) return true;
     if(c.cost%2===0 && rivals(p).some(q=>ruled(q,'noEven'))) return true;
     if(c.prog?.castWhen && !offered && (c.prog.castWhen==='attacked' || !holds(p,c.prog.castWhen,c))) return true;
@@ -5806,10 +5826,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   const slain=(p:Player,u:Unit,q:Player,b:Unit)=>!has(u,'indestructible') && !has(u,'protection from creatures') && !protectedFrom(u,b.card) && power(q,b)>0 && (venom(q,b) || power(q,b)*(has(b,'double strike')?2:1)>=tough(p,u)-u.damage);
   /** Who to send. Creatures nothing can stop always go. The rest go when there are enough of them that what gets through is worth what's lost. */
   /** Something this player has keeps the creature from attacking them. */
-  const keptOff=(p:Player,q:Player,u:Unit)=>u.sworn===q || standing(q).some(({card})=>card.prog!.statics.some(s=>s.keepOff && holds(q,s.cond,card) && fits(s.keepOff,u.card,p) && (s.keepOff.dressed!=='aura' || u.auras.length>0) &&
+  const nearest=(p:Player)=>{ for(let i=1;i<all.length;i++) { const q=all[(p.index+i)%all.length]; if(!q.out) return q; } return p; };
+  const keptOff=(p:Player,q:Player,u:Unit)=>u.sworn===q || (p.spellsThisTurn>0 && all.some(x=>x!==p && !x.out && x.scripted && ruled(x,'arbiter'))) || (all.some(x=>!x.out && x.scripted && ruled(x,'pramikon')) && nearest(p)!==q) || (!!u.card.prog?.statics.some(s=>s.keys?.includes('loyal')) && (owners.get(u.card.front??u.card)??u.controller)===q) || standing(q).some(({card})=>card.prog!.statics.some(s=>s.keepOff && holds(q,s.cond,card) && fits(s.keepOff,u.card,p) && (s.keepOff.dressed!=='aura' || u.auras.length>0) &&
     (!s.keepOff.has || has(u,s.keepOff.has)) && (!s.keepOff.lacks || !has(u,s.keepOff.lacks)) && (s.keepOff.minPow===undefined || power(p,u)>=s.keepOff.minPow) && (s.keepOff.maxPow===undefined || power(p,u)<=s.keepOff.maxPow)));
   /** How many creatures it takes to block this one. */
-  const need=(u:Unit)=>u.card.prog && has(u,'crowded')?3:has(u,'menace')?2:1;
+  const need=(u:Unit)=>u.card.prog && has(u,'mobbed')?Math.max(1,...rivals(u.controller!).map(q=>q.board.length)):u.card.prog && has(u,'crowded')?3:has(u,'menace')?2:1;
   function sendable(p:Player,q:Player,units:Unit[]) {
     const hits=(u:Unit)=>might(p,u)*(has(u,'double strike')?2:1);
     if(bold || round>25 || units.reduce((n,u)=>n+hits(u),0)>=q.life+q.board.filter(b=>!b.tapped).length*4) return units;
@@ -5829,11 +5850,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   /** What it would hit for: its toughness, where something says so. */
   const might=(p:Player,u:Unit)=>!p.scripted?power(p,u):ruled(p,'butts') || has(u,'butts') || all.some(o=>!o.out && ruled(o,'buttsAll'))?Math.max(0,tough(p,u)):ruled(p,'buttsBig')?Math.max(power(p,u),tough(p,u)):power(p,u);
   /** Evasion read from a card's text. */
-  const walks=(q:Player,u:Unit)=>(has(u,'nonbasic landwalk') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic)) || (has(u,'legendary landwalk') && q.sources.some(s=>s.card.kind==='land' && s.card.legendary)) || (has(u,'snow landwalk') && q.sources.some(s=>s.card.kind==='land' && s.card.snow)) || ([['plainswalk',1],['swampwalk',4],['mountainwalk',8],['forestwalk',16]] as const).some(([k,bit])=>has(u,k) && !!q.lands && !!((q.types|landTypes(q))&bit));
+  const seas=()=>all.some(q=>q.scripted && !q.out && ruled(q,'seas')>0);
+  const dry=()=>all.some(q=>q.scripted && !q.out && ruled(q,'dryFeet')>0);
+  const walks=(q:Player,u:Unit)=>(has(u,'nonbasic landwalk') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic)) || (has(u,'legendary landwalk') && q.sources.some(s=>s.card.kind==='land' && s.card.legendary)) || (has(u,'snow landwalk') && q.sources.some(s=>s.card.kind==='land' && s.card.snow)) || ([['plainswalk',1],['swampwalk',4],['mountainwalk',8],['forestwalk',16]] as const).some(([k,bit])=>has(u,k) && !((bit===1 || bit===16) && dry()) && !!q.lands && !!((q.types|landTypes(q))&bit));
   const meets=(p:Player,q:Player,u:Unit,b:Unit)=>!walks(q,u) && (!has(u,'skulk') || power(q,b)<=power(p,u)) && (!has(u,'intimidate') || !!b.card.artifact || !!((b.card.printedColors??0)&(u.card.printedColors??0)&31)) &&
     [1,2,3,4].every(n=>!has(u,'daunt '+n) || power(q,b)>n);
   /** Nothing this player has can block it at all. */
-  const slick=(p:Player,q:Player,u:Unit)=>has(u,'unblockable') || has(u,'protection from creatures') || (has(u,'islandwalk') && !!((q.types&2) || (q.lands && count(q,dryad)))) ||
+  const slick=(p:Player,q:Player,u:Unit)=>has(u,'unblockable') || has(u,'protection from creatures') || (has(u,'islandwalk') && !dry() && !!((q.types&2) || seas() || (q.lands && count(q,dryad)))) ||
     u.equipment.some(c=>c.entry==='trailBoots') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic) || (has(u,'menace') && has(u,'single blocker'));
   /** The creatures on both sides, measured for tactics.ts. */
   function measure(p:Player,q:Player,units:Unit[],walls:Unit[],aside=false,legal=canBlock as (p:Player,q:Player,u:Unit,b:Unit)=>boolean):Clash {
@@ -6044,7 +6067,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       .sort((a,b)=>power(p,b)-power(p,a));
     if(!units.length || !enemies.length) return;
     for(const q of enemies) {
-      const able=p.scripted && units.some(u=>keptOff(p,q,u))?units.filter(u=>!keptOff(p,q,u)):units;
+      const able=(p.scripted || q.scripted) && units.some(u=>keptOff(p,q,u))?units.filter(u=>!keptOff(p,q,u)):units;
       const idea=sharp && able.length*q.board.length<=900?scheme(p,q,able):undefined, sent=idea?idea.sent:forced?able.slice():sendable(p,q,able).slice(); if(idea) schemes.set(q,idea.v);
       for(const u of able) if((u.goaded || (p.scripted && has(u,'must attack'))) && !sent.includes(u)) sent.push(u);
       if(p.scripted && sent.length===1 && has(sent[0],'needs company')) sent.length=0;
@@ -6347,7 +6370,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const answer=careful?blocks(measure(p,q,comers,blockers,!!attackingWalker || protectedPlayers.has(q) || steady(q),(_p,_q,u,b)=>!slippery(u) && legal(u,b)),comers.map((_,i)=>i)):undefined, line=blockers.slice();
     const fights=answer?comers.map((u,i)=>({u,defenders:(answer.get(i)??[]).map(j=>line[j])})):comers.map(u=>{
       const wall=need(u);
-      const landwalk=(has(u,'islandwalk') && !!((q.types&2) || (q.lands && count(q,dryad)))) ||
+      const landwalk=(has(u,'islandwalk') && !dry() && !!((q.types&2) || seas() || (q.lands && count(q,dryad)))) ||
         u.equipment.some(c=>c.entry==='trailBoots') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic);
       const defenders=landwalk || u===slips || has(u,'unblockable') || u.gained?.includes('past '+q.id) || has(u,'protection from creatures') || ((wall>1 && wall>mostBlockers-walled) || wall>1 && (mostBlockers<2 || has(u,'single blocker')))?[]:blockers.filter(b=>(!has(u,'fear') || b.card.artifact || b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(p,q,u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach')) && (wall>1 || sensible(u,b)))
         .sort((a,b)=>Number(slain(p,u,q,b))-Number(slain(p,u,q,a)) || Number(slain(q,a,p,u))-Number(slain(q,b,p,u)) || (slain(p,u,q,a)?bodyValue(q,a)-bodyValue(q,b):power(q,b)-power(q,a))).slice(0,wall);
@@ -6572,7 +6595,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           if(u.card.entry==='copper') copper+=repeats(p,u.card);
           if(u.card.name===ragavan && !u.card.proxy) raids+=repeats(p,u.card);
           poison+=toxicValue(u.card); if(p.scripted) for(const n of [1,2,3]) if(given(p,u,'toxic '+n)) poison+=n;
-          if(p.watching) struck.push({u,n:left});
+          if(p.watching) { struck.push({u,n:left}); lastHit.set(u,left); }
           if(fangCount && deadly(u)) fangs+=2*fangCount;
           if(growth.has(u.card.name)) for(let i=repeats(p,u.card);i>0;i--) spread.push(u.card.name);
           hits++;
@@ -6593,7 +6616,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const {from,to,n} of wounds) text.fire('maims',{p:from.controller??p,unit:from,foe:to,amount:n});
       if(p.out || alive().length<2) return;
       if(attackingWalker) {
-        attackingWalker.loyalty=Math.max(0,attackingWalker.loyalty-hit);
+        attackingWalker.loyalty=hit>0 && p.scripted && ruled(p,'zagras')?0:Math.max(0,attackingWalker.loyalty-hit);
         if(!attackingWalker.loyalty) removeWalker(q,attackingWalker);
       } else {
         if(p.scripted && lifeLost>0) for(const x of rivals(q)) if(x.turn) lifeLost*=2**ruled(x,'bleed2');
@@ -7390,7 +7413,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       (['filter','cradle','reflect'].includes(c.entry) && !p.lands?50:0)-([boseiju,otawara,takenuma,eiganjo].includes(c.name)?100:0);
     const candidates:Piece[]=[];
     const top=p.library[0];
-    if(!spiral && top && top.kind==='land' && (hasEngine(p,citadel) || ruled(p,'topLands'))) candidates.push(top);
+    if(!spiral && top && top.kind==='land' && (hasEngine(p,citadel) || ruled(p,'topLands') || (!!top.snow && ruled(p,'topSnow')))) candidates.push(top);
     const usable=spiral?p.hand:playableExile(p).concat(p.hand);
     // Permission changes the zone, never the number of land plays. Growth
     // Spiral only puts a land from hand onto the battlefield.
@@ -7667,6 +7690,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       text.fire('crewed',{p,unit:u});
     }
   }
+  let parting=false;
+  const glassed=new WeakMap<Unit,object>(), sixed=new WeakSet<object>(), mirrored=new WeakSet<object>();
   const pendingCombat:(()=>void)[]=[], dozing=new Set<Piece>();
   /** A land or artifact becomes a creature without stopping being what it is. */
   function animate2(p:Player,c:Piece,e:{p:number;t:number;keys:string[];colors:number;subtypes:string[];artifact:boolean;prog?:Piece['prog']},lasting:boolean):Unit {
@@ -7778,7 +7803,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   /** A Saga's next chapter. */
   function tell(p:Player,c:Piece) {
     const n=(lore.get(c)??0)+1, story=c.prog!.chapters!;
-    lore.set(c,n);
+    lore.set(c,n); loreNow.set(c,n);
     log(p.id+' reaches chapter '+n+' of '+c.name+'.');
     text.run(p,story[n-1] ?? [],{card:c,nth:n});
     if(n<story.length) return;
@@ -7881,6 +7906,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     free(p,q,c) { castExiled(p,{card:c,owner:q,source:'cascade'}); },
     permit:(p,c,turns=0)=>{ access.set(c,p.stats.turns+turns); },
     gadget(p,n,card,tapped,why) {
+      if(p.scripted && card.artifact && ruled(p,'visitor')) { createBodies(p,n,{...creatureToken('Dragon',5,'flying'),printedColors:8}); log(p.id+' creates '+(n===1?'a Dragon':n+' Dragons')+' instead of '+card.name+'.'); return; }
       const total=n*tokenFactor(p);
       for(let i=0;i<total;i++) { const c:Piece={...card,phantom:true}; if(c.kind==='land') putLand(p,c,false,why,tapped); else if(c.kind==='rock') source(p,c,rivals(p).length,tapped); else if(c.kind==='equipment') { p.loose.push(c); came(p,c); } else { artifact(p,c); if(tapped) tappedArtifacts.add(c); } }
       p.stats.tokens+=total; batTriggers(p,total);
@@ -7957,9 +7983,9 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     clue(p,n,why) { for(let i=n*tokenFactor(p);i>0;i--) p.artifacts.push(resource('Clue')); p.stats.tokens+=n; batTriggers(p,n); log(p.id+' creates '+(n===1?'a Clue':n+' Clues')+' with '+why+'.'); made(p,n,p.artifacts[p.artifacts.length-1]); },
     objects:(p,owners)=>objects(p,false,owners,true),hidden:hiddenPermanent,firm:indestructible,guard:guardPermanent,ward:payWard,
     shield:(q,u,p,c)=>{ if(q!==p) shield(q,u,p,c); },
-    remove:(p,u,to)=>remove(p,u,to),tell:(p,c)=>{ if(c.prog?.chapters && p.enchantments.includes(c)) tell(p,c); },unlore:c=>{ const n=lore.get(c)??0; if(n) lore.set(c,n-1); return n>0; },destroy:batch=>casualties(destroyed(batch)),casualties:()=>casualties(),sacrifice,fodder:p=>fodder(p),giveUp,
-    counters(p,u,n) { let add=growthAmount(p)+(n-1)*growthFactor(p)+(p.scripted && n>0?swells(p,u):0); if(add>0 && rivals(p).some(q=>q.scripted && ruled(q,'stunt'))) add=Math.floor(add/2); if(!Number.isSafeInteger(u.plus+add)) { loopLimit=true; return 0; } if(add>0) (p.did.grew??=[]).push(u.card); u.plus+=add; return add; },
-    mill(p,n) { const top=p.library.slice(), k=mill(p,n); if(p.index!==active) all[active].stats.milled+=k; return top.slice(0,k).filter(c=>p.graveyard.includes(c)); },look:(p,how,n)=>arrangeTop(p,how,n+(how==='scry' && n>0 && p.scripted?ruled(p,'scryMore'):0),!!count(p,maniac)).moved,discard:throwAway,proliferate:(p,why)=>proliferate(p,why),
+    remove:(p,u,to)=>{ if(to==='exile' && (closing || parting) && u.token && p.scripted && ruled(p,'multiplied')) return; remove(p,u,to); },tell:(p,c)=>{ if(c.prog?.chapters && p.enchantments.includes(c)) tell(p,c); },loreOf:c=>lore.get(c)??0,setX:(c,n)=>{ chosenX.set(c,n); },unlore:c=>{ const n=lore.get(c)??0; if(n) { lore.set(c,n-1); loreNow.set(c,n-1); } return n>0; },destroy:batch=>casualties(destroyed(batch)),casualties:()=>casualties(),sacrifice,fodder:p=>fodder(p),giveUp,
+    counters(p,u,n) { if(p.scripted && all.some(q=>!q.out && ruled(q,'solemn'))) return 0; let add=growthAmount(p)+(n-1)*growthFactor(p)+(p.scripted && n>0?swells(p,u):0); if(add>0 && rivals(p).some(q=>q.scripted && ruled(q,'stunt'))) add=Math.floor(add/2); if(!Number.isSafeInteger(u.plus+add)) { loopLimit=true; return 0; } if(add>0) (p.did.grew??=[]).push(u.card); u.plus+=add; return add; },
+    mill(p,n) { const top=p.library.slice(), k=mill(p,n); if(p.index!==active) all[active].stats.milled+=k; return top.slice(0,k).filter(c=>p.graveyard.includes(c)); },look:(p,how,n)=>arrangeTop(p,how,n+(how==='scry' && n>0 && p.scripted?ruled(p,'scryMore'):0)+(how==='surveil' && n>0 && p.scripted?2*ruled(p,'surveilMore'):0),!!count(p,maniac)).moved,discard:throwAway,proliferate:(p,why)=>proliferate(p,why),
     wear(p,u,c) { if(c.kind==='equipment') { u.equipment.push(c); came(p,c); } else { attachAura(p,u,c); came(p,c); } },
     poison(p,q,n) { addPoison(p,q,n); log(q.id+' gets '+n+' poison.'); checkPoison(); },
     canPay:(p,cost,o)=>!!bill(p,cost,o),
@@ -8193,7 +8219,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(missed(p,'untap')) { for(const u of p.board) if(u.tapped) u.iced=true; for(const s of p.sources) if(s.spent) dozing.add(s.card); log(p.id+' skips untapping.'); }
       if(p.scripted) { const h=hoarding(p); p.hoard=h?Math.min(60,p.hoard+p.sources.reduce((n,s)=>n+(!s.spent && s.card.kind==='land' && (!h.only || (s.colors|s.card.colors)&16)?Math.max(1,s.amount):0),0)):0; }
       const woke=p.watching || capped(p).length?p.board.filter(u=>u.tapped):[], drained=p.sources.filter(s=>s.spent);
-      for (const u of p.board) { const held=u.tapped && !!u.stuns; if(held) u.stuns!--; u.tapped=u.tapped && (held || !!u.iced || ((u.auras.length>0 || u.equipment.length>0) && has(u,'frozen')) || (!!p.scripted && has(u,'stuck'))); u.iced=false; u.sick = u.usedZombieCast = false; }
+      if(p.scripted) wakened.set(p,p.board.filter(u=>u.tapped).length+p.sources.filter(s=>s.spent).length);
+      for (const u of p.board) { const held=u.tapped && !!u.stuns; if(held && !(p.scripted && rivals(p).some(q=>ruled(q,'frozenFast')))) u.stuns!--; u.tapped=u.tapped && (held || !!u.iced || ((u.auras.length>0 || u.equipment.length>0) && has(u,'frozen')) || (!!p.scripted && has(u,'stuck'))); u.iced=false; u.sick = u.usedZombieCast = false; }
       const starved=p.scripted && rivals(p).some(q=>ruled(q,'hunger'));
       for(const s of p.sources) {
         if(s.card.name===woodland) mature.add(s.card);
@@ -8345,7 +8372,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       wakeUp(p);
       nagged(p);
       if(p.puppet && alive().length<3) log(p.puppet+' keeps '+p.id+'’s creatures at home.'); else if(missed(p,'combat')) log(p.id+' skips combat.'); else combat(p);
-      for(const act of pendingCombat.splice(0)) if(!p.out && alive().length>1) act();
+      parting=true; for(const act of pendingCombat.splice(0)) if(!p.out && alive().length>1) act(); parting=false;
       casualties();
       film?.peace();
       for(let n=0;extra.combat && n<20 && !p.out && alive().length>1 && !overflow && !loopLimit;n++) { extra.combat--; log(p.id+' takes another combat phase.'); if(extra.fresh) { extra.fresh--; for(const u of p.board) u.tapped=false; } combat(p); film?.peace(); }

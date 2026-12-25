@@ -998,6 +998,17 @@ test('Lines that used to be passed over do something', () => {
   // Prevented damage turns into something else.
   g = play([make('Troupe', '{0}', 'Legendary Creature — Human', 'If you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield. If you can\'t, you lose the game.', '1/1')], 1); assert.ok(!nearly.has('Troupe'));
 });
+test('Cards that change how the whole table works', () => {
+  // Out of the game once, and only once.
+  let g = play([make('The Golden Throne', '{0}', 'Legendary Artifact', 'Arcane Life-support — If you would lose the game, instead exile The Golden Throne and your life total becomes 1.'), make('Dread', '{0}', 'Creature — Horror', 'At the beginning of your upkeep, you lose 15 life.', '1/1')], 4);
+  assert.ok(said(g, 'has 1 life instead of losing') > 0, LOGS(g));
+  // Four pages, then it's full.
+  g = play([make('Mazemind Tome', '{0}', 'Artifact', '{T}, Put a page counter on Mazemind Tome: Scry 1.\n{2}, {T}, Put a page counter on Mazemind Tome: Draw a card.\nWhen there are four or more page counters on Mazemind Tome, exile it. If you do, you gain 4 life.')], 9);
+  assert.ok(said(g, 'is full and goes to exile') > 0, LOGS(g));
+  // The first tokens each turn turn into something better.
+  g = play([make('Esix, Fractal Bloom', '{0}', 'Legendary Creature — Fractal', 'The first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix, Fractal Bloom and create that many tokens that are copies of that creature.', '4/4'), make('Ox', '{3}', 'Creature — Ox', '', '5/5'), make('Nest', '{0}', 'Enchantment', 'At the beginning of your upkeep, create a 1/1 green Snake creature token.')], 7);
+  assert.ok(said(g, 'creates copies of Ox instead') > 0, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);

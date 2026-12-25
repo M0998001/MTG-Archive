@@ -761,6 +761,12 @@ What the pilot decides for itself on these cards:
 
 That evening about 290 more followed, some 250 of them commanders. Among them: Asmodeus, Starscream, Serra Paragon, Conduit of Worlds, Carth, Hawkeye, Fated Firepower, Kiora, Acererak, Skullbriar, Garth One-Eye, Karona, Garland, Alaundo, Obosh, Rukarumel, Maralen, Evelyn, Volrath, Merieke, The Rani, Taskmaster, The Mimeoplasm, Liesa, Dargo, Ivy, Taigam, Zilortha, Master of Cruelties, Phyrexian Vindicator, Reflector Mage, Sludge Monster, Out of the Tombs, Haunted One, Doomsday, Isareth, Darigaaz, Ashling, Shang-Chi, Olinda, Niv-Mizzet Reborn and Kylox.
 
+Later that evening about 410 more followed, some 270 of them commanders. Among them: The Golden Throne, Omo, Eluge, Shelob, Sen Triplets, Kira, Esix, Neera, Mr. House, Pramikon, Reed Richards, Kadena, Yarus, Lazav, Magar, Codie, Intet, Gorex, Saruman of Many Colors, Preston Garvey, The Fantastic Four, Lady Loki, Stangg, Halfdane, Hazezon Tamar, Pako and Haldan, Sol'Kanar, Kotose, Livio, Mardu Siegebreaker, Possibility Storm, Leyline of the Guildpact, Solemnity, Unbound Flourishing, Currency Converter, Ugin's Labyrinth, Mazemind Tome, Dino DNA and Oblivion Stone.
+
+These came with rules that hold for the whole table: being the nearest opponent matters under Pramikon, landwalk can be switched off or on for everybody, a creature can be protected from every mana value but one, a color can be every color, permanents can count as artifacts or enchantments, tokens can turn into copies of something else as they arrive, counters can be forbidden, and a card can come back as an artifact that isn't a creature anymore.
+
+A few choices belong to the pilot and are made simply: a creature spell with flash is still cast in its own main phase unless it counters something, a card name or a color is chosen from what has been seen, an opponent dividing cards gives the pile that looks worse, and an exchange of text boxes is never made.
+
 These work for every card that says them:
 
 - "When you cycle this card" happens. Until this change the pilot cycled the card and nothing more, though the app said the card was fully played. Cards that cycle for {X}, like Shark Typhoon, can be cycled too.

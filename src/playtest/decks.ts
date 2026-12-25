@@ -136,7 +136,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body && /\bLand\b/.test(type) && c.name !== 'Dryad Arbor') unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
-  if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true/.test(JSON.stringify(prog))) unread.push('X');
+  if (prog.x && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:mimeo|wrecking|dicehydra|blitzball)"/.test(JSON.stringify(prog))) unread.push('X');
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
