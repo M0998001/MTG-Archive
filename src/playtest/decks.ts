@@ -1,4 +1,5 @@
 import { nearly } from './refrains.ts';
+import { rewritten, type Alt } from './ways.ts';
 import { rooms } from './gates.ts';
 import type { ComboDB } from '../core/combos.ts';
 import { linesOf, type Line } from './lines.ts';
@@ -16,7 +17,7 @@ import { bracketFloor } from '../core/power.ts';
 import type { DeckCard } from '../store/types.ts';
 
 export type List = { name: string; cards: DeckCard[] };
-export type Piece = { /** A battle. */ siege?: boolean; /** It has an Adventure. */ tale?: boolean;
+export type Piece = { /** Other things the same card can be. */ alts?: Alt<Piece>[]; /** Bestowed: it's a creature again once what it's on is gone. */ perch?: boolean; /** A battle. */ siege?: boolean; /** It has an Adventure. */ tale?: boolean;
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
   /** Whose Aura this is, on another player's creature. */ hexer?: number; prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
@@ -68,7 +69,24 @@ export function piece(c: Card, cmd = false, texts = true): Piece {
   const made: Piece = { pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,flash:c.keywords.includes('Flash') || /^Flash\b/im.test(c.text), printedColors:c.colors, drawOnEntry, name: c.name, white:!!(c.colors&1), enchantment:c.type.includes('Enchantment'), artifact:c.type.includes('Artifact'), legendary:c.type.includes('Legendary'), ...(/\bSnow\b/.test(c.type)?{snow:true}:{}), craft: /Artifact|Enchantment/.test(c.type), black: !!(c.colors & 4), instant:/\bInstant\b/.test(c.type), spell: /Instant|Sorcery/.test(c.type), smallArtifact:c.type.includes('Artifact') && /^\{[01]\}$/.test(c.mana), extraType:c.type.match(/\b(Kindred|Battle)\b/)?.[1], needs: entry==='dismember'?[4,4]:c.mana==='{3}{U/P}' && (known==='body' || entry==='gambit')?[2]:requirements(c.mana), colors, typed, entry, subtypes, basic: /\bBasic\b/.test(c.type), cost, kind: known ?? fallback, cmd, proxy: !known,
     p: numeric ? Number(c.power) : Math.max(1, cost - 1), t: numeric ? Number(c.toughness) : Math.max(1, cost),
     text: creature ? (known ? abilities : c.keywords.join('|').toLowerCase()) : known==='land'?abilities:'' };
-  return known || !texts ? made : fromText(c, made, numeric);
+  return known || !texts ? made : whole(c, fromText(c, made, numeric));
+}
+
+/** Adds what else the card can be: the other half, the other face, or itself for another cost. */
+function whole(c: Card, p: Piece): Piece {
+  if (p.proxy) return p;
+  if (/^Whenever this creature mutates, /m.test(c.text) && !p.prog?.triggers.some((t) => t.on === 'mutates')) nearly.add(c.name);
+  if (!p.cycle && p.kind !== 'land') { const l = c.text.split('\n').map((x) => /^((?:Basic land|Plains|Islands?|Swamp|Mountain|Forest|C)ycling) ((?:\{[^}]+\})+)/.exec(x.replace(/^Cycling/, 'Cycling'))).find((x) => x), cost = l && costOf(l[2]); if (cost && !cost.x) p = { ...p, cycle: { text: '', needs: cost.needs, cost: cost.mana, land: l![1] === 'Cycling' ? 0 : l![1] === 'Basic landcycling' ? -1 : 1 << ['Plains', 'Islan', 'Swamp', 'Mount', 'Fores'].indexOf(l![1].slice(0, 5)) } }; }
+  const alts: Alt<Piece>[] = [], add = (k: Alt<Piece>['k'], mana: string, card: Card) => {
+    const cost = costOf(mana); if (!cost || cost.x) return; const other = piece(card);
+    if (other.proxy || other.kind === 'land' || ['counter', 'swat', 'idle'].includes(other.kind) || other.prog?.x || /^(?:creatureCounter|noncreature|misstep|rift)$/.test(other.kind)) { if (other.proxy && k !== 'cleave') nearly.add(c.name); return; }
+    alts.push({ k, cost, piece: other });
+  };
+  if (c.faces?.length === 2 && !/Room/.test(c.type) && (['adventure', 'modal_dfc'].includes(c.layout) || c.layout === 'split')) {
+    const face = c.layout !== 'split' ? 1 : costOf(c.faces[0].mana) && JSON.stringify(p.needs) === JSON.stringify(requirements(c.faces[0].mana)) && p.cost === pips(c.faces[0].mana) ? 1 : 0, f = c.faces[face];
+    if (f.mana) add(c.layout === 'adventure' ? 'tale' : c.layout === 'modal_dfc' ? 'back' : /^Aftermath/m.test(f.text) ? 'later' : 'half', f.mana, { ...c, ...f, mv: pips(f.mana), layout: /Saga/.test(f.type) ? 'saga' : 'normal', faces: undefined, text: f.text.replace(/^Aftermath[^\n]*\n?/m, ''), loyalty: f.loyalty });
+  } else if (c.layout === 'normal') { const r = rewritten(c.text, c.mana, !/Instant|Sorcery/.test(c.type)); if (r) add(r.k, r.mana, { ...c, text: r.text, ...(r.type ? { type: r.type, power: undefined, toughness: undefined } : {}) } as Card); }
+  return alts.length ? { ...p, alts } : p;
 }
 
 /** The mana value of a cost. */
@@ -118,7 +136,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
-  if (!body && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.spree && !prog.yields && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.swerve && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !prog.plot && !made.typed && !unread.length) unread.push('What it does');
+  if (!body && !prog.keywords.length && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.spree && !prog.yields && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.swerve && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !prog.plot && !made.typed && !unread.length) unread.push('What it does');
   const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters || prog.next);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');

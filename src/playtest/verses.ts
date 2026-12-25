@@ -364,7 +364,8 @@ export function lines6(l: string, out: Script, c: Card): boolean {
   if (aura && out.plot && /enchanted land/i.test(l)) return tilled(l, out);
   if (aura && becomes(l, out)) return true;
   if (/^(?:A deck can have .+ named ~|~ is every nonbasic land type|~ is also an? .+)\.$/.test(l)) return true;
-  if (/^Whenever ~ mutates, /.test(l) || l === '~ is all colors.' || /^(?:You may cast ~ as though it had flash if|~ has flash as long as) .+\.$/.test(l)) return true;
+  if (/^Whenever ~ mutates, /.test(l)) { const e = effectsOf(l[20].toUpperCase() + l.slice(21)); if (e) out.triggers.push({ on: 'mutates', self: true, effects: e }); return true; }
+  if ( l === '~ is all colors.' || /^(?:You may cast ~ as though it had flash if|~ has flash as long as) .+\.$/.test(l)) return true;
   if (/Equipment/.test(c.type) && (m = /^(?:[A-Z][\w' ]+ — )?Equip(?:—| )(?:worthy )?(?:Pay )?(.+?)\.?(?: This ability costs .+| Activate only once each turn\.)?$/.exec(l)) && !out.wear?.equip) {
     const first = m[1].replace(/ or (?:discard|remove|\{).+$/, ''), cost = costOf(cap(/^\d+ life$/.test(first) ? `Pay ${first}` : first)); if (!cost || cost.x || cost.tap) return false; const w = (out.wear ??= { p: 0, t: 0, keys: [], equip: 0 });
     if (cost.mana && !cost.life && Object.keys(cost).length === 2) { w.equip = cost.mana; if (cost.needs.length) w.needs = cost.needs; } else { w.equip = 99; out.actives.push({ cost, effects: [{ do: 'strap' }], once: true }); } return true;

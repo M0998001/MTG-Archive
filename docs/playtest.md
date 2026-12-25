@@ -229,10 +229,10 @@ Jace Beleren and Ajani, Caller of the Pride have loyalty costs, once-per-turn ac
 The most played cards and the supported combos have handling written for them. Every other card goes to `reader.ts`, which turns its printed text into abilities: when they happen, what they cost, what they do and to what. `interpreter.ts` then plays those through the same functions as the hand-written cards, so removal can be answered, tokens double and draws count.
 
 - A line is understood completely or not at all. One unread line keeps the card on the simplifications list, with that line quoted. The rest of the card still works if it's a creature, an artifact or an enchantment. An instant, a sorcery, a planeswalker, an Equipment or an Aura with an unread line isn't played from its text.
-- Some optional extras are always declined: cycling costs other than early land search, unleash, enlist, bestow, mutate, cipher, emerge, conspire, awaken, reinforce, assist, splice and similar. Riot always takes the counter, and backup always goes on the creature itself. Flash permission is accepted but the pilot casts in its own main phase.
+- Some optional extras are always declined: enlist, conspire, demonstrate, provoke, assist, splice and similar. Cards with cycling are cycled early, when they cost more than the pilot can pay soon. Unleash always takes the counter. Riot always takes the counter, and backup always goes on the creature itself. Flash permission is accepted but the pilot casts in its own main phase.
 - The pilot values an effect before choosing a mode, a target, X or an activation, and skips anything that wouldn't help it. Ordinary "target" effects must have a target.
 - Triggers are found when something happens and resolve one after another, starting with whoever's turn it is. A chain longer than 250, or 4,000 triggers in a turn, ends the game as incomplete.
-- A card that transforms uses both faces, and counts as understood only if both are. Day and night follow the number of spells cast each turn. The other half of an Adventure or modal card isn't used, except a land on the back.
+- A card that transforms uses both faces, and counts as understood only if both are. Day and night follow the number of spells cast each turn. The other half of an Adventure, split or modal card is covered below.
 - A god becomes a creature when devotion is high enough and stops when it isn't. Vehicles are crewed at the start of the pilot's own combat, by creatures that would hit for less, and rest again before the next turn.
 - Extra turns stop after five in a row, and extra combats after twenty in a turn. Effects for "the beginning of the next end step" wait for the end of the turn they were made in.
 - A copied spell resolves before the original and chooses its own targets. Only the pilot's own spells are copied, not an opponent's.
@@ -240,7 +240,7 @@ The most played cards and the supported combos have handling written for them. E
 - Doubled or added damage applies to combat and to cards played from their text, and to burn from the hand-written cards. Life loss is never doubled.
 - Classes gain levels with spare mana, emblems last for the rest of the game, and creatures with "sacrifice this: add mana" are spent only after everything else. The second main phase is played only in games where a card played from its text has something to trigger.
 - "Until your next turn" is read only where it means goading.
-- A split card is played as whichever half is understood, the first if both are. The other half isn't used. A prepared creature casts its spell once, for the usual cost.
+- A prepared creature casts its spell once, for the usual cost.
 - Bushido, flanking, rampage, afflict and other effects of blocking happen once blocks are set. Limits on who can block whom are followed.
 - Cumulative upkeep is paid up to four times. Cards that must be paid for each upkeep are kept while the pilot can afford it.
 - Heroic and similar triggers notice spells, not abilities, and not every kind of spell.
@@ -720,7 +720,7 @@ Several hundred popular cards, most of them commanders, were added by reading th
 - Dice, Bobbleheads and d20 tables that aren't understood use a middling result.
 - The least popular commanders are the loosest. Many of them do their main job on a simpler trigger or with a typical number, and leave out a second ability completely. Partner-style extras, "exiled with" piles, extra upkeeps, votes, clashes, guesses and copies of permanent spells are the parts most often simplified. A few examples: Sokrates draws a card for each side instead of preventing damage, Donal makes a plain 1/1 flyer instead of a copy, Jon Irenicus just draws a card, and the Myojin each use their power once.
 - Bello, Bard of the Brambles leaves mana rocks alone, so the pilot keeps its mana. Valgavoth casts at most two cards a turn from opponents' exile, paying life, and doesn't play lands that way. Laelia grows when she attacks and when a spell is cast from exile. Jinnie Fay makes Cats before combat and Dogs otherwise, and only in place of small tokens.
-- Counters can't be stopped from going on things, abilities that only change a card's type or an opponent's hexproof are left out, and Paradox-style extra upkeeps aren't supported.
+- Counters can't be stopped from going on things, melding isn't supported because the card data doesn't include the finished cards, abilities that only change a card's type or an opponent's hexproof are left out, and Paradox-style extra upkeeps aren't supported.
 
 ### Other ways to play a card
 
@@ -729,6 +729,22 @@ These are paid for and used like any other choice: dash, blitz, evoke (with mana
 - The pilot plays a card normally when it can, and uses another way when it can't, or when that way is clearly better. Foretell and plot are only used on cards it can't cast this turn.
 - Ninjas come in when an attacker isn't blocked, for as much mana as is left at that point. The attacker returned is the one that costs least to lose.
 - A creature cast with impending is asleep for the right number of turns, using stun counters.
+
+### The rest of a card
+
+One card can be several things, and the pilot now chooses between them:
+
+- **Adventures** are cast first when they do something useful, even if the creature could be cast instead. The creature then follows from exile.
+- **Split cards** are cast as whichever half does more, or the half there's mana for. A half with aftermath is cast from the graveyard later.
+- **Modal double-faced cards** can be played as either face from the hand. From the command zone it's always the front.
+- **Overload, cleave and awaken** are paid when there's mana for them and the result is better.
+- **Gifts** are promised when what the pilot gets is worth more than what the opponent does.
+- **Bestow** puts the card on the best creature that can attack. It becomes a creature when that one leaves.
+- **Mutate** makes one creature with the better size of the two and everything both can do. Both cards leave together. The number of times it has mutated isn't counted.
+- **Emerge** sacrifices the least useful creature. **Devour** eats small creatures with nothing to say, and never tokens bigger than 2 power. **Cipher** goes on the creature most likely to get through. **Transmute**, **outlast** and **reinforce** are ordinary abilities.
+- Pithing Needle and similar cards name the opposing permanent in play with the most activated abilities, and nothing if there isn't one.
+
+A half or face that can't be read isn't used, and the card is listed as played with a shortcut. The other side with {X} in its cost isn't used either, and neither is a counterspell on an Adventure or in a second half.
 
 ### Searches and stolen turns
 

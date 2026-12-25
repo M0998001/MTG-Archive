@@ -37,7 +37,7 @@ import type { Cost, Effect, Filter, Script } from './reader.ts';
 
 import { ancient, chalice, cleric, connections, disciple, guide, hagra, jwari, makindi, mammoth,
   otherLand, rebirth, stupor, witch, wizard } from './modalLands.ts';
-export type Unit = { /** Whoever it has promised never to attack. */ sworn?:Player; /** Who it was told to block. */ dared?:Unit; /** Abilities it has for now, or for good. */ lent?:{prog:Script;ever:boolean;/** Only while this is around. */ by?:Piece}[]; /** Ridden this turn. */ saddled?:boolean; /** What haunts it, and does something when it dies. */ ghosts?:{p:Player;card:Piece;then:Effect[]}[]; /** Whose it is again once this is gone. */ bond?:{by:Piece;from:Player}; /** Deals no combat damage this turn. */ idle?:boolean; /** How it comes back if it dies this turn. */ comeback?:{why:string;plus:number;tapped:boolean;gold?:boolean}; /** How many times it has attacked this turn. */ swings?:number; /** What dealt damage to it this turn. */ hurtBy?:Piece[]; monstrous?:boolean; /** Tapped for this many more untap steps. */ stuns?:number; /** The Aura that took it from its owner. */ annexed?:Piece; /** Detained until that player's next turn. */ pinned?:Player; /** Survives the next destruction. */ braced?:boolean; /** Abilities it has lost this turn. */ lost?:string[]; blocking?:boolean; /** The land or artifact this is for now. */ woken?:Piece; /** And it stays that way. */ lasting?:boolean; /** Has to attack, and somebody else if it can. */ goaded?:Player; /** Its echo cost has come due. */ echoed?:boolean; /** Keyword counters. */ marks?:string[]; /** Attacked this turn. */ charged?:boolean; /** Won't untap next time. */ iced?:boolean; renowned?:boolean; /** Exiled if it would die this turn. */ doomed?:boolean; /** Its base size this turn. */ based?:{p:number;t:number}; /** Less power until that player's next turn. */ sap?:{n:number;by:Player}; /** Power as it left the battlefield. */ last?:number; attacking?:boolean; controller?:Player; animation?:Piece; amassed?:boolean; identity?:number; immunity?:number; gained?:string[]; hiddenCard?:Piece; stripped?:boolean; durable?:boolean; reborn?:boolean; angelShield?:boolean; deadly?:boolean; portal?:boolean; vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
+export type Unit = { /** Cards that mutated onto it. */ fused?:Piece[]; /** Whoever it has promised never to attack. */ sworn?:Player; /** Who it was told to block. */ dared?:Unit; /** Abilities it has for now, or for good. */ lent?:{prog:Script;ever:boolean;/** Only while this is around. */ by?:Piece}[]; /** Ridden this turn. */ saddled?:boolean; /** What haunts it, and does something when it dies. */ ghosts?:{p:Player;card:Piece;then:Effect[]}[]; /** Whose it is again once this is gone. */ bond?:{by:Piece;from:Player}; /** Deals no combat damage this turn. */ idle?:boolean; /** How it comes back if it dies this turn. */ comeback?:{why:string;plus:number;tapped:boolean;gold?:boolean}; /** How many times it has attacked this turn. */ swings?:number; /** What dealt damage to it this turn. */ hurtBy?:Piece[]; monstrous?:boolean; /** Tapped for this many more untap steps. */ stuns?:number; /** The Aura that took it from its owner. */ annexed?:Piece; /** Detained until that player's next turn. */ pinned?:Player; /** Survives the next destruction. */ braced?:boolean; /** Abilities it has lost this turn. */ lost?:string[]; blocking?:boolean; /** The land or artifact this is for now. */ woken?:Piece; /** And it stays that way. */ lasting?:boolean; /** Has to attack, and somebody else if it can. */ goaded?:Player; /** Its echo cost has come due. */ echoed?:boolean; /** Keyword counters. */ marks?:string[]; /** Attacked this turn. */ charged?:boolean; /** Won't untap next time. */ iced?:boolean; renowned?:boolean; /** Exiled if it would die this turn. */ doomed?:boolean; /** Its base size this turn. */ based?:{p:number;t:number}; /** Less power until that player's next turn. */ sap?:{n:number;by:Player}; /** Power as it left the battlefield. */ last?:number; attacking?:boolean; controller?:Player; animation?:Piece; amassed?:boolean; identity?:number; immunity?:number; gained?:string[]; hiddenCard?:Piece; stripped?:boolean; durable?:boolean; reborn?:boolean; angelShield?:boolean; deadly?:boolean; portal?:boolean; vigilant?:boolean; reach?:boolean; riotHaste?:boolean; linked?:boolean; drewThisTurn?:boolean; airborne?:boolean; twice?:boolean; hex?:boolean; protected?:boolean; auras:Piece[]; equipment:Piece[]; usedZombieCast?:boolean; token:boolean; plus:number; boost:number; defense:number; fatal:boolean; trample:boolean; card: Piece; sick: boolean; tapped: boolean; damage: number };
 /** What enchantments and artifacts were before they got up for a turn. */
 const uprooted=new WeakMap<Piece,{kind:Piece['kind'];p:number;t:number;pile:'artifacts'|'enchantments'}>();
 function settleRoot(c:Piece) { const was=uprooted.get(c); if(!was) return; uprooted.delete(c); c.kind=was.kind; c.p=was.p; c.t=was.t; }
@@ -147,6 +147,7 @@ function auraBonus(p:Player,u:Unit,stat:'power'|'toughness') {
 }
 function dropAura(p:Player,c:Piece) {
   if(c.hexer!==undefined) { const q=p.table[c.hexer]; if(q) q.hexes--; c.hexer=undefined; }
+  if(c.perch && c.front) { p.board.push({controller:p,identity:p.identity,auras:[],equipment:[],card:c.front,token:false,sick:true,tapped:false,damage:0,plus:0,boost:0,defense:0,fatal:false,trample:false}); return; }
   if(c.name==='Rancor') leave(p,c,'hand');
   else leave(p,c,c.prog?.fleeting?'exile':'graveyard');
 }
@@ -212,6 +213,7 @@ function remove(p: Player, u: Unit, to: 'graveyard'|'hand'|'exile'|'library'|'te
   }
   p.loose.push(...u.equipment.splice(0));
   for(const c of u.auras.splice(0)) dropAura(p,c);
+  if(u.fused) for(const c of u.fused.splice(0)) { const o=p.ownerOf?.(c) ?? p; if(to==='temporary') o.exile.push(c); else leave(p,c,to); }
   if(!u.token && uprooted.has(u.card)) settleRoot(u.card);
   if(!u.token && u.card.prog?.crew) u.card.kind='engine';
   if(!u.token) {
@@ -246,10 +248,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   if (!simplified && seats.some(s => s.gaps.length)) throw Error('Unsupported cards require explicit simplified mode.');
   const all:Player[] = seats.map((s,i) => Object.assign(player(s, i, seed, Number(seats.length > 2)),{table:[] as Player[]}));
   // Cards move between seats, so one card with text of its own makes the whole table watch for it.
-  const read=seats.flatMap(s=>s.library.concat(s.command)).flatMap(c=>[c.prog,c.other?.prog]).filter(x=>!!x);
+  const read=seats.flatMap(s=>s.library.concat(s.command)).flatMap(c=>[c.prog,c.other?.prog,...(c.alts?.map(a=>a.piece.prog) ?? [])]).filter(x=>!!x);
   // Tokens, emblems and later levels can have them too.
   const rich2=read.some(x=>!!x!.yields);
-  const always=read.some(x=>/"statics":\[\{|"do":"tether"|"ways":/.test(JSON.stringify(x))), sometimes=read.length>0;
+  const always=seats.some(s=>s.library.concat(s.command).some(c=>c.alts)) || read.some(x=>/"statics":\[\{|"do":"tether"|"ways":/.test(JSON.stringify(x))), sometimes=read.length>0;
   for(const p of all) if(p.lines.length) p.seeks=c=>wanted(p,c)>0;
   for(const p of all) { p.table=all; p.scripted=always; p.watching=sometimes; p.haunts=always && [...p.library,...p.hand,...p.graveyard,...p.command].some(haunts); }
   // Every way into a graveyard ends in this one push, so what cares about it can't miss one.
@@ -5052,7 +5054,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       access.delete(c);
       voidCards.delete(c);
       const via=offer && !p.guise?(offer.source==='cascade'?' without paying its mana cost':(offer.source===ragavan?' with ':' without paying its mana cost with ')+offer.source):'';
-      log(p.id+' casts '+c.name+' from exile'+via+'.');
+      if(!p.guise) log(p.id+' casts '+c.name+' from exile'+via+'.');
     }
     if(choice.alternate?.life) {
       p.life-=choice.alternate.life;
@@ -8265,9 +8267,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         } else if(loopLimit || overflow || p.out || alive().length<2) break;
         else if((p.loose.length || p.board.some(u=>u.equipment.length && u.card.name!==balan)) &&
           p.board.some(u=>u.card.name===balan || ready(p,u)) && equip(p,tried)) continue;
+        else if(p.scripted && text.fuller(p,2.4)) continue;
         else if(p.scripted && text.lurking(p)) break; // Mana for the ninjas.
         else if(!cast(p) && !(p.loose.length && equip(p,tried))) {
-          if(p.watching && (text.act(p) || text.detour(p))) continue;
+          if(p.watching && (text.act(p) || text.fuller(p,0.9) || text.detour(p))) continue;
           if(p.sources.some(s=>chapters.has(s.card) && construct(p,s.card))) continue;
           if(useWoodland(p) || cycleSpell(p) || useLibrary(p,plays<allowance) || spareMana(p)) continue;
           landscape(p);
@@ -8302,7 +8305,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       charging=undefined;
       if(p.watching && !p.out && !overflow && alive().length>1) {
         text.newWave(); text.fire('main2',{p});
-        while(!loopLimit && !overflow && !p.out && alive().length>1 && (text.act(p) || cast(p) || text.detour(p)));
+        while(!loopLimit && !overflow && !p.out && alive().length>1 && (text.act(p) || text.fuller(p,2.4) || cast(p) || text.fuller(p,0.9) || text.detour(p)));
         for(let n=0;extra.dawn && n<10 && !p.out && alive().length>1 && !overflow && !loopLimit;n++) {
           extra.dawn--;
           // Untap, upkeep and draw. Nothing can be cast at sorcery speed afterwards, but it's all untapped for the others' turns.

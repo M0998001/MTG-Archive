@@ -769,7 +769,7 @@ test('Radiation, -1/-1 counters that come off, harder counters, and full hands',
   g = play([make('Demon', '{0}', 'Creature — Demon', 'This creature enters with two -1/-1 counters on it.\n{1}, Remove a -1/-1 counter from this creature: You gain 5 life.', '4/4')], 2); assert.ok(end(g).life >= 45); assert.ok(end(g).power >= 3);
   g = play([make('Doll', '{0}', 'Artifact Creature — Construct', 'Defender\nIndestructible\nAs this creature enters, choose a player.\nWhenever this creature is dealt damage, it deals that much damage to the chosen player.\n{T}: This creature deals 1 damage to itself.', '0/1')], 4); assert.ok(end(g, 1).life < 40);
   const push = sorc('Push', '{1}', 'Destroy target creature if it has mana value 2 or less.\nRevolt — Destroy that creature if it has mana value 4 or less instead if a permanent left the battlefield under your control this turn.'); g = play([push], 5, seat(1, [make('Ox', '{3}', 'Creature — Ox', '', '4/4')])); assert.equal(said(g, 'destroys Ox'), 0); g = play([push], 5, seat(1, [make('Ox', '{2}', 'Creature — Ox', '', '4/4')])); assert.equal(end(g, 1).creatures, 0);
-  assert.equal(read(card('Druidess', '{1}{G}', 'Creature — Elf', '{T}, Remove a -1/-1 counter from this creature: Add one mana of any color.', '3/4')).unread.length, 1);
+  assert.equal(read(card('Druidess', '{1}{G}', 'Creature — Elf', '{T}, Remove three -1/-1 counters from this creature: Add one mana of any color.', '3/4')).unread.length, 1);
 });
 test('Copies that aren’t quite the same, and permanents that turn into something else', () => {
   const ox = make('Big Ox', '{0}', 'Creature — Ox', '', '6/6');
@@ -888,4 +888,39 @@ test('Things that get up for a turn go back to what they were, and tokens become
 test('A copy of a creature that can become Equipment stays a creature, and nothing breaks', () => {
   const lizard = make('Lizard', '{0}', 'Artifact Creature — Equipment Lizard', 'Equipped creature gets +1/+1.\nReconfigure {1}', '1/1'), ox = make('Ox', '{0}', 'Creature — Ox', 'Haste', '4/4');
   const g = play([lizard, ox, make('Twin', '{0}', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield.', '0/0'), sorc('Again', '{0}', "Create a token that's a copy of target creature you control.")], 5); assert.ok(end(g).creatures >= 2);
+});
+/** A card with two halves, an Adventure or two faces. */
+const twoSided = (layout: string, a: { name: string; mana: string; type: string; text: string; power?: string; toughness?: string }, b: typeof a) => { const p = piece({ ...card(a.name, a.mana, a.type, a.text, a.power ? `${a.power}/${a.toughness}` : undefined), name: `${a.name} // ${b.name}`, layout, faces: [{ colors: 0, ...a }, { colors: 0, ...b }] } as never); assert.equal(p.proxy, false); return p; };
+test('An Adventure is cast first, and the creature follows from exile', () => {
+  const giant = twoSided('adventure', { name: 'Giant', mana: '{2}{R}', type: 'Creature — Giant', text: '', power: '4', toughness: '3' }, { name: 'Stamp', mana: '{1}{R}', type: 'Instant — Adventure', text: 'Create two 1/1 red Goblin creature tokens.' });
+  const g = play([giant], 4); has(g, 'on an adventure: Stamp'); assert.equal(end(g).creatures, 3); assert.equal(end(g).exile.length, 0); assert.equal(end(g).graveyard.length, 0);
+});
+test('The other half, the half in the graveyard, and the other face are played', () => {
+  const later = twoSided('split', { name: 'First', mana: '{G}', type: 'Sorcery', text: 'Draw a card.' }, { name: 'Then', mana: '{2}{G}', type: 'Sorcery', text: 'Aftermath (Cast this spell only from your graveyard. Then exile it.)\nCreate three 1/1 green Elf creature tokens.' });
+  let g = play([later], 4); has(g, 'casts Then from the graveyard'); assert.equal(end(g).creatures, 3); assert.deepEqual(end(g).exile, ['First // Then']);
+  const half = twoSided('split', { name: 'Little', mana: '{6}{G}', type: 'Sorcery', text: 'You gain 1 life.' }, { name: 'Large', mana: '{3}{G}', type: 'Sorcery', text: 'Create four 1/1 green Elf creature tokens.' });
+  g = play([half], 4); has(g, 'Large'); assert.equal(end(g).creatures, 4); assert.deepEqual(end(g).graveyard, ['Little // Large']);
+  const god = twoSided('modal_dfc', { name: 'Small God', mana: '{9}{G}', type: 'Legendary Creature — God', text: '', power: '9', toughness: '9' }, { name: 'Bridge', mana: '{1}{G}', type: 'Legendary Enchantment', text: 'At the beginning of your upkeep, create a 1/1 green Elf creature token.' });
+  g = play([god], 5); has(g, 'other side of Small God: Bridge'); assert.ok(end(g).creatures >= 2);
+});
+test('Overload, awaken, gifts and bestow are the same card for another cost', () => {
+  const ox = () => make('Ox', '{0}', 'Creature — Ox', '', '2/2');
+  let g = play([sorc('Flood', '{9}', "Destroy target creature you don't control.\nOverload {2}{G} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")")], 4, seat(1, [ox(), ox(), ox()])); has(g, 'with overload'); assert.equal(end(g, 1).creatures, 0);
+  g = play([sorc('Wake', '{G}', 'You gain 1 life.\nAwaken 3—{2}{G}')], 4); has(g, 'with awaken'); assert.equal(end(g).creatures, 1);
+  g = play([sorc('Present', '{2}{G}', "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, they draw a card before its other effects.)\nCreate a 1/1 green Elf creature token. If the gift was promised, instead create five 1/1 green Elf creature tokens.")], 4); has(g, 'with a gift'); assert.equal(end(g).creatures, 5);
+  const satyr = make('Satyr', '{3}{G}{G}{G}', 'Enchantment Creature — Satyr', 'Bestow {1}{G}\nEnchanted creature gets +4/+2.', '4/2');
+  g = play([make('Cat', '{0}', 'Creature — Cat', 'Haste', '1/1'), satyr], 3); has(g, 'bestows Satyr on Cat'); assert.ok(end(g, 1).life < 40 - 5, LOGS(g));
+  g = play([make('Cat', '{0}', 'Creature — Cat', 'Haste', '1/1'), satyr], 5, seat(1, [sorc('Break', '{3}{B}', 'Destroy target creature.')])); has(g, 'bestows'); assert.equal(end(g).creatures, 1); assert.deepEqual(end(g).graveyard, ['Cat']);
+});
+test('Mutating makes one creature out of two, and both cards leave together', () => {
+  const beast = make('Heron', '{8}{G}', 'Creature — Bird', 'Mutate {1}{G} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own.)\nFlying\nWhenever this creature mutates, draw a card.', '4/4'), cat = make('Cat', '{0}', 'Creature — Cat', 'Haste\nWhenever this creature attacks, you gain 1 life.', '1/1');
+  let g = play([cat, beast], 3); has(g, 'mutating onto Cat'); has(g, 'draws 1 with Heron'); assert.equal(end(g).creatures, 1); assert.equal(end(g).power, 4); assert.ok(end(g).life >= 42);
+  g = play([cat, beast], 6, seat(1, [], [sorc('Break', '{4}', 'Destroy target creature.'), sorc('Break', '{4}', 'Destroy target creature.')])); has(g, 'mutating onto Cat'); assert.equal(end(g).creatures, 0); assert.deepEqual([...end(g).graveyard].sort(), ['Cat', 'Heron'], LOGS(g));
+});
+test('Cipher, devour, emerge, transmute and a named card', () => {
+  let g = play([make('Bat', '{0}', 'Creature — Bat', 'Flying\nHaste', '1/1'), sorc('Whisper', '{1}{G}', 'Draw a card.\nCipher')], 3); has(g, 'Whisper is encoded on Bat'); assert.ok(said(g, 'draws 1 with Bat') + said(g, 'draws 1 with Whisper') >= 2, LOGS(g));
+  g = play([sorc('Three', '{0}', 'Create three 1/1 green Saproling creature tokens.'), make('Eater', '{1}{G}', 'Creature — Fungus', 'Devour 2 (As this creature enters, you may sacrifice any number of creatures. It enters with twice that many +1/+1 counters on it.)', '4/4')], 2); has(g, 'devours 3 creatures'); assert.equal(end(g).power, 10);
+  g = play([make('Husk', '{3}', 'Creature — Eldrazi', '', '1/1'), make('Fiend', '{9}', 'Creature — Eldrazi', 'Emerge {4}{G}', '6/6')], 5); has(g, 'with emerge'); assert.equal(end(g).power, 6);
+  g = play([make('Drift', '{5}{G}{G}{G}', 'Creature — Spirit', 'Transmute {1}{G}', '0/5')], 3, quiet(), [make('Eight', '{8}', 'Creature — Ox', '', '8/8')]); has(g, 'Drift');
+  g = play([make('Needle', '{2}', 'Artifact', "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.")], 4, seat(1, [make('Pinger', '{0}', 'Creature — Wizard', '{T}: This creature deals 1 damage to any target.', '0/1')]), []); has(g, 'names Pinger'); assert.ok(end(g).life >= 38, LOGS(g));
 });

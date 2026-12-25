@@ -1097,7 +1097,7 @@ test('The One Ring is distinct from Sol Ring and unsupported artifacts stay visi
   assert.equal(oneRing.kind,'oneRing');
   assert.equal(oneRing.proxy,false);
   assert.equal(fixture('Sol Ring','{1}',1,'Artifact').kind,'ring');
-  assert.ok(fixture('Unknown Ring','{4}',4,'Legendary Artifact','Indestructible').proxy);
+  assert.ok(fixture('Unknown Ring','{4}',4,'Legendary Artifact','Indestructible\nSings a song.').proxy);
   assert.ok(piece({...cards[0],name:oneRing.name,type:'Legendary Artifact',mana:'{4}',layout:'transform'}).proxy);
 });
 test('The One Ring spends four mana, taps once per turn and can kill before the draw step',()=>{
