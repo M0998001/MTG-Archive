@@ -1035,6 +1035,18 @@ test('Cards that trade, phase and transform what is there', () => {
   g = play([make('Hive Mind', '{0}', 'Enchantment', 'Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy.'), make('Insight', '{0}', 'Sorcery', 'Draw two cards.')], 3, foe());
   assert.ok(said(g, 'copies Insight with Hive Mind') > 0, LOGS(g));
 });
+test('Cards that tax mana, copy what is hidden and hand things around', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]);
+  // Mana nobody spends hurts.
+  let g = play([make('Yurlok', '{0}', 'Legendary Creature — Viashino Shaman', 'A player losing unspent mana causes that player to lose that much life.\n{1}, {T}: Each player adds {B}{R}{G}.', '4/4')], 4, foe());
+  assert.ok(said(g, 'life for unspent mana') > 0, LOGS(g));
+  // Each player taps as much as there are counters.
+  g = play([make('Tangle Wire', '{0}', 'Artifact', "Fading 4\nAt the beginning of each player's upkeep, that player taps an untapped artifact, creature, or land they control for each fade counter on Tangle Wire.")], 4, foe());
+  assert.ok(said(g, 'B taps') > 0, LOGS(g));
+  // A red source grows it, whatever it hits.
+  g = play([make('The Red Terror', '{R}', 'Legendary Creature — Tyranid', 'Advanced Species — Whenever a red source you control deals damage to one or more permanents and/or players, put a +1/+1 counter on The Red Terror.', '4/3'), make('Zap', '{R}', 'Sorcery', 'Zap deals 2 damage to each opponent.')], 5, foe());
+  assert.ok(end(g, 1).life < 40 - 2 - 4 * 2 - 1, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
