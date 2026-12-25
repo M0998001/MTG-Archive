@@ -732,7 +732,28 @@ About forty of the most played cards that used to be approximated now do what th
 
 ### Cards nobody plays much
 
-The cards beyond the most popular ten thousand are the loosest in the app. Each one was matched by its own wording, and it does its main job, but piles chosen by opponents, votes, Attractions, dungeons, time travel, "this turn only" conditions and exact numbers are often replaced with something close. Abilities the pilot would never use are listed as left out. Every one of these is named under "Played with a shortcut" when a deck contains it.
+The cards beyond the most popular ten thousand are the loosest in the app. Each one was matched by its own wording. Most do their main job, but piles chosen by opponents, votes, dungeons, time travel, "this turn only" conditions and exact numbers are often replaced with something close. Abilities the pilot would never use are listed as left out.
+
+A deck lists these in two groups:
+
+- **Played with a shortcut**: part of what the card says is left out or done a simpler way.
+- **Stand-ins**: more than half of what one of the card's abilities says was replaced. The card costs what it costs and does something of about the same worth, but it isn't what the card says. Price of Glory, for example, deals 1 damage to each opponent at the end of their turn instead of destroying lands tapped at the wrong time. A deck with any of these isn't described as having no substitutions.
+
+Things done the same way for many cards:
+
+- An Aura on a land, an artifact or a planeswalker is an ordinary enchantment with its effect on its own. A land that would become a creature is a creature token instead.
+- A creature whose size can't be worked out has a fixed, typical size. A cost or effect with {X} in an unusual place uses a typical number.
+- "Licids", enchantments that wake up as creatures, stickers, clashing, banding, "from outside the game" and prevention shields are replaced or left out.
+- A double-faced card whose other side can't be read stays on its front side.
+- The drafting line on a draft card does nothing in a game, so leaving it out loses nothing.
+
+### What still isn't played
+
+Fewer than a hundred cards out of the whole catalog. They stay blank in a game and are named under "Simplifications":
+
+- Enchantments and artifacts whose whole text changes something the game doesn't track, such as creature types for every card, colors of permanents, blocking landwalk, and "bands with other". Playing them as if they did something would be a guess.
+- Attractions, which live in a deck of their own.
+- Cards that meld, and a handful with a price or a condition nothing else uses.
 
 ### Other ways to play a card
 

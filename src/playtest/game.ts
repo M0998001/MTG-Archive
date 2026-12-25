@@ -6023,6 +6023,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const idea=sharp && able.length*q.board.length<=900?scheme(p,q,able):undefined, sent=idea?idea.sent:forced?able.slice():sendable(p,q,able).slice(); if(idea) schemes.set(q,idea.v);
       for(const u of able) if((u.goaded || (p.scripted && has(u,'must attack'))) && !sent.includes(u)) sent.push(u);
       if(p.scripted && sent.length===1 && has(sent[0],'needs company')) sent.length=0;
+      // Something that only attacks alone goes instead of the others when there's little in its way.
+      if(p.scripted && sent.length>1) { const solo=sent.find(u=>has(u,'attacks alone')); if(solo) { const only=q.life>8 && q.board.filter(b=>!b.tapped && !has(b,"can't block")).length<2; sent.splice(0,sent.length,...sent.filter(u=>only?u===solo:!has(u,'attacks alone'))); } }
       sizes.set(q,sent);
       const open=sent.map(u=>power(p,u)*(has(u,'double strike')?2:1)).sort((a,b)=>b-a);
       const walls=q.board.filter(b=>!b.tapped && !has(b,"can't block")).length;

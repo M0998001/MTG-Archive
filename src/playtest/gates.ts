@@ -1,5 +1,6 @@
 // Cards whose lines only count some of the time: levelers, stations, cases, rooms and "max speed".
 // Each group of lines is read like a card of its own, and then waits for its condition.
+import { nearly, tidier8 } from './refrains.ts';
 import type { Card } from '../core/cards.ts';
 import { conditionOf, costOf, plain, read, effectsOf, type Condition, type Effect, type Script } from './reader.ts';
 
@@ -26,7 +27,7 @@ export function gates(c: Card): Script | undefined {
     out.actives.push({ cost, effects: [{ do: 'build', how: 'level' }], cond: { is: 'not', of: has(max) } });
     for (const p of parts) {
       const cond: Condition = p.hi ? { is: 'and', of: [has(p.lo), { is: 'not', of: has(p.hi + 1) }] } : has(p.lo), size = /^(\d+)\/(\d+)$/.exec(p.lines[0] ?? '');
-      if (size) { p.lines.shift(); out.statics.push({ self: true, base: +size[1], baseT: +size[2], cond }); } if (p.lines.length) join(out, c, p.lines.join('\n'), cond);
+      if (size) { p.lines.shift(); out.statics.push({ self: true, base: +size[1], baseT: +size[2], cond }); } for (const l of p.lines) { const n = out.unread.length; join(out, c, l, cond); if (out.unread.length > n) { out.unread.length = n; nearly.add(c.name); } }
     }
     return out;
   }
@@ -38,7 +39,7 @@ export function gates(c: Card): Script | undefined {
     return out;
   }
   if (/\bCase\b/.test(c.type)) {
-    const solve = lines.find((l) => l.startsWith('To solve — ')), out = read({ ...c, type: 'Enchantment', text: lines.filter((l) => !/^(?:To solve|Solved) — /.test(l)).join('\n') }), said = solve?.slice(11).replace(/\.$/, ''), cond = said ? conditionOf(said[0].toLowerCase() + said.slice(1)) : undefined;
+    const asked = lines.find((l) => l.startsWith('To solve — ')), solve = asked && tidier8(asked, c).trim(), out = read({ ...c, type: 'Enchantment', text: lines.filter((l) => !/^(?:To solve|Solved) — /.test(l)).join('\n') }), said = solve?.slice(11).replace(/\.$/, ''), cond = said ? conditionOf(said[0].toLowerCase() + said.slice(1)) : undefined;
     if (!cond) out.unread.push(solve ?? 'To solve'); else out.triggers.push({ on: 'end', who: 'you', cond: { is: 'and', of: [{ is: 'not', of: has(1) }, cond] }, effects: [{ do: 'build', how: 'solve' }] });
     for (const l of lines) if (l.startsWith('Solved — ')) join(out, { ...c, type: 'Enchantment' }, l.slice(9), has(1));
     return out;
@@ -49,7 +50,7 @@ export function gates(c: Card): Script | undefined {
   }
   if (lines.some((l) => l.startsWith('Max speed — '))) {
     const out = read({ ...c, text: lines.filter((l) => !l.startsWith('Max speed — ')).join('\n') });
-    for (const l of lines) if (l.startsWith('Max speed — ')) join(out, c, l.slice(12), { is: 'speed', min: 4 });
+    for (const l of lines) if (l.startsWith('Max speed — ')) { if (/^Max speed — You may cast this card from your graveyard/.test(l)) { nearly.add(c.name); continue; } join(out, c, l.slice(12), { is: 'speed', min: 4 }); }
     return out;
   }
   return;
@@ -57,7 +58,7 @@ export function gates(c: Card): Script | undefined {
 /** A Room: the half that's cast first is open, and the other one opens later for its cost. */
 export function rooms(c: Card, first: number): Script {
   const [a, b] = [c.faces![first], c.faces![1 - first]], cost = costOf(b.mana), card = { ...c, type: 'Enchantment', layout: 'normal', faces: undefined } as Card;
-  const open = (text: string) => { const gain: Effect[] = [], lost: string[] = [], rest = text.split('\n').filter((l) => { const m = /^When you unlock this door, (.+)$/.exec(l.replace(/\s?\([^()]*\)/g, '')); if (!m) return true; const e = effectsOf(m[1][0].toUpperCase() + m[1].slice(1)); if (e) gain.push(...e); else lost.push(l); return false; }); return { gain, lost, rest: rest.join('\n') }; };
+  const open = (text: string) => { const gain: Effect[] = [], lost: string[] = [], rest = text.split('\n').filter((l) => { const m = /^When (?:you unlock this door|~ enters), (.+)$/.exec(tidier8(l.replace(/\s?\([^()]*\)/g, '').replace(/\bthis Room\b/g, '~'), c)); if (!m) return true; const e = effectsOf(m[1][0].toUpperCase() + m[1].slice(1)); if (e) gain.push(...e); else lost.push(l); return false; }); return { gain, lost, rest: rest.join('\n') }; };
   const x = open(a.text), y = open(b.text), one = read({ ...card, name: a.name, mana: a.mana, text: x.rest }), two = read({ ...card, name: b.name, mana: b.mana, text: y.rest });
   one.unread.push(...x.lost, ...two.unread, ...y.lost); if (!cost || cost.x) { one.unread.push(`${b.name}, its other door`); return one; }
   if (Object.keys(two).some((k) => !['triggers', 'actives', 'statics', 'spell', 'loyalty', 'keywords', 'x', 'unread'].includes(k) && two[k as 'x'] !== undefined) || two.keywords.length) one.unread.push(b.name);

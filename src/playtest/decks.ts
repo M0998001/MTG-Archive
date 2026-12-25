@@ -1,4 +1,4 @@
-import { nearly } from './refrains.ts';
+import { nearly, standins } from './refrains.ts';
 import { rewritten, type Alt } from './ways.ts';
 import { rooms } from './gates.ts';
 import type { ComboDB } from '../core/combos.ts';
@@ -29,7 +29,7 @@ export type Piece = { /** Other things the same card can be. */ alts?: Alt<Piece
   snow?:boolean; printedColors?:number; drawOnEntry?:boolean; white?:boolean; enchantment?:boolean; stamp?:number; artifact?:boolean; legendary?:boolean; name: string; needs: number[]; colors: number; typed: number; entry: string; subtypes: string[]; basic: boolean; cost: number; p: number; t: number; kind: string;
   text: string; craft: boolean; black: boolean; instant?:boolean; spell?: boolean; cmd: boolean; proxy: boolean;
 };
-export type Seat = { /** Cards played with some small part of them left out. */ near?: string[]; /** Plays the way the pilots used to, so that new ones can be measured against them. */ plain?: boolean; /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
+export type Seat = { /** Cards played with some small part of them left out. */ near?: string[]; /** Cards that only do something close to what they say. */ loose?: string[]; /** Plays the way the pilots used to, so that new ones can be measured against them. */ plain?: boolean; /** Combos the pilot looks for. */ lines?: Line[]; /** The printing chosen for each card, for its picture. */ prints?: Record<string, string>; name: string; identity: number; library: Piece[]; command: Piece[]; gaps: string[] };
 export type Setup = { seat?: Seat; error?: string };
 
 export function random(seed: number) {
@@ -102,10 +102,13 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
       // Its spell can be cast once as a copy, for its usual cost.
       const spell = read({ ...c, ...back, layout: 'normal', faces: undefined }), cost = costOf(back.mana);
       const known = !spell.unread.length && !!spell.spell.length && !spell.x && !!cost && !cost.x && !spell.extraSac && !spell.spell.every((e) => e.do === 'mana') && !spell.extraDiscard;
+      if (!known && !face.proxy) { nearly.add(c.name); return face; }
       return { ...face, proxy: face.proxy || !known, prog: known ? { ...face.prog, actives: [...face.prog.actives, { cost: cost!, effects: spell.spell, ever: true, spell: back.name }] } : { ...face.prog, unread: [...face.prog.unread, `${back.name}, the spell it prepares`] } };
     }
     if (/transform|daybound|disturb|\bconvert|^craft with/im.test(front.text) && face.prog) {
       const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy || (/^Disturb/m.test(front.text) && other.prog?.curse) ? [`${back.name}, its other side`] : [];
+      // A side that can't be read never turns up. The card stays the way it was cast.
+      if (lost.length && !face.proxy) { nearly.add(c.name); return face; }
       return { ...face, other: { ...other, cost: face.cost, needs: [] }, proxy: face.proxy || !!lost.length, prog: { ...face.prog, unread: [...face.prog.unread, ...lost] } };
     }
     const land = /^Land/.test(back.type) && /\{T\}: Add ((?:\{[WUBRG]\}(?: or )?)+)\.$/.exec(back.text.trim());
@@ -122,7 +125,8 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
     return half ? { ...half, name: c.name } : made;
   }
   if (!['normal', 'saga', 'class', 'leveler', 'case', 'prototype', 'meld', 'mutate'].includes(c.layout)) return made;
-  const prog = read(c), type = c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
+  const prog = read(c); if (prog.size) { c = { ...c, power: String(prog.size.p), toughness: String(prog.size.t) }; numeric = true; }
+  const type = prog.loose ? c.type.replace(/ — .*$/, '') : c.type, unread = prog.unread, one = (n: number) => !(n & (n - 1));
   const based = prog.statics.some((s) => s.base !== undefined || (s.baseT !== undefined && /^\d+$/.test(c.power ?? ''))), body = /\bCreature\b/.test(type);
   if (body && !numeric && !(based && /^[*\d+]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
   if (prog.clone) prog.counters = undefined;
@@ -143,7 +147,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body) return { ...base, ...(prog.wear && /Equipment/.test(type) ? { kit: { cost: 99, power: prog.wear.p, toughness: prog.wear.t, keywords: prog.wear.keys } } : {}), kind: 'body', colors: prog.mana?.colors ?? (proxy ? made.colors : 0), entry: prog.mana?.amount === 2 ? 'doubleMana' : prog.mana?.amount === 3 ? 'tripleMana' : 'ready', text: proxy ? [...new Set([...made.text.split('|'), ...prog.keywords])].filter(Boolean).join('|') : words, p: numeric ? +c.power! : based ? 0 : made.p, t: numeric ? +c.toughness! : /^\d+$/.test(c.toughness ?? '') ? +c.toughness! : based ? 0 : made.t };
   if (/\bLand\b/.test(type)) return { ...base, kind: 'land', colors: proxy ? made.colors : (prog.mana?.colors ?? 0) | made.typed, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
   if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.swerve ? 'swat' : prog.counter && !prog.counter.or ? 'counter' : 'text' };
-  if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: Number(c.loyalty) };
+  if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: c.loyalty === 'X' ? 4 : Number(c.loyalty) };
   if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
   if (prog.curse && !prog.wear) unread.push('What the Aura does');
   if (prog.plot) return proxy ? made : { ...base, kind: 'landAura', colors: 0, text: words };
@@ -183,7 +187,7 @@ export function prepare(db: CardDB, list: List, book?: ComboDB): Setup {
     if (print) (seat.prints ??= {})[card.name] = print;
     const item = piece(card, board === 'command');
     if (item.cmd) seat.identity |= card.identity;
-    if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item)); else if (card.name.split(' // ').concat(card.name).some((n) => nearly.has(n))) (seat.near ??= []).push(item.name);
+    if (item.proxy) seat.gaps.push(item.name + ' → ' + gap(item)); else { const said = card.name.split(' // ').concat(card.name); if (said.some((n) => standins.has(n))) (seat.loose ??= []).push(item.name); else if (said.some((n) => nearly.has(n))) (seat.near ??= []).push(item.name); }
     for (let i = 0; i < qty; i++) (item.cmd ? seat.command : seat.library).push(item);
   }
   if (book) {

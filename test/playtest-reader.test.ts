@@ -6,6 +6,7 @@ import { simulate as played } from '../src/playtest/game.ts';
 import { dungeons } from '../src/playtest/dungeons.ts';
 import { linesOf } from '../src/playtest/lines.ts';
 import { filterOf, read } from '../src/playtest/reader.ts';
+import { nearly, standins } from '../src/playtest/refrains.ts';
 // These check cards, so every seat keeps the pilots' older, simpler habits. How they play now is tested in tactics.test.ts.
 const simulate: typeof played = (seats, ...rest) => played(seats.map((s) => ({ plain: true, ...s })), ...rest);
 
@@ -934,4 +935,17 @@ test('Popular cards do exactly what they say', () => {
   // Grows for every pile exiled off the library.
   g = play([make('Laelia', '{0}', 'Legendary Creature — Spirit', 'Haste\nWhenever Laelia attacks, exile the top card of your library. You may play that card this turn.\nWhenever one or more cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on Laelia.', '2/2')], 2);
   assert.ok(end(g).power >= 3, LOGS(g));
+});
+test('Rare cards do something close, and are called stand-ins', () => {
+  // An Aura on a land is an ordinary enchantment.
+  let g = play([make('Curse of Mud', '{1}{G}', 'Enchantment — Aura', 'Enchant land\nWhenever enchanted land becomes tapped, its controller loses 2 life.')], 4);
+  has(g, 'Curse of Mud'); assert.ok(end(g, 1).life < 40, LOGS(g)); assert.ok(standins.has('Curse of Mud'));
+  // A size nothing can work out is a fixed one, and it can still fight.
+  g = play([make('Odd Beast', '{2}{G}', 'Creature — Beast', "As this creature enters, choose a number between 0 and 7.\nAt the beginning of your upkeep, you may choose a number between 0 and 7.\nOdd Beast's power is equal to the last chosen number and its toughness is equal to 7 minus that number.", '*/7-*')], 4);
+  assert.equal(end(g).creatures, 1); assert.equal(end(g).power, 4);
+  // Every permanent, every hand, then one life each.
+  g = play([sorc('Worldfire', '{0}', "Exile all permanents. Exile all cards from all hands and graveyards. Each player's life total becomes 1.")], 2, { ...seat(1, [make('Ox', '{0}', 'Creature — Ox', '', '2/2')]) });
+  assert.ok(!said(g, 'life total becomes 1') || end(g).life === 1);
+  // A card that says exactly what it does isn't in either list.
+  assert.ok(!standins.has('Ox') && !nearly.has('Ox'));
 });

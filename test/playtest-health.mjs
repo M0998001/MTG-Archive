@@ -51,11 +51,11 @@ match('Pod', seats);
 // Decks of random cards the reader understood, three or four at a table: nothing may throw, hang or change the lists.
 const fuzz = +arg('--fuzz', 0);
 if (fuzz) {
-  const rnd = random(77), pool = legal.slice(0, 15000).map((c) => piece(c)).filter((p) => p.prog && !p.proxy && p.kind !== 'land'), names = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'], any = { ...piece(db.byName('Command Tower')) }, ends = {}, seen = new Map(); let broke = 0, slow = [0, ''], rounds = 0, moved = 0;
+  const rnd = random(77), pool = legal.map((c) => piece(c)).filter((p) => p.prog && !p.proxy && p.kind !== 'land'), names = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'], any = { ...piece(db.byName('Command Tower')) }, ends = {}, seen = new Map(); let broke = 0, slow = [0, ''], rounds = 0, moved = 0;
   for (let i = 0; i < fuzz; i++) {
     const seats = Array.from({ length: 3 + (i % 2) }, (_, k) => { const lead = pool.filter((p) => p.kind === 'body' && p.legendary); return { name: `F${k}`, identity: 31, command: [{ ...lead[Math.floor(rnd() * lead.length)], cmd: true }], gaps: [], library: Array.from({ length: 99 }, (_, n) => (n < 38 ? any : pool[Math.floor(rnd() * pool.length)])) }; });
     const before = JSON.stringify(seats), t = performance.now();
-    try { const g = simulate(seats, i, 0, false, 60, true); rounds += g.round; const why = g.winner === null ? g.reason : 'won'; ends[why] = (ends[why] ?? 0) + 1; } catch (e) { broke++; const w = e.stack.split('\n').slice(0, 3).join(' '); seen.set(w, (seen.get(w) ?? 0) + 1); }
+    try { const g = simulate(seats, i, 0, false, 60, true); rounds += g.round; const why = g.winner === null ? g.reason : 'won'; ends[why] = (ends[why] ?? 0) + 1; if (/Loop|Creature/.test(why)) { const last = new Map(); for (const f of simulate(seats, i, 0, true, 60, true).frames.slice(-300)) last.set(f.event, (last.get(f.event) ?? 0) + 1); console.log(`  ${why}: ${[...last].sort((a, b) => b[1] - a[1]).slice(0, 7).map((x) => `${x[1]} × ${x[0].slice(0, 130)}`).join(' // ')}`); } } catch (e) { broke++; const w = e.stack.split('\n').slice(0, 3).join(' '); seen.set(w, (seen.get(w) ?? 0) + 1); }
     if (JSON.stringify(seats) !== before) moved++;
     const ms = performance.now() - t; if (ms > slow[0]) slow = [ms, seats.map((s) => s.command[0].name).join(' / ')];
   }
