@@ -24,8 +24,10 @@ export const chooseType=new Set([...tribalLands,...tribalArtifacts,city,patch,di
 
 type State={artifacts:Piece[];chosen:Map<Piece,string>};
 export const allTypes=(p:State)=>p.artifacts.some(x=>x.name===nexus);
+/** What cards in play add to that. */
+export const also:{fn?:(p:State,c:Piece,type:string)=>boolean}={};
 export const belongs=(p:State,c:Piece,type:string|undefined)=>!!type && c.kind==='body' &&
-  (c.subtypes.includes(type) || c.text==='changeling' || c.entry==='outcast' || allTypes(p));
+  (c.subtypes.includes(type) || c.text==='changeling' || c.entry==='outcast' || allTypes(p) || !!also.fn?.(p,c,type));
 
 // Rank the player's known deck list without looking at its shuffled order.
 export function preferredType(deck:Piece[],hand:Piece[],leaders:Piece[],board:{card:Piece}[]) {

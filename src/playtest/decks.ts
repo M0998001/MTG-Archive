@@ -21,7 +21,7 @@ export type Piece = { /** Other things the same card can be. */ alts?: Alt<Piece
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
   /** Whose Aura this is, on another player's creature. */ hexer?: number; prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
-  cycle?:ReturnType<typeof rules>['cycle']; select?:ReturnType<typeof rules>['select'];
+  cycle?:ReturnType<typeof rules>['cycle']; /** So many X in what cycling costs. */ cycleX?:number; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
   stored?:{plus:number;durable:boolean};
   creates?:ReturnType<typeof rules>['creates']; kit?:Gear;
@@ -76,7 +76,7 @@ export function piece(c: Card, cmd = false, texts = true): Piece {
 function whole(c: Card, p: Piece): Piece {
   if (p.proxy) return p;
   if (/^Whenever this creature mutates, /m.test(c.text) && !p.prog?.triggers.some((t) => t.on === 'mutates')) nearly.add(c.name);
-  if (!p.cycle && p.kind !== 'land') { const l = c.text.split('\n').map((x) => /^((?:Basic land|Plains|Islands?|Swamp|Mountain|Forest|C)ycling) ((?:\{[^}]+\})+)/.exec(x.replace(/^Cycling/, 'Cycling'))).find((x) => x), cost = l && costOf(l[2]); if (cost && !cost.x) p = { ...p, cycle: { text: '', needs: cost.needs, cost: cost.mana, land: l![1] === 'Cycling' ? 0 : l![1] === 'Basic landcycling' ? -1 : 1 << ['Plains', 'Islan', 'Swamp', 'Mount', 'Fores'].indexOf(l![1].slice(0, 5)) } }; }
+  if (!p.cycle && p.kind !== 'land') { const l = c.text.split('\n').map((x) => /^((?:Basic land|Plains|Islands?|Swamp|Mountain|Forest|C)ycling) ((?:\{[^}]+\})+)/.exec(x.replace(/^Cycling/, 'Cycling'))).find((x) => x), cost = l && costOf(l[2]); if (cost) p = { ...p, ...(cost.x ? { cycleX: cost.x } : {}), cycle: { text: '', needs: cost.needs, cost: cost.mana, land: l![1] === 'Cycling' ? 0 : l![1] === 'Basic landcycling' ? -1 : 1 << ['Plains', 'Islan', 'Swamp', 'Mount', 'Fores'].indexOf(l![1].slice(0, 5)) } }; }
   const alts: Alt<Piece>[] = [], add = (k: Alt<Piece>['k'], mana: string, card: Card) => {
     const cost = costOf(mana); if (!cost || cost.x) return; const other = piece(card);
     if (other.proxy || other.kind === 'land' || ['counter', 'swat', 'idle'].includes(other.kind) || other.prog?.x || /^(?:creatureCounter|noncreature|misstep|rift)$/.test(other.kind)) { if (other.proxy && k !== 'cleave') nearly.add(c.name); return; }

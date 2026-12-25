@@ -49,11 +49,14 @@ export function mill(p: Zones, amount: number) {
   return cards.length;
 }
 
+/** Whether something sends this card into exile instead. */
+export const farewell:{fn?:(p:Zones,c:Piece)=>boolean}={};
 // Pilots always opt to move their commander back to the command zone.
 export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'library' = 'graveyard') {
   if(c.kind==='resource' || c.phantom) return;
   c=c.front??c;
   p=p.ownerOf?.(c)??p;
+  if(to==='graveyard' && !c.cmd && farewell.fn?.(p,c)) to='exile';
   // A god asleep or a vehicle between trips is itself again anywhere else.
   if(c.prog?.sleeps || c.prog?.endures) c.kind='body';
   if(c.first) { c.prog=c.first; c.first=undefined; }

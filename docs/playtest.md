@@ -759,6 +759,19 @@ What the pilot decides for itself on these cards:
 - Damage "divided as you choose" can all go to one target. An ability that is only useful in answer to an opponent, such as making a creature indestructible, is used on the pilot's own turn if at all.
 - An effect that lets the pilot cast "from among" cards in a graveyard this turn moves them to exile for the turn, and puts back what wasn't cast.
 
+That evening about 290 more followed, some 250 of them commanders. Among them: Asmodeus, Starscream, Serra Paragon, Conduit of Worlds, Carth, Hawkeye, Fated Firepower, Kiora, Acererak, Skullbriar, Garth One-Eye, Karona, Garland, Alaundo, Obosh, Rukarumel, Maralen, Evelyn, Volrath, Merieke, The Rani, Taskmaster, The Mimeoplasm, Liesa, Dargo, Ivy, Taigam, Zilortha, Master of Cruelties, Phyrexian Vindicator, Reflector Mage, Sludge Monster, Out of the Tombs, Haunted One, Doomsday, Isareth, Darigaaz, Ashling, Shang-Chi, Olinda, Niv-Mizzet Reborn and Kylox.
+
+These work for every card that says them:
+
+- "When you cycle this card" happens. Until this change the pilot cycled the card and nothing more, though the app said the card was fully played. Cards that cycle for {X}, like Shark Typhoon, can be cycled too.
+- "Escapes with counters", "split second" (nothing can counter it) and "can't be blocked by more than one creature" were passed over in the same way, and now count.
+- A creature that may assign its damage as though it weren't blocked does so, unless the blocker is worth more.
+- Casting from the graveyard can take life, lands or other cards, and can be limited to what went there this turn.
+- Creatures can have an extra type because of something else in play, wherever the card is.
+- "If a source would deal excess damage", "you become the monarch", "an opponent gains control of a permanent from you" and "drawing with an empty library" are noticed.
+
+More that the pilot decides for itself: Squall chooses his own power, votes at the council go against whoever called it, Doomsday is only cast with a card that wins from an empty library, dredge and read ahead are never used, and "any number" is what looks worth it at the time.
+
 ### Cards nobody plays much
 
 The cards beyond the most popular ten thousand are the loosest in the app. Each one was matched by its own wording. Most do their main job, but piles chosen by opponents, votes, dungeons, time travel, "this turn only" conditions and exact numbers are often replaced with something close. Abilities the pilot would never use are listed as left out.

@@ -1,7 +1,7 @@
 // Who attacks and who blocks, worked out from numbers alone. The game measures the creatures. This weighs what they'd win and lose.
 
 /** A creature on the attacking side. */
-export interface Attacker { /** Damage it deals if nothing's in the way. */ hit: number; /** What losing it costs its player. */ value: number; tough: number; trample: boolean; /** Blockers it takes. */ need: number; /** One hit from this one is the end, whatever the life total. */ dooms: boolean; /** Stays untapped. */ stays: boolean; /** What connecting is worth besides damage. */ prize: number }
+export interface Attacker { /** Damage it deals if nothing's in the way. */ hit: number; /** What losing it costs its player. */ value: number; tough: number; trample: boolean; /** Only one creature can block it. */ lone?: boolean; /** Blockers it takes. */ need: number; /** One hit from this one is the end, whatever the life total. */ dooms: boolean; /** Stays untapped. */ stays: boolean; /** What connecting is worth besides damage. */ prize: number }
 export interface Defender { value: number; tough: number; /** Damage it adds when several block together. Infinity for anything that kills on contact. */ strikes: number }
 export interface Clash {
   attackers: Attacker[]; defenders: Defender[]; /** By attacker, then defender. */
@@ -24,6 +24,7 @@ export function blocks(c: Clash, sent: number[]): Map<number, number[]> {
   for (const { i, j, v } of pairs.sort((x, y) => y.v - x.v || x.i - y.i || x.j - y.j)) if (v > 0.5 && loose.has(i) && free.has(j)) put(i, [j]);
   // Two together can bring down what neither could alone.
   for (const i of [...loose].sort((x, y) => c.attackers[y].value - c.attackers[x].value)) {
+    if (c.attackers[i].lone) continue;
     const a = c.attackers[i], able = [...free].filter((j) => c.can[i][j]); if (a.value < 4 || able.length < 2) continue; let best: { js: number[]; v: number } | undefined;
     for (let x = 0; x < able.length && x < 10; x++) for (let y = x + 1; y < able.length && y < 10; y++) {
       const js = [able[x], able[y]], kills = js.some((j) => c.stops[i][j]) || js.reduce((n, j) => n + c.defenders[j].strikes, 0) >= a.tough; let lost = 0;

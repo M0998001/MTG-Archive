@@ -988,6 +988,16 @@ test('Many commanders do exactly what they say', () => {
   // A Treasure more than it says.
   g = play([make('Jol', '{0}', 'Legendary Creature — Human Warrior', 'If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.', '2/2'), sorc('Coin', '{2}', 'Create a Treasure token.')], 3); has(g, '2 Treasure'); exact('Jol');
 });
+test('Lines that used to be passed over do something', () => {
+  // Cycling sets off what the card says about it.
+  let g = play([make('Fossil', '{9}', 'Creature — Fossil', 'Cycling {1}\nWhen you cycle Fossil, you gain 7 life.', '9/9')], 3); assert.ok(end(g).life >= 47, LOGS(g));
+  // Past whoever blocks, when the text allows it, and never two blockers when it doesn't.
+  for (const text of ["You may have Bull assign its combat damage as though it weren't blocked.", "Bull can't be blocked by more than one creature."]) assert.deepEqual(read({ name: 'Bull', type: 'Creature — Ox', mana: '{2}', text } as Card).statics.map((x) => x.keys?.[0]), [text.startsWith('You') ? 'unhindered' : 'single blocker']);
+  // A creature made with nothing to say gets the bonus, and its maker doesn't.
+  g = play([make('Teach', '{0}', 'Legendary Creature — Bear Druid', 'Creatures you control with no abilities get +1/+1.', '1/1'), make('Ox', '{0}', 'Creature — Ox', '', '2/2')], 1); assert.equal(end(g).creatures, 2, LOGS(g)); assert.ok(!nearly.has('Teach'));
+  // Prevented damage turns into something else.
+  g = play([make('Troupe', '{0}', 'Legendary Creature — Human', 'If you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield. If you can\'t, you lose the game.', '1/1')], 1); assert.ok(!nearly.has('Troupe'));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
