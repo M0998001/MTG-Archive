@@ -785,6 +785,10 @@ Past midnight about 180 more were done, including the last shortcuts among the 2
 
 Also: Koh, Loki, Orvar, Feather, Riku, Zevlor, Absorbing Man, Glissa Sunseeker, Rubinia, Tetzimoc, Emrakul, Edgar, Selenia, Jandor, Pox, Nissa Worldwaker, Koth, Wrath of the Skies, Sanctum Prelate, Archon of Valor's Reach, Omen Machine, Magister of Worth, Pandemonium, Goblin Charbelcher, Indomitable Creativity, Moment of Reckoning, Ashiok, Wild Pair and Rally the Ancestors.
 
+Before dawn on the 26th about 330 more were done. Among the 5,000 most played cards only Teyo, Geometric Tactician, Repulsive Mutation, Wyll's Reversal and Expansion // Explosion still take a shortcut, and twelve more commanders read exactly. Selfless Squire is flashed in when an attack would hurt and grows by the damage it stops. Swift Reconfiguration turns an opposing creature into a Vehicle that needs crew 5, and gives it back when it leaves. Hazel's Brewmaster lets Foods use the abilities of the creatures it exiled. "Waterbend" is paid for with idle creatures and artifacts. Plan, time and coin counters are counted one by one (Regenerations Restored, Claim the Kingdom, Glorious Purpose, Wishing Well). Bids, votes, dice and coin flips really happen (Illicit Auction, Pain's Reward, Vault 11, Goblin Assassin, Valiant Endeavor). Leonin Arbiter asks {2} for a search, Ugin's Nexus stops extra turns, and Sanctum Lurker keeps planeswalkers at 0 loyalty.
+
+One mistake was found and mended on the way: eight cards that deal damage by a rule of their own (Arena, Grothama, Ravaging Blaze and others) said so in the log but left the creature unharmed. They now deal it, with protection, shields and "whenever this is dealt damage" taken into account.
+
 Three limits to know about. Verrak and Ashnod copy an ability only after it has happened once. Ranar goes by whose turn it is when a permanent is exiled. Vexing Puzzlebox rolls its die or taps for mana to spend at once, and Hex Parasite always pays mana, not life.
 
 These work for every card that says them:

@@ -850,7 +850,7 @@ test('One more counter each time, lands named again, and permanents off the top 
 });
 test('A card read by leaving part of it out says so, and one that’s only worded another way doesn’t', async () => {
   const { nearly } = await import('../src/playtest/refrains.ts');
-  make('Close', '{2}', 'Creature — Human', 'When this creature enters, target opponent reveals their hand. You may cast an instant or sorcery spell from among those cards without paying its mana cost.', '2/2'); assert.ok(nearly.has('Close'));
+  make('Close', '{2}', 'Creature — Human', 'When this creature enters, open an Attraction.', '2/2'); assert.ok(nearly.has('Close'));
   make('Plain', '{2}', 'Creature — Human', 'When this creature becomes renowned, you may search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\nRenown 1', '2/2'); assert.ok(!nearly.has('Plain'));
 });
 test('Attacking copies, cards out of graveyards as tokens, and spells that come back to the hand', () => {
@@ -1088,6 +1088,18 @@ test('Vehicles that stay awake, goats that change hands and a tax in life', () =
   // Two life keeps everything where it is.
   g = play([make('Umbil', '{0}', 'Artifact', "At the beginning of each player's upkeep, that player may pay 2 life. If they don't, they return a permanent they control to its owner's hand.")], 5, foe());
   assert.ok(said(g, 'pays 2 life for Umbil') > 0, LOGS(g));
+});
+test('Fights hurt, Foods borrow abilities and a creature can become a Vehicle', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]), bear = make('Our Ox', '{0}', 'Creature — Ox', '', '4/6');
+  // Damage a card deals by its own rule really kills.
+  let g = play([bear, make('Rampage', '{0}', 'Sorcery', "Target creature you control gets +1/+0 until end of turn. It fights target creature an opponent controls. When excess damage is dealt to the creature an opponent controls this way, destroy up to one target noncreature artifact with mana value 3 or less.")], 6, foe());
+  assert.ok(said(g, 'Our Ox fights Foe Bear') > 0, LOGS(g)); assert.ok(end(g, 1).graveyard.includes('Foe Bear'), LOGS(g));
+  // Somebody else's creature becomes a Vehicle that needs a crew.
+  g = play([make('Reconfigure', '{0}', 'Enchantment — Aura', 'Flash\nEnchant creature or Vehicle\nEnchanted permanent is a Vehicle artifact with crew 5 and it loses all other card types.')], 6, foe());
+  assert.ok(said(g, 'turns Foe Bear into a Vehicle with crew 5') > 0, LOGS(g));
+  // Plan counters are counted, and the last one pays off.
+  g = play([bear, make('Claimstake', '{0}', 'Enchantment — Plan', 'Landfall — Whenever a land you control enters, put a +1/+1 counter on target creature you control and a plan counter on Claimstake.\nWhen the fourth plan counter is put on Claimstake, sacrifice it. When you do, put an indestructible counter on target creature you control.')], 9, foe());
+  assert.ok(said(g, 'The fourth plan counter: Claimstake is sacrificed') > 0, LOGS(g));
 });
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));

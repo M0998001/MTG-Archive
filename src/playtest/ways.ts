@@ -4,6 +4,7 @@ import type { Cost, Filter } from './reader.ts';
 export type Way = {
   k: 'dash' | 'blitz' | 'evoke' | 'warp' | 'spectacle' | 'surge' | 'prowl' | 'freerunning' | 'madness' | 'foretell' | 'plot' | 'miracle' | 'escape' | 'jump' | 'retrace' | 'harmonize' | 'mayhem' | 'ninjutsu' | 'sneak' | 'prototype' | 'impending' | 'rebound' | 'morph' | 'web' | 'mutate' | 'emerge';
   /** What it costs. Without one, what the card itself does. */ cost?: Cost;
+  /** Only after discarding a card. */ tossed?: boolean;
   /** That much less than the card's own cost. */ less?: number;
   /** Cards exiled from the graveyard with it, or turns until it wakes up. */ n?: number;
   /** A card of this color from the hand pays for it. */ pitch?: number;
