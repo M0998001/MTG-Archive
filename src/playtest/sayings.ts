@@ -123,7 +123,7 @@ export function events5(e: string): Head[] | undefined {
   if (e === 'an artifact or creature an opponent controls enters untapped') return [{ on: 'enters', who: 'opp', filter: { types: ['artifact', 'creature'], who: 'opp' } }];
   if (e === "the beginning of each player's draw step") return [{ on: 'upkeep', who: 'any' }];
   if (e === 'an enchantment you control enters and whenever you fully unlock a Room') return [{ on: 'enters', who: 'you', filter: { types: ['enchantment'] } }, { on: 'unlocked', who: 'you' }];
-  const x = /^you expend (4|8)$/.exec(e); if (x) return [{ on: 'expended', who: 'you', nth: +x[1] }];
+  const x = /^you expend (4|6|8)$/.exec(e); if (x) return [{ on: 'expended', who: 'you', nth: +x[1] }];
   if (e === 'you roll one or more dice' || e === 'you roll a die') return [{ on: 'rolled', who: 'you' }]; if (e === 'you complete a dungeon') return [{ on: 'delved', who: 'you' }];
   if (e === 'you cast a kicked spell') return [{ on: 'kicked', who: 'you' }];
   if (/^(?:a creature you control|~) explores$/.test(e)) return [{ on: 'explored', ...(e[0] === '~' ? { self: true } : { who: 'you' as const, filter: creature({ who: 'you' }) }) }];

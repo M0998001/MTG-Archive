@@ -1117,6 +1117,17 @@ test('"Creature or Vehicle" means either one, and small free damage is always de
   g = play([bear, make('Shrivel', '{0}', 'Sorcery', 'Shrivel deals 2 damage to each creature target player controls.')], 6, foe());
   assert.ok(end(g, 1).graveyard.includes('Foe Bear'), LOGS(g)); assert.ok(!end(g, 0).graveyard.includes('Our Ox'), LOGS(g));
 });
+test('Turning a creature face up does what it says, and a changed number counts as a shortcut', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]);
+  const p = make('Hooded Archer', '{4}{G}', 'Creature — Archer', 'Morph {2}{G}\nWhen Hooded Archer is turned face up, you gain 4 life.', '4/4');
+  assert.ok(p.prog?.triggers.some((t) => t.on === 'unmasked' && t.self)); assert.ok(p.prog?.ways?.some((w) => w.k === 'morph'));
+  // Uba Mask: cards that would be drawn are exiled and playable instead.
+  let g = play([make('Mask', '{0}', 'Artifact', "If a player would draw a card, that player exiles that card face up instead.\nEach player may play lands and cast spells from among cards they exiled with Mask this turn.")], 6, foe());
+  assert.ok(said(g, 'face up instead of drawing') > 0, LOGS(g));
+  // Equipment with a minimum won't go on the weak.
+  g = play([make('Small One', '{0}', 'Creature — Elf', '', '1/1'), make('Heavy Blade', '{0}', 'Artifact — Equipment', 'Equipped creature gets +3/+0.\nHeavy Blade can be attached only to a creature with power 3 or greater.\nEquip {0}')], 6, foe());
+  assert.equal(said(g, 'equips Small One'), 0, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);

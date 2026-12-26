@@ -31,7 +31,7 @@ export function tidy(text: string, c: Card): string {
   // "Add A. If C, add B instead." is two mana abilities.
   s = s.replace(/^(\{T\}): Add ([^.]+)\. If ([^.]+), add ([^.]+) instead\.$/gm, '$1: Add $4. Activate only if $3.\n$1: Add $2.');
   if (/Creature/.test(c.type) && /^Bestow\b/m.test(s)) s = s.split('\n').filter((l) => !/^Enchanted creature /.test(l)).join('\n');
-  if (/^(?:Morph|Megamorph|Disguise)\b/m.test(s)) s = s.split('\n').filter((l) => !/^(?:When|As) ~ is turned face up, /.test(l)).join('\n');
+  if (/^(?:Morph|Megamorph|Disguise)\b/m.test(s)) s = s.replace(/^As ~ is turned face up, /gm, 'When ~ is turned face up, ');
   return s;
 }
 
