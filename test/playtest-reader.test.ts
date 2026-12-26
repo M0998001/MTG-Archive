@@ -772,7 +772,9 @@ test('Radiation, -1/-1 counters that come off, harder counters, and full hands',
   g = play([make('Demon', '{0}', 'Creature — Demon', 'This creature enters with two -1/-1 counters on it.\n{1}, Remove a -1/-1 counter from this creature: You gain 5 life.', '4/4')], 2); assert.ok(end(g).life >= 45); assert.ok(end(g).power >= 3);
   g = play([make('Doll', '{0}', 'Artifact Creature — Construct', 'Defender\nIndestructible\nAs this creature enters, choose a player.\nWhenever this creature is dealt damage, it deals that much damage to the chosen player.\n{T}: This creature deals 1 damage to itself.', '0/1')], 4); assert.ok(end(g, 1).life < 40);
   const push = sorc('Push', '{1}', 'Destroy target creature if it has mana value 2 or less.\nRevolt — Destroy that creature if it has mana value 4 or less instead if a permanent left the battlefield under your control this turn.'); g = play([push], 5, seat(1, [make('Ox', '{3}', 'Creature — Ox', '', '4/4')])); assert.equal(said(g, 'destroys Ox'), 0); g = play([push], 5, seat(1, [make('Ox', '{2}', 'Creature — Ox', '', '4/4')])); assert.equal(end(g, 1).creatures, 0);
-  assert.equal(read(card('Druidess', '{1}{G}', 'Creature — Elf', '{T}, Remove three -1/-1 counters from this creature: Add one mana of any color.', '3/4')).unread.length, 1);
+  // Counters that come off for mana: all three of them, for one.
+  const druid = read(card('Druidess', '{1}{G}', 'Creature — Elf', '{T}, Remove three -1/-1 counters from this creature: Add one mana of any color.', '3/4'));
+  assert.equal(druid.unread.length, 0); assert.equal(druid.yields?.[0].mend, 3); assert.equal(druid.yields?.[0].amount, 1);
 });
 test('Copies that aren’t quite the same, and permanents that turn into something else', () => {
   const ox = make('Big Ox', '{0}', 'Creature — Ox', '', '6/6');
@@ -1127,6 +1129,18 @@ test('Turning a creature face up does what it says, and a changed number counts 
   // Equipment with a minimum won't go on the weak.
   g = play([make('Small One', '{0}', 'Creature — Elf', '', '1/1'), make('Heavy Blade', '{0}', 'Artifact — Equipment', 'Equipped creature gets +3/+0.\nHeavy Blade can be attached only to a creature with power 3 or greater.\nEquip {0}')], 6, foe());
   assert.equal(said(g, 'equips Small One'), 0, LOGS(g));
+});
+test('Day and night turn over, and cards that care about it act', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]);
+  const sun = make('Sky Clock', '{0}', 'Artifact', "If it's neither day nor night, it becomes day as Sky Clock enters.\n{0}, {T}: Add one mana of any color.\nWhenever day becomes night or night becomes day, draw a card.");
+  assert.ok(sun.prog?.triggers.some((t) => t.on === 'dusk')); assert.ok(sun.prog?.statics.some((s) => s.rule === 'skywatch'));
+  const g = play([sun], 12, foe()); assert.ok(said(g, 'It becomes night') > 0, LOGS(g));
+  // The turn stops there: whoever casts it doesn't attack afterwards.
+  const stop = make('Full Stop', '{0}', 'Sorcery', "Each player shuffles their hand and graveyard into their library, then draws seven cards. If it's your turn, end the turn.");
+  assert.ok(JSON.stringify(stop.prog).includes('endturn'));
+  // Mana from the graveyard costs a card there.
+  const moth = make('Grave Moth', '{G}', 'Creature — Insect', '{T}, Exile a card from your graveyard: Add one mana of any color.', '1/1');
+  assert.ok(moth.prog?.yields?.some((y) => y.grave?.n === 1));
 });
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));

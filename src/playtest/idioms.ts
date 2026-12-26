@@ -288,6 +288,7 @@ export function settle4(out: Script, c: Card): void {
   if (out.spell.some((e) => e.do === 'delay')) out.after = 'exile';
   for (const s of out.statics) if (s.cond?.is === 'aimable') {
     const e = out.spell[0], on = e && 'on' in e ? e.on : e?.do === 'damage' ? e.to : undefined;
+    if (e?.do === 'deed') continue;
     if (!e || typeof on !== 'object' || !('target' in on)) { out.unread.push('It costs less for some targets'); continue; }
     // Paid for less, it can only point at what made it cheaper.
     const like = Object.fromEntries(Object.entries(s.cond.filter).filter(([k, v]) => v !== undefined && k !== 'types')) as Partial<Filter>, harm = ['destroy', 'exile', 'bounce', 'damage', 'tuck', 'until', 'steal', 'tap', 'unkey'].includes(e.do) || (e.do === 'pump' && (!!e.minus || (typeof e.t === 'number' && e.t < 0) || (typeof e.p === 'number' && e.p < 0)));
