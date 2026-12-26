@@ -4797,7 +4797,7 @@ test('Mana and counters Vitality survives death as an enchantment and grants rai
   assert.deepEqual(modalLast(g).graveyard,[]);
 });
 test('Mana and counters Eiganjo channels for one white with two legends, without casting',()=>{
-  const a=opening(0,undefined,{...freeAttacker(1),legendary:true},{...freeAttacker(1),legendary:true});
+  const a=opening(0,undefined,{...freeAttacker(1),legendary:true},{...freeAttacker(1),name:'Second knight',legendary:true});
   position(a,0,3,channelWhite);
   const b=opening(1,undefined,freeAttacker(4,'haste'));
   const g=simulate([a,b],42,0,true,1);

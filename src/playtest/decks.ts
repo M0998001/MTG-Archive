@@ -107,7 +107,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
       return { ...face, proxy: face.proxy || !known, prog: known ? { ...face.prog, actives: [...face.prog.actives, { cost: cost!, effects: spell.spell.every((e) => e.do === 'mana') ? [{ do: 'deed', k: 'seething' } as Effect] : spell.spell, ever: true, spell: back.name }] } : { ...face.prog, unread: [...face.prog.unread, `${back.name}, the spell it prepares`] } };
     }
     if (/transform|daybound|disturb|\bconvert|^craft with/im.test(front.text) && face.prog) {
-      const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy || (/^Disturb/m.test(front.text) && other.prog?.curse) ? [`${back.name}, its other side`] : [];
+      const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty ?? (/Planeswalker/.test(back.type) ? front.loyalty : undefined) }), lost = other.proxy || (/^Disturb/m.test(front.text) && other.prog?.curse) ? [`${back.name}, its other side`] : [];
       // A side that can't be read never turns up. The card stays the way it was cast.
       if (lost.length && !face.proxy) { nearly.add(c.name); return face; }
       return { ...face, other: { ...other, cost: face.cost, needs: [] }, proxy: face.proxy || !!lost.length, prog: { ...face.prog, unread: [...face.prog.unread, ...lost] } };
@@ -142,6 +142,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
   if (!body && !prog.keywords.length && !prog.triggers.length && !prog.actives.length && !prog.statics.length && !prog.spell.length && !prog.spree && !prog.yields && !prog.loyalty.length && !prog.mana && !prog.only && !prog.wear && !prog.swerve && !prog.counter && !prog.chapters && !prog.crew && !prog.clone && !prog.next && !prog.plot && !made.typed && !unread.length) unread.push('What it does');
+  if (/(?:isn['’]t|aren['’]t|not|non)[ -]?legendary|legend rule/i.test(c.text ?? '')) prog.plainCopies = true;
   const proxy = !readable(prog), some = !!(prog.triggers.length || prog.actives.length || prog.statics.length || prog.chapters || prog.next);
   if (proxy && !some) return { ...made, prog: { ...prog, triggers: [], actives: [], statics: [] } };
   const base = { ...made, prog, proxy, immune: prog.immune, colors: 0 }, words = [...new Set(prog.keywords)].join('|');

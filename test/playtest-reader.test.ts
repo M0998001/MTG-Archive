@@ -1101,6 +1101,22 @@ test('Fights hurt, Foods borrow abilities and a creature can become a Vehicle', 
   g = play([bear, make('Claimstake', '{0}', 'Enchantment — Plan', 'Landfall — Whenever a land you control enters, put a +1/+1 counter on target creature you control and a plan counter on Claimstake.\nWhen the fourth plan counter is put on Claimstake, sacrifice it. When you do, put an indestructible counter on target creature you control.')], 9, foe());
   assert.ok(said(g, 'The fourth plan counter: Claimstake is sacrificed') > 0, LOGS(g));
 });
+test('"Creature or Vehicle" means either one, and small free damage is always dealt', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]), bear = make('Our Ox', '{0}', 'Creature — Ox', '', '4/6');
+  let g = play([make('Roadblock', '{0}', 'Sorcery', 'Destroy target creature or Vehicle an opponent controls.')], 6, foe());
+  assert.ok(end(g, 1).graveyard.includes('Foe Bear'), LOGS(g));
+  g = play([make('Bench Warmer', '{0}', 'Creature — Wall', 'Defender\n{T}: Bench Warmer deals 1 damage to each opponent.', '0/4')], 8, foe());
+  assert.ok(said(g, 'Bench Warmer deals 1 damage') > 0, LOGS(g));
+  // Removal that hits artifacts, or only the big creatures, still hits artifacts.
+  g = play([make('Cleanup', '{0}', 'Sorcery', 'Destroy target artifact, enchantment, or creature with power 4 or greater.')], 6, seat(1, [make('Foe Rock', '{0}', 'Artifact', '{T}: Add {C}.')]));
+  assert.ok(end(g, 1).graveyard.includes('Foe Rock'), LOGS(g));
+  // The legend rule keeps one of two, and a goad aims at somebody else's creatures.
+  const king = () => make('Old King', '{0}', 'Legendary Creature — Human', 'When Old King enters, you gain 1 life.', '2/2');
+  g = play([king(), king()], 6, foe());
+  assert.ok(said(g, 'The legend rule') > 0, LOGS(g));
+  g = play([bear, make('Shrivel', '{0}', 'Sorcery', 'Shrivel deals 2 damage to each creature target player controls.')], 6, foe());
+  assert.ok(end(g, 1).graveyard.includes('Foe Bear'), LOGS(g)); assert.ok(!end(g, 0).graveyard.includes('Our Ox'), LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
