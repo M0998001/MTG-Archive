@@ -1,3 +1,4 @@
+import { MELDS } from '../src/playtest/melds.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -1046,6 +1047,20 @@ test('Cards that tax mana, copy what is hidden and hand things around', () => {
   // A red source grows it, whatever it hits.
   g = play([make('The Red Terror', '{R}', 'Legendary Creature — Tyranid', 'Advanced Species — Whenever a red source you control deals damage to one or more permanents and/or players, put a +1/+1 counter on The Red Terror.', '4/3'), make('Zap', '{R}', 'Sorcery', 'Zap deals 2 damage to each opponent.')], 5, foe());
   assert.ok(end(g, 1).life < 40 - 2 - 4 * 2 - 1, LOGS(g));
+});
+test('Two halves meld, and creatures step in front of damage', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]);
+  // Everything a melded card says is understood, and it leaves as two cards.
+  for (const m of Object.values(MELDS)) { const p = piece(m.into); assert.equal(p.proxy, false, `${p.name}: ${p.prog?.unread.join(' | ')}`); }
+  let g = play([make('Graf Rats', '{0}', 'Creature — Rat', 'At the beginning of combat on your turn, if you both own and control Graf Rats and a creature named Midnight Scavengers, exile them, then meld them into Chittering Host.', '2/1'), make('Midnight Scavengers', '{0}', 'Creature — Human Rogue', '', '3/3')], 4, foe());
+  assert.equal(said(g, 'meld into Chittering Host'), 1, LOGS(g));
+  assert.ok(said(g, '5 damage') > 0, LOGS(g));
+  // Nothing happens with only one of them.
+  g = play([make('Graf Rats', '{0}', 'Creature — Rat', 'At the beginning of combat on your turn, if you both own and control Graf Rats and a creature named Midnight Scavengers, exile them, then meld them into Chittering Host.', '2/1')], 4, foe());
+  assert.equal(said(g, 'meld'), 0, LOGS(g));
+  // Counters go before the creature does, and come back as Spirits.
+  g = play([make("Sekki, Seasons' Guide", '{0}', 'Legendary Creature — Spirit', "Sekki, Seasons' Guide enters with eight +1/+1 counters on it.\nIf damage would be dealt to Sekki, prevent that damage, remove that many +1/+1 counters from Sekki, and create that many 1/1 colorless Spirit creature tokens.", '0/0'), make('Pyro', '{R}', 'Sorcery', 'Pyro deals 2 damage to each creature.')], 5, foe());
+  assert.ok(said(g, 'sheds 2 counters into Spirits') > 0, LOGS(g));
 });
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));

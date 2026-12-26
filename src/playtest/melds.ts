@@ -1,0 +1,17 @@
+import type { Card } from '../core/cards.ts';
+
+/** What two cards become together. The card list has the halves, but not what they make. */
+const whole = (name: string, type: string, colors: number, mv: number, text: string, size: [number, number] | number, keywords: string[] = []): Card => ({
+  index: 0, oid: '', name, layout: 'normal', type, mana: '', mv, colors, identity: colors, text, keywords, tags: [], legal: '', produces: 0, flags: 0, defaultPrint: 0, prints: [],
+  ...(typeof size === 'number' ? { loyalty: String(size) } : { power: String(size[0]), toughness: String(size[1]) }),
+});
+/** The half that does it, the other half, and the two together. */
+export const MELDS: Record<string, { with: string; into: Card }> = {
+  'Gisela, the Broken Blade': { with: 'Bruna, the Fading Light', into: whole('Brisela, Voice of Nightmares', 'Legendary Creature — Eldrazi Angel', 0, 11, "Flying, first strike, vigilance, lifelink\nSMALL SPELLS BANNED.", [9, 10], ['Flying', 'First strike', 'Vigilance', 'Lifelink']) },
+  'Graf Rats': { with: 'Midnight Scavengers', into: whole('Chittering Host', 'Creature — Eldrazi Horror', 0, 7, 'Haste\nMenace\nWhen this creature enters, other creatures you control get +1/+0 and gain menace until end of turn.', [5, 6], ['Haste', 'Menace']) },
+  'Hanweir Battlements': { with: 'Hanweir Garrison', into: whole('Hanweir, the Writhing Township', 'Legendary Creature — Eldrazi Ooze', 0, 3, 'Trample, haste\nWhenever Hanweir attacks, create two 3/2 colorless Eldrazi Horror creature tokens that are tapped and attacking.', [7, 4], ['Trample', 'Haste']) },
+  'Mishra, Claimed by Gix': { with: 'Phyrexian Dragon Engine', into: whole('Mishra, Lost to Phyrexia', 'Legendary Artifact Creature — Phyrexian Artificer', 12, 7, "Whenever Mishra enters or attacks, choose three —\n• Target opponent discards two cards.\n• Mishra deals 3 damage to any target.\n• Destroy target artifact or planeswalker.\n• Creatures you control gain menace and trample until end of turn.\n• Creatures you don't control get -1/-1 until end of turn.\n• Create two tapped Powerstone tokens.", [9, 9]) },
+  'Titania, Voice of Gaea': { with: 'Argoth, Sanctum of Nature', into: whole('Titania, Gaea Incarnate', 'Legendary Creature — Elemental Avatar', 16, 3, "Vigilance, reach, trample, haste\nTitania's power and toughness are each equal to the number of lands you control.\nWhen Titania enters, return all land cards from your graveyard to the battlefield tapped.\n{3}{G}: Put four +1/+1 counters on target land you control. It becomes a 0/0 Elemental creature with haste. It's still a land.", [0, 0], ['Vigilance', 'Reach', 'Trample', 'Haste']) },
+  'Urza, Lord Protector': { with: 'The Mightstone and Weakstone', into: whole('Urza, Planeswalker', 'Legendary Planeswalker — Urza', 3, 8, '+2: DEED urzacheap.\n+1: Draw two cards, then discard a card.\n0: Create two 1/1 colorless Soldier artifact creature tokens.\n−3: Exile target nonland permanent.\n−10: Artifacts and planeswalkers you control gain indestructible until end of turn. Destroy all nonland permanents.', 7) },
+  "Vanille, Cheerful l'Cie": { with: "Fang, Fearless l'Cie", into: whole('Ragnarok, Divine Deliverance', 'Legendary Creature — Beast Avatar', 20, 7, 'Vigilance, menace, trample, reach, haste\nWhen Ragnarok dies, destroy target permanent and return target nonlegendary permanent card from your graveyard to the battlefield.', [7, 6], ['Vigilance', 'Menace', 'Trample', 'Reach', 'Haste']) },
+};

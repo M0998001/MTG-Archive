@@ -777,6 +777,10 @@ Later that evening about 250 more came, 40 of them commanders: Tyvar, Yurlok, Th
 
 Unspent mana can hurt, damage remembers what dealt it, and a crafted card remembers what it was made from. Cards that waterbend for {X} pay with mana only, never by tapping artifacts and creatures.
 
+Christmas night brought about 250 more, 61 of them commanders. The seven pairs of cards that meld do so now: Gisela and Bruna, Graf Rats and Midnight Scavengers, Hanweir, Mishra, Titania, Urza, and Vanille and Fang. The card list only has the halves, so what they make is written out in `melds.ts`, and both halves go where the whole goes. Creatures can step in front of damage (Opal-Eye, Razia, Hazduhr, Daughter of Autumn, Avacyn, Kurbis), and Dralnu and Sekki pay for it in their own way. That choice is made as the damage would land, when it saves something worth more.
+
+Also: Koh, Loki, Orvar, Feather, Riku, Zevlor, Absorbing Man, Glissa Sunseeker, Rubinia, Tetzimoc, Emrakul, Edgar, Selenia, Jandor, Pox, Nissa Worldwaker, Koth, Wrath of the Skies, Sanctum Prelate, Archon of Valor's Reach, Omen Machine, Magister of Worth, Pandemonium, Goblin Charbelcher, Indomitable Creativity, Moment of Reckoning, Ashiok, Wild Pair and Rally the Ancestors.
+
 Three limits to know about. Verrak and Ashnod copy an ability only after it has happened once. Ranar goes by whose turn it is when a permanent is exiled. Vexing Puzzlebox rolls its die or taps for mana to spend at once, and Hex Parasite always pays mana, not life.
 
 These work for every card that says them:

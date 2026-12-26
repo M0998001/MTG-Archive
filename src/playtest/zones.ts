@@ -52,9 +52,12 @@ export function mill(p: Zones, amount: number) {
 /** Whether something sends this card into exile instead. */
 export const farewell:{fn?:(p:Zones,c:Piece)=>boolean}={};
 // Pilots always opt to move their commander back to the command zone.
+/** The other half of a planeswalker that two cards made. */
+export const fusedWalkers = new WeakMap<Piece, Piece>();
 export function leave(p: Zones, c: Piece, to: 'graveyard'|'hand'|'exile'|'library' = 'graveyard') {
   if(c.kind==='resource' || c.phantom) return;
   c=c.front??c;
+  const mate=fusedWalkers.get(c); if(mate) { fusedWalkers.delete(c); leave(p,mate,to); }
   p=p.ownerOf?.(c)??p;
   if(to==='graveyard' && !c.cmd && farewell.fn?.(p,c)) to='exile';
   // A god asleep or a vehicle between trips is itself again anywhere else.

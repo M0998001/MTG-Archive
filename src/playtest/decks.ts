@@ -19,7 +19,7 @@ import type { DeckCard } from '../store/types.ts';
 export type List = { name: string; cards: DeckCard[] };
 export type Piece = { /** Other things the same card can be. */ alts?: Alt<Piece>[]; /** Bestowed: it's a creature again once what it's on is gone. */ perch?: boolean; /** A battle. */ siege?: boolean; /** It has an Adventure. */ tale?: boolean;
   /** What reader.ts made of the card's own text, for cards without handling of their own. */
-  /** Whose Aura this is, on another player's creature. */ hexer?: number; prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
+  /** What it costs to suspend. */ wait?: { needs: number[]; mana: number }; /** Whose Aura this is, on another player's creature. */ hexer?: number; prog?: Script; loyalty?: number; /** The other face, once it's turned over. */ other?: Piece; /** What it had before gaining levels. */ first?: Script; /** The Aura that made it this. */ masked?: Piece; /** A copy, which stops existing anywhere but in play. */ phantom?: boolean;
   smallArtifact?:boolean; construct?:boolean; extraType?:string; immune?:number; pump?:ReturnType<typeof rules>['pump']; guardDraw?:boolean; guardScry?:boolean;
   cycle?:ReturnType<typeof rules>['cycle']; /** So many X in what cycling costs. */ cycleX?:number; select?:ReturnType<typeof rules>['select'];
   aura?:ReturnType<typeof rules>['aura']; benefit?:ReturnType<typeof rules>['benefit'];
@@ -75,6 +75,7 @@ export function piece(c: Card, cmd = false, texts = true): Piece {
 /** Adds what else the card can be: the other half, the other face, or itself for another cost. */
 function whole(c: Card, p: Piece): Piece {
   if (p.proxy) return p;
+  { const w = /^Suspend [^—\n]+—((?:\{[^}]+\})+)/m.exec(c.text), cost = w && costOf(w[1]); if (cost && !cost.x) p = { ...p, wait: { needs: cost.needs, mana: cost.mana } }; }
   if (/^Whenever this creature mutates, /m.test(c.text) && !p.prog?.triggers.some((t) => t.on === 'mutates')) nearly.add(c.name);
   if (!p.cycle && p.kind !== 'land') { const l = c.text.split('\n').map((x) => /^((?:Basic land|Plains|Islands?|Swamp|Mountain|Forest|C)ycling) ((?:\{[^}]+\})+)/.exec(x.replace(/^Cycling/, 'Cycling'))).find((x) => x), cost = l && costOf(l[2]); if (cost) p = { ...p, ...(cost.x ? { cycleX: cost.x } : {}), cycle: { text: '', needs: cost.needs, cost: cost.mana, land: l![1] === 'Cycling' ? 0 : l![1] === 'Basic landcycling' ? -1 : 1 << ['Plains', 'Islan', 'Swamp', 'Mount', 'Fores'].indexOf(l![1].slice(0, 5)) } }; }
   const alts: Alt<Piece>[] = [], add = (k: Alt<Piece>['k'], mana: string, card: Card) => {
@@ -136,7 +137,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (body && /\bLand\b/.test(type) && c.name !== 'Dryad Arbor') unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
-  if (prog.x && c.loyalty !== 'X' && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:mimeo|wrecking|dicehydra|blitzball|mazelost|clowncar)"/.test(JSON.stringify(prog))) unread.push('X');
+  if (prog.x && c.loyalty !== 'X' && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:mimeo|wrecking|dicehydra|blitzball|mazelost|clowncar|apohydra)"/.test(JSON.stringify(prog))) unread.push('X');
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.
