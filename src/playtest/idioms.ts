@@ -35,7 +35,7 @@ export function plainer(text: string, c: Card): string {
   // Whatever can be revealed is.
   s = s.replace(/\b([Rr])eveal any number of (.+? cards?) (?:in|from) your hand[.,] ?(.*)$/gm, (all, _r: string, what: string, rest: string) => (/revealed this way/.test(rest) ? cap(rest.replace(/(?:the number of )?cards? (?:revealed|you revealed) this way/g, `the number of ${what.replace(/ card$/, ' cards')} in your hand`)) : all));
   s = s.replace(/[Yy]ou may play (it|that card|them|those cards) until your next end step\./g, 'Until the end of your next turn, you may play $1.');
-  s = s.replace(/creatures? target player controls gets? ([+])/gi, (m, p: string) => (m[0] === 'C' ? 'C' : 'c') + `reatures you control get ${p}`).replace(/each creature target player controls\./g, 'each creature you control.');
+  s = s.replace(/creatures? target player controls gets? ([+])/gi, (m, p: string) => (m[0] === 'C' ? 'C' : 'c') + `reatures you control get ${p}`).replace(/(-1\/-1 counter on|goad|\d damage to) each creature target player controls\./gi, '$1 each creature target opponent controls.').replace(/each creature target player controls\./g, 'each creature you control.');
   s = s.replace(/creatures? target player controls get (-)/gi, (m, p: string) => (m[0] === 'C' ? 'C' : 'c') + `reatures target opponent controls get ${p}`);
   s = s.replace(/ creature card or Ugin planeswalker card/g, ' creature card');
   s = s.replace(/^When enchanted (creature|permanent) dies(?: or is put into exile)?, return that card to the battlefield under your control\.$/gm, 'When enchanted creature dies, return that card to the battlefield under your control.');

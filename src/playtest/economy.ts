@@ -33,8 +33,14 @@ export function amberColors(p:Battlefield) {
 }
 
 // Reductions change the payment, never the card's mana value or colored symbols.
+/** Who else is playing, for costs that care. */
+export const table:{ foes?:(p:Battlefield)=>{poison:number}[] }={};
 export function discounted(p:Battlefield,c:Piece,total=c.cost) {
   total-=slack.get(c)??0;
+  const more=p as unknown as {graveyard?:Piece[];tax?:Map<Piece,number>|WeakMap<Piece,number>;enchantments?:Piece[]};
+  if(p.artifacts?.length) { const n=p.artifacts.filter(a=>a.name==='Locket of Yesterdays').length; if(n) total-=n*(more.graveyard??[]).filter(d=>d!==c && d.name===c.name).length; }
+  if(c.cmd && more.enchantments?.some(e=>e.name==='Myth Unbound')) total-=Math.floor((more.tax?.get(c)??0)/2);
+  if(c.name==='Distorted Curiosity' && table.foes?.(p).some(q=>q.poison>=3)) total-=2;
   if(c.entry==='affinity') total-=artifactCount(p);
   for(const u of p.board) {
     if(c.spell && (u.card.entry==='archmage' || u.card.entry==='electromancer' || u.card.entry==='stormcatch')) total--;

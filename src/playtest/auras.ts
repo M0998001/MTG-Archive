@@ -30,7 +30,9 @@ add('Alpha Authority',0,0,'hexproof','single blocker');
 add('Unflinching Courage',2,2,'trample','lifelink');
 
 type Aura={power:number;toughness:number;keywords:string[];draw?:boolean};
-export const auraInfo=(c:{name:string;aura?:Aura}):Aura=>c.aura??auras.get(c.name)!;
+const PLAIN: Aura = { power: 0, toughness: 0, keywords: [] };
+// An Aura meant for something else, such as a Curse, adds nothing to a creature that ends up wearing it.
+export const auraInfo=(c:{name:string;aura?:Aura}):Aura=>c.aura??auras.get(c.name)??PLAIN;
 
 // Only positive, unconditional effects are safe for the friendly Aura pilot.
 export function simpleAura(raw:string):Aura|undefined {
