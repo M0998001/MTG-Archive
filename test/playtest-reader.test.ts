@@ -1074,6 +1074,21 @@ test('Crews are remembered and stolen creatures join the Borg', () => {
   g = play([make('Brawler', '{0}', 'Creature — Elemental', "Whenever one or more +1/+1 counters are put on another permanent you control, if it's the first time +1/+1 counters have been put on that permanent this turn, put a +1/+1 counter on Brawler.", '3/3'), bear, make('Tonic', '{0}', 'Sorcery', 'Put a +1/+1 counter on target creature you control.')], 4, foe());
   assert.ok(said(g, 'Brawler') > 0, LOGS(g));
 });
+test('Vehicles that stay awake, goats that change hands and a tax in life', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]), bear = make('Our Bear', '{0}', 'Creature — Bear', '', '2/2');
+  // An exhausted Vehicle stays a creature.
+  let g = play([make('Buggy', '{0}', 'Artifact — Vehicle', 'Exhaust — {3}: Buggy becomes an artifact creature. Put a +1/+1 counter on it.\nCrew 9', '3/3')], 6, foe());
+  assert.equal(said(g, 'Buggy is a creature from now on'), 1, LOGS(g));
+  // A Goat changes hands for a card.
+  g = play([make('Nabbed Goat', '{0}', 'Creature — Goat', '{1}: Draw a card. Gain control of Nabbed Goat and put a -1/-1 counter on it. Only your opponents may activate this ability and only as a sorcery.\nWhen Nabbed Goat dies, if it had one or more -1/-1 counters on it, its owner draws that many cards and each other player loses that much life.', '1/5')], 5, foe());
+  assert.ok(said(g, 'draws a card and takes Nabbed Goat') > 0, LOGS(g));
+  // The second creature spell in a turn brings it back.
+  g = play([make('Rootvine', '{0}', 'Creature — Elemental', "Haste\nWhenever you cast a spell, if it's the second creature spell you cast this turn, you may return Rootvine from your graveyard to the battlefield.", '4/3'), bear], 4, foe());
+  assert.ok(said(g, 'Rootvine') > 0, LOGS(g));
+  // Two life keeps everything where it is.
+  g = play([make('Umbil', '{0}', 'Artifact', "At the beginning of each player's upkeep, that player may pay 2 life. If they don't, they return a permanent they control to its owner's hand.")], 5, foe());
+  assert.ok(said(g, 'pays 2 life for Umbil') > 0, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);

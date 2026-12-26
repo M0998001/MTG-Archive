@@ -1,4 +1,6 @@
 import type {Piece} from './decks.ts';
+/** Mana a card costs less, just this once. */
+export const slack=new WeakMap<Piece,number>();
 
 export const medallions=new Map([
   ['Pearl Medallion',1],['Sapphire Medallion',2],['Jet Medallion',4],
@@ -32,6 +34,7 @@ export function amberColors(p:Battlefield) {
 
 // Reductions change the payment, never the card's mana value or colored symbols.
 export function discounted(p:Battlefield,c:Piece,total=c.cost) {
+  total-=slack.get(c)??0;
   if(c.entry==='affinity') total-=artifactCount(p);
   for(const u of p.board) {
     if(c.spell && (u.card.entry==='archmage' || u.card.entry==='electromancer' || u.card.entry==='stormcatch')) total--;

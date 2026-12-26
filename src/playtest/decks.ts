@@ -10,7 +10,7 @@ import { balan, gear, type Gear } from './equipment.ts';
 import { modalFaces } from './modalLands.ts';
 import { rules } from './rules.ts';
 import { requirements } from './mana.ts';
-import { costOf, read, readable, type Script } from './reader.ts';
+import { costOf, read, readable, type Effect, type Script } from './reader.ts';
 import type { Card, CardDB } from '../core/cards.ts';
 import { checkDeck, resolve } from '../core/formats.ts';
 import { bracketFloor } from '../core/power.ts';
@@ -79,8 +79,8 @@ function whole(c: Card, p: Piece): Piece {
   if (/^Whenever this creature mutates, /m.test(c.text) && !p.prog?.triggers.some((t) => t.on === 'mutates')) nearly.add(c.name);
   if (!p.cycle && p.kind !== 'land') { const l = c.text.split('\n').map((x) => /^((?:Basic land|Plains|Islands?|Swamp|Mountain|Forest|C)ycling) ((?:\{[^}]+\})+)/.exec(x.replace(/^Cycling/, 'Cycling'))).find((x) => x), cost = l && costOf(l[2]); if (cost) p = { ...p, ...(cost.x ? { cycleX: cost.x } : {}), cycle: { text: '', needs: cost.needs, cost: cost.mana, land: l![1] === 'Cycling' ? 0 : l![1] === 'Basic landcycling' ? -1 : 1 << ['Plains', 'Islan', 'Swamp', 'Mount', 'Fores'].indexOf(l![1].slice(0, 5)) } }; }
   const alts: Alt<Piece>[] = [], add = (k: Alt<Piece>['k'], mana: string, card: Card) => {
-    const cost = costOf(mana); if (!cost || cost.x) return; const other = piece(card);
-    if (other.proxy || other.kind === 'land' || ['counter', 'swat', 'idle'].includes(other.kind) || other.prog?.x || /^(?:creatureCounter|noncreature|misstep|rift)$/.test(other.kind)) { if (other.proxy && k !== 'cleave') nearly.add(c.name); return; }
+    const cost = costOf(mana); if (!cost) return; const other = piece(card); if (cost.x && (other.kind !== 'text' || other.proxy || k === 'bestow')) return;
+    if (other.proxy || other.kind === 'land' || ['counter', 'swat', 'idle'].includes(other.kind) || (!!other.prog?.x !== !!cost.x) || /^(?:creatureCounter|noncreature|misstep|rift)$/.test(other.kind)) { if (other.proxy && k !== 'cleave') nearly.add(c.name); return; }
     alts.push({ k, cost, piece: other });
   };
   if (c.faces?.length === 2 && !/Room/.test(c.type) && (['adventure', 'modal_dfc'].includes(c.layout) || c.layout === 'split')) {
@@ -102,9 +102,9 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
     if (face.prog?.prepared) {
       // Its spell can be cast once as a copy, for its usual cost.
       const spell = read({ ...c, ...back, layout: 'normal', faces: undefined }), cost = costOf(back.mana);
-      const known = !spell.unread.length && !!spell.spell.length && !spell.x && !!cost && !cost.x && !spell.extraSac && !spell.spell.every((e) => e.do === 'mana') && !spell.extraDiscard;
+      const known = !spell.unread.length && !!spell.spell.length && !!cost && !!spell.x === !!cost.x && !spell.extraSac && !spell.extraDiscard;
       if (!known && !face.proxy) { nearly.add(c.name); return face; }
-      return { ...face, proxy: face.proxy || !known, prog: known ? { ...face.prog, actives: [...face.prog.actives, { cost: cost!, effects: spell.spell, ever: true, spell: back.name }] } : { ...face.prog, unread: [...face.prog.unread, `${back.name}, the spell it prepares`] } };
+      return { ...face, proxy: face.proxy || !known, prog: known ? { ...face.prog, actives: [...face.prog.actives, { cost: cost!, effects: spell.spell.every((e) => e.do === 'mana') ? [{ do: 'deed', k: 'seething' } as Effect] : spell.spell, ever: true, spell: back.name }] } : { ...face.prog, unread: [...face.prog.unread, `${back.name}, the spell it prepares`] } };
     }
     if (/transform|daybound|disturb|\bconvert|^craft with/im.test(front.text) && face.prog) {
       const other = piece({ ...c, ...back, mana: '', colors: back.colors, layout: /Saga/.test(back.type) ? 'saga' : 'normal', faces: undefined, loyalty: back.loyalty }), lost = other.proxy || (/^Disturb/m.test(front.text) && other.prog?.curse) ? [`${back.name}, its other side`] : [];
@@ -149,7 +149,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   if (/\bLand\b/.test(type)) return { ...base, kind: 'land', colors: proxy ? made.colors : (prog.mana?.colors ?? 0) | made.typed, entry: prog.tapped === true ? 'tapped' : 'ready', text: words };
   if (/Instant|Sorcery/.test(type)) return proxy ? made : { ...base, kind: prog.swerve ? 'swat' : prog.counter && !prog.counter.or ? 'counter' : 'text' };
   if (/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'walker', loyalty: c.loyalty === 'X' ? 0 : Number(c.loyalty) };
-  if (/Equipment/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
+  if (/Equipment/.test(type) && !/Planeswalker/.test(type)) return proxy ? made : { ...base, kind: 'equipment', kit: { cost: prog.wear!.equip, power: prog.wear!.p, toughness: prog.wear!.t, keywords: prog.wear!.keys, needs: prog.wear!.needs } };
   if (prog.curse && !prog.wear) unread.push('What the Aura does');
   if (prog.plot) return proxy ? made : { ...base, kind: 'landAura', colors: 0, text: words };
   if (prog.prey) return proxy ? made : { ...base, kind: 'enchantment', text: words };
