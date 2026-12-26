@@ -1062,6 +1062,18 @@ test('Two halves meld, and creatures step in front of damage', () => {
   g = play([make("Sekki, Seasons' Guide", '{0}', 'Legendary Creature — Spirit', "Sekki, Seasons' Guide enters with eight +1/+1 counters on it.\nIf damage would be dealt to Sekki, prevent that damage, remove that many +1/+1 counters from Sekki, and create that many 1/1 colorless Spirit creature tokens.", '0/0'), make('Pyro', '{R}', 'Sorcery', 'Pyro deals 2 damage to each creature.')], 5, foe());
   assert.ok(said(g, 'sheds 2 counters into Spirits') > 0, LOGS(g));
 });
+test('Crews are remembered and stolen creatures join the Borg', () => {
+  const foe = () => seat(1, [make('Foe Bear', '{0}', 'Creature — Bear', '', '2/2')]), bear = make('Our Bear', '{0}', 'Creature — Bear', '', '2/2');
+  // Whoever crewed it goes away and comes back.
+  let g = play([make('Golden Argosy', '{0}', 'Artifact — Vehicle', "Whenever Golden Argosy attacks, exile each creature that crewed it this turn. Return them to the battlefield tapped under their owner's control at the beginning of the next end step.\nCrew 1", '6/6'), bear], 5, foe());
+  assert.ok(said(g, 'returns with Golden Argosy') > 0, LOGS(g));
+  // What dies with a Borg around works for it.
+  g = play([make('Collective', '{0}', 'Enchantment', 'At the beginning of your end step, assimilate target creature card from a graveyard. (Put it onto the battlefield under your control with a +1/+1 counter.)'), make('Shot', '{0}', 'Sorcery', 'Destroy target creature.')], 6, foe());
+  assert.ok(said(g, 'assimilates Foe Bear') > 0, LOGS(g));
+  // Every counter put on something else grows it, once for each thing in a turn.
+  g = play([make('Brawler', '{0}', 'Creature — Elemental', "Whenever one or more +1/+1 counters are put on another permanent you control, if it's the first time +1/+1 counters have been put on that permanent this turn, put a +1/+1 counter on Brawler.", '3/3'), bear, make('Tonic', '{0}', 'Sorcery', 'Put a +1/+1 counter on target creature you control.')], 4, foe());
+  assert.ok(said(g, 'Brawler') > 0, LOGS(g));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
