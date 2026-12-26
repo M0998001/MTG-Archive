@@ -1142,6 +1142,15 @@ test('Day and night turn over, and cards that care about it act', () => {
   const moth = make('Grave Moth', '{G}', 'Creature — Insect', '{T}, Exile a card from your graveyard: Add one mana of any color.', '1/1');
   assert.ok(moth.prog?.yields?.some((y) => y.grave?.n === 1));
 });
+test('Blocks can cost mana, damage can become tokens, and the dead are remembered', () => {
+  assert.ok(make('Toll Angel', '{0}', 'Creature — Angel', "As long as Toll Angel is attacking, creatures can't block unless their controller pays {1} for each of those creatures.", '3/3').prog?.statics.some((s) => s.rule === 'blockTax'));
+  // Nothing on the battlefield cares about dying, but the card in the graveyard still knows who died.
+  const bones = make('Old Bones', '{0}', 'Creature — Skeleton', '{0}, {T}, Sacrifice another creature: You gain 1 life.\n{B}: Return this card from your graveyard to the battlefield. Activate only if a creature died this turn.', '1/1');
+  assert.ok(bones.prog?.actives.some((a) => a.from === 'grave'));
+  // A split card's far half keeps the X that was paid for it.
+  const half = read(card('Far Half', '{X}{R}', 'Instant', 'Far Half deals X damage to any target. Target player draws X cards.')); assert.equal(half.unread.length, 0);
+  assert.equal(read(card('Small Echo', '{U}', 'Instant', 'Copy target instant or sorcery spell with mana value 4 or less. You may choose new targets for the copy.')).unread.length, 0);
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);

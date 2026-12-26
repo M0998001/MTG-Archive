@@ -120,6 +120,7 @@ const FROM: Record<string, string[]> = { artifacts: ['artifact'], creatures: ['c
 export function clauses3(s: string, ctx: Ctx, q: (t: string) => Amount | undefined): Effect[] | undefined {
   let m;
   if (/^(?:you may )?have /.test(s)) { const t = s.replace(/^(?:you may )?have (.+?) (gain|get|deal|become|enter|tap|untap|fight)\b/, '$1 $2s').replace('becomess', 'becomes'); return t !== s ? clause(t, ctx) : undefined; }
+  { const k = /^copy target instant or sorcery spell with mana value (\d) or less$/.exec(s); if (k) return [{ do: 'twin', max: +k[1] }]; }
   switch (s) {
     case 'put target card from your graveyard on top of your library': case 'put target card from a graveyard on top of its owner\'s library': return [{ do: 'regrow', filter: { types: ['card'] }, n: 1, to: 'top', tapped: false }];
     case 'gain control of all artifacts that player controls': return [{ do: 'plunder', filter: { types: ['artifact'] } }];
