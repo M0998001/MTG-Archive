@@ -173,7 +173,7 @@ const kadenas = new WeakSet<object>(), topped = new WeakMap<Piece, object>();
 /** How many permanents untapped in each player's last untap step, and what each has lost this turn. */
 export const wakened = new WeakMap<Player, number>();
 /** Lands that are Islands too, whatever is everything at once, how far each Saga has got, and who a Spider hurt. */
-const tidied8 = new WeakSet<object>(), rank8 = new WeakMap<Player, number[]>(), bled8 = new WeakMap<Unit, object>();
+const nixed8 = new WeakSet<Piece>(), tidied8 = new WeakSet<object>(), rank8 = new WeakMap<Player, number[]>(), bled8 = new WeakMap<Unit, object>();
 /** The colors this player's deck is made of, most common first. */
 export const ranked8 = (p: Player): number[] => { let r = rank8.get(p); if (!r) { const all = [...p.library, ...p.hand, ...p.command, ...p.graveyard]; r = [1, 2, 4, 8, 16].map((b) => ({ b, n: all.filter((c) => c.kind !== 'land' && (c.printedColors ?? 0) & b).length })).sort((s, t) => t.n - s.n).map((o) => o.b); rank8.set(p, r); } return r; };
 export let flooded = new WeakSet<Piece>(), everyland = new WeakSet<Piece>(), loreNow = new WeakMap<Piece, number>();
@@ -1601,6 +1601,7 @@ export function interpreter(g: Game) {
       case 'o_judgment': { const all = clash8().filter((o) => o.q !== p && o.u.attacking && !versus8(o.u).length), n = p.board.filter((u) => u.card.cmd).reduce((k2, u) => k2 + Math.max(0, g.power(p, u)), 0); return all.length && !p.turn ? calm8(p, all) + all.filter((o) => g.tough(o.q, o.u) <= n).reduce((v, o) => v + (o.u.token ? 0.5 : heft(o.u.card)) + 0.5, 0) : -9; } case 'o_delirium': { const o = clash8().filter((o) => o.q !== p && o.q.turn).sort((a, b) => g.power(b.q, b.u) - g.power(a.q, a.u))[0]; return o ? calm8(p, [o]) + g.power(o.q, o.u) * 0.35 : -9; } case 'o_resonance': return spread8(p, reach8()).reduce((v, r) => v + r.score, 0) || -9; case 'o_illuna': return Math.max(0, ...g.alive().flatMap((q) => q.board).filter((u) => !u.card.legendary && !u.card.proxy).map((u) => heft(u.card))) || -9;
       case 'o_lonely': case 'o_spires': case 'o_broker2': case 'o_drain': case 'o_tick': case 'o_ungild': return 0; case 'o_broker': return 4; case 'o_venge': case 'o_fount': case 'o_gild': case 'o_integrant': case 'o_trapper': case 'o_cultist': return 1;
       case 'p_barren': return p.hand.length || g.objects(p, [p]).length > 1 ? 0 : 99; case 'p_brand': return g.rivals(p).flatMap((q) => g.objects(q, [q])).filter((r) => r.card && p.ownerOf?.(r.card.front ?? r.card) === p).reduce((n, r) => n + r.score, 0) || -9;
+      case 'n_lagoon': return Math.max(-9, ...open(p).filter((r) => r.unit?.attacking && r.q !== p).map((r) => r.score));
       case 'malcolm': return 1.5; case 'gix': return scraps(p, 3).length ? 5 : 1; case 'plargg': return 5; case 'fandaniel': return spells; case 'adrian': return 1; case 'neheb': return scraps(p, 4).length;
       case 'mastery': return p.graveyard.filter((c) => c.spell && !c.proxy).reduce((n, c) => n + Math.max(0, arrival(p, c)), 0); case 'terastodon': return 4; case 'brass': return deathly(p).length ? 7 : 0; case 'lode': return 9; case 'capstone': return 6; case 'commandeer': case 'trickery': return 2;
       case 'chain': { const small = p.board.filter((u) => !u.card.cmd).sort((a, b) => heft(a.card) - heft(b.card))[0]; return small && p.hand.some((c) => c.kind === 'body' && !c.proxy && heft(c) > heft(small.card) * 1.5 && !g.canPay(p, { needs: c.needs, mana: c.cost }, { card: c }) && g.canPay(p, { needs: [], mana: Math.max(0, c.cost - small.card.cost - 1) }, { card: c })) ? 4 : 0; }
@@ -5608,6 +5609,7 @@ export function interpreter(g: Game) {
       case 'o_illuna': { const m = paid.get(x.card)?.masks ?? [], both = m.some((a, i) => (a & 8) && m.some((b, j) => i !== j && (b & 16))), r = g.alive().flatMap((q) => g.objects(q, [q])).filter((r) => r.unit && !r.card?.proxy && !(r.card?.legendary && r.q === p)).sort((a, b) => heft(b.unit!.card) - heft(a.unit!.card))[0]; if (!r?.unit) return; const n = p.board.length; g.bodies(p, 1, { ...(r.unit.card.front && !r.unit.card.prog ? r.unit.card.front : r.unit.card), cmd: false, front: undefined }, false); const u = p.board[n]; g.log(`${p.id} creates a copy of ${r.name}.`); if (!u || !both) return; const t = open(p).filter((r) => r.q !== p && r.unit).map((r) => ({ r, v: (g.power(p, u) >= g.tough(r.q, r.unit!) - r.unit!.damage ? r.score : 0) - (g.power(r.q, r.unit!) >= g.tough(p, u) ? heft(u.card) * 0.8 : 0) })).sort((a, b) => b.v - a.v)[0]; if (t && t.v > 0) brawl(p, u, t.r); return; }
       case 'p_barren': { if (p.hand.length || g.objects(p, [p]).some((r) => r.card !== x.card)) return; g.log(`${p.id} has nothing left but ${name}, and wins.`); for (const q of foes) g.beat(q, name); return; }
       case 'p_brand': { for (const q of foes) for (const r of g.objects(q, [q]).slice()) if (r.card && (p.ownerOf?.(r.card.front ?? r.card) ?? q) === p) { g.steal(p, r); g.log(`${p.id} takes back ${r.name}.`); } return; }
+      case 'n_lagoon': { const r = point(p, { target: { types: ['creature'], who: 'opp', attacking: true }, upTo: 1, optional: false }, x, true)[0], u = r?.unit; if (!r || !u) return; if (!g.ward(p, r.q, x.card, u)) { nixed8.add(x.card); return; } const c = u.hiddenCard ?? u.card.front ?? u.card, o = g.owner(r.q, u); g.remove(r.q, u, 'library'); if (!u.token && take2(o.library, c)) { o.library.unshift(c); g.log(`${name} puts ${r.name} on top of ${o.id}'s library.`); } else g.log(`${name} gets rid of ${r.name}.`); return; }
     }
   }
   /** What each card has exiled from the library and nobody has played yet. */
@@ -6718,7 +6720,7 @@ export function interpreter(g: Game) {
     for (const c of p.hand) if (c.instant && c.kind === 'text' && !c.proxy && stings(c.prog!.spell) && g.respond(p, c, q)) return hush2(c.name, { card: c }, c.prog!.spell.slice(soft(c.prog!.spell)));
     return;
   }
-  const AMBUSHED = new Set(['n_presence', 'n_strands', 'n_fogwar', 'n_chance', 'n_dazzle', 'n_heroic', 'o_judgment', 'o_delirium']);
+  const AMBUSHED = new Set(['n_presence', 'n_strands', 'n_fogwar', 'n_chance', 'n_dazzle', 'n_heroic', 'o_judgment', 'o_delirium', 'n_lagoon']);
   const fights = (es: Effect[]): boolean => es.some((e) => { if (e.do === 'palm' || (e.do === 'deed' && AMBUSHED.has(e.k))) return true; const on = 'on' in e ? e.on : e.do === 'damage' ? e.to : undefined, f = typeof on === 'object' ? ('target' in on ? on.target : on.every) : undefined; return !!f && !!(f.attacking || f.fighting || f.blocking) || (e.do === 'choose' && e.modes.some(fights)) || (e.do === 'if' && fights(e.then)); });
   /** Instants and abilities that only mean something in the middle of a fight. One at a time, while there's something worth doing. */
   /** Combat damage about to be dealt becomes Inklings instead. */
@@ -6735,6 +6737,11 @@ export function interpreter(g: Game) {
     const offer = (v: number, go: () => boolean) => { if (v > (best?.v ?? 1.2)) best = { v, go }; };
     for (const c of p.hand) {
       if (c.instant && c.kind === 'text' && !c.proxy && !c.prog!.x && !c.prog!.xBy && !c.prog!.extraSac && !c.prog!.extraDiscard && fights(c.prog!.spell)) offer(total(c.prog!.spell, p, { card: c }), () => g.respond(p, c, rival) && (run(p, c.prog!.spell, { card: c }), true));
+      // An Adventure that's an instant. The creature waits in exile afterwards, unless the spell was countered.
+      for (const a of c.alts ?? []) if (a.k === 'tale' && a.piece.instant && a.piece.kind === 'text' && !a.cost.x && fights(a.piece.prog!.spell)) offer(total(a.piece.prog!.spell, p, { card: a.piece }), () => {
+        const q: Piece = { ...a.piece, front: c, cmd: false }, at = p.hand.indexOf(c); if (at < 0) return false; p.hand[at] = q;
+        const did = g.respond(p, q, rival), i = p.hand.indexOf(q); if (i >= 0) { p.hand[i] = c; return false; }
+        if (did) { run(p, a.piece.prog!.spell, { card: q }); if (!nixed8.has(q) && take2(p.graveyard, c)) { p.exile.push(c); g.permit(p, c, 60); g.log(`${p.id} sends ${c.name.split(' // ')[0]} on an adventure: ${q.name}.`); } } return true; });
       for (const a of c.prog?.actives ?? []) if (a.from === 'hand' && fights(a.effects)) offer(total(a.effects, p, { card: c }) - 1, () => settle(p, a, { card: c }) && (g.log(`${p.id} uses ${c.name} from the hand.`), run(p, a.effects, { card: c }), true));
     }
     for (const o of own(p)) for (const a of o.card.prog?.actives ?? []) if (!a.from && !a.cost.x && fights(a.effects) && able(p, a, o) && g.canPay(p, a.cost, o)) offer(total(a.effects, p, { card: o.card, unit: o.unit }) - (a.cost.sacSelf ? 2 : 0), () => settle(p, a, o) && (g.log(`${p.id} activates ${o.card.name}.`), run(p, a.effects, { card: o.card, unit: o.unit }), true));

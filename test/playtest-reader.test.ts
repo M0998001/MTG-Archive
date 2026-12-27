@@ -1180,6 +1180,14 @@ test('Wake the Dead is only cast on an opponent\'s turn', () => {
   }
   assert.ok(seen > 0);
 });
+test('An Adventure that is an instant answers an attacker, and the creature can be cast later', () => {
+  const front = { name: 'Test Whale', mana: '{4}{U}{U}', type: 'Creature — Whale', text: 'Flash', power: '6', toughness: '6', colors: 2 }, back = { name: 'Test Breach', mana: '{1}{U}', type: 'Instant — Adventure', text: "The owner of target attacking creature you don't control puts it on their choice of the top or bottom of their library.", colors: 2 };
+  const whale = piece({ ...card('Test Whale // Test Breach', '{4}{U}{U} // {1}{U}', 'Creature — Whale // Instant — Adventure', `${front.text}\n//\n${back.text}`, '6/6'), mv: 6, layout: 'adventure', faces: [front, back] } as unknown as Card);
+  const land = piece({ ...card('Island', '', 'Basic Land — Island', '({T}: Add {U}.)'), produces: 2, identity: 2, mv: 0 } as Card), bear = piece(card('Test Bear', '{1}{U}', 'Creature — Bear', '', '2/2'));
+  const seat = () => ({ name: 'S', identity: 2, command: [{ ...bear, cmd: true }], gaps: [], library: Array.from({ length: 99 }, (_, i) => ({ ...(i < 40 ? land : i < 65 ? whale : bear) })) }), said: string[] = [];
+  for (let seed = 0; seed < 8; seed++) for (const f of simulate([seat(), seat()] as never, seed, 0, true, 40, true, false).frames) { if (/responds with Test Breach/.test(f.event)) assert.notEqual('AB'[f.active], f.event[0]); said.push(f.event); }
+  assert.ok(said.some((e) => /responds with Test Breach/.test(e))); assert.ok(said.some((e) => /Test Breach puts Test Bear on top of/.test(e))); assert.ok(said.some((e) => /casts Test Whale from exile/.test(e)));
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
