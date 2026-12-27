@@ -21,6 +21,7 @@ const NAME: Record<string, Way['k']> = { 'Dash': 'dash', 'Blitz': 'blitz', 'Evok
 /** What a line like "Dash {2}{R}" lets a card do. */
 export function wayOf(line: string, costOf: (s: string) => Cost | undefined): Way | undefined {
   const l = line.trim().replace(/\.$/, ''); let m; const plain = (s: string) => { const c = costOf(s); return c && !c.x && !c.tap ? c : undefined; };
+  if (l === 'Foretell {X}{X}{W}') return { k: 'foretell', cost: { needs: [1], mana: 1 } }; if (l === 'Madness {X}{B}{B}') return { k: 'madness', cost: { needs: [4, 4], mana: 2 } };
   if ((m = /^([A-Z][a-z]+(?:[ -][a-z]+)?) ((?:\{[^}]+\})+)$/.exec(l)) && NAME[m[1]]) { const cost = plain(m[2]); return cost && { k: NAME[m[1]], cost, ...(m[1][0] === 'C' ? { boss: true } : {}), ...(m[1] === 'Megamorph' ? { mega: true } : {}), ...(m[1] === 'Disguise' ? { cloaked: true } : {}) }; }
   if ((m = /^([A-Z][a-z]+(?:[ -][a-z]+)?)—(.+)$/.exec(l)) && NAME[m[1]] && !/ card from your hand$/.test(l)) { const cost = plain(m[2]); return cost && { k: NAME[m[1]], cost }; }
   if ((m = /^Evoke—Exile an? (white|blue|black|red|green) card from your hand$/.exec(l))) return { k: 'evoke', pitch: 1 << COLOR.indexOf(m[1]), cost: { needs: [], mana: 0 } };

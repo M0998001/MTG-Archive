@@ -199,6 +199,7 @@ function moreConditions2(s: string): Condition | undefined {
   if ((m = /^that player has (\w+) or fewer cards in hand$/.exec(s))) return { is: 'theirHand', min: num(m[1]) };
   if ((m = /^you have at least (\d+) life more than your starting life total$/.exec(s))) return { is: 'life', min: 40 + +m[1] };
   if ((m = /^(\w+) or more creatures died this turn$/.exec(s))) return { is: 'deaths', min: num(m[1]) };
+  if (/^hARASSED$/.test(s)) return { is: 'harassed' }; if (/^[fF]OUR CAGED$/.test(s)) return { is: 'fourCaged' }; if (/^sKELETONS CLEAR$/.test(s)) return { is: 'not', of: { is: 'control', filter: { types: ['creature'], subs: ['Skeleton'], has: 'suspected' }, min: 1 } }; if (/^tHREE RAIDED$/.test(s)) return { is: 'raided', min: 3 }; if (/^tHREE BURIED$/.test(s)) return { is: 'interredN', filter: { types: ['creature'] }, min: 3 };
   if ((m = /^you attacked with creatures with total power (\d+) or greater this combat$/.exec(s))) return { is: 'assault', min: +m[1] };
   if ((m = /^~'s power is (\d+) or greater$/.exec(s))) return { is: 'power', min: +m[1] };
   if ((m = /^there are (\w+) or more mana values among cards in your graveyard$/.exec(s))) return { is: 'manaValues', min: num(m[1]) };
@@ -420,6 +421,7 @@ export function spendOn(raw: string): Filter | undefined {
   let w = raw.replace(/^to (?:foretell a card from your hand|pay a disturb cost|turn permanents face up) or /, 'to ').replace(/, unlock a door, or turn a permanent face up$/, '').replace(/ or activate an equip ability$/, '').replace(/, activate an ability of (.+?), or pay a cost that contains \{C\}$/, ' or activate an ability of $1').replace(/ or cast a spell with morph$/, '');
   if (w === 'to cast DEVOID') return { types: ['card'], devoid: true };
   { const b = /^to cast (creature )?spells with mana value (\d) or greater or (?:creature )?spells with \{X\} in their mana costs$/.exec(w); if (b) return { types: [b[1] ? 'creature' : 'card'], bigX: +b[2] }; }
+  if (w === 'to turn permanents face up') return { types: ['nothing'], upturn: true };
   if (/^on (?:costs|a cost) that contains? \{X\}$/.test(w)) return { types: ['card'], ex: true }; const none: Filter = { types: ['nothing'] };
   const what = (t: string | undefined): true | Filter | undefined => (t ? filterOf(t.replace(/^(?:an? )/, '').replace(/ sources?$/, '')) ?? filterOf(t.replace(/^(?:an? )/, '').replace(/ source(s?)$/, ' permanent$1')) : true);
   let m = /^to activate (?:an ability|abilities)(?: of (.+?))?(?: or (?:to )?cast (.+))?$/.exec(w); let able: true | Filter | undefined;

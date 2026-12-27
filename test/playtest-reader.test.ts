@@ -1151,6 +1151,13 @@ test('Blocks can cost mana, damage can become tokens, and the dead are remembere
   const half = read(card('Far Half', '{X}{R}', 'Instant', 'Far Half deals X damage to any target. Target player draws X cards.')); assert.equal(half.unread.length, 0);
   assert.equal(read(card('Small Echo', '{U}', 'Instant', 'Copy target instant or sorcery spell with mana value 4 or less. You may choose new targets for the copy.')).unread.length, 0);
 });
+test('A face-down creature can answer a spell, and something can be given up to pay less', () => {
+  const lurker = read(card('Test Lurker', '{4}{U}', 'Creature — Wizard', 'Morph {1}{U}\nWhen Test Lurker is turned face up, counter target spell.', '2/2')); assert.equal(lurker.unread.length, 0); assert.ok(lurker.unveil);
+  assert.deepEqual(read(card('Cold Snap', '{1}{U}{U}', 'Instant', "Bargain\nThis spell costs {1} less to cast if it's bargained.\nCounter target spell.")).trade, { k: 'BARGAIN', n: 1 });
+  const saga = read(card('Saga Friend', '{1}{G}', 'Creature — Human', 'Whenever you put a lore counter on a Saga you control, put a +1/+1 counter on up to one other target creature.', '2/2')); assert.equal(saga.triggers[0].on, 'lored');
+  assert.equal(read(card('Loser', '{1}{R}', 'Creature — Minotaur', "Whenever you lose a coin flip, Loser deals 1 damage to any target of an opponent's choice.", '2/2')).triggers[0].on, 'flopped');
+  assert.equal(read(card('Ballot', '{1}{W}', 'Creature — Advisor', "Whenever players finish voting, each opponent who voted for a choice you didn't vote for loses 2 life.", '2/2')).triggers[0].on, 'voted');
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
