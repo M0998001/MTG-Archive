@@ -71,6 +71,7 @@ const alone = (text: string, type = 'Enchantment'): Script | undefined => { cons
 /** Sayings of whole cards or single lines, put in words that are already understood. */
 const SAME: [RegExp, string | ((m: string, ...k: string[]) => string)][] = [
   // FIRST: what the most popular cards do exactly.
+  [/^Cast ~ only during combat on an opponent's turn\.[^\n]*\nReturn X target creature cards from your graveyard to the battlefield\. Sacrifice those creatures at the beginning of the next end step\.[^\n]*$/gm, 'DEED wakedead.\u2060'],
   [/^~ costs \{U\}\{U\}\{U\} less to cast if an opponent has drawn four or more cards this turn\.[^\n]*$/gm, 'EVEN SCORE.\u2060'],
   [/^\{W\}\{U\}: Return ~ from your graveyard to the battlefield FINALLY\. Activate only if you've scried or surveilled this turn\.[^\n]*$/gm, 'PROCTOR POTENTIAL.\u2060'],
   [/^Creatures you control are Slivers in addition to their other creature types\.[^\n]*$/gm, 'HIVESTONE.\u2060'],

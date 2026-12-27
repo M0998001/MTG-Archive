@@ -1170,6 +1170,16 @@ test('A spell can lose its blue cost when an opponent has drawn enough', () => {
   const r = read(card('Level Up', '{X}{U}{U}{U}', 'Instant', 'This spell costs {U}{U}{U} less to cast if an opponent has drawn four or more cards this turn.\nDraw X cards.')); assert.equal(r.unread.length, 0);
   assert.deepEqual(r.statics, [{ rule: 'evenScore', selfCheaper: 3, cond: { is: 'outdrawn' } }]);
 });
+test('Wake the Dead is only cast on an opponent\'s turn', () => {
+  const land = piece({ ...card('Swamp', '', 'Basic Land — Swamp', '({T}: Add {B}.)'), produces: 4, identity: 4, mv: 0 } as Card), bear = piece(card('Test Bear', '{1}{B}', 'Creature — Bear', '', '2/2'));
+  const wake = piece(card('Wake the Dead', '{X}{B}{B}', 'Instant', "Cast this spell only during combat on an opponent's turn.\nReturn X target creature cards from your graveyard to the battlefield. Sacrifice those creatures at the beginning of the next end step."));
+  assert.ok(!wake.proxy); let seen = 0;
+  for (let seed = 0; seed < 12; seed++) {
+    const seat = () => ({ name: 'S', identity: 4, command: [{ ...bear, cmd: true }], gaps: [], library: Array.from({ length: 99 }, (_, i) => ({ ...(i < 40 ? land : i < 60 ? wake : bear) })) });
+    for (const f of simulate([seat(), seat()] as never, seed, 0, true, 40, true, false).frames) if (/^[AB] responds with Wake the Dead/.test(f.event)) { seen++; assert.notEqual('AB'[f.active], f.event[0]); }
+  }
+  assert.ok(seen > 0);
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
