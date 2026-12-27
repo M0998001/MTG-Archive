@@ -111,6 +111,7 @@ function moreEvents2(e: string): Head[] | undefined {
     case '~ becomes crewed': return [self('crewed')];
     case '~ becomes crewed for the first time each turn': return [self('crewed', { once: true })];
     case 'a player discards a card': return [{ on: 'discard', who: 'any' }];
+    case 'a card is put into your graveyard from anywhere': return [{ on: 'interred', who: 'you' }];
     case 'a card leaves your graveyard': return [{ on: 'unburied', who: 'you' }];
     case "a card is put into an opponent's graveyard from anywhere": return [{ on: 'interred', who: 'opp' }];
     case "one or more cards are put into an opponent's graveyard from anywhere": return [{ on: 'interred', who: 'opp', batch: true }];

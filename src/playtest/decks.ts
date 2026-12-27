@@ -131,13 +131,13 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   const based = prog.statics.some((s) => s.base !== undefined || (s.baseT !== undefined && /^\d+$/.test(c.power ?? ''))), body = /\bCreature\b/.test(type);
   if (body && !numeric && !(based && /^[*\d+]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
   if (prog.clone) prog.counters = undefined;
-  if (body && c.toughness === '0' && prog.counters === undefined && !based && !prog.clone && !prog.statics.some((s) => s.self && s.t !== undefined && s.t !== 0 && !s.cond)) unread.push('Toughness');
+  if (body && c.toughness === '0' && /counter|enters/.test(c.text ?? '') && prog.counters === undefined && !based && !prog.clone && !prog.statics.some((s) => s.self && s.t !== undefined && s.t !== 0 && !s.cond)) unread.push('Toughness');
   // A creature that makes two mana of any one color is one of the more particular ways to make it.
-  if (body && prog.mana && prog.mana.amount > 1 && !one(prog.mana.colors) && !prog.mana.chosen) { (prog.yields ??= []).push({ colors: prog.mana.colors, amount: prog.mana.amount, one: true, tap: true, cost: 0 }); delete prog.mana; }
+  if ((body || (/\bLand\b/.test(type) && prog.mana?.amount === 2)) && prog.mana && prog.mana.amount > 1 && !one(prog.mana.colors) && !prog.mana.chosen) { (prog.yields ??= []).push({ colors: prog.mana.colors, amount: prog.mana.amount, one: true, tap: true, cost: 0 }); delete prog.mana; }
   if (body && /\bLand\b/.test(type) && c.name !== 'Dryad Arbor') unread.push('Both a land and a creature');
   if (prog.mana && prog.mana.amount > 1 && (body ? !one(prog.mana.colors) : /\bLand\b/.test(type) && !one(prog.mana.colors))) unread.push('Several mana from one tap');
   if (prog.mana?.chosen && body) unread.push('A chosen color');
-  if (prog.x && c.loyalty !== 'X' && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:exarch|mimeo|wrecking|dicehydra|blitzball|mazelost|clowncar|apohydra|trudge)"/.test(JSON.stringify(prog))) unread.push('X');
+  if (prog.x && c.loyalty !== 'X' && !/Instant|Sorcery/.test(type) && !/"of":"x"|"(?:maxX[pt]?|plusX|x|within)":true|"k":"(?:exarch|mimeo|wrecking|dicehydra|blitzball|mazelost|clowncar|apohydra|trudge|m_niko)"/.test(JSON.stringify(prog))) unread.push('X');
   if (prog.x && prog.statics.some((s) => s.filter?.maxX)) unread.push('X');
   if (prog.x > 1 && !body && !/Instant|Sorcery/.test(type) && prog.tally === undefined) unread.push('More than one X');
   // A card with nothing on it to play is one this didn't understand.

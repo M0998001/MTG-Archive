@@ -1158,6 +1158,14 @@ test('A face-down creature can answer a spell, and something can be given up to 
   assert.equal(read(card('Loser', '{1}{R}', 'Creature — Minotaur', "Whenever you lose a coin flip, Loser deals 1 damage to any target of an opponent's choice.", '2/2')).triggers[0].on, 'flopped');
   assert.equal(read(card('Ballot', '{1}{W}', 'Creature — Advisor', "Whenever players finish voting, each opponent who voted for a choice you didn't vote for loses 2 life.", '2/2')).triggers[0].on, 'voted');
 });
+test('Some fogs leave creatures out, and lands, libraries and scrying can matter', () => {
+  const frog = read(card('Test Frog', '{3}{G}{G}', 'Creature — Frog', 'Flash\nWhen this creature enters, prevent all combat damage that other creatures would deal this turn.', '3/3')); assert.equal(frog.unread.length, 0);
+  assert.deepEqual(read(card('Small Fog', '{G}', 'Instant', 'Prevent all combat damage that would be dealt by creatures other than target creature this turn.')).spell, [{ do: 'deed', k: 'n_presence' }]);
+  assert.equal(read(card('Shelver', '{3}{W}', 'Creature — Spirit', 'Whenever one or more cards are put into a library from anywhere, create two 1/1 colorless Spirit creature tokens with "This token can\'t block or be blocked by non-Spirit creatures."', '2/2')).triggers[0].on, 'libraried');
+  assert.deepEqual(read(card('Tidy Priest', '{W}{U}', 'Creature — Human Cleric', "{W}{U}: Return Tidy Priest from your graveyard to the battlefield with a finality counter on it. Activate only if you've scried or surveilled this turn.", '3/1')).actives[0].cond, { is: 'tidied' });
+  assert.equal((read(card('No Upkeep', '{5}', 'Artifact', 'Players skip their upkeep steps.')).statics[0] as { rule?: string }).rule, 'eonHub');
+  assert.equal(read(card('Bloody Bargain', '{1}{B}', 'Sorcery', 'As an additional cost to cast this spell, sacrifice a creature that dealt damage this turn.\nDraw three cards.')).extraSac?.bled, true);
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
