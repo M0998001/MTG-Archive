@@ -71,6 +71,7 @@ const alone = (text: string, type = 'Enchantment'): Script | undefined => { cons
 /** Sayings of whole cards or single lines, put in words that are already understood. */
 const SAME: [RegExp, string | ((m: string, ...k: string[]) => string)][] = [
   // FIRST: what the most popular cards do exactly.
+  [/^Aberrant Tinkering — When ~ enters and at the beginning of your upkeep, each Horror you control gains all activated abilities[^\n]*$/gm, 'When ~ enters, DEED q_grell.\nAt the beginning of your upkeep, DEED q_grell.\u2060'],
   [/^The owner of target attacking creature you don't control puts it on their choice of the top or bottom of their library\.[^\n]*$/gm, 'DEED n_lagoon.\u2060'],
   [/^Cast ~ only during combat on an opponent's turn\.[^\n]*\nReturn X target creature cards from your graveyard to the battlefield\. Sacrifice those creatures at the beginning of the next end step\.[^\n]*$/gm, 'DEED wakedead.\u2060'],
   [/^~ costs \{U\}\{U\}\{U\} less to cast if an opponent has drawn four or more cards this turn\.[^\n]*$/gm, 'EVEN SCORE.\u2060'],

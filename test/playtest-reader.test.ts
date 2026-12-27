@@ -1188,6 +1188,15 @@ test('An Adventure that is an instant answers an attacker, and the creature can 
   for (let seed = 0; seed < 8; seed++) for (const f of simulate([seat(), seat()] as never, seed, 0, true, 40, true, false).frames) { if (/responds with Test Breach/.test(f.event)) assert.notEqual('AB'[f.active], f.event[0]); said.push(f.event); }
   assert.ok(said.some((e) => /responds with Test Breach/.test(e))); assert.ok(said.some((e) => /Test Breach puts Test Bear on top of/.test(e))); assert.ok(said.some((e) => /casts Test Whale from exile/.test(e)));
 });
+test('A Horror borrows an artifact for the turn, and blue mana pays for its colors', () => {
+  const land = piece({ ...card('Island', '', 'Basic Land — Island', '({T}: Add {U}.)'), produces: 2, identity: 2, mv: 0 } as Card), bear = piece(card('Test Bear', '{1}{U}', 'Creature — Bear', '', '2/2'));
+  const tinker = piece(card('Test Tinkerer', '{2}{U}', 'Creature — Horror Wizard', 'Aberrant Tinkering — When this creature enters and at the beginning of your upkeep, each Horror you control gains all activated abilities of target artifact an opponent controls until end of turn. You may spend blue mana as though it were mana of any color to activate those abilities.', '1/4'));
+  const engine = piece(card('Test Engine', '{2}', 'Artifact', '{R}, {T}: Draw a card.')); assert.ok(!tinker.proxy && !engine.proxy);
+  const seat = (c: Piece) => ({ name: 'S', identity: 2, command: [{ ...bear, cmd: true }], gaps: [], library: Array.from({ length: 99 }, (_, i) => ({ ...(i < 45 ? land : i < 80 ? c : bear) })) }), said: string[] = [];
+  for (let seed = 0; seed < 6; seed++) for (const f of simulate([seat(tinker), seat(engine)] as never, seed, 0, true, 30, true, false).frames) said.push(f.event);
+  assert.ok(said.some((e) => /the abilities of Test Engine for the turn/.test(e))); assert.ok(said.some((e) => /^A draws 1 with Test Tinkerer/.test(e)));
+  assert.ok(!said.some((e) => /^B draws 1 with Test Engine/.test(e)), 'the engine itself needs red mana, which nobody has');
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
