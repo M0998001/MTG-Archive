@@ -1166,6 +1166,10 @@ test('Some fogs leave creatures out, and lands, libraries and scrying can matter
   assert.equal((read(card('No Upkeep', '{5}', 'Artifact', 'Players skip their upkeep steps.')).statics[0] as { rule?: string }).rule, 'eonHub');
   assert.equal(read(card('Bloody Bargain', '{1}{B}', 'Sorcery', 'As an additional cost to cast this spell, sacrifice a creature that dealt damage this turn.\nDraw three cards.')).extraSac?.bled, true);
 });
+test('A spell can lose its blue cost when an opponent has drawn enough', () => {
+  const r = read(card('Level Up', '{X}{U}{U}{U}', 'Instant', 'This spell costs {U}{U}{U} less to cast if an opponent has drawn four or more cards this turn.\nDraw X cards.')); assert.equal(r.unread.length, 0);
+  assert.deepEqual(r.statics, [{ rule: 'evenScore', selfCheaper: 3, cond: { is: 'outdrawn' } }]);
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
