@@ -1,3 +1,4 @@
+import { VERSED, versed } from './swaps.ts';
 import { nearly, standins } from './refrains.ts';
 import { rewritten, type Alt } from './ways.ts';
 import { rooms } from './gates.ts';
@@ -51,6 +52,7 @@ export function shuffle<T>(cards: T[], rnd: () => number) {
 }
 
 export function piece(c: Card, cmd = false, texts = true): Piece {
+  if(VERSED[c.name] || (c.faces && c.faces.some(f=>VERSED[f.name]))) { const text=c.faces?c.text:versed(c.name,c.text), faces=c.faces?.map(f=>({...f,text:versed(f.name,f.text)})); c={...c,text:faces && c.text===c.faces!.map(f=>f.text).filter(Boolean).join('\n//\n')?faces.map(f=>f.text).filter(Boolean).join('\n//\n'):text,faces}; }
   const modal=modalFaces(c);
   if(modal) {
     const {front,land,kind,colors}=modal;
