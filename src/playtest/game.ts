@@ -8093,6 +8093,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(out.length) log(out.map(u=>u.card.name).join(', ')+(out.length>1?' become 4/4 creatures':' becomes a 4/4 creature')+' until the end of the turn.'); return out;
     },
     launch(p,c) { const i=p.artifacts.indexOf(c); if(i<0 || p.board.length>=250) return; p.artifacts.splice(i,1); c.kind='body'; const u=bodyFor(p,c,since.get(c)===p.stats.turns); if(tappedArtifacts.has(c)) u.tapped=true; p.board.push(u); log(c.name+' becomes a creature until the end of the turn.'); },
+    dark() { return night; },
     skyturn() { night=!night; log(night?'It becomes night.':'It becomes day.'); for(const p of alive()) for(const o of [...own(p)].filter(o=>o.card.prog?.day)) if((o.card.prog!.day==='night')!==night) flip(p,o.card,false,false,false); text.newWave(); text.fire('dusk',{p:alive()[0]}); },
     night() { if(!night) { night=true; log('It becomes night.'); text.newWave(); text.fire('dusk',{p:alive()[0]}); for(const p of alive()) for(const o of [...own(p)].filter(o=>o.card.prog?.day)) if((o.card.prog!.day==='night')!==night) flip(p,o.card,false,false,false); } },
     crown, flip,
