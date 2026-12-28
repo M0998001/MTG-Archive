@@ -210,3 +210,10 @@ test('A big team trick waits for a team', () => {
   const turns = (c: typeof wall) => { let n = 0; for (let seed = 1; seed < 12; seed++) n += play([seated('A', will, c), seated('B', forest)], seed, 8).film.filter((b) => b.active === 0 && /^A casts Akroma/.test(b.text)).length; return n; };
   assert.equal(turns(wall), 0); assert.ok(turns(ox) > 0);
 });
+
+test('A second attack in the same combat is shown once', () => {
+  const bear = () => made('Bear', '{1}', 1, 'Creature — Bear', 'Haste', { power: '6', toughness: '2', keywords: ['Haste'] });
+  let split = 0;
+  for (let seed = 1; seed < 20; seed++) { const g = play([seated('A', bear), seated('B', forest), seated('C', forest)], seed, 20); split += g.frames.filter((f) => /^A also sends /.test(f.event)).length; for (const [i, b] of g.film.entries()) assert.ok(!(/ also sends /.test(b.text) && g.film[i - 1]?.kind === 'attack')); }
+  assert.ok(split > 0);
+});
