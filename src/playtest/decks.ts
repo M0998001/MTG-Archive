@@ -131,7 +131,7 @@ function fromText(c: Card, made: Piece, numeric: boolean): Piece {
   const based = prog.statics.some((s) => s.base !== undefined || (s.baseT !== undefined && /^\d+$/.test(c.power ?? ''))), body = /\bCreature\b/.test(type);
   if (body && !numeric && !(based && /^[*\d+]+$/.test(`${c.power}${c.toughness}`) && (/^\d+$/.test(c.toughness ?? '') || prog.statics.some((s) => s.baseT !== undefined)))) unread.push('Power and toughness');
   if (prog.clone) prog.counters = undefined;
-  if (body && c.toughness === '0' && /counter|enters/.test(c.text ?? '') && prog.counters === undefined && !based && !prog.clone && !prog.statics.some((s) => s.self && s.t !== undefined && s.t !== 0 && !s.cond)) unread.push('Toughness');
+  if (body && c.toughness === '0' && /counter|enters/.test(c.text ?? '') && prog.counters === undefined && !prog.triggers.some((t) => t.on === 'enters' && t.self && t.effects.some((e) => e.do === 'deed')) && !based && !prog.clone && !prog.statics.some((s) => s.self && s.t !== undefined && s.t !== 0 && !s.cond)) unread.push('Toughness');
   // A creature that makes two mana of any one color is one of the more particular ways to make it.
   if ((body || (/\bLand\b/.test(type) && prog.mana?.amount === 2)) && prog.mana && prog.mana.amount > 1 && !one(prog.mana.colors) && !prog.mana.chosen) { (prog.yields ??= []).push({ colors: prog.mana.colors, amount: prog.mana.amount, one: true, tap: true, cost: 0 }); delete prog.mana; }
   if (body && /\bLand\b/.test(type) && c.name !== 'Dryad Arbor') unread.push('Both a land and a creature');
