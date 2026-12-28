@@ -102,7 +102,7 @@ export function camera(all: Seat[], look: () => Look) {
       text = plain(text);
       const by = /^([A-D])(?= |’)/.exec(text), hit = /^([A-D]) attacks ([A-D])\b/.exec(text);
       if (hit) {
-        const a = letterOf(hit[1]), b = letterOf(hit[2]), n = Number(/(\d+) damage/.exec(text)?.[1] ?? 0), from = beats.findLast((x) => x.kind === 'block') ?? beats.at(-1), named = /^[A-D] attacks [A-D] with /.test(text);
+        const a = letterOf(hit[1]), b = letterOf(hit[2]), n = Number(/(\d+) (?:first-strike )?damage/.exec(text)?.[1] ?? 0), from = beats.findLast((x) => x.kind === 'block') ?? beats.at(-1), named = /^[A-D] attacks [A-D] with /.test(text);
         if (from && named) return shoot('damage', text, () => ({ by: a, to: b, text: [n ? `${hit[2]} takes ${n} damage.` : 'No damage gets through.', fell(from.sides, all.map((p) => side(p, look())))].filter(Boolean).join(' ') }));
       }
       shoot(hit ? 'damage' : /^[A-D] plays /.test(text) ? 'land' : 'note', text, { ...(by ? { by: letterOf(by[1]) } : {}), ...(hit ? { to: letterOf(hit[2]) } : {}) });
@@ -126,6 +126,7 @@ export function plain(text: string): string {
     .replace(/^(.+?) puts (\d+) \+1\/\+1 on (.+)\.$/, (_, by, n, on) => (by === on ? `${by} gets ${many(n, 'a +1/+1 counter', '+1/+1 counters')}.` : `${by} puts ${many(n, 'a +1/+1 counter', '+1/+1 counters')} on ${on}.`))
     .replace(/ creates (\d+) × ([^·]+?)( with |\.$)/, (_, n, what, end) => ` creates ${n === '1' ? `${/^[AEIOU]/.test(what) ? 'an' : 'a'} ${what}` : `${n} ${what} tokens`}${end}`)
     .replace(/ splits (\d+) damage between (?!.* and )(.+)\.$/, ' deals $1 damage to $2.')
+    .replace(/ 1 cards\b/g, ' a card')
     .replace(/^([A-D]) draws (\d+) with /, (_, p, n) => `${p} draws ${many(n, 'a card', 'cards')} with `);
 }
 const bodyLike = (x: object): x is Body => 'equipment' in x && 'auras' in x;

@@ -961,4 +961,17 @@ by turn, in a few hundred random games. Fixed:
 - On the watch screen, a land or artifact that is a creature for now is shown
   once, and copies of artifacts are marked as tokens.
 
+Then four new decks (Gishath, Kaalia, Meren, Niv-Mizzet) were pasted into the
+published app and watched on its own screen. That turned up:
+
+- Removal is weighed against what it would hit. Beast Within or Chaos Warp no
+  longer goes on a mana rock or a token while there's a good creature to cast.
+- A creature given protection in response survives an ability of that color.
+- Whatever gains from every spell (Talrand, Guttersnipe) comes down first.
+- First-strike damage reads as damage, not "No damage gets through."
+- Nobody attacks into protection from everything (Teferi's Protection) for no
+  reason, and Akroma's Will waits for creatures worth it.
+- Marauding Raptor and Polyraptor set each other off for ever and nobody can stop
+  them. Pilots avoid it, and if it happens the game is called a draw.
+
 These are still rules of thumb. Nobody plans two turns ahead, bluffs, or makes deals.
