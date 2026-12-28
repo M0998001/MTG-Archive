@@ -26,7 +26,7 @@ try {
   await p.getByRole('navigation').waitFor({ timeout: 60000 });
   if (!video && !process.argv.includes('--make-video')) {
     // These commanders and their supported singleton pools are absent from the tiny app fixture.
-    await p.getByRole('navigation').getByRole('button', { name: 'Play' }).click();
+    await p.getByRole('navigation').getByRole('button', { name: 'Playtest' }).click();
     await p.getByRole('button',{name:'2',exact:true}).click();
     for (const [left,right] of [
       ['Elf alliance','Goblin uprising'],
@@ -55,7 +55,7 @@ try {
           for(const card of ["Thassa's Oracle",'Demonic Consultation','Phyrexian Altar'])
             assert.equal(await p.getByText('1 × '+card,{exact:true}).count(),bracket>=4?1:0);
         }
-        await p.getByRole('button',{name:'Watch a game'}).click();
+        await p.getByRole('button',{name:'Start playtest'}).click();
         const line=p.locator('.pw').getByLabel('Game timeline'); await line.waitFor(); const end=+await line.getAttribute('max');
         // Every card on the table has a face, whichever game it is.
         for(const part of [.3,.6,.9]) { await line.fill(String(Math.floor(end*part))); assert.equal(await p.locator('.pw button.pw-card .pw-token').count(),0,left+' '+bracket+': '+(await p.locator('.pw button.pw-card .pw-token').allInnerTexts()).join()); }

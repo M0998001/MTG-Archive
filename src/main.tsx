@@ -45,7 +45,7 @@ const TABS: Area[] = [
   ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
-  ['playtest', 'Play', 'playtest', ['playtest']],
+  ['playtest', 'Playtest', 'playtest', ['playtest']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -98,7 +98,7 @@ function Screen() {
     case 'decks': return <Decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
-    case 'playtest': return <Suspense fallback={<><Header top title="Play" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest key={r.params.get('deck') ?? ''} deck={r.params.get('deck') ?? undefined} /></Suspense>;
+    case 'playtest': return <Suspense fallback={<><Header top title="Playtest" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest key={r.params.get('deck') ?? ''} deck={r.params.get('deck') ?? undefined} /></Suspense>;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
     case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;

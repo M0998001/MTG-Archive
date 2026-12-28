@@ -199,7 +199,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
 
       {sheet === 'filter' && <FilterSheet value={rule.filters} onChange={(filters) => change({ filters })} env={env} mine={scope === 'mine'} perPrint={perPrint} count={idle ? undefined : rows.length} onClose={() => setSheet('')} onClear={() => change({ filters: NO_FILTERS, any: [], not: [] })}
         groups={{ any: rule.any, not: rule.not, onAny: (any) => change({ any }), onNot: (not) => change({ not }) }} />}
-      {sheet === 'sort' && <SortSheet sort={rule.sort} desc={rule.desc} onSort={(sort, desc) => change({ sort, desc })} layout={layout} onLayout={setLayout} mine={scope === 'mine'} onClose={() => setSheet('')} />}
+      {sheet === 'sort' && <SortSheet sort={rule.sort} desc={rule.desc} onSort={(sort, desc) => change({ sort, desc })} layout={layout} onLayout={(l) => { if (l !== 'names') setLayout(l); }} mine={scope === 'mine'} onClose={() => setSheet('')} />}
       {sheet === 'help' && <Help onTry={(text) => { typed(text); setSheet(''); }} onClose={() => setSheet('')} />}
       {sheet === 'save' && <SaveSheet rule={rule} env={env} onGoal={() => { setSheet(''); setGoal(goalFrom(rows, perPrint)); }} onClose={(made) => { setSheet(''); if (made) go(`search/${made}`); }} />}
       {sheet === 'use' && (

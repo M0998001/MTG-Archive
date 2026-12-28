@@ -11,7 +11,7 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 // Page frame -------------------------------------------------------------------------------------------------
 
-export function Header({ title, sub, backTo, actions, children, top, over }: { /** One of the main places, with its name in large type. */ top?: boolean; /** Floats over a picture. The page shows its own title there, and the bar takes it over once that has scrolled away. */ over?: boolean; title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
+export function Header({ title, sub, backTo, actions, children, top, over, brand }: { /** The app's name above the title, on the screen it opens to. */ brand?: boolean; /** One of the main places, with its name in large type. */ top?: boolean; /** Floats over a picture. The page shows its own title there, and the bar takes it over once that has scrolled away. */ over?: boolean; title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
   const [past, setPast] = useState(false);
   useEffect(() => {
     if (!over) return;
@@ -23,6 +23,7 @@ export function Header({ title, sub, backTo, actions, children, top, over }: { /
   if (useContext(Beside)) return <div className="side-head"><h2 tabIndex={-1}>{title}</h2><IconButton icon="close" label="Close this card" onClick={closeCard} /></div>;
   return (
     <header className={cx('header', top && 'header-top', over && 'header-over', past && 'header-past')}>
+      {brand && <img className="header-brand" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" />}
       <div className="header-row">
         {backTo !== undefined && <IconButton icon="back" label="Back" onClick={() => back(backTo)} />}
         <div className="header-text">
