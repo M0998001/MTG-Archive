@@ -10,6 +10,7 @@ export type Beat = {
   kind: BeatKind; text: string; round: number; active: number; phase: string;
   /** Who did it, and to whom. */ by: number; to?: number;
   /** The card this is about, and what it points at. */ card?: Shown; targets?: number[];
+  /** Which of the attackers this is about, when they split up. */ who?: number[];
   /** Who blocks whom: blocker, then attacker. */ pairs?: [number, number][];
   /** Cards cast and not resolved yet. */ stack: (Shown & { by: number })[];
   sides: Side[];
@@ -61,6 +62,8 @@ export function camera(all: Seat[], look: () => Look) {
     if (beats.length >= 6000 && kind !== 'end') return;
     const on = look(), sides = all.map((p) => side(p, on)), landed = new Set(sides.flatMap((s) => [s.hand, s.field, s.grave, s.exile, s.command].flatMap((l) => l.flatMap((x) => [x.id, ...((x as Thing).on ?? []).map((y) => y.id)]))));
     stack = stack.filter((x) => !landed.has(cardId(x.card)));
+    // Two things that keep setting each other off are shown a few times, and then only where they end up.
+    if (kind === 'note') { const like = (i: number) => { const b = beats.at(-i); return !!b && b.kind === 'note' && b.round === on.round && b.active === on.active && b.text.replace(/\d+/g, '#') === key; }, key = text.replace(/\d+/g, '#'); if (like(1) && like(2) && like(3)) beats.splice(-2, 1); else if (like(2) && like(4) && like(6)) beats.splice(-4, 2); }
     beats.push({ kind, text, round: on.round, active: on.active, phase, by: on.active, stack: same('stack', stack.map((x) => ({ ...show(x.card), by: x.by }))), sides, ...(typeof more === 'function' ? more() : more) });
   }
   const letterOf = (s: string) => 'ABCD'.indexOf(s);
@@ -68,12 +71,16 @@ export function camera(all: Seat[], look: () => Look) {
     beats,
     phase(name: string) { phase = name; },
     turn(p: Seat, text: string) { phase = 'Beginning'; stack = []; said.clear(); fighting.clear(); blocking.clear(); shoot('turn', text, { by: p.index }); },
-    draw(p: Seat, n: number) { shoot('draw', `${'ABCD'[p.index]} draws ${n === 1 ? 'a card' : `${n} cards`}.`, { by: p.index }); },
+    draw(p: Seat, n: number) {
+      // "Draws two with something" has just said so.
+      const last = beats.at(-1); if (last?.kind === 'note' && last.by === p.index && last.text.startsWith(`${'ABCD'[p.index]} draws `)) { beats.pop(); shoot('draw', last.text, { by: p.index }); return; }
+      shoot('draw', `${'ABCD'[p.index]} draws ${n === 1 ? 'a card' : `${n} cards`}.`, { by: p.index });
+    },
     cast(p: Seat, c: Piece, targets: (object | undefined)[] = [], to?: number) {
       stack.push({ card: c, by: p.index }); said.add(c.name);
       shoot('cast', `${'ABCD'[p.index]} casts ${c.name}.`, () => { const at = targets.flatMap((x) => (!x ? [] : [bodyLike(x) ? bodyId(x) : cardId(x as Piece)])); return { by: p.index, card: show(c), ...(to === undefined ? {} : { to }), ...(at.length ? { targets: at } : {}) }; });
     },
-    attack(p: Seat, units: Body[], q: Seat, walker?: Piece) { phase = 'Combat'; fighting = new Set(units); blocking.clear(); shoot('attack', `${'ABCD'[p.index]} attacks ${walker ? walker.name : 'ABCD'[q.index]} with ${units.length === 1 ? units[0].card.name : `${units.length} creatures`}.`, { by: p.index, to: q.index, ...(walker ? { targets: [cardId(walker)] } : {}) }); },
+    attack(p: Seat, units: Body[], q: Seat, walker?: Piece, more = false) { phase = 'Combat'; fighting = new Set(more ? [...fighting, ...units] : units); blocking.clear(); shoot('attack', `${'ABCD'[p.index]} attacks ${walker ? walker.name : 'ABCD'[q.index]} with ${units.length === 1 ? units[0].card.name : `${units.length} creatures`}.`, () => ({ by: p.index, to: q.index, ...(more || walker ? { who: units.map(bodyId) } : {}), ...(walker ? { targets: [cardId(walker)] } : {}) })); },
     block(p: Seat, q: Seat, fights: { u: Body; defenders: Body[] }[]) {
       blocking = new Set(fights.flatMap((f) => f.defenders));
       shoot('block', blocking.size ? `${'ABCD'[q.index]} blocks with ${blocking.size === 1 ? fights.find((f) => f.defenders.length)!.defenders[0].card.name : `${blocking.size} creatures`}.` : `${'ABCD'[q.index]} doesn’t block.`, () => ({ by: q.index, to: p.index, pairs: fights.flatMap(({ u, defenders }) => defenders.map((b): [number, number] => [bodyId(b), bodyId(u)])) }));
@@ -85,6 +92,12 @@ export function camera(all: Seat[], look: () => Look) {
       if (m && [...said].some((n) => text.slice(8).startsWith(n))) return;
       // Nothing happened, so there's nothing to see. The log still says so.
       if (/^[A-D] misses a land drop/.test(text)) return;
+      // What's in a hand, and what came to nothing, stays off the screen too.
+      if (/^[A-D] lacks the right mana for /.test(text) || / · 0 counters added\.$/.test(text)) return;
+      { const land = /^[A-D] puts into play with an ability · (.+?)(?: · tapped)?\.$/.exec(text); if (land) { if (beats.slice(-3).some((b) => b.text.includes(` puts ${land[1]} onto the battlefield`))) return; text = `${text[0]} puts ${land[1]} onto the battlefield.`; } }
+      if (/ · 0 damage\.$/.test(text) && beats.at(-1)?.kind === 'damage') return;
+      { const d = /^([A-D]) draws /.exec(text), last = beats.at(-1); if (d && last?.kind === 'draw' && last.by === letterOf(d[1]) && / draws (?:a card|\d+ cards)\.$/.test(last.text)) { beats.pop(); shoot('draw', plain(text), { by: letterOf(d[1]) }); return; } }
+      text = plain(text);
       const by = /^([A-D])(?= |’)/.exec(text), hit = /^([A-D]) attacks ([A-D])\b/.exec(text);
       if (hit) {
         const a = letterOf(hit[1]), b = letterOf(hit[2]), n = Number(/(\d+) damage/.exec(text)?.[1] ?? 0), from = beats.findLast((x) => x.kind === 'block') ?? beats.at(-1), named = /^[A-D] attacks [A-D] with /.test(text);
@@ -103,5 +116,14 @@ function fell(before: Side[], now: Side[]): string {
   for (const [name, lost] of all) { const short = name.split(',')[0]; gone.push(lost > 1 ? `${lost} × ${short}` : short); n += lost; }
   if (!n) return '';
   return gone.length > 3 ? `${n} creatures are lost.` : `${gone.length > 1 ? `${gone.slice(0, -1).join(', ')} and ${gone.at(-1)}` : gone[0]} ${n === 1 ? 'is' : 'are'} lost.`;
+}
+/** The log keeps score. This says the same thing the way a person would. */
+export function plain(text: string): string {
+  const many = (n: string, one: string, more: string) => (n === '1' ? one : `${n} ${more}`);
+  return text
+    .replace(/^(.+?) puts (\d+) \+1\/\+1 on (.+)\.$/, (_, by, n, on) => (by === on ? `${by} gets ${many(n, 'a +1/+1 counter', '+1/+1 counters')}.` : `${by} puts ${many(n, 'a +1/+1 counter', '+1/+1 counters')} on ${on}.`))
+    .replace(/ creates (\d+) × ([^·]+?)( with |\.$)/, (_, n, what, end) => ` creates ${n === '1' ? `${/^[AEIOU]/.test(what) ? 'an' : 'a'} ${what}` : `${n} ${what} tokens`}${end}`)
+    .replace(/ splits (\d+) damage between (?!.* and )(.+)\.$/, ' deals $1 damage to $2.')
+    .replace(/^([A-D]) draws (\d+) with /, (_, p, n) => `${p} draws ${many(n, 'a card', 'cards')} with `);
 }
 const bodyLike = (x: object): x is Body => 'equipment' in x && 'auras' in x;

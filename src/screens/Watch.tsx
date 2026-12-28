@@ -165,7 +165,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     const add = (from: string, to: string, kind: string) => { const p = mid(from), q = mid(to); if (p && q) out.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y, kind }); };
     for (const [x, y] of b.pairs ?? []) add(String(x), String(y), 'block');
     if (b.kind === 'cast' && b.card) for (const t of b.targets ?? []) add(String(b.card.id), String(t), 'aim');
-    if (b.kind === 'attack') for (const x of b.sides[b.by].field) if (x.attacking) add(String(x.id), b.targets?.length ? String(b.targets[0]) : `seat${b.to}`, 'hit');
+    if (b.kind === 'attack') for (const x of b.sides[b.by].field) if (x.attacking && (!b.who || b.who.includes(x.id))) add(String(x.id), b.targets?.length ? String(b.targets[0]) : `seat${b.to}`, 'hit');
     setLines(out);
   }, [at, up, low, size, hands]);
 

@@ -913,3 +913,34 @@ A half or face that can't be read isn't used, and the card is listed as played w
 Ramp spells such as Rampant Growth and Cultivate used to find their land without
 counting as a search, so cards that watch for searching missed them. They count
 now, once each.
+
+## Watching the pilots
+
+On the 28th, sixteen realistic Commander decks were played against each other
+and the games were read turn by turn, looking for things no person would do.
+What changed:
+
+- Attackers split up. Only as many as it takes go for a planeswalker, and when
+  one player is as good as dead the rest go for somebody else, all in one combat.
+- A commander with four or more in tax waits when two or three cards from the
+  hand would do more.
+- Tokens aren't thrown away for a scry or a point of life unless something
+  gains from it. Four-mana removal isn't spent on a 1/1.
+- Board wipes compare what everybody would lose. Rituals and Past in Flames
+  wait for something to spend them on.
+- At a table of three or four, small burn waits for a creature, a planeswalker
+  or a kill. A player with several planeswalkers counts as a threat.
+- Removal goes around an active Mother of Runes or Giver of Runes.
+- Optional draws stop when the library is thin, and a deck that draws for every
+  card it plays slows down in time.
+- A player can fill the table (250 creatures) and the game goes on.
+- Generic costs are paid with the mana the hand needs least, so a tax no longer
+  taps somebody's only Forest.
+- The same card isn't cast over and over when nothing comes of it.
+
+Rules that were wrong and are fixed: "mana value X or less" on effects that hit
+everything (Pernicious Deed, Ratchet Bomb, Ugin), cards exiled "until the end of
+your next turn" (Prosper, Light Up the Stage), and cards that return themselves
+from the graveyard untapped.
+
+These are still rules of thumb. Nobody plans two turns ahead, bluffs, or makes deals.
