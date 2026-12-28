@@ -934,6 +934,8 @@ What changed:
 - Optional draws stop when the library is thin, and a deck that draws for every
   card it plays slows down in time.
 - A player can fill the table (250 creatures) and the game goes on.
+- Generic costs are paid with the mana the hand needs least, so a tax no longer
+  taps somebody's only Forest.
 - The same card isn't cast over and over when nothing comes of it.
 
 Rules that were wrong and are fixed: "mana value X or less" on effects that hit

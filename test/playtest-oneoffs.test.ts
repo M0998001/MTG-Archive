@@ -78,3 +78,16 @@ test('What is shown on the table reads like a sentence', () => {
   assert.equal(plain('Atarka splits 5 damage between Bear and Elf.'), 'Atarka splits 5 damage between Bear and Elf.');
   assert.equal(plain('A draws 1 with Opt.'), 'A draws a card with Opt.');
 });
+
+test('A generic cost leaves the only Forest for the green card in hand', () => {
+  const plains = () => made('Plains', '', 0, 'Basic Land — Plains', '({T}: Add {W}.)', { produces: 1, flags: 2 });
+  const rock = () => made('Plain Stone', '{1}', 1, 'Artifact', '{2}, {T}: You gain 1 life.'), elf = () => made('Green Friend', '{G}', 1, 'Creature — Elf', '', { power: '1', toughness: '1', colors: 16 });
+  let both = 0; const seat = { name: 'A', identity: 31, gaps: [], command: [], library: Array.from({ length: 99 }, (_, i) => (i % 2 ? (i % 6 === 1 ? forest() : plains()) : i % 4 ? rock() : elf())) };
+  for (let seed = 1; seed < 15; seed++) for (const [, b, film] of play([seat, seated('B', forest)], seed, 6).film.map((b, i, all) => [i, b, all] as const)) {
+    const me = b.sides[0]; if (b.active !== 1 || b.kind !== 'turn') continue; both++;
+    // At the end of its turn nobody sits on a green card with a Plains untapped and the Forest tapped for nothing green.
+    const open = (n: string) => me.field.filter((x) => x.name === n && !x.tapped).length;
+    if (me.hand.some((c) => c.name === 'Green Friend') && me.field.some((x) => x.name === 'Forest') && !film.some((o) => o.round === b.round && o.text === 'A casts Green Friend.')) assert.ok(!(open('Plains') && !open('Forest')) || b.round < 2);
+  }
+  assert.ok(both > 20);
+});

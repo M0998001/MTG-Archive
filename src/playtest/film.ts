@@ -94,6 +94,7 @@ export function camera(all: Seat[], look: () => Look) {
       if (/^[A-D] misses a land drop/.test(text)) return;
       // What's in a hand, and what came to nothing, stays off the screen too.
       if (/^[A-D] lacks the right mana for /.test(text) || / · 0 counters added\.$/.test(text)) return;
+      { const land = /^[A-D] puts into play with an ability · (.+?)(?: · tapped)?\.$/.exec(text); if (land) { if (beats.slice(-3).some((b) => b.text.includes(` puts ${land[1]} onto the battlefield`))) return; text = `${text[0]} puts ${land[1]} onto the battlefield.`; } }
       if (/ · 0 damage\.$/.test(text) && beats.at(-1)?.kind === 'damage') return;
       { const d = /^([A-D]) draws /.exec(text), last = beats.at(-1); if (d && last?.kind === 'draw' && last.by === letterOf(d[1]) && / draws (?:a card|\d+ cards)\.$/.test(last.text)) { beats.pop(); shoot('draw', plain(text), { by: letterOf(d[1]) }); return; } }
       text = plain(text);

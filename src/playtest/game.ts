@@ -941,7 +941,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
   }
   function tithe(p:Player) {
-    for(const q of rivals(p)) if(controls(q,'Smothering Tithe') && !payTax(p,2)) {
+    for(const q of rivals(p)) if(controls(q,'Smothering Tithe') && !payTax(p,2,' for Smothering Tithe')) {
       const n=createTreasure(q,1);
       log(q.id+' makes '+(n===1?'a Treasure':n+' Treasures')+' with Smothering Tithe.');
     }
@@ -1509,7 +1509,19 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return colors;
   }
   function available(p: Player) {
-    counting(true); try { return reckon(p); } finally { counting(false); }
+    counting(true); try { const pool=reckon(p); return p.plain?pool:thrifty(p,pool); } finally { counting(false); }
+  }
+  /** Anything may pay a generic cost, so what the hand can spare the most comes first and the only Forest comes last. */
+  function thrifty<T extends {spent:boolean;colors:number;amount:number;card?:Piece;unit?:unknown;lifeCost?:number;pain?:boolean;activation?:unknown}>(p:Player,pool:T[]):T[] {
+    const at:number[]=[]; let first=0, mixed=false;
+    for(let i=0;i<pool.length;i++) { const s=pool[i]; if(s.spent || !s.colors || !s.card || s.unit || s.lifeCost || s.pain || s.activation) continue; at.push(i); if(!first) first=s.colors; else if(s.colors!==first) mixed=true; }
+    if(!mixed) return pool;
+    const want=[0,0,0,0,0], have=[0,0,0,0,0];
+    for(const c of p.hand.concat(p.command)) if(c.kind!=='land') for(const pip of c.needs) for(let b=0;b<5;b++) if(pip&(1<<b)) want[b]++;
+    for(const s of pool) if(!s.spent) for(let b=0;b<5;b++) if(s.colors&(1<<b)) have[b]+=s.amount;
+    const rank=at.map(i=>{ let n=0; for(let b=0;b<5;b++) if(pool[i].colors&(1<<b)) n+=want[b]/have[b]+0.01; return {i,n:n/Math.max(1,pool[i].amount)}; });
+    const order=rank.slice().sort((x,y)=>x.n-y.n || x.i-y.i); if(order.every((o,k)=>o.i===at[k])) return pool;
+    const out=pool.slice(); order.forEach((o,k)=>{ out[at[k]]=pool[o.i]; }); return out;
   }
   /** The colors a mirror shows: of Gates, of buried legends, or of cards it exiled. */
   const glassy=(p:Player,k:string,card:Piece)=>(k==='gates'?p.sources.filter(s=>s.card!==card && s.card.subtypes.includes('Gate')).reduce((n,s)=>n|s.colors|s.card.colors,0):k==='legends'?p.graveyard.filter(c=>c.kind==='body' && c.legendary).reduce((n,c)=>n|(c.printedColors??0),0):(cages.get(card)??[]).reduce((n,c)=>n|(c.printedColors??0),0))&31;
@@ -5129,6 +5141,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     });
     // The same card over and over gets nowhere, unless something hurts somebody each time.
     if(!forced && !p.plain) for(const x of choices) if(x.plan && x.value>=0 && p.did.casts.filter(c=>c===x.c).length>=4 && !stings(p)) { x.value=-1; x.plan=undefined; }
+    // It would only pick itself up again.
+    if(!forced && !bonus && !p.plain && !p.board.length && !pulls(p) && !stings(p)) for(const x of choices) if(x.plan && x.c.kind==='body' && /enters, return a creature you control to its owner's hand/i.test(x.c.said ?? '')) { x.value=-1; x.plan=undefined; }
     // Whoever draws for everything they do slows down before the library runs out.
     if(!forced && !bonus && !p.plain && p.library.length<9 && p.hand.length>1) { const pull=pulls(p); if(pull && p.library.length<=3+2*pull) for(const x of choices) if(x.plan && !x.c.spell && x.value<15) { x.value=-1; x.plan=undefined; } }
     // Extra mana is no use if what it pays for has nothing to do.
