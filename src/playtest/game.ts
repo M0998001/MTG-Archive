@@ -29,6 +29,7 @@ import { type Zones, animateDead, ragavan, etali, livingDeath, riseRealms, braid
 import { capacity, payment, unspentColors, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 import { blocks, plan, weigh, type Attacker, type Clash } from './tactics.ts';
+import { BARS } from './oneoffs.ts';
 import { NONE, cages, prey, handLand, inked, facing, corrupted, exhumed, aiming7, hushedNames, eonGuard, stopped7, bluing, trading, tapwatch, raids, buckled, clinging, castFrom, crewedBy, bruised, clued, counting, delving, swells, lentCycling, helped, moonlight, hoarding, lentOnly, lentMany, geared, pipped, fixed, gagged, soak, decoy, tintOf, abated, banned, lentTo, aided, freed, haunts, raised, overkill, lastHit, loreNow, tallied, wakened, swapHit, typesIn, diverted, untimely, vanishing, barred as unblockableBy, paid, suits, sureOf, warded, sheltered, grown, cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, kicks, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
 import type { Line } from './lines.ts';
 import { dungeons } from './dungeons.ts';
@@ -1938,7 +1939,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const entering=p.sources.find(s=>s.card===land);
     if(!entering) return;
     if(land.entry.startsWith('district') && takeSource(p,entering,'graveyard')) {
-      p.stats.sacrifices++; p.stats.searched++;
+      p.stats.sacrifices++;
       const found=findBasics(p,1,false,Number(land.entry.slice(8)),true,true);
       gainLife(p,1);
       log(p.id+' sacrifices '+land.name+' · '+(found||'no matching basic')+' · gains 1 life.');
@@ -1963,6 +1964,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     p.library=shuffle(p.library,p.rnd);
     for(const c of entered) { selectionLand(p,c); landfall(p,c); }
+    p.stats.searched++;
     return names.join(', ');
   }
   /** Damage to a player, after whatever doubles or adds to it. */
@@ -2667,13 +2669,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(p.id+' finds '+(names[0]??'no matching creature')+' with '+c.name+'.');
     }
     if(c.entry==='woodElves' || (c.entry==='orchid' && rivals(p).some(q=>q.lands>p.lands))) {
-      p.stats.searched++;
       const found=findBasics(p,1,false,c.entry==='woodElves'?16:1,false);
       log(p.id+' finds '+(found||'no matching land')+' with '+c.name+'.');
     }
     if(c.entry==='springbloom' && p.lands && p.library.filter(x=>x.basic).length>=2) {
       sacrificeLand(p,c.name);
-      p.stats.searched++;
       log(p.id+' finds '+findBasics(p,2)+' with '+c.name+'.');
     }
     if(c.entry==='goose') makeFood(p,c.name);
@@ -3408,7 +3408,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const by=quashed.get(c);
     if(by!==undefined) {
       quashed.delete(c);
-      if(homing.delete(c)) { if(c.phantom) return false; if(flashback) leave(p,c,'exile'); else p.hand.push(c); log(p.id+' loses the flip and takes '+c.name+' back.'); return false; }
+      if(homing.delete(c)) { if(c.phantom) return false; if(flashback) leave(p,c,'exile'); else p.hand.push(c); log(c.name+' goes back to '+p.id+(flashback?'\'s exile':'\'s hand')+'.'); return false; }
       if(!uncounterable) { leave(p,c,flashback?'exile':'graveyard'); log(by+' counters '+p.id+'’s '+c.name+'.'); return false; }
     }
     // Copies share the original target. Keep them separate from the physical
@@ -3434,7 +3434,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           (x.kind==='misstep' && manaValue===1) || x.kind===(body?'creatureCounter':'noncreature'))
           && (!x.prog?.counter || fits(x.prog.counter.filter,top,stack[stack.length-1].owner)) && (!x.prog?.snare || fits(x.prog.snare.filter,top,stack[stack.length-1].owner))
           && (x.entry!=='dispel' || top.instant) && (x.name!==snare || manaValue===2) && (x.name!==fluster || top.spell)
-          && (x.name!=='Swan Song' || top.spell || top.enchantment) && pay(x));
+          && (x.name!=='Swan Song' || top.spell || top.enchantment) && (BARS[x.name]?.(q,top,stack[stack.length-1].owner) ?? true) && pay(x));
         const response=q.hand.find(x=>x.name!==pact && legal(x))??q.hand.find(x=>x.name===pact && legal(x));
         if(!response) {
           const stop=canCounter && !stack.some(s=>s.card.phantom)?text.foil(q,top,stack[stack.length-1].owner):undefined;
@@ -6142,7 +6142,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(leaders.map(u=>u.card.name).join(', ')+' give other attackers +1/+0 each.');
     }
     for(const u of attack) for(const c of u.equipment) if(c.name===animist && p.library.some(x=>x.basic && x.kind==='land')) {
-      p.stats.searched++;
       const land=findBasics(p,1);
       log(p.id+' finds '+land+' tapped with '+animist+'.');
       if(p.out || alive().length<2) return;
@@ -6849,7 +6848,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         checkPoison();
       }
       for(let i=0;i<searches && !p.out && !overflow;i++) {
-        p.stats.searched++;
         const found=findBasics(p,1);
         log(p.id+' searches with Kodama of the West Tree · '+(found||'no basic found')+'.');
       }
@@ -7097,7 +7095,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       };
       if(entry==='wilds' && p.library.some(c=>c.basic) && tap(4,[16])) {
         sacrificeSource();
-        p.stats.searched++;
         const found=findBasics(p,2);
         log(p.id+' sacrifices '+name+' and finds '+found+'.');
         return true;
@@ -7105,7 +7102,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(entry==='escape' && !p.board.some(u=>ready(p,u) && power(p,u)<=2 && !has(u,'shroud') &&
         rivals(p).some(q=>q.board.some(b=>!b.tapped))) && p.library.some(c=>c.basic) && tap(0)) {
         sacrificeSource();
-        p.stats.searched++;
         const found=findBasics(p,1);
         log(p.id+' sacrifices '+name+' and finds '+found+'.');
         return true;
@@ -7312,7 +7308,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         makeFood(p,u.card.name);
       } else if(key==='hart') {
         sacrifice(p,u,u.card.name);
-        p.stats.searched++;
         if(!p.out) log(p.id+' finds '+findBasics(p,2)+' with Burnished Hart.');
       } else {
         u.plus+=growthAmount(p)+2*growthFactor(p);
@@ -7457,7 +7452,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         leave(p,item);
         p.stats.sacrifices++;
         const found=findBasics(p,1);
-        if(found) p.stats.searched++;
         log(p.id+' sacrifices '+bauble+' · '+(found||'no basic found')+'.');
         return true;
       }
@@ -7667,7 +7661,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const land=s.card;
     if(land.entry==='basicFetch' || land.entry==='passage') {
       takeSource(p,s,'graveyard');
-      p.stats.sacrifices++; p.stats.searched++;
+      p.stats.sacrifices++;
       return ' → '+(findBasics(p,1,false,0,land.entry!=='passage' || p.lands<3)||'no basic land found');
     }
     const weight=landWeight(p);
@@ -8092,6 +8086,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(out.length) log(out.map(u=>u.card.name).join(', ')+(out.length>1?' become 4/4 creatures':' becomes a 4/4 creature')+' until the end of the turn.'); return out;
     },
     launch(p,c) { const i=p.artifacts.indexOf(c); if(i<0 || p.board.length>=250) return; p.artifacts.splice(i,1); c.kind='body'; const u=bodyFor(p,c,since.get(c)===p.stats.turns); if(tappedArtifacts.has(c)) u.tapped=true; p.board.push(u); log(c.name+' becomes a creature until the end of the turn.'); },
+    dark() { return night; },
     skyturn() { night=!night; log(night?'It becomes night.':'It becomes day.'); for(const p of alive()) for(const o of [...own(p)].filter(o=>o.card.prog?.day)) if((o.card.prog!.day==='night')!==night) flip(p,o.card,false,false,false); text.newWave(); text.fire('dusk',{p:alive()[0]}); },
     night() { if(!night) { night=true; log('It becomes night.'); text.newWave(); text.fire('dusk',{p:alive()[0]}); for(const p of alive()) for(const o of [...own(p)].filter(o=>o.card.prog?.day)) if((o.card.prog!.day==='night')!==night) flip(p,o.card,false,false,false); } },
     crown, flip,
@@ -8215,7 +8210,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(cost.evidence) { const gone=evidence(p,cost.evidence,o)!; for(const c of gone) p.graveyard.splice(p.graveyard.indexOf(c),1); p.exile.push(...gone); graveExit(p,gone); log(p.id+' collects evidence: '+gone.map(c=>c.name).join(', ')+'.'); }
       if(cost.forage) text.fire('foraged',{p});
       if(cost.forage) { const food=objects(p,false,[p],true).find(r=>r.card?.name==='Food'); if(food) giveUp(p,food,o.card.name); else { const gone=p.graveyard.filter(c=>c!==o.card).sort((a,b)=>pieceWorth(p,a)-pieceWorth(p,b)).slice(0,3); for(const c of gone) p.graveyard.splice(p.graveyard.indexOf(c),1); p.exile.push(...gone); graveExit(p,gone); } }
-      if(cost.craft) { const m=material(p,cost.craft,o)!; { const c=m.card ?? m.ref?.card; if(c) text.crafted(o.card,c); } if(m.card) { p.graveyard.splice(p.graveyard.indexOf(m.card),1); p.exile.push(m.card); graveExit(p,[m.card]); } else if(m.ref!.unit) remove(p,m.ref!.unit,'exile'); else m.ref!.take?.('exile'); log(p.id+' crafts with '+(m.card?.name??m.ref!.name)+'.'); }
+      if(cost.craft) { const m=material(p,cost.craft,o); if(!m) return false; { const c=m.card ?? m.ref?.card; if(c) text.crafted(o.card,c); } if(m.card) { p.graveyard.splice(p.graveyard.indexOf(m.card),1); p.exile.push(m.card); graveExit(p,[m.card]); } else if(m.ref!.unit) remove(p,m.ref!.unit,'exile'); else m.ref!.take?.('exile'); log(p.id+' crafts with '+(m.card?.name??m.ref!.name)+'.'); }
       if(cost.energy) { p.energy-=cost.energy; text.volt(p,cost.energy); }
       if(cost.lift) for(const r of lifted(p,cost)) { if(r.unit) remove(p,r.unit,'hand'); else r.take?.('hand'); log(p.id+' returns '+r.name+' to hand.'); }
       if(cost.gear) for(const c of idleGear(p,o).slice(0,cost.gear)) tappedArtifacts.add(c);

@@ -826,9 +826,17 @@ matches and the older reading is used. Every new entry is watched in a few
 games as it's added. Some only matter in a spot that never came up in those
 games, so they have been read and type-checked but not seen.
 
-By the end of that night the table held 2,274 cards. Cards whose only unread
+By the end of that night the table held just over 3,000 cards. Cards whose only unread
 line is about drafting ("as you draft a card") are played without it, as if
 they were never drafted.
+
+Some choices worth knowing about. Wishes find nothing, because there's no
+sideboard in these games. Prevention spells are used against an attack, not
+against burn. A few triggers that the engine has no moment for ("whenever a
+land becomes tapped", "whenever you gain life, instead…") are settled at the
+end of the turn, with the same result. What still isn't played as printed is
+mostly banding, changing a card's words, choosing new targets for
+somebody else's spell, and looking at face-down cards; those cards stay marked.
 
 Where a card asks for a choice (a name, a color, a pile, a vote), the pilot
 makes it, and says so in the log. Mentor's Guidance now copies itself.
@@ -901,3 +909,7 @@ A half or face that can't be read isn't used, and the card is listed as played w
 - Opposition Agent takes cards that would go to the searching player's hand. Lands put straight onto the battlefield aren't taken.
 - A player whose turn is controlled casts nothing and plays nothing. With three or more players, their creatures attack someone other than the player in control. Emrakul's extra turn afterwards does happen.
 - Deflecting Palm and similar cards stop the biggest attacker and send its damage back.
+
+Ramp spells such as Rampant Growth and Cultivate used to find their land without
+counting as a search, so cards that watch for searching missed them. They count
+now, once each.
