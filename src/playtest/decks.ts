@@ -51,6 +51,11 @@ export function shuffle<T>(cards: T[], rnd: () => number) {
   return a;
 }
 
+/** A burn spell for a table of three or four, where hitting a player early is a waste and a creature is often the better aim. */
+export function anywhere(c: Piece): Piece {
+  const prog = read({ name: c.name, text: c.said!, type: 'Instant', layout: 'normal', mana: '', mv: c.cost, identity: 0, colors: c.printedColors ?? 0, keywords: [], produces: 0, flags: 0 } as unknown as Card);
+  return prog.unread.length ? { ...c } : { ...c, kind: 'text', prog, immune: undefined };
+}
 export function piece(c: Card, cmd = false, texts = true): Piece {
   if(VERSED[c.name] || (c.faces && c.faces.some(f=>VERSED[f.name]))) { const text=c.faces?c.text:versed(c.name,c.text), faces=c.faces?.map(f=>({...f,text:versed(f.name,f.text)})); c={...c,text:faces && c.text===c.faces!.map(f=>f.text).filter(Boolean).join('\n//\n')?faces.map(f=>f.text).filter(Boolean).join('\n//\n'):text,faces}; }
   const modal=modalFaces(c);

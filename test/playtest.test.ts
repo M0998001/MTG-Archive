@@ -2572,17 +2572,18 @@ test('Token engines grow only Plants and apply additive counters before multipli
   const b=opening(0,undefined,fixture('Hardened Scales','{W}',1),evolution,{...avenger,cost:3});
   assert.deepEqual(simulate([b,blank],42,0,true,4).frames.at(-1)!.table[0].counters,Array(3).fill('Plant · 4 × +1/+1'));
 });
-test('Token engines count each Scute once per land and stop at the existing creature limit',()=>{
+test('Token engines count each Scute once per land and play on with a full table',()=>{
   const a=opening(0,undefined,scute);
   const g=simulate([a,blank],42,0,true,7);
   const end=g.frames.at(-1)!.table[0];
   assert.ok(end.board.includes('4 × Insect'));
   assert.ok(end.board.includes('4 × Scute Swarm'));
   assert.equal(g.stats[0].tokens,7);
-  const h=simulate([opening(0,undefined,{...scute,cost:5},lives,procession),blank],42,0,true,10);
-  assert.equal(h.winner,null);
-  assert.match(h.reason,/Creature limit/);
-  assert.equal(h.frames.at(-1)!.table[0].creatures,250);
+  const h=simulate([opening(0,undefined,{...scute,cost:5},lives,procession),blank],42,0,true,20);
+  // The table is full, but the game goes on.
+  assert.equal(h.round,20);
+  assert.ok(h.frames.some(f=>f.event.includes('as many creatures as the table can hold')));
+  assert.equal(Math.max(...h.frames.map(f=>f.table[0].creatures)),250);
 });
 test('Token engines Scute sees both entries when a fetch is the sixth land',()=>{
   const a=opening(0,undefined,scute);
@@ -2646,7 +2647,9 @@ test('Token engines Revelation draws per creature and gains four per qualifying 
   assert.equal(g.frames.at(-1)!.table[0].life,44);
 });
 test('Token engines Bats see a creature token sacrificed to Viscera Seer separately from creation',()=>{
-  const a=opening(0,undefined,bats,witness('Viscera Seer'),rally);
+  // A token isn't thrown away for a scry unless something gains from it.
+  assert.equal(simulate([opening(0,undefined,witness('Viscera Seer'),rally),blank],42,0,true,3).stats[0].sacrifices,0);
+  const a=opening(0,undefined,{...bats,said:'Whenever you create or sacrifice a token, each opponent loses 1 life.'},witness('Viscera Seer'),rally);
   const g=simulate([a,blank],42,0,true,3);
   assert.equal(g.stats[0].tokens,2);
   assert.equal(g.stats[0].sacrifices,1);
@@ -2939,9 +2942,12 @@ test('Search and sacrifice Marauder chooses simultaneous nontoken sacrifices, in
   assert.ok(g.frames.at(-1)!.table[0].graveyard.includes(marauder.name));
 });
 test('Search and sacrifice Market sacrifices a token while Bombardment removes a one-toughness blocker',()=>{
-  const a=position(opening(0,undefined,quick('Raise the Alarm')),0,4,market);
-  const g=simulate([a,blank],42,0,true,2);
-  assert.equal(g.frames.at(-1)!.table[0].life,41);
+  // A life isn't worth a creature unless something else gains from it dying.
+  for(const mourned of [false,true]) {
+    const a=position(opening(0,undefined,quick('Raise the Alarm'),{...witness('Mourner'),cost:0,needs:[],text:'defender',said:mourned?'Whenever a creature you control dies, scry 1.':''}),0,4,market);
+    const g=simulate([a,blank],42,0,true,2);
+    assert.equal(g.frames.at(-1)!.table[0].life,mourned?41:40);
+  }
   const b=opening(0,undefined,bombardment,quick('Raise the Alarm',2));
   const h=simulate([b,opening(1,undefined,{...blocker,t:1})],42,0,true,2);
   assert.equal(h.stats[0].sacrifices,1);
