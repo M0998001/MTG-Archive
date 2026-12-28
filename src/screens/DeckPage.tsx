@@ -68,7 +68,7 @@ export function DeckPage({ id }: { id: string }) {
         <div className="hero-in">
           <div><h1>{deck.name}</h1><p>{leaders.length ? `${deck.format === 'commander' ? 'Commander' : formatName(deck.format)}: ${leaders.join(' and ')}` : formatName(deck.format)}{check.side ? `, ${check.side} in sideboard` : ''}</p></div>
           <div className="hero-do">
-            {rated(deck.format) && check.legal ? <><Button kind="main" icon="play" onClick={() => go(`playtest?deck=${deck.id}`)}>Watch a match</Button><IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} /></> : <Button kind="main" icon="plus" onClick={() => setSheet('add')}>Add cards</Button>}
+            {deck.format === 'commander' && deck.cards.length > 0 ? <><Button kind="main" icon="play" onClick={() => go(`playtest?deck=${deck.id}`)}>Playtest this deck</Button><IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} /></> : <Button kind="main" icon="plus" onClick={() => setSheet('add')}>Add cards</Button>}
             <IconButton icon="share" label="Share deck" onClick={() => setSheet('share')} />
           </div>
           {deck.cards.length > 0 && <div className="standing">

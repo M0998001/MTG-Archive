@@ -3,7 +3,7 @@
 A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a collection, binders and decks, reads cards with the camera, and works offline once installed.
 
 - **Every paper card.** The database is rebuilt from [Scryfall](https://scryfall.com) every Friday. Digital-only printings are left out, and prices stay out of the way in a part of their own.
-- **Collection and binders.** The first screen is a gallery: your binders as albums, with illustrated covers or your own card art, then every card you own as a wall of pictures. One search box narrows it down. Log printing, finish, condition, language and notes, with undo everywhere.
+- **Collection and binders.** The first screen is a gallery: your binders as albums, with illustrated covers or your own card art, then every card you own as a wall of pictures. One search box narrows it down, and one button swaps the pictures for a plain list of names, where tapping a name shows its card. Log printing, finish, condition, language and notes, with undo everywhere.
 - **Where it is.** Give a card a page, side and pocket in a binder, or a divider in a box. Search and the card's page then say “Commander · Page 7 · Pocket 5”, and a binder can be filled page by page.
 - **Tags.** Your own private labels, such as “Signed” or “Available for trade”, on as many copies as they're true of. Tagging one of three copies leaves the other two alone, and none of them moves. Search by tag, or save that search as a Smart Binder that keeps working when you rename the tag.
 - **Pick lists.** From selected cards, a search, a binder or a deck: where each copy is, in the order of your shelf, with what you don't own listed after. Ticking cards off changes nothing. Moving them is a separate step.

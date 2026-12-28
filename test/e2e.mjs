@@ -685,13 +685,13 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await btn(q, 'Save deck').click();
   await q.locator('.hero p', { hasText: 'Commander' }).waitFor();
   await stored(q, 'Test elves');
-  await nav(q, 'Play');
+  await nav(q, 'Playtest');
   await btn(q, '2', { exact: true }).click();
   await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByText('100/100 cards supported · No substitutions').count(), 2);
   assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
   await btn(q, 'Copy simplified cards from all my decks').click(); await toast(q, 'Every card in your Commander decks is fully played');
-  await btn(q, 'Watch a game').click();
+  await btn(q, 'Start playtest').click();
   // The game opens as a table that plays itself. Every step says what happened, and the cards are on it.
   const table = q.getByRole('dialog', { name: 'Watch the game' }), line = table.getByLabel('Game timeline'); await table.waitFor();
   const was = +await line.inputValue(); await q.waitForFunction((was) => +document.querySelector('.pw input[type=range]').value > was + 1, was);
@@ -723,7 +723,7 @@ await step('Playtest tells a pilot about the winning combos in a saved deck', as
   await btn(q, 'Save deck').click();
   await q.locator('.hero p', { hasText: 'Commander' }).waitFor();
   await stored(q, 'Test combo');
-  await nav(q, 'Play');
+  await nav(q, 'Playtest');
   await q.getByText('1 winning combo known').waitFor();
   await q.getByText(/Tymna the Weaver.*100 cards/).click();
   await q.getByText(/Kitchen Finks \+ Elvish Archdruid|Elvish Archdruid \+ Kitchen Finks/).waitFor(); await shot(q, '81-playtest-combo', true);
@@ -731,7 +731,7 @@ await step('Playtest tells a pilot about the winning combos in a saved deck', as
 });
 await step('cards can be added by name, by camera or from a list, from the collection, a binder or a deck', async () => {
   const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
-  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Play']); await shot(q, '80-collection', true);
+  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Playtest']); await shot(q, '80-collection', true);
   // From a binder, by name. The search stays put, and each tap adds one copy that Undo takes back.
   await q.locator('.album', { hasText: 'Trades' }).click(); await btn(q, 'Add cards').click(); await shot(q, '81-add-sheet'); await btn(q, /^Search by name/).click();
   assert.equal(await q.getByLabel('Adding to').locator('option:checked').textContent(), 'Binder: Trades'); await shot(q, '82-adding', true);
@@ -900,6 +900,11 @@ await step('the app opens as a gallery, and everything in it still leads somewhe
   const wall = q.locator('.cell .tile'); await wall.first().waitFor(); const at = await wall.evaluateAll((l) => l.slice(0, 4).map((x) => Math.round(x.getBoundingClientRect().top))); assert.ok(at[0] === at[2] && at[3] > at[0], `three to a row: ${at}`);
   assert.equal(await q.locator('.tile', { has: q.locator('.pill-n', { hasText: /^30$/ }) }).getAttribute('aria-label'), 'Forest, Foundations 280, 30 copies'); await shot(q, '300-wall', true);
   await btn(q, /^Newest first\. Sort and layout/).click(); await btn(q, 'Name', { exact: true }).click(); await btn(q, 'High to low, Z to A').waitFor(); await btn(q, 'Low to high, A to Z').click(); await btn(q, 'Close').click(); await btn(q, /^Name\. Sort/).waitFor();
+  // The app says what it's called.
+  await q.locator('.header').getByRole('img', { name: 'MTG Archive' }).waitFor();
+  // Names instead of pictures. A name opens its card's picture, and the choice is kept.
+  await btn(q, 'Show names').click(); await btn(q, /^Forest, Foundations 280, 30 copies/).click(); await q.locator('.sheet .peek .card-img').waitFor(); await shot(q, '304-peek'); await btn(q, 'Card options').click(); await q.locator('.sheet .peek').waitFor({ state: 'detached' }); await q.locator('.sheet').waitFor(); await btn(q, 'Close').click(); assert.equal(await q.locator('.cell .tile').count(), 0); await shot(q, '305-names', true);
+  await q.reload(); await q.locator('.name-row').first().waitFor(); await btn(q, 'Show pictures').click(); await wall.first().waitFor();
   // Searching puts the binders away until it's cleared.
   await q.getByRole('searchbox').fill('t:elf'); await q.locator('.count', { hasText: '9 cards' }).waitFor(); assert.equal(await q.locator('.shelf').count(), 0); await btn(q, 'Clear search').click(); await q.locator('.shelf').waitFor();
   // In a search of everything, what isn't owned is said and dimmed. A color is one tap.
@@ -910,7 +915,13 @@ await step('the app opens as a gallery, and everything in it still leads somewhe
   await btn(q, 'Forest, 60 copies').click({ position: { x: 40, y: 15 } }); await q.locator('.sheet').getByText('Copies in main deck').waitFor(); await btn(q, 'Close').click(); await btn(q, 'Show the cards another way').click(); await btn(q, /^List/).click(); await q.locator('.deck-group .stepper').first().waitFor();
   assert.match(await q.locator('.header').evaluate((x) => x.className), /^header header-over$/); await q.evaluate(() => { document.body.style.minHeight = '2000px'; scrollTo(0, 400); }); await q.locator('.header-past').waitFor(); await q.evaluate(() => scrollTo(0, 0));
   // And one tap puts it at the table.
-  await btn(q, 'Watch a match').click(); await q.getByRole('heading', { name: 'Play', exact: true }).waitFor(); await q.locator('.pt-side strong', { hasText: 'Woods' }).waitFor(); await shot(q, '303-play'); await q.context().close();
+  await btn(q, 'Playtest this deck').click(); await q.getByRole('heading', { name: 'Playtest', exact: true }).waitFor(); await q.locator('.pt-side strong', { hasText: 'Woods' }).waitFor(); await shot(q, '303-play');
+  // The button that starts it is on the screen and in reach, at the top of the page and at the bottom.
+  const start = btn(q, 'Start playtest'), reach = () => start.evaluate((x) => { const r = x.getBoundingClientRect(), dock = document.querySelector('.dock').getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top > 0 && r.bottom <= dock.top && x.contains(hit); });
+  assert.ok(await reach(), 'the start button is in reach'); await q.evaluate(() => scrollTo(0, document.body.scrollHeight)); await q.waitForTimeout(200); assert.ok(await reach(), 'and still is at the bottom of the page');
+  // A deck that breaks the rules says so beside the button, and its own page still leads here.
+  await nav(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Woods' }).click(); await btn(q, 'Show the cards another way').click(); await btn(q, /^List/).click(); await q.locator('.deck-group .row', { hasText: 'Swamp' }).getByRole('button', { name: 'One fewer' }).click();
+  await btn(q, 'Playtest this deck').click(); await q.locator('.pt-stop', { hasText: 'Player A can’t play yet.' }).waitFor(); assert.ok(await start.isDisabled()); await q.context().close();
 });
 await step('a computer shows binders and decks, the list and the open card side by side', async () => {
   const q = await deskWithCards(); await nav(q, 'Collection'); await place(q, 'Trades').waitFor(); await shot(q, '200-desk-home');

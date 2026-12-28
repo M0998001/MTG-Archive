@@ -1,6 +1,6 @@
 // The search bar, filter sheet and result list, shared by Search, the collection, binders and shared collections.
 import { useDeferredValue, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
-import { COLOR_NAME, RARITIES } from '../core/cards.ts';
+import { COLOR_NAME, hasBack, RARITIES } from '../core/cards.ts';
 import { closestFirst, comparator, filterParts, filtersToQuery, NO_FILTERS, searchStacks, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
 import { parentOf, PURPOSES } from '../core/purposes.ts';
 import { describe, NEW_RULE, openRule, splitQuery, type Rule } from '../core/rule.ts';
@@ -14,7 +14,7 @@ import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '.
 import { useDB } from './app-context.ts';
 import { Icon } from './icons.tsx';
 import { Conditions, conditionsOf, SearchField, UnknownWords } from './find.tsx';
-import { Button, Chip, Empty, Field, IconButton, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
+import { Button, CardImage, Chip, cx, Empty, Field, IconButton, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
 import { startDrag } from './move.tsx';
 import { useRoute } from './router.ts';
 import { useWide } from './wide.ts';
@@ -164,13 +164,24 @@ export function FilterSheet({ value, onChange, onClose, count, mine, perPrint, e
   );
 }
 
-export function SortSheet({ sort, desc, onSort, layout, onLayout, mine, onClose }: { sort: SortKey; desc: boolean; onSort: (s: SortKey, d: boolean) => void; layout: Layout; onLayout: (l: Layout) => void; mine: boolean; onClose: () => void }) {
+export function SortSheet({ sort, desc, onSort, layout, onLayout, mine, onClose }: { sort: SortKey; desc: boolean; onSort: (s: SortKey, d: boolean) => void; layout: Layout | 'names'; onLayout: (l: Layout | 'names') => void; mine: boolean; onClose: () => void }) {
   const keys = (Object.keys(SORTS) as SortKey[]).filter((k) => mine || (k !== 'added' && k !== 'qty'));
   return (
     <Sheet title="Sort and layout" onClose={onClose}>
-      <Segmented label="Layout" value={layout} onChange={onLayout} options={[['grid', 'Pictures'], ['list', 'List']]} />
+      <Segmented label="Layout" value={layout} onChange={onLayout} options={mine ? [['grid', 'Pictures'], ['names', 'Names'], ['list', 'List']] : [['grid', 'Pictures'], ['list', 'List']]} />
       <div className="filter-group"><h3>Sort by</h3><div className="chips">{keys.map((k) => <Chip key={k} on={k === sort} onClick={() => onSort(k, desc)}>{SORTS[k]}</Chip>)}</div></div>
       <Segmented label="Direction" value={desc ? 'd' : 'a'} onChange={(v) => onSort(sort, v === 'd')} options={[['a', sort === 'popular' ? 'Most played first' : 'Low to high, A to Z'], ['d', sort === 'popular' ? 'Least played first' : 'High to low, Z to A']]} />
+    </Sheet>
+  );
+}
+
+/** One card's picture, big, from the list of names. */
+function PeekSheet({ row, onClose, onMore }: { row: Row; onClose: () => void; onMore: () => void }) {
+  const [back, setBack] = useState(false), e = row.entry, special = e && e.finish !== 'nonfoil' ? `, ${FINISH_NAME[e.finish].toLowerCase()}` : '';
+  return (
+    <Sheet title={row.card.name} onClose={onClose} footer={<>{hasBack(row.print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}<Button wide onClick={onMore}>Card options</Button></>}>
+      <div className="peek"><CardImage print={row.print} size="large" face={back ? 'back' : 'front'} eager /></div>
+      <p className="hint center-text">{row.print.set.name} #{row.print.number}{special}{e && `, ${plural(e.qty, 'copy', 'copies')}`}</p>
     </Sheet>
   );
 }
@@ -208,8 +219,10 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
   const [filters, setFilters] = useKept<Filters>(`${id}-filters`, NO_FILTERS);
   const [sort, setSort] = useKept<SortKey>(`${id}-sort`, defaultSort);
   const [desc, setDesc] = useKept(`${id}-desc`, defaultSort === 'added');
-  const [layout, setLayout] = usePref<Layout>('layout-mine', 'grid');
+  const [layout, setLayout] = usePref<Layout | 'names'>('layout-mine', 'grid');
   const [sheet, setSheet] = useState<'' | 'filter' | 'sort'>('');
+  /** The card whose picture was asked for from the list of names. */
+  const [peek, setPeek] = useState<Row>();
 
   const slowText = useDebounced(text, 120);
   const slowFilters = useDeferredValue(filters);
@@ -238,7 +251,7 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
   const click = (r: Row, e: MouseEvent) => {
     if (pick && e.shiftKey) range(rows.indexOf(r));
     else if (pick && (selected || e.metaKey || e.ctrlKey)) toggleOne(r);
-    else { anchor.current = { id: r.entry!.id, base: new Set() }; onOpen(r); }
+    else { anchor.current = { id: r.entry!.id, base: new Set() }; if (layout === 'names' && !wide) setPeek(r); else onOpen(r); }
   };
   const keys = wide && pick ? {
     onStep: (to: number, from: number, shift: boolean) => { if (!shift) { anchor.current = { id: rows[to].entry!.id, base: new Set(selected) }; return; } anchor.current ??= { id: rows[from].entry!.id, base: new Set(selected) }; range(to); },
@@ -262,12 +275,19 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
           {selecting ?? (
             <div className="section-head wall-head">
               <h2>{asked ? <><span className="count">{counted}</span>{stacks && <small>{stacks}</small>}</> : title}</h2>
-              <div className="wall-tools">{tools}<Button kind="quiet" label={`${sortName(sort, desc)}. Sort and layout`} onClick={() => setSheet('sort')}>{sortName(sort, desc)}<Icon name="chevron" size={15} /></Button></div>
+              <div className="wall-tools">{tools}<IconButton icon={layout === 'names' ? 'grid' : 'list'} label={layout === 'names' ? 'Show pictures' : 'Show names'} onClick={() => setLayout(layout === 'names' ? 'grid' : 'names')} /><Button kind="quiet" label={`${sortName(sort, desc)}. Sort and layout`} onClick={() => setSheet('sort')}>{sortName(sort, desc)}<Icon name="chevron" size={15} /></Button></div>
             </div>
           )}
           {selected && <p className="count">{counted}{stacks}{(() => { const every = rows.every((r) => selected.has(r.entry!.id)); return <button type="button" className="link" onClick={() => pick!.set(new Set(every ? [] : rows.map((r) => r.entry!.id)))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>}
           {layout === 'grid'
             ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={wallWidth(wide)} gap={WALL.gap} rowHeight={(w) => w * 1.397} render={(r) => <CardTile wall row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
+            : layout === 'names'
+            ? <Virtual key="n" {...keys} items={rows} keyOf={keyOf} rowHeight={48 * remScale()} render={(r) => {
+                const e = r.entry!, special = e.finish !== 'nonfoil' ? FINISH_NAME[e.finish] : '', tags = tagNames(e, env.tags ?? []).join(', ');
+                return <button type="button" className={cx('name-row', selected?.has(e.id) && 'name-on')} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => click(r, ev)} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), special.toLowerCase(), tags && `tagged ${tags}`].filter(Boolean).join(', ')}>
+                  <span>{r.card.name}</span>{tags && <Icon name="tag" size={15} />}<small>{special && `${special}, `}{r.print.set.code.toUpperCase()}</small><b>{e.qty}</b>
+                </button>;
+              }} />
             : <Virtual key="l" {...keys} items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
                 const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = [entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ');
                 return <CardRow card={r.card} print={r.print} selected={selected?.has(e.id)} open={seen === e.id} onClick={(ev) => click(r, ev)}
@@ -282,6 +302,7 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
       )}
       {near.length > 0 && <div className="chips center">{near.map((m) => <Chip key={m.card.oid} onClick={() => setText(m.card.name)}>{m.card.name}</Chip>)}</div>}
 
+      {peek && <PeekSheet row={peek} onClose={() => setPeek(undefined)} onMore={() => { setPeek(undefined); onOpen(peek); }} />}
       {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} env={env} count={rows.length} mine onClose={() => setSheet('')} />}
       {sheet === 'sort' && <SortSheet sort={sort} desc={desc} onSort={(s, d) => { setSort(s); setDesc(d); }} layout={layout} onLayout={setLayout} mine onClose={() => setSheet('')} />}
     </>

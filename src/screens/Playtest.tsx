@@ -80,6 +80,7 @@ export function Playtest({ deck }: { deck?: string }) {
   const variant: Setup | undefined = !multi && games > 1 && compare ? other ? prepare(db, { name: version?.name || other.name, cards: other.cards }, combos) : { error: 'Select another list.' } : undefined;
   const checks = variant ? [...setup, variant] : setup;
   const gaps = checks.reduce((n,s) => n + (s.seat?.gaps.length ?? 0), 0);
+  const blocked = checks.findIndex(s => !s.seat);
   const ready = checks.every(s => s.seat) && (!gaps || simple);
   /** Every saved Commander deck's simplified cards as text, to paste to whoever is adding cards. */
   function copyGaps() {
@@ -94,13 +95,9 @@ export function Playtest({ deck }: { deck?: string }) {
       first: first < 0 ? seed() % size : first });
     window.scrollTo(0,0);
   }
-  return <><Header top title="Play" sub="Commander matches that play themselves" />
+  return <><Header top title="Playtest" sub="Commander matches that play themselves" />
     <main className="pt-shell">{run ? <Session run={run} close={() => { setRun(undefined); window.scrollTo(0,0); }} /> : <>
       <div className="pt-versus">{checks.map((c, i) => <Side key={i} mark={i < size ? letter(i) : '↔'} setup={c} deck={i < size ? saved.find(d => d.id === choices[i].id) : version?.deck ?? other} />)}</div>
-      <div className="pt-go">
-        {!!gaps && <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} /><span>Use simplified mode<small className="hint"> for {gaps} {gaps === 1 ? 'card that isn’t' : 'cards that aren’t'} fully played</small></span></label>}
-        <button className="btn btn-main" disabled={!ready} onClick={start}>{!multi && games === 1 && <Icon name="play" size={20} />}{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Watch a game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
-      </div>
       <section className="pt-box">
         <label>Test type<select value={mode} onChange={e => { setMode(e.target.value as Panel); setSimple(false); }}>
           <option value="table">One table · 2–4 players</option>
@@ -160,6 +157,12 @@ export function Playtest({ deck }: { deck?: string }) {
         <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures. Before attacking they work out how you’d block and what could hit back, and send the creatures that come out ahead. They block when it’s a good trade, gang up on big attackers, and give up creatures only to stay alive. They send back hands they couldn’t play. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots of your decks look for combos that win on the spot and need nothing but their own cards, as listed by Commander Spellbook. The game takes that list’s word that the combo works. Pilots don’t negotiate or bluff, and don’t find other combos, so fast creature decks still win more here than they would at a table, and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></details>
         {!!gaps && <p>Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>}
       </section>
+      {/* Last on the page, and held above the dock however far down the options are. */}
+      <div className="pt-go">
+        {blocked >= 0 && <p className="pt-stop" role="status"><b>{blocked < size ? `Player ${letter(blocked)} can’t play yet.` : 'The other list can’t play yet.'}</b> <button type="button" className="link" onClick={() => document.querySelector('.pt-shell [role=alert]')?.closest('.pt-box')?.scrollIntoView({ block: 'center' })}>See why</button></p>}
+        {!!gaps && <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} /><span>Use simplified mode<small className="hint"> for {gaps} {gaps === 1 ? 'card that isn’t' : 'cards that aren’t'} fully played</small></span></label>}
+        <button className="btn btn-main" disabled={!ready} onClick={start}>{!multi && games === 1 && <Icon name="play" size={20} />}{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Start playtest' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
+      </div>
     </>}</main></>;
 }
 

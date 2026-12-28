@@ -82,7 +82,7 @@ export function Collection() {
   );
   return (
     <>
-      <Header top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} /><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>} />
+      <Header brand top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} /><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>} />
       <main>
         {used && urgent}
         {!used ? <><div className="welcome-art" style={{ backgroundImage: artUrl('meridian') }} />{urgent}{welcome}</>
