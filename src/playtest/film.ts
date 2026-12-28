@@ -16,7 +16,7 @@ export type Beat = {
   sides: Side[];
 };
 
-type Body = { card: Piece; token: boolean; tapped: boolean; sick: boolean; damage: number; plus: number; equipment: Piece[]; auras: Piece[] };
+type Body = { /** What it is when it isn't a creature. */ woken?: Piece; card: Piece; token: boolean; tapped: boolean; sick: boolean; damage: number; plus: number; equipment: Piece[]; auras: Piece[] };
 type Seat = {
   index: number; life: number; poison: number; out: boolean; treasures: number; library: Piece[]; hand: Piece[]; graveyard: Piece[]; exile: Piece[]; command: Piece[];
   board: Body[]; sources: { card: Piece; spent: boolean }[]; artifacts: Piece[]; enchantments: Piece[]; loose: Piece[]; walkers: { card: Piece; loyalty: number }[];
@@ -30,7 +30,7 @@ export function camera(all: Seat[], look: () => Look) {
   const said = new Set<string>();
   const idOf = (x: object) => { let n = ids.get(x); if (!n) ids.set(x, n = next++); return n; };
   /** A card is the same card whichever side is up. A token is whatever body it is. */
-  const cardId = (c: Piece) => idOf(c.front ?? c), leader = new WeakMap<Body, number>(), bodyId = (u: Body) => leader.get(u) ?? (u.token ? idOf(u) : cardId(u.card));
+  const cardId = (c: Piece) => idOf((!c.phantom && c.front) || c), leader = new WeakMap<Body, number>(), bodyId = (u: Body) => leader.get(u) ?? (u.token ? idOf(u) : cardId(u.card));
   function same<T>(slot: string, value: T): T { const key = JSON.stringify(value), old = kept.get(slot); if (old?.key === key) return old.value as T; kept.set(slot, { key, value }); return value; }
   const show = (c: Piece): Shown => ({ id: cardId(c), name: c.name });
   const pile = (slot: string, cards: Piece[]) => same(slot, cards.map(show));
@@ -48,12 +48,14 @@ export function camera(all: Seat[], look: () => Look) {
       const own = [...u.equipment, ...u.auras].map(show), id = lead, n = group.length;
       field.push(same(`u${id}`, { id, name: u.card.name, row: 'body', p: on.power(p, u), t: on.tough(p, u), ...(u.token ? { token: true, colors: u.card.printedColors ?? 0 } : {}), ...(u.tapped ? { tapped: true } : {}), ...(!u.tapped && p.index === on.active && !on.ready(p, u) ? { sick: true } : {}), ...(u.damage ? { hurt: u.damage } : {}), ...(u.plus ? { plus: u.plus } : {}), ...(fighting.has(u) ? { attacking: true } : {}), ...(blocking.has(u) ? { blocking: true } : {}), ...(own.length ? { on: own } : {}), ...(n > 1 ? { n } : {}) } satisfies Thing));
     }
-    const other = (c: Piece, more: Partial<Thing> = {}) => { if (c.kind === 'resource') return field.push(same(`r${idOf(c)}`, { id: idOf(c), name: c.name, row: 'other', token: true, colors: 0, ...more } satisfies Thing)); return field.push(same(`o${cardId(c)}`, { ...show(c), row: c.kind === 'land' ? 'land' : 'other', ...more } satisfies Thing)); };
-    for (const s of p.sources) other(s.card, s.spent ? { tapped: true } : {});
-    for (const c of p.artifacts) other(c, on.tapped(c) ? { tapped: true } : {});
-    for (const c of p.enchantments) other(c);
+    const other = (c: Piece, more: Partial<Thing> = {}) => { if (c.kind === 'resource') return field.push(same(`r${idOf(c)}`, { id: idOf(c), name: c.name, row: 'other', token: true, colors: 0, ...more } satisfies Thing)); return field.push(same(`o${cardId(c)}`, { ...show(c), ...(c.phantom ? { token: true, colors: c.printedColors ?? 0 } : {}), row: c.kind === 'land' ? 'land' : 'other', ...more } satisfies Thing)); };
+    // Something that's a creature for now is shown once, with the creatures.
+    const up = new Set(p.board.flatMap((u) => u.woken ?? []));
+    for (const s of p.sources) if (!up.has(s.card)) other(s.card, s.spent ? { tapped: true } : {});
+    for (const c of p.artifacts) if (!up.has(c)) other(c, on.tapped(c) ? { tapped: true } : {});
+    for (const c of p.enchantments) if (!up.has(c)) other(c);
     for (const c of p.loose) other(c);
-    for (const w of p.walkers) other(w.card, { loyalty: w.loyalty });
+    for (const w of p.walkers) if (!up.has(w.card)) other(w.card, { loyalty: w.loyalty });
     const s = p.index;
     return same(`s${s}`, { life: p.life, poison: p.poison, left: p.library.length, out: p.out, treasures: p.treasures, hand: pile(`h${s}`, p.hand), field: same(`f${s}`, field), grave: pile(`g${s}`, p.graveyard), exile: pile(`e${s}`, p.exile), command: pile(`c${s}`, p.command) });
   }
