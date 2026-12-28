@@ -3409,7 +3409,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const by=quashed.get(c);
     if(by!==undefined) {
       quashed.delete(c);
-      if(homing.delete(c)) { if(c.phantom) return false; if(flashback) leave(p,c,'exile'); else p.hand.push(c); log(p.id+' loses the flip and takes '+c.name+' back.'); return false; }
+      if(homing.delete(c)) { if(c.phantom) return false; if(flashback) leave(p,c,'exile'); else p.hand.push(c); log(c.name+' goes back to '+p.id+(flashback?'\'s exile':'\'s hand')+'.'); return false; }
       if(!uncounterable) { leave(p,c,flashback?'exile':'graveyard'); log(by+' counters '+p.id+'’s '+c.name+'.'); return false; }
     }
     // Copies share the original target. Keep them separate from the physical
