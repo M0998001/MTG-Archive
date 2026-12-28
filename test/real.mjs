@@ -26,7 +26,7 @@ try {
   await p.getByRole('navigation').waitFor({ timeout: 60000 });
   if (!video && !process.argv.includes('--make-video')) {
     // These commanders and their supported singleton pools are absent from the tiny app fixture.
-    await p.getByRole('navigation').getByRole('button', { name: 'Playtest' }).click();
+    await p.getByRole('navigation').getByRole('button', { name: 'Play' }).click();
     await p.getByRole('button',{name:'2',exact:true}).click();
     for (const [left,right] of [
       ['Elf alliance','Goblin uprising'],
@@ -80,7 +80,7 @@ try {
     await p.getByRole('navigation').getByRole('button',{name:'Collection'}).click();
   }
   if (video) {
-    await p.getByRole('navigation').getByRole('button', { name: 'Search' }).click(); await p.getByRole('button', { name: 'Scan cards' }).first().click();
+    await p.getByRole('navigation').getByRole('button', { name: 'Scan cards' }).click();
     const t = Date.now();
     await p.locator('.tray .row').first().waitFor({ timeout: 45000 }).catch(async (e) => {
       console.log('Nothing scanned.', await p.evaluate(() => { const v = document.querySelector('video'), b = (s) => JSON.stringify(document.querySelector(s)?.getBoundingClientRect()); return `${v?.videoWidth}x${v?.videoHeight} stage ${b('.stage')} guide ${b('.guide')} ${document.querySelector('.scan-status')?.textContent}`; }));

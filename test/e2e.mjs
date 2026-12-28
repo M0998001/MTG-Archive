@@ -30,7 +30,7 @@ const phone = async ({ gallery, ...opts } = {}) => {
   if (!safari) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${APP}` });
   // Pictures come from Scryfall; tests run without it and use the stand-in card faces.
   await ctx.route(/scryfall\.io/, (r) => r.abort());
-  if (!gallery) await ctx.addInitScript(() => { for (const [k, v] of [['layout-search', 'list'], ['deck-show', 'list']]) if (!localStorage.getItem(`mtg-archive-pref-${k}`)) localStorage.setItem(`mtg-archive-pref-${k}`, JSON.stringify(v)); });
+  if (!gallery) await ctx.addInitScript(() => { if (location.protocol === 'http:') for (const [k, v] of [['layout-search', 'list'], ['deck-show', 'list']]) if (!localStorage.getItem(`mtg-archive-pref-${k}`)) localStorage.setItem(`mtg-archive-pref-${k}`, JSON.stringify(v)); });
   const p = await ctx.newPage();
   p.setDefaultTimeout(9000);
   p.on('pageerror', (e) => errors.push(`${p.url()} ${e.message}`));

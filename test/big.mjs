@@ -28,8 +28,8 @@ try {
   await p.goto(at('import'));
   await time('read the backup', () => p.locator('input[type=file]').first().setInputFiles({ name: 'big.json', mimeType: 'application/json', buffer: Buffer.from(text) }), () => btn('Restore', { exact: true }));
   await time('restore it', () => btn('Restore', { exact: true }).click(), () => p.getByText('Backup restored'));
-  await time('open the app', async () => { await p.goto('about:blank'); await p.goto(at('')); }, () => p.locator('.page-title', { hasText: copies.toLocaleString('en-US') }));
-  await time('show all cards', () => btn('All cards').click(), () => p.locator('.tile').first());
+  await time('open the app', async () => { await p.goto('about:blank'); await p.goto(at('')); }, () => p.getByPlaceholder(`Search your ${copies.toLocaleString('en-US')} cards`));
+  await time('show all cards', () => p.locator('.wall-head').scrollIntoViewIfNeeded(), () => p.locator('.cell .tile').first());
   await time('select all', async () => { await btn('Select', { exact: true }).click(); await btn(/^Select all/).click(); }, () => p.getByText(`${copies} cards selected`).or(p.getByText(`${copies.toLocaleString('en-US')} cards selected`)));
   await time('open tags for all', () => btn('Tag', { exact: true }).click(), () => p.getByLabel('New tag')); await btn('Close').click();
   await time('pick list, the summary', () => btn('Pick list', { exact: true }).click(), () => btn('Make the list'));
@@ -63,7 +63,7 @@ try {
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } }), q = await desk.newPage(), b = (name, o) => q.getByRole('button', { name, ...o }); q.on('pageerror', (e) => errors.push(e.message)); q.setDefaultTimeout(60000); await desk.route(/scryfall\.io/, (r) => r.abort());
   await q.goto(at('import')); await q.locator('input[type=file]').first().setInputFiles({ name: 'big.json', mimeType: 'application/json', buffer: Buffer.from(text) }); await b('Restore', { exact: true }).click(); await q.getByText('Backup restored').waitFor();
   const kept = () => q.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const g = r.result.transaction('items').objectStore('items').getAll(); g.onsuccess = () => { r.result.close(); ok(Object.fromEntries(g.result.filter((x) => x.data?.kind === 'entry' && !x.deleted && x.data.qty > 0).map((x) => [x.data.id, [x.data.binder, x.data.qty, x.data.place ?? null]]))); }; }; }));
-  const before = await kept(); await q.goto(at('')); await b('All cards').click(); await q.locator('.page .tile').first().waitFor();
+  const before = await kept(); await q.goto(at('')); await q.locator('.page .tile').first().waitFor();
   const cell = (i) => q.locator(`.page [data-i="${i}"] button`), into = all.binders.find((x) => all.binders.filter((y) => y.name === x.name).length === 1), reach = async (i) => { while (!(await cell(i).count())) { await q.mouse.move(600, 600); await q.mouse.wheel(0, 900); await q.waitForTimeout(60); } };
   await b('Select', { exact: true }).click(); await cell(0).click(); await reach(99); const t0 = performance.now(); await cell(99).click({ modifiers: ['Shift'] }); await q.getByText(/Select all/).waitFor();
   const picked = Number(/([\d,]+) cards? selected/.exec(await q.locator('.select-bar').innerText())[1].replace(/,/g, '')); await q.locator('.select-bar').getByRole('button', { name: 'Move', exact: true }).click(); await q.locator('.sheet').getByRole('button', { name: new RegExp(`^${into.name}(?!\\d)`) }).first().click(); await q.getByText(/^Moved /).waitFor(); const spent = Math.round(performance.now() - t0);
