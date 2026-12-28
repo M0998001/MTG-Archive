@@ -815,7 +815,19 @@ said nothing. All are fixed. Patterns are now built from each card's own text,
 and a check lists any rule that no card uses. About eighty more cards were
 read, among them Chains of Mephistopheles, Zur's Weirding, Storage Matrix,
 Konda's Banner, Spirit-Sister's Call, Infernal Tutor, The Rack and Emrakul's
-Evangel. Mentor's Guidance still doesn't copy itself.
+Evangel.
+
+From the night of the 28th, cards with an effect nobody else has live in a
+table of their own. `scripts/swaps.txt` says which lines of a card are swapped
+for which entry, `scripts/swap.py` builds `src/playtest/swaps.ts` from it and
+the card's exact text, and `src/playtest/oneoffs.ts` holds the entries, one
+short piece of code each. If a card's text is ever reworded, the swap no longer
+matches and the older reading is used. Every new entry is watched in a few
+games as it's added. Some only matter in a spot that never came up in those
+games, so they have been read and type-checked but not seen.
+
+Where a card asks for a choice (a name, a color, a pile, a vote), the pilot
+makes it, and says so in the log. Mentor's Guidance now copies itself.
 
 Three limits to know about. Verrak and Ashnod copy an ability only after it has happened once. Ranar goes by whose turn it is when a permanent is exiled. Vexing Puzzlebox rolls its die or taps for mana to spend at once, and Hex Parasite always pays mana, not life.
 
