@@ -46,11 +46,11 @@ const Back = () => <span className="pw-back" />;
 
 /** One card on the table, with whatever is attached to it tucked behind. */
 const Tile = memo(function Tile({ x, find, w, lit, paid, lost, open }: { x: Thing; find: (x: Shown) => Face | undefined; w: number; lit: boolean; paid: boolean; lost: number; open: (x: Shown) => void }) {
-  const grown = !!x.plus || !!x.hurt, words = [x.name, x.n ? `${x.n} of them` : '', x.p === undefined ? '' : `${x.p}/${x.t}`, x.tapped ? 'tapped' : '', x.attacking ? 'attacking' : '', x.blocking ? 'blocking' : '', x.loyalty === undefined ? '' : `${x.loyalty} loyalty`].filter(Boolean).join(', ');
+  const grown = !!x.plus || !!x.hurt, words = [x.name, x.n ? `${x.n} of them` : '', x.p === undefined ? '' : `${x.p}/${x.t}`, x.tapped ? 'tapped' : '', x.attacking ? 'attacking' : '', x.blocking ? 'blocking' : '', x.sick ? 'just arrived' : '', x.loyalty === undefined ? '' : `${x.loyalty} loyalty`].filter(Boolean).join(', ');
   return <div className={`pw-tile${x.p !== undefined ? ' body' : ''}${x.tapped ? ' tapped' : ''}${x.attacking ? ' attacking' : ''}${x.blocking ? ' blocking' : ''}${x.sick ? ' sick' : ''}${lit ? ' lit' : ''}${paid ? ' paid' : ''}`} style={{ width: w }} data-c={x.id}>
     {x.on?.slice(0, 4).map((y, i) => <button key={y.id} className="pw-on" style={{ top: -(i + 1) * w * 0.17, zIndex: -1 - i }} data-c={y.id} aria-label={`${y.name}, attached to ${x.name}`} onClick={() => open(y)}><Picture x={y} find={find} big={w > 90} /></button>)}
     <button className="pw-card" aria-label={words} onClick={() => open(x)}><Picture x={x} find={find} big={w > 90} />
-      {x.p !== undefined && <span className={`pw-pt${grown ? ' grown' : ''}${x.hurt ? ' hurt' : ''}`}>{x.p}/{x.t! - (x.hurt ?? 0)}</span>}
+      {x.p !== undefined && <span className={`pw-pt${grown ? ' grown' : ''}${x.hurt ? ' hurt' : ''}${`${x.p}${x.t}`.length > 2 ? ' long' : ''}`}>{x.p}/{x.t! - (x.hurt ?? 0)}</span>}
       {x.loyalty !== undefined && <span className="pw-pt loyal">{x.loyalty}</span>}
       {!!x.n && <span className="pw-n">×{x.n}</span>}
       {!!lost && <em className="pw-ouch">−{lost}</em>}
@@ -64,11 +64,13 @@ function piles(things: Thing[]): Thing[] {
   for (const x of things) { const key = x.on || x.loyalty !== undefined ? `#${x.id}` : `${x.name}/${!!x.tapped}`, old = seen.get(key); if (old) seen.set(key, { ...old, n: (old.n ?? 1) + (x.n ?? 1) }); else seen.set(key, x); }
   return [...seen.values()];
 }
+/** Creatures with the same name stand next to each other. */
+function together(things: Thing[]): Thing[] { const first = new Map<string, number>(); things.forEach((x, i) => { if (!first.has(x.name)) first.set(x.name, i); }); return things.map((x, i) => ({ x, i })).sort((a, b) => first.get(a.x.name)! - first.get(b.x.name)! || a.i - b.i).map((r) => r.x); }
 function Row({ things, high, wide, find, lit, open, name }: { things: Thing[]; high: number; wide: number; find: (x: Shown) => Face | undefined; lit: (x: Thing) => { lit: boolean; paid: boolean; lost: number }; open: (x: Shown) => void; name: string }) {
   const n = things.length, full = Math.max(24, high * 63 / 88), gap = 7;
   // Cards overlap before they shrink, and shrink before the names are lost.
   const w = n > 1 ? Math.max(24, Math.min(full, wide / (1 + (n - 1) * 0.42))) : Math.min(full, wide), step = n > 1 ? Math.min(w + gap, (wide - w) / (n - 1)) : 0;
-  return <div className={`pw-row${step < w ? ' crowd' : ''}`} role="group" aria-label={name} style={{ height: high }}>{things.map((x, i) => <div key={x.id} style={{ marginLeft: i ? step - w : 0, zIndex: x.attacking || x.blocking ? 40 : i }}><Tile x={x} find={find} w={w} {...lit(x)} open={open} /></div>)}</div>;
+  return <div className={`pw-row${step < w ? ' crowd' : ''}${step < 38 && n > 1 ? ' tight' : ''}`} role="group" aria-label={name} style={{ height: high }}>{things.map((x, i) => <div key={x.id} style={{ marginLeft: i ? step - w : 0, zIndex: step < w ? i : x.attacking || x.blocking ? 40 : i }}><Tile x={x} find={find} w={w} {...lit(x)} open={open} /></div>)}</div>;
 }
 
 const SPEEDS = [0.5, 1, 2];
@@ -108,7 +110,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     return () => { d.close(); root.classList.remove('locked'); };
   }, []);
   useLayoutEffect(() => {
-    const el = table.current!, measure = () => setSize({ w: el.clientWidth, h: el.clientHeight }), o = new ResizeObserver(measure); measure(); o.observe(el); return () => o.disconnect();
+    const el = table.current!, measure = () => { const c = getComputedStyle(el); setSize({ w: el.clientWidth - parseFloat(c.paddingLeft), h: el.clientHeight - parseFloat(c.paddingBottom) }); }, o = new ResizeObserver(measure); measure(); o.observe(el); return () => o.disconnect();
   }, []);
   useEffect(() => {
     if (!playing || at >= last || peek) return;
@@ -188,13 +190,16 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     lost: step && !x.n ? Math.max(0, (x.hurt ?? 0) - (o?.hurt ?? 0)) : 0
   }; };
 
-  const short = size.h < 420, handH = short ? 54 : Math.max(64, Math.min(150, size.h * 0.15)), upperH = short ? 26 : hands ? handH * 0.75 : 30, bar = short ? 34 : 46;
-  const field = Math.max(80, (size.h - handH - upperH - bar * 2 - 26) / 2), bodies = field * 0.54, rest = field * 0.42, wide = Math.max(200, size.w - 20);
+  // A hand that stays empty or nearly so for the whole round gives its room to the table. Decided once a round, so that nothing jumps about.
+  const fullest = useMemo(() => { const m = new Map<number, number[]>(); for (const x of film) { const l = m.get(x.round) ?? []; x.sides.forEach((s, i) => { l[i] = Math.max(l[i] ?? 0, s.hand.length); }); m.set(x.round, l); } return m; }, [film]);
+  const spread = (i: number) => { const n = fullest.get(b.round)?.[i] ?? 7; return n === 0 ? 0.12 : n < 3 ? 0.7 : 1; };
+  const short = size.h < 420, handH = (short ? 50 : Math.max(64, Math.min(150, size.h * 0.15))) * spread(low), upperH = short ? 22 : hands ? handH * 0.75 : 30, bar = short ? 34 : 46;
+  const field = Math.max(80, (size.h - handH - upperH - bar * 2 - (short ? 12 : 26)) / 2), bodies = field * 0.54, rest = field * 0.42, wide = Math.max(200, size.w - 20);
   const half = (s: Side, i: number, flipped: boolean) => {
     const lands = piles(s.field.filter((x) => x.row === 'land')), others = piles(s.field.filter((x) => x.row === 'other')), all = lands.length + others.length;
     const share = !others.length ? 1 : !lands.length ? 0 : Math.min(0.62, Math.max(0.34, lands.length / all)), lane = wide - 10;
     const back = <div className="pw-back-row">{!!lands.length && <Row name="Lands" things={lands} high={rest} wide={lane * share} find={find} lit={lit(i)} open={open} />}{!!others.length && <Row name="Other permanents" things={others} high={rest} wide={lane * (1 - share)} find={find} lit={lit(i)} open={open} />}</div>;
-    const front = <Row name="Creatures" things={s.field.filter((x) => x.row === 'body')} high={bodies} wide={wide} find={find} lit={lit(i)} open={open} />;
+    const front = <Row name="Creatures" things={together(s.field.filter((x) => x.row === 'body'))} high={bodies} wide={wide} find={find} lit={lit(i)} open={open} />;
     return <div className={`pw-field${flipped ? ' upper' : ''}`} style={{ height: field }} key={`f${i}`}>{flipped ? <>{back}{front}</> : <>{front}{back}</>}</div>;
   };
   const hand = (s: Side, i: number, high: number, upper: boolean) => {

@@ -92,6 +92,8 @@ export function camera(all: Seat[], look: () => Look) {
       const m = /^([A-D]) casts (.+?)(?:\.$| targeting | from | with |$)/.exec(text);
       // The cast itself has already been shown, with the card on its way.
       if (m && [...said].some((n) => text.slice(8).startsWith(n))) return;
+      // The attack itself has just been shown, with its arrows.
+      if (/^[A-D] also sends .* at [A-D]\.$/.test(text) && beats.at(-1)?.kind === 'attack') return;
       // Nothing happened, so there's nothing to see. The log still says so.
       if (/^[A-D] misses a land drop/.test(text)) return;
       // What's in a hand, and what came to nothing, stays off the screen too.
