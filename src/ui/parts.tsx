@@ -11,15 +11,22 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 
 // Page frame -------------------------------------------------------------------------------------------------
 
-export function Header({ title, sub, backTo, actions, children, brand }: { /** Show the app's name in place of the title, which then goes on the page itself. */ brand?: boolean; title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
+export function Header({ title, sub, backTo, actions, children, top, over }: { /** One of the main places, with its name in large type. */ top?: boolean; /** Floats over a picture. The page shows its own title there, and the bar takes it over once that has scrolled away. */ over?: boolean; title: string; sub?: ReactNode; backTo?: string; actions?: ReactNode; children?: ReactNode }) {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    if (!over) return;
+    const look = () => setPast(scrollY > 120);
+    look(); addEventListener('scroll', look, { passive: true });
+    return () => removeEventListener('scroll', look);
+  }, [over]);
   // Beside another page it's a heading with a close button. The keyboard lands on it when a card is opened that way.
   if (useContext(Beside)) return <div className="side-head"><h2 tabIndex={-1}>{title}</h2><IconButton icon="close" label="Close this card" onClick={closeCard} /></div>;
   return (
-    <header className="header">
+    <header className={cx('header', top && 'header-top', over && 'header-over', past && 'header-past')}>
       <div className="header-row">
         {backTo !== undefined && <IconButton icon="back" label="Back" onClick={() => back(backTo)} />}
         <div className="header-text">
-          {brand ? <><img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /><span className="brand-title" aria-hidden="true">{title}</span></> : <><h1>{title}</h1>{sub && <p>{sub}</p>}</>}
+          {over ? <p className="header-name" aria-hidden="true">{title}</p> : <><h1>{title}</h1>{sub && <p>{sub}</p>}</>}
         </div>
         <div className="header-actions">{actions}</div>
       </div>
@@ -61,11 +68,11 @@ export function Empty({ title, children, action }: { title: string; children?: R
 
 // Choices ----------------------------------------------------------------------------------------------------
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label, text }: { /** Words on a line, for the parts of a page. */ text?: boolean; value: T; /** What's kept, the words on the button, and more for a screen reader if they need it. */ options: readonly (readonly [T, string, string?])[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div className="segmented" role="group" aria-label={label}>
-      {options.map(([v, text]) => (
-        <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>
+    <div className={text ? 'text-tabs' : 'segmented'} role="group" aria-label={label}>
+      {options.map(([v, words, more]) => (
+        <button type="button" key={v} aria-label={more} aria-pressed={v === value} onClick={() => onChange(v)}>{words}</button>
       ))}
     </div>
   );

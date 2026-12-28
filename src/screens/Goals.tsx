@@ -13,6 +13,7 @@ import { Icon } from '../ui/icons.tsx';
 import { Button, Confirm, copyText, cx, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, remScale, say, Segmented, Select, Sheet, useKept, Virtual } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { artUrl } from '../ui/shelf.tsx';
+import { WorthALook } from '../ui/build.tsx';
 
 export const GOAL_LIMIT = 2000;
 
@@ -39,6 +40,12 @@ export function GoalCard({ goal }: { goal: Goal }) {
   );
 }
 
+/** A pinned goal, small enough to sit on the first screen. */
+export function GoalLink({ goal }: { goal: Goal }) {
+  const { rows, have } = useProgress(goal);
+  return <button type="button" onClick={() => go(`goal/${goal.id}`)}><Icon name="star" size={18} />{goal.name}<small>{have} / {rows.length}</small></button>;
+}
+
 export function Goals() {
   const { goals } = useData();
   const [making, setMaking] = useState(false);
@@ -47,6 +54,7 @@ export function Goals() {
       <Header title="Goals" backTo="" actions={<IconButton icon="plus" label="New goal" onClick={() => setMaking(true)} />} />
       <main>
         {goals.length ? goals.map((g) => <GoalCard key={g.id} goal={g} />) : <Empty title="What are you still looking for?" action={<Button kind="main" icon="plus" onClick={() => setMaking(true)}>New goal</Button>}>Choose a set or paste a list. The app works out what you have from your collection and shows what’s left.</Empty>}
+        <WorthALook />
       </main>
       {making && <GoalSheet onClose={(id) => { setMaking(false); if (id) go(`goal/${id}`); }} />}
     </>

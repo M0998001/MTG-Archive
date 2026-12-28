@@ -80,7 +80,9 @@ function Chips({ list, not }: { list: Chipped[]; not?: boolean }) {
 export function Conditions({ groups, onEdit }: { groups: ReturnType<typeof conditionsOf>; onEdit?: () => void }) {
   const rows = ([['Match all', groups.all], ['Match any', groups.any], ['Leave out', groups.not]] as const).filter(([, l]) => l.length);
   if (!rows.length) return null;
-  return <div className="conditions">{rows.map(([name, l], i) => <div key={name} role="group" aria-label={name}><div className="section-head"><h3>{name}</h3>{!i && onEdit && <Button kind="quiet" onClick={onEdit}>Edit filters</Button>}</div><Chips list={l} not={name === 'Leave out'} /></div>)}</div>;
+  // On their own, the conditions a card must match need no heading.
+  const plain = rows.length === 1 && rows[0][0] === 'Match all';
+  return <div className="conditions">{rows.map(([name, l], i) => <div key={name} role="group" aria-label={name}>{!plain && <div className="section-head"><h3>{name}</h3>{!i && onEdit && <Button kind="quiet" onClick={onEdit}>Edit filters</Button>}</div>}<Chips list={l} not={name === 'Leave out'} /></div>)}</div>;
 }
 
 /** Other ways to read what was typed. */

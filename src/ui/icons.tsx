@@ -10,6 +10,7 @@ const PATHS = {
   eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12ZM12 9.200a2.800 2.800 0 1 0 0 5.600 2.800 2.800 0 0 0 0-5.600Z',
   playtest: 'M3 3l4 1 11 12-2 2L4 7zM14 20l6-6m-3 3 4 4M14 9l4-5 3-1-1 4-4 4M9 14l-3 3m-2-3 6 6m-3-3-4 4',
   collection: 'M3 4h5v16H3zM8 4h5v16H8zM14 6l4-1 4 14-4 1zM3 15h10',
+  value: 'M12 4c4.400 0 8 1.600 8 3.500S16.400 11 12 11 4 9.400 4 7.500 7.600 4 12 4ZM4 7.500v4.500c0 1.900 3.600 3.500 8 3.500s8-1.600 8-3.500V7.500M4 12v4.500C4 18.400 7.600 20 12 20s8-1.600 8-3.500V12',
   star: 'M12 2l2.7 7.300L22 12l-7.300 2.700L12 22l-2.700-7.300L2 12l7.300-2.700Z',
   tag: 'M4 4.500h7.500l8.500 8.500-7 7L4.500 11.500zM8.200 8.700h.01',
   pin: 'M12 21s-6.500-5.600-6.500-11a6.500 6.500 0 0 1 13 0c0 5.400-6.500 11-6.500 11ZM12 7.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400Z',
@@ -22,6 +23,7 @@ const PATHS = {
   stats: 'M5 20V11M12 20V4M19 20v-6',
   history: 'M4 12a8 8 0 1 0 2.600-5.900L4 8.500M4 4v4.500h4.500M12 7.500V12l3 2',
   gear: 'M12 9.2a2.8 2.8 0 1 0 0 5.600 2.800 2.800 0 0 0 0-5.600ZM10.300 3.500h3.400l.5 2.500 1.700.950 2.400-.850 1.700 2.950-1.900 1.650v1.950l1.900 1.650-1.700 2.950-2.400-.850-1.700.950-.5 2.500h-3.400l-.5-2.500-1.700-.950-2.400.850L4 14.300l1.900-1.650V10.700L4 9.050 5.700 6.100l2.400.850L9.800 6l.5-2.500Z',
+  help: 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17ZM9.600 9.700a2.450 2.450 0 1 1 3.700 2.100c-.8.500-1.300 1-1.300 1.900M12 16.700h.01',
   back: 'M15 5l-7 7 7 7',
   close: 'M6 6l12 12M18 6L6 18',
   plus: 'M12 5v14M5 12h14',
@@ -30,6 +32,7 @@ const PATHS = {
   filter: 'M4 6h16M7 12h10M10 18h4',
   sort: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3',
   grid: 'M5 4.5h5v7H5zM14 4.5h5v7h-5zM5 14.5h5v5H5zM14 14.5h5v5h-5z',
+  columns: 'M4 4.500h4.500v15H4zM9.800 4.500h4.500v15H9.800zM15.600 4.500H20v15h-4.400z',
   list: 'M4 6h16M4 12h16M4 18h16',
   print: 'M7 8V3h10v5M7 17H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3M7 14h10v7H7z',
   check: 'M5 12.5l4.5 4.5L19 7.5',
@@ -64,7 +67,7 @@ export function PurposeIcon({ name }: { name: string }) {
 export type IconName = keyof typeof PATHS;
 export function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill={name === 'play' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
   );

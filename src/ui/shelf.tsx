@@ -1,17 +1,17 @@
-// The first screen: binders as a shelf of illustrated covers, and the sheet that arranges them.
-import { useMemo, useState } from 'react';
+// Binders as albums on the first screen, and the sheet that arranges them.
+import { useMemo, useState, type ReactNode } from 'react';
 import { imageUrl, type Printing } from '../core/cards.ts';
 import { printOf } from '../core/resolve.ts';
 import { save, useData } from '../store/store.ts';
 import type { Binder, Entry } from '../store/types.ts';
 import { NO_BINDER, useDB } from './app-context.ts';
-import { Icon } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
 import { Button, CardImage, cx, IconButton, plural, Segmented, Sheet } from './parts.tsx';
 
 export const ART = [['meridian', 'Meridian', 'Green and gold'], ['ember', 'Ember', 'Sunset'], ['vesper', 'Vesper', 'Moonlight']] as const;
 /** Spelled out in full, because an address inside a style variable would otherwise be looked up next to the stylesheet. */
 export const artUrl = (name: string) => `url("${new URL(`art/${name}.webp`, document.baseURI).href}")`;
-export type ShelfView = 'covers' | 'compact';
+export type ShelfView = 'covers' | 'all' | 'compact';
 
 /** The cover a binder shows. One that never had a cover chosen gets an illustration, by the order binders were made. */
 export function coverOf(b: Binder, all: Binder[]): string {
@@ -25,28 +25,30 @@ export function useCover() {
     const print = cover.startsWith('print:') ? db.printById(cover.slice(6)) : undefined;
     const image = ART.some(([k]) => k === cover) ? artUrl(cover) : print ? `url("${imageUrl(print, 'art_crop')}")` : 'none';
     // Behind the picture is a plain color, for when it can't be loaded.
-    return { print, style: { '--cover': image, backgroundColor: image === 'none' ? color : '#082f30' } as React.CSSProperties };
+    return { print, style: { '--cover': image, backgroundColor: image === 'none' ? color : '#272a32' } as React.CSSProperties };
   };
 }
 
-export function Shelf({ binders, entries, onOpen }: { binders: Binder[]; entries: Entry[]; onOpen: (id: string) => void }) {
+/** One binder on the shelf: its picture, its name and how much is in it. */
+export function Album({ name, note, art, icon, mark, says, onClick }: { name: string; note?: string; art?: React.CSSProperties; /** Drawn when there's no picture. */ icon?: IconName; /** A small sign on the picture. */ mark?: IconName; /** Read out before the name. */ says?: string; onClick: () => void }) {
+  return (
+    <button type="button" className="album" onClick={onClick}>
+      <i style={art}>{icon && <Icon name={icon} />}{mark && <span className="icon-mark"><Icon name={mark} size={14} /></span>}</i>
+      {says && <span className="sr">{says} </span>}<b>{name}</b>{note && <small>{note}</small>}
+    </button>
+  );
+}
+
+/** Every binder as an album, in a row that scrolls sideways. */
+export function Shelf({ binders, entries, onOpen, all, children }: { binders: Binder[]; entries: Entry[]; onOpen: (id: string) => void; /** In rows, so all of them show at once. */ all?: boolean; /** More albums after the binders. */ children?: ReactNode }) {
   const cover = useCover();
   const counts = useMemo(() => { const m = new Map<string | null, number>(); for (const e of entries) m.set(e.binder, (m.get(e.binder) ?? 0) + e.qty); return m; }, [entries]);
   const loose = counts.get(null) ?? 0;
   return (
-    <div className="shelf">
-      {binders.map((b, i) => {
-        const c = cover(coverOf(b, binders), b.color), n = counts.get(b.id) ?? 0;
-        return (
-          <button type="button" key={b.id} className={cx('cover', b.name.length > 26 && 'cover-wide')} style={c.style} onClick={() => onOpen(b.id)}>
-            <span className="cover-tag">{b.pinned && <><Icon name="star" size={14} /><span className="sr">Pinned. </span></>}{b.label || `Volume ${String(i + 1).padStart(2, '0')}`}</span>
-            <b>{b.name}</b>
-            <span className="cover-count">{n ? plural(n, 'card') : 'Empty'}</span>
-            {c.print && <span className="cover-credit">Art: {c.print.artist || 'unknown'}</span>}
-          </button>
-        );
-      })}
-      {(loose > 0 || !binders.length) && <button type="button" className="loose" onClick={() => onOpen('none')}><span>{NO_BINDER}</span><span>{plural(loose, 'card')}<Icon name="chevron" size={18} /></span></button>}
+    <div className={cx('shelf', all && 'shelf-all')} role="group" aria-label="Binders">
+      {binders.map((b) => { const n = counts.get(b.id) ?? 0; return <Album key={b.id} name={b.name} note={[b.label, n ? plural(n, 'card') : 'Empty'].filter(Boolean).join(', ')} art={cover(coverOf(b, binders), b.color).style} mark={b.pinned ? 'star' : undefined} says={b.pinned ? 'Pinned.' : undefined} onClick={() => onOpen(b.id)} />; })}
+      {loose > 0 && <Album name={NO_BINDER} note={plural(loose, 'card')} icon="collection" onClick={() => onOpen('none')} />}
+      {children}
     </div>
   );
 }
@@ -62,7 +64,7 @@ export function ArrangeSheet({ view, onView, onClose }: { view: ShelfView; onVie
   const can = (i: number, to: number) => to >= 0 && to < binders.length && !binders[i].pinned === !binders[to].pinned;
   return (
     <Sheet title="Arrange binders" onClose={onClose} footer={<Button kind="main" wide onClick={onClose}>Done</Button>}>
-      <Segmented label="Show binders as" value={view} onChange={onView} options={[['covers', 'Covers'], ['compact', 'Compact']]} />
+      <Segmented label="Show binders as" value={view} onChange={onView} options={[['covers', 'One row'], ['all', 'Every cover'], ['compact', 'List']]} />
       <ul className="arrange">{binders.map((b, i) => (
         <li key={b.id}><span>{b.name}</span>
           <IconButton icon="star" label={`Pin ${b.name}`} active={!!b.pinned} onClick={() => save([{ ...b, pinned: b.pinned ? undefined : true }])} />
@@ -98,6 +100,7 @@ export function CoverPicker({ value, color, binder, onChange }: { value: string;
         {owned.length > 0 && <button type="button" className="cover-pick" aria-pressed={!!print} onClick={() => setCards(true)}><i style={print ? cover(value, color).style : undefined}>{!print && <Icon name="photo" />}</i><span>{print ? print.card.name.split(' // ')[0] : 'A card you own'}</span></button>}
         <button type="button" className="cover-pick" aria-pressed={value === 'color'} onClick={() => { onChange('color'); setCards(false); }}><i style={{ backgroundColor: color }} /><span>Plain color</span></button>
       </div>
+      {print && <p className="hint">Art by {print.artist || 'an unknown artist'}</p>}
       {cards && (
         <div className="print-picker">
           {owned.length > 12 && <input type="search" aria-label="Find a card you own" placeholder="Card name" value={q} onChange={(e) => setQ(e.target.value)} />}

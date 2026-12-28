@@ -1,9 +1,9 @@
-// Binders drawn as tabbed dividers in a card box, seen from the front.
+// Binders as a list, each with the latest cards put in it.
 import { useMemo } from 'react';
 import type { Binder, Entry } from '../store/types.ts';
 import { printOf } from '../core/resolve.ts';
 import { NO_BINDER, useDB } from './app-context.ts';
-import { CardImage, cx, plural } from './parts.tsx';
+import { CardImage, plural } from './parts.tsx';
 
 const NONE = 'none';
 export function Dividers({ binders, entries, onOpen }: { binders: Binder[]; entries: Entry[]; onOpen: (id: string) => void }) {
@@ -17,18 +17,15 @@ export function Dividers({ binders, entries, onOpen }: { binders: Binder[]; entr
     return m;
   }, [binders, entries]);
   const loose = groups.get(NONE)!;
-  const list = [...binders.map((b) => ({ id: b.id, name: b.name, color: b.color })), ...(loose.qty || !binders.length ? [{ id: NONE, name: NO_BINDER, color: '' }] : [])];
+  const list = [...binders.map((b) => ({ id: b.id, name: b.name })), ...(loose.qty || !binders.length ? [{ id: NONE, name: NO_BINDER }] : [])];
   return (
     <div className="box">
-      {list.map((b, i) => {
+      {list.map((b) => {
         const g = groups.get(b.id)!;
         return (
-          <button type="button" key={b.id} className={cx('divider', !b.color && 'divider-none')} style={{ '--tab': b.color || undefined, '--slot': i % 3 } as React.CSSProperties} onClick={() => onOpen(b.id)}>
-            <span className="divider-tab">{b.name}</span>
-            <span className="divider-body">
-              <span className="divider-count">{g.qty ? plural(g.qty, 'card') : 'Empty'}</span>
-              <span className="divider-cards">{g.recent.map((e) => { const p = printOf(db, e); return p && <CardImage key={e.id} print={p} size="small" />; })}</span>
-            </span>
+          <button type="button" key={b.id} className="divider" onClick={() => onOpen(b.id)}>
+            <span className="divider-top"><b>{b.name}</b><span className="divider-count">{g.qty ? plural(g.qty, 'card') : 'Empty'}</span></span>
+            <span className="divider-cards">{g.recent.map((e) => { const p = printOf(db, e); return p && <CardImage key={e.id} print={p} size="small" />; })}</span>
           </button>
         );
       })}

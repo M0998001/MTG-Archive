@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { canBeCommander, checkDeck, formatName, resolve, RULES, ruleFor } from '../core/formats.ts';
-import type { Printing } from '../core/cards.ts';
+import { imageUrl, type CardDB, type Printing } from '../core/cards.ts';
 import { allocate } from '../core/allocate.ts';
 import { deckColors } from '../core/suggest.ts';
 import { newId, save, useData } from '../store/store.ts';
 import type { Deck } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
-import { Button, CardImage, Colors, Empty, Field, Select, Sheet } from '../ui/parts.tsx';
+import { Button, Colors, Empty, Field, Header, IconButton, plural, Select, Sheet } from '../ui/parts.tsx';
 import { BuildLink } from '../ui/build.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { go } from '../ui/router.ts';
@@ -38,42 +38,46 @@ export function NewDeckSheet({ first, onClose }: { first?: Printing; onClose: ()
   );
 }
 
-function DeckCardTile({ deck }: { deck: Deck }) {
+/** The card that stands for a deck: its commander, or else the best known card in it that isn't a land. */
+export function leadOf(db: CardDB, deck: Deck, list = resolve(db, deck)): Printing | undefined {
+  const lead = list.find((d) => d.board === 'command') ?? [...list].filter((d) => !/Land/.test(d.card.type)).sort((a, b) => (a.card.rank ?? 1e9) - (b.card.rank ?? 1e9))[0] ?? list[0];
+  return lead && ((lead.print && db.printById(lead.print)) || db.defaultPrinting(lead.card));
+}
+/** Its art, for behind the deck's name. */
+export const deckArt = (print?: Printing) => (print ? { '--art': `url("${imageUrl(print, 'art_crop')}")` } as React.CSSProperties : undefined);
+
+function DeckTile({ deck }: { deck: Deck }) {
   const db = useDB();
   const { entries } = useData();
   const info = useMemo(() => {
     const list = resolve(db, deck);
-    const lead = list.find((d) => d.board === 'command') ?? [...list].filter((d) => !/Land/.test(d.card.type)).sort((a, b) => (a.card.rank ?? 1e9) - (b.card.rank ?? 1e9))[0] ?? list[0];
-    return {
-      print: lead && ((lead.print && db.printById(lead.print)) || db.defaultPrinting(lead.card)),
-      check: checkDeck(db, deck.cards, deck.format), colors: deckColors(list, deck.format),
-      ...allocate(deck.cards, entries),
-    };
-  }, [db, deck, entries]);
+    return { print: leadOf(db, deck, list), check: checkDeck(db, deck.cards, deck.format), colors: deckColors(list, deck.format), ...allocate(deck.cards, entries) };
+  }, [db, deck, entries]), { check } = info;
   return (
     <button type="button" className="deck-tile" onClick={() => go(`deck/${deck.id}`)}>
-      <span className="deck-stack">{info.print ? <CardImage print={info.print} size="small" /> : <span className="card-img card-blank" />}</span>
+      <i style={deckArt(info.print)}>{!info.print && <Icon name="decks" />}{info.total > 0 && <Colors mask={info.colors} />}{info.print && <span className="art-credit">{info.print.artist}</span>}</i>
       <span className="deck-text">
         <b>{deck.name}</b>
-        <span>{formatName(deck.format)} {info.total > 0 && <Colors mask={info.colors} />}</span>
-        <span className={info.check.legal ? 'ok' : 'muted'}>{info.check.legal ? <><Icon name="check" size={16} />Legal, {info.check.count} cards</> : `${info.check.count} of ${ruleFor(deck.format).size} cards`}</span>
+        <span className="muted">{formatName(deck.format)}, {check.legal ? plural(check.count, 'card') : `${check.count} of ${ruleFor(deck.format).size} cards`}</span>
         {info.total > 0 && <span className="muted">You own {info.have} of {info.total}</span>}
+        {check.legal && <span><Icon name="check" size={15} /> Legal</span>}
       </span>
     </button>
   );
 }
 
-/** The decks, as a section of the collection. */
-export function DeckList() {
+export function Decks() {
   const { decks } = useData();
   const [sheet, setSheet] = useState(false);
+  const make = <><Button kind="main" icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button></>;
   return (
-    <section>
-      <h2>Decks</h2>
-      {decks.length ? <><BuildLink /><div className="deck-list">{decks.map((d) => <DeckCardTile key={d.id} deck={d} />)}</div>
-          <div className="after-list"><Button icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button></div></>
-        : <Empty title="No decks yet" action={<><Button kind="main" icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button></>}>Build a deck and the app checks it against the format’s rules and suggests cards, including ones you already own.</Empty>}
+    <>
+      <Header top title="Decks" actions={decks.length > 0 && <><IconButton icon="upload" label="Import a deck list" onClick={() => go('import?to=deck')} /><IconButton icon="plus" label="New deck" onClick={() => setSheet(true)} /></>} />
+      <main>
+        {decks.length ? <><div className="deck-list">{decks.map((d) => <DeckTile key={d.id} deck={d} />)}</div><BuildLink /></>
+          : <Empty title="No decks yet" action={make}>Build a deck and the app checks it against the format’s rules and suggests cards, including ones you already own.</Empty>}
+      </main>
       {sheet && <NewDeckSheet onClose={() => setSheet(false)} />}
-    </section>
+    </>
   );
 }

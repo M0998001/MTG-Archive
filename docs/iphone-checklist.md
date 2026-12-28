@@ -24,7 +24,7 @@ Use a spare device, or save a full backup first.
 | Use a spare test collection: open the app in two Safari tabs, start placing a card in one, and add or remove a copy of it in the other | The first tab shows the new number, or says the copies were removed, and the total is right after closing and reopening both | |
 | With the same test collection, open **Edit copies** in both tabs, save a different note and condition in each | Both notes are kept, and the app asks which condition is right | |
 | Only once syncing is set up: on two phones in airplane mode, correct the same stack to different numbers, then reconnect both | The app asks which number is right, and no cards vanish | |
-| Set the iPhone to dark mode, then to its largest text size | Covers, pockets and buttons stay readable and nothing runs off the side | |
+| Set the iPhone to its largest text size, in light mode and in dark mode | The app looks the same in both, since it's always dark. Covers, pockets and buttons stay readable and nothing runs off the side | |
 | Turn on larger text and VoiceOver. Find a printing, change the quantity, save a note | Everything can be reached, and the set and number are read out | |
 | Change a deck, close the app fully, open it again, and go to the deck's **History** | The earlier version is listed, and restoring it can be undone | |
 | Scan ten cards, close the app before adding them, and open Scan again | All ten are still there. After adding them and reopening, none are | |

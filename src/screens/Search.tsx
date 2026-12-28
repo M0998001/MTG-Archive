@@ -2,7 +2,7 @@ import { tagNames } from '../core/tags.ts';
 import { PickSheet } from '../ui/pick.tsx';
 import { TagSheet } from '../ui/tags.tsx';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import type { Card } from '../core/cards.ts';
+import { COLOR_NAME, type Card } from '../core/cards.ts';
 import { backNamed, suggestCards } from '../core/complete.ts';
 import { printingsCsv, printingsText } from '../core/exporters.ts';
 import { refOf } from '../core/resolve.ts';
@@ -19,12 +19,12 @@ import { getData, newId, save, saveEdited, useData } from '../store/store.ts';
 import { BOARD_NAME, type Entry, type Goal, type Saved } from '../store/types.ts';
 import { useEnv } from '../ui/app-context.ts';
 import { addOne, countIn, destName, DestSelect, destText, readDest, type Dest } from '../ui/add.tsx';
-import { FilterSheet, SortSheet } from '../ui/browse.tsx';
+import { FilterSheet, SortSheet, sortName, WALL, wallWidth } from '../ui/browse.tsx';
 import { CardRow, CardTile, entryLine, PrintLine, type Layout } from '../ui/cards-ui.tsx';
 import { Conditions, conditionsOf, Offers, SearchField, UnknownWords } from '../ui/find.tsx';
 import { Icon, PurposeIcon } from '../ui/icons.tsx';
 import { LocateSheet } from '../ui/locate.tsx';
-import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, keepFor, MenuItem, plural, remScale, say, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from '../ui/parts.tsx';
+import { Button, Chip, Confirm, copyText, cx, Empty, Field, giveFile, Header, IconButton, keepFor, MenuItem, plural, remScale, say, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from '../ui/parts.tsx';
 import { startDrag } from '../ui/move.tsx';
 import { useWide } from '../ui/wide.ts';
 import { go, useRoute } from '../ui/router.ts';
@@ -67,7 +67,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
   const addTo = (d: Dest | undefined) => go(d ? `search?to=${destText(d)}` : 'search', { replace: true });
   const [rule, setRule] = useKept<Rule>(`${key}-rule`, first);
   const [every, setEvery] = useKept(`${key}-every`, false);
-  const [layout, setLayout] = usePref<Layout>('layout-search', 'list');
+  const [layout, setLayout] = usePref<Layout>('layout-search', 'grid');
   const [sheet, setSheet] = useState<'' | 'filter' | 'sort' | 'use' | 'help' | 'save' | 'menu' | 'delete' | 'tag' | 'pick'>('');
   const [goal, setGoal] = useState<Partial<Goal>>();
   const [where, setWhere] = useState<Row>();
@@ -120,6 +120,9 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
     const want = new Set(rows.map((r) => (perPrint ? r.print.id : r.card.oid))), matched = rows.some((r) => r.entries);
     return matched ? rows.flatMap((r) => r.entries ?? []) : data.entries.filter((e) => want.has(perPrint ? e.print : e.oid));
   }, [sheet, rows, perPrint, data.entries]);
+  const filters = filterParts({ ...rule.filters, colors: [] }).length + rule.any.length + rule.not.length, order = sortName(compiled.view.sort ?? rule.sort, compiled.view.desc ?? rule.desc);
+  const yours = useMemo(() => (scope === 'all' ? rows.filter((r) => (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid))).length : 0), [rows, scope, perPrint, env]);
+  const note = scope === 'mine' ? plural(total, 'copy', 'copies') : yours ? `${yours.toLocaleString()} ${yours === 1 ? 'is' : 'are'} yours` : '';
   const strays = rows.reduce((n, r) => (r.match ? n + 1 : n), 0);
   const counted = plural(rows.length, perPrint ? 'printing' : 'card');
   const heard = useDebounced(idle || read.stopped || slowText !== rule.text ? '' : rows.length ? `${counted} found` : 'No cards match', 700);
@@ -142,20 +145,27 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
     return () => { ro.disconnect(); removeEventListener('resize', set); };
   }, []);
 
-  const actions = saved ? <IconButton icon="more" label="Search options" onClick={() => setSheet('menu')} /> : <button type="button" className="head-link" onClick={() => setSheet('help')}>Syntax help</button>;
+  const actions = saved ? <IconButton icon="more" label="Search options" onClick={() => setSheet('menu')} /> : <IconButton icon="help" label="Syntax help" onClick={() => setSheet('help')} />;
   return (
     <>
-      {saved ? <Header title={saved.name} sub={saved.shelf ? 'Smart Binder' : 'Saved search'} backTo="search" actions={actions} /> : <Header brand title="Search" actions={actions} />}
+      {saved ? <Header title={saved.name} sub={saved.shelf ? 'Smart Binder' : 'Saved search'} backTo="search" actions={actions} /> : <Header top title="Search" actions={actions} />}
       <main className="search-page">
-        {!saved && <h1 className="search-title">Search</h1>}
         <div className="search-top" ref={top}>
           <SearchField value={rule.text} onChange={typed} placeholder="Name, set or effect" env={env} onSubmit={() => { if (!now.stopped) remember(rule); }}
             onPick={(s) => { if (dest) { typed(s.card.name.split(' // ')[0]); return; } remember({ ...NEW_RULE, text: s.print === db.defaultPrinting(s.card) ? s.card.name.split(' // ')[0] : rule.text.trim() }); go(`card/${s.card.oid}?p=${s.print.id}${s.back ? '&side=back' : ''}`); }}>
-            <IconButton icon="filter" label="Filters" badge={filterParts(rule.filters).length + rule.any.length + rule.not.length} onClick={() => setSheet('filter')} />
-            <IconButton icon="scan" label="Scan cards" onClick={() => go(`scan${dest ? `?to=${destText(dest)}` : ''}`)} />
+            {dest && <IconButton icon="scan" label="Scan cards" onClick={() => go(`scan?to=${destText(dest)}`)} />}
           </SearchField>
-          {dest ? <div className="adding"><DestSelect label="Adding to" value={dest} onChange={addTo} /><Button onClick={() => (dest.in === 'collection' || dest.gone ? addTo(undefined) : go(`${dest.in}/${dest.id}`, { replace: true }))}>Done</Button></div> : <Segmented label="Where to look" value={scope} onChange={setScope} options={[['all', 'All cards'], ['mine', 'My collection'], ['decks', 'My decks']]} />}
+          <div className="color-row" role="group" aria-label="Color">
+            {['W', 'U', 'B', 'R', 'G'].map((c) => { const on = rule.filters.colors.includes(c); return <button type="button" key={c} className={`color-pick pip-${c}`} aria-label={COLOR_NAME[c]} aria-pressed={on} onClick={() => change({ filters: { ...rule.filters, colors: on ? rule.filters.colors.filter((x) => x !== c) : [...rule.filters.colors, c] } })}>{c}</button>; })}
+            <button type="button" className={cx('btn', filters > 0 && 'on')} aria-label={filters ? `More filters, ${filters} active` : 'More filters'} onClick={() => setSheet('filter')}><Icon name="filter" size={19} /><span>{filters ? `More (${filters})` : 'More'}</span></button>
+          </div>
         </div>
+        {dest ? <div className="adding"><DestSelect label="Adding to" value={dest} onChange={addTo} /><Button onClick={() => (dest.in === 'collection' || dest.gone ? addTo(undefined) : go(`${dest.in}/${dest.id}`, { replace: true }))}>Done</Button></div> : (
+          <div className="scope">
+            {!idle && rows.length > 0 && <h2><span className="count">{counted}</span>{note && <small> {note}</small>}</h2>}
+            <Segmented label="Where to look" value={scope} onChange={setScope} options={[['all', 'All', 'All cards'], ['mine', 'Mine', 'Mine, my collection'], ['decks', 'Decks', 'Decks, my decks']]} />
+          </div>
+        )}
         {!dest && scope === 'decks' && data.decks.length > 0 && <Select label="Deck" value={rule.scope.deck && data.decks.some((d) => d.id === rule.scope.deck) ? rule.scope.deck : ''} onChange={(deck) => change({ scope: { in: 'decks', ...(deck ? { deck } : {}) } })} options={[['', 'All my decks'], ...data.decks.map((d) => [d.id, d.name] as const)]} />}
         <p className="sr" role="status">{heard}</p>
 
@@ -170,15 +180,16 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
             {dirty && <div className="action-row"><Button kind="main" onClick={() => { const next = pinTags(rule, env), undo = save([{ ...saved!, rule: next }]); setRule(next); say('Search updated', 'Undo', undo); }}>Save changes</Button><Button onClick={() => setRule(first)}>Discard changes</Button></div>}
             {read.stopped ? null : rows.length ? (
               <section className="results">
-                <div className="section-head"><h2 className="count-head"><span className="count">{counted}</span>{scope === 'mine' && <small>{plural(total, 'copy', 'copies')}</small>}</h2><Button kind="quiet" onClick={() => setSheet('sort')}>Sort & layout</Button></div>
-                <div className="result-tools">
-                  <Segmented label="Count by" value={perPrint ? 'p' : 'c'} onChange={(v) => setPrintings(v === 'p')} options={[['c', 'Cards'], ['p', 'Printings']]} />
-                  {!saved && !dest && <Button kind="main" onClick={() => setSheet('save')}>Save search</Button>}
-                  {!dest && <Button icon="plus" onClick={() => addTo({ in: 'collection' })}>Add cards</Button>}
-                  <IconButton icon="share" label="Use this list" onClick={() => setSheet('use')} />
+                {dest && <h2><span className="count">{counted}</span></h2>}
+                <div className="links" role="group" aria-label="These results">
+                  <button type="button" onClick={() => setSheet('sort')} aria-label={`Sort & layout, ${order}`}><Icon name="sort" size={18} />{order}</button>
+                  {!saved && !dest && <button type="button" onClick={() => setSheet('save')}><Icon name="star" size={18} />Save search</button>}
+                  <Chip on={perPrint} onClick={() => setPrintings(!perPrint)}>Every printing</Chip>
+                  {!dest && <button type="button" onClick={() => addTo({ in: 'collection' })}><Icon name="plus" size={18} />Add cards</button>}
+                  <button type="button" onClick={() => setSheet('use')}><Icon name="share" size={18} />Use this list</button>
                 </div>
                 {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
-                {dest && <p className="hint">{dest.in !== 'collection' && dest.gone ? 'Choose where cards should go before adding any.' : perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Printings or open the card.' : 'Add logs the printing shown. For another one, tap Printings or open the card.'}</p>}
+                {dest && <p className="hint">{dest.in !== 'collection' && dest.gone ? 'Choose where cards should go before adding any.' : perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Every printing or open the card.' : 'Add logs the printing shown. For another one, tap Every printing or open the card.'}</p>}
                 <Results dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
               </section>
             ) : <NoResults rule={settled} read={read} env={env} scope={scope} conditions={groups} onChange={(r) => setRule(r)} onScope={() => setScope('all')} onClear={() => { setEvery(false); setRule({ ...NEW_RULE, scope: rule.scope }); }} />}
@@ -308,7 +319,7 @@ function Results({ dest, rows, layout, perPrint, scope, env, why, onOpen, onWher
   const own = (r: Row) => (r.entries ? copiesIn(r) : (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)) ?? 0);
   const keyOf = (r: Row) => String(r.print.index), data = useData(), wide = useWide() > 0, seen = useRoute().seen;
   const isOpen = (r: Row) => !!seen?.startsWith(`card/${r.card.oid}`) && (!perPrint || seen.includes(`p=${r.print.id}`)), drag = wide ? { onDrag: (r: Row, e: DragEvent) => startDrag(e, [{ card: r.card, print: r.print }]) } : {};
-  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
+  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={wallWidth(wide)} gap={WALL.gap} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} own={scope === 'all' && data.entries.length ? own(r) : undefined} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
   const tall = !!why || rows.some((r) => r.match || (r.inDecks && perPrint));
   return (
     <div className={tall ? 'tall-rows' : undefined}>

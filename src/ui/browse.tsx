@@ -12,6 +12,7 @@ import { printOf } from '../core/resolve.ts';
 import { formatName } from '../core/formats.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from './app-context.ts';
+import { Icon } from './icons.tsx';
 import { Conditions, conditionsOf, SearchField, UnknownWords } from './find.tsx';
 import { Button, Chip, Empty, Field, IconButton, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
 import { startDrag } from './move.tsx';
@@ -174,21 +175,34 @@ export function SortSheet({ sort, desc, onSort, layout, onLayout, mine, onClose 
   );
 }
 
+/** The order a list is in, the way someone would say it. */
+export const sortName = (s: SortKey, desc: boolean) => (s === 'added' || s === 'released' ? (desc ? 'Newest first' : 'Oldest first') : s === 'qty' && desc ? 'Most copies' : s === 'popular' ? (desc ? 'Least played' : 'Most played') : `${SORTS[s]}${desc ? ', reversed' : ''}`);
+/** How narrow a card may get before there are fewer to a row. Three fit across a phone, or two with large text. */
+export const WALL = { minWidth: 105, gap: 8 };
+export const wallWidth = (wide: boolean) => (wide ? 150 : WALL.minWidth * Math.min(1.45, remScale()));
+
 export interface BrowseProps {
   id: string;
   env: QueryEnv;
   entries: Entry[];
   placeholder: string;
+  /** What the list is called until something is searched for. */
+  title?: string;
   onOpen: (r: Row) => void;
   empty?: ReactNode;
   /** Lets stacks be selected. `ids` is null until selecting starts. */
   pick?: { ids: Set<string> | null; set: (ids: Set<string>) => void };
   defaultSort?: SortKey;
-  top?: ReactNode;
+  /** Shown under the search box until something is searched for. */
+  lead?: ReactNode;
+  /** Buttons beside the name of the list. */
+  tools?: ReactNode;
+  /** Takes the place of the name and buttons while cards are being selected. */
+  selecting?: ReactNode;
 }
 
 /** A list of stacks with its own search, for the collection, a binder or something shared. */
-export function Browse({ id, env, entries, placeholder, onOpen, empty, pick, defaultSort = 'name', top }: BrowseProps) {
+export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen, empty, pick, defaultSort = 'name', lead, tools, selecting }: BrowseProps) {
   const { db } = env;
   const [text, setText] = useKept(`${id}-text`, '');
   const [filters, setFilters] = useKept<Filters>(`${id}-filters`, NO_FILTERS);
@@ -232,22 +246,28 @@ export function Browse({ id, env, entries, placeholder, onOpen, empty, pick, def
     onDrag: (r: Row, e: DragEvent) => startDrag(e, selected?.has(r.entry!.id) ? rows.filter((x) => selected.has(x.entry!.id)) : [r]),
   } : {};
   const change = (r: Rule) => { setText(r.text); setFilters(r.filters); };
+  const asked = !!text.trim() || filterParts(filters).length > 0, counted = plural(total, 'card'), stacks = total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : '';
 
   return (
     <>
       <SearchField value={text} onChange={setText} placeholder={placeholder} env={env}>
         <IconButton icon="filter" label="Filters" badge={filterParts(filters).length} onClick={() => setSheet('filter')} />
-        <IconButton icon="sort" label="Sort and layout" onClick={() => setSheet('sort')} />
       </SearchField>
-      {top}
+      {!asked && lead}
       <Conditions groups={conditionsOf(rule, read, env, change)} />
       <UnknownWords rule={rule} read={read} onChange={change} />
       {query.problems.map((p) => <p key={p} className="problem">{p}{read.stopped || query.empty ? '' : ' The rest of your search still ran.'}</p>)}
       {rows.length ? (
         <>
-          <p className="count">{plural(total, 'card')}{total !== rows.length ? ` in ${plural(rows.length, 'stack')}` : ''}{selected && (() => { const every = rows.every((r) => selected.has(r.entry!.id)); return <button type="button" className="link" onClick={() => pick!.set(new Set(every ? [] : rows.map((r) => r.entry!.id)))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>
+          {selecting ?? (
+            <div className="section-head wall-head">
+              <h2>{asked ? <><span className="count">{counted}</span>{stacks && <small>{stacks}</small>}</> : title}</h2>
+              <div className="wall-tools">{tools}<Button kind="quiet" label={`${sortName(sort, desc)}. Sort and layout`} onClick={() => setSheet('sort')}>{sortName(sort, desc)}<Icon name="chevron" size={15} /></Button></div>
+            </div>
+          )}
+          {selected && <p className="count">{counted}{stacks}{(() => { const every = rows.every((r) => selected.has(r.entry!.id)); return <button type="button" className="link" onClick={() => pick!.set(new Set(every ? [] : rows.map((r) => r.entry!.id)))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>}
           {layout === 'grid'
-            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={150} gap={12} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
+            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={wallWidth(wide)} gap={WALL.gap} rowHeight={(w) => w * 1.397} render={(r) => <CardTile wall row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
             : <Virtual key="l" {...keys} items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
                 const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = [entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ');
                 return <CardRow card={r.card} print={r.print} selected={selected?.has(e.id)} open={seen === e.id} onClick={(ev) => click(r, ev)}
