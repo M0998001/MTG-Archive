@@ -7,7 +7,9 @@ import { useCombos } from '../ui/use-combos.ts';
 import { copyText, Header, say } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { Watch } from './Watch.tsx';
-import { artUrl } from '../ui/shelf.tsx';
+import { deckArt, leadOf } from './Decks.tsx';
+import type { Deck } from '../store/types.ts';
+import { Icon } from '../ui/icons.tsx';
 import { generate, plans, prepare, type Seat, type Setup } from '../playtest/decks.ts';
 import { letter, type Game } from '../playtest/game.ts';
 import { lineup, schedule, summary, trial, type Panel, type Run, type Trial } from '../playtest/lab.ts';
@@ -17,10 +19,15 @@ const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 type Choice = { id: string; plan: number; bracket: number; seed: number };
 const pct = (v: number) => (100 * v).toFixed(1).replace(/\.0$/, '') + '%';
 
-function Banner({ title, sub, art = 'meridian' }: { title: string; sub: string; art?: string }) {
-  return <div className="pt-hero" style={{ backgroundImage: 'linear-gradient(90deg,#06292bf5,#082f3080),' + artUrl(art) }}>
-    <strong>{sub}</strong><h2>{title}</h2>
-  </div>;
+function Title({ title, sub }: { title: string; sub: string }) {
+  return <div className="pt-title"><h2>{title}</h2><p>{sub}</p></div>;
+}
+/** One player before the match: their commander's picture, or whatever stands for a deck that can't be played yet. */
+function Side({ mark, setup, deck }: { mark: string; setup: Setup; deck?: Deck }) {
+  const db = useDB(), chief = setup.seat?.command[0]?.name, card = chief ? db.byName(chief) : undefined;
+  const print = card ? db.printById(setup.seat!.prints?.[card.name] ?? '') ?? db.defaultPrinting(card) : deck && leadOf(db, deck);
+  return <div className="pt-side"><i style={deckArt(print || undefined)}><b>{mark}</b>{print && <span className="art-credit">{print.artist}</span>}</i>
+    <span><strong>{setup.seat?.name ?? deck?.name ?? 'No deck yet'}</strong><small>{setup.error ? 'Can’t play yet, see below' : chief?.split(' // ')[0]}</small></span></div>;
 }
 function Contents({ seat }: { seat: Seat }) {
   const counts = new Map<string, number>();
@@ -36,13 +43,14 @@ function Contents({ seat }: { seat: Seat }) {
   </details></>;
 }
 
-export function Playtest() {
+/** @param deck the saved deck to start with */
+export function Playtest({ deck }: { deck?: string }) {
   const db = useDB(), { decks } = useData();
   const saved = useMemo(() => decks.filter(d => d.format === 'commander'), [decks]);
   const { combos, failed, retry } = useCombos(saved.length > 0);
   const [size, setSize] = useState(2);
   const [choices, setChoices] = useState<Choice[]>(() => [0,1,2,3].map(i => ({
-    id: i ? '' : saved[0]?.id ?? '', plan: i % plans.length, bracket: 2, seed: seed()
+    id: i ? '' : (saved.find(d => d.id === deck) ?? saved[0])?.id ?? '', plan: i % plans.length, bracket: 2, seed: seed()
   })));
   const [mode, setMode] = useState<Panel>('table');
   const multi = mode !== 'table';
@@ -86,9 +94,13 @@ export function Playtest() {
       first: first < 0 ? seed() % size : first });
     window.scrollTo(0,0);
   }
-  return <><Header title="Playtest" sub="Commander · Preview" />
+  return <><Header top title="Play" sub="Commander matches that play themselves" />
     <main className="pt-shell">{run ? <Session run={run} close={() => { setRun(undefined); window.scrollTo(0,0); }} /> : <>
-      <Banner title="New game" sub="Commander / Automated table" />
+      <div className="pt-versus">{checks.map((c, i) => <Side key={i} mark={i < size ? letter(i) : '↔'} setup={c} deck={i < size ? saved.find(d => d.id === choices[i].id) : version?.deck ?? other} />)}</div>
+      <div className="pt-go">
+        {!!gaps && <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} /><span>Use simplified mode<small className="hint"> for {gaps} {gaps === 1 ? 'card that isn’t' : 'cards that aren’t'} fully played</small></span></label>}
+        <button className="btn btn-main" disabled={!ready} onClick={start}>{!multi && games === 1 && <Icon name="play" size={20} />}{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Watch a game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
+      </div>
       <section className="pt-box">
         <label>Test type<select value={mode} onChange={e => { setMode(e.target.value as Panel); setSimple(false); }}>
           <option value="table">One table · 2–4 players</option>
@@ -127,7 +139,7 @@ export function Playtest() {
       {!!saved.length && !multi && <button className="btn" onClick={copyGaps}>Copy simplified cards from all my decks</button>}
       {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
       {!multi && <section className="pt-box">
-        <h3>Playtest Lab</h3>
+        <h3>More games</h3>
         <label>Games<select aria-label="Games" value={games} onChange={e => { setGames(+e.target.value); setSimple(false); }}>
           {[1,10,50,100].map(n => <option key={n} value={n}>{n === 1 ? '1 · Watch a game' : n + ' · Test this table'}</option>)}
         </select></label>
@@ -143,12 +155,10 @@ export function Playtest() {
         {variant?.seat && <><Contents seat={variant.seat}/><p>{games} matched pairs · {games * 2} games. Same opponents, seeds and starting seats.</p></>}</>}
       </section>}
       <section className="pt-box">
-        <h3>Before you run</h3>
+        <h3>About these matches</h3>
         <p>{plans.length} experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
         <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures. Before attacking they work out how you’d block and what could hit back, and send the creatures that come out ahead. They block when it’s a good trade, gang up on big attackers, and give up creatures only to stay alive. They send back hands they couldn’t play. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots of your decks look for combos that win on the spot and need nothing but their own cards, as listed by Commander Spellbook. The game takes that list’s word that the combo works. Pilots don’t negotiate or bluff, and don’t find other combos, so fast creature decks still win more here than they would at a table, and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></details>
-        {!!gaps && <><p>Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>
-          <label className="pt-check"><input type="checkbox" checked={simple} onChange={e => setSimple(e.target.checked)} />Use simplified mode · illustrative only</label></>}
-        <button className="btn btn-main" disabled={!ready} onClick={start}>{multi ? 'Run ' + schedule(size,mode,10).length + ' duels' : games === 1 ? 'Watch a game' : variant ? 'Compare lists' : 'Run ' + games + ' games'}</button>
+        {!!gaps && <p>Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>}
       </section>
     </>}</main></>;
 }
@@ -207,8 +217,8 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
   function jump(i: number) { play(false); seek(i); }
   return <>
     {table && <Watch game={game} seats={seats} close={() => { setTable(false); window.scrollTo(0,0); }} />}
-    <Banner title={end ? game.winner === null ? / draw$/.test(game.reason) ? 'A draw' : 'Game incomplete' : letter(game.winner) + ' wins · ' + seats[game.winner].name : 'Watch the table'}
-      sub={'Round ' + f.round + ' / ' + (end ? game.reason : 'Seat ' + letter(f.active))} art={end ? 'ember' : 'vesper'} />
+    <Title title={end ? game.winner === null ? / draw$/.test(game.reason) ? 'A draw' : 'Game incomplete' : letter(game.winner) + ' wins · ' + seats[game.winner].name : 'Watch the table'}
+      sub={'Round ' + f.round + ', ' + (end ? game.reason : 'seat ' + letter(f.active))} />
     <button className="btn btn-main" onClick={() => setTable(true)}>Watch the game</button>
     <section className="pt-table">
       <div className="pt-seats">{f.table.map((p,i) => <div key={i} className="pt-seat" aria-current={!end && f.active === i}>
@@ -283,7 +293,7 @@ function Lab({ run, results, watch }: { run: Run; results: Trial[]; watch: (i:nu
   const recovered = valid.filter(t => t.a.stats[0].recovered > 0).length;
   const absent = valid.filter(t => !t.a.stats[0].cast).length;
   return <>
-    <Banner title={run.variant ? 'Compare lists' : 'Table results'} sub={'Playtest Lab / ' + s.n + ' complete'} />
+    <Title title={run.variant ? 'Compare lists' : 'Table results'} sub={s.n + ' complete'} />
     <section className="pt-box">
       <p>{s.excluded} {run.variant ? 'pairs' : 'games'} excluded because a game ended without a winner. Fixed opponents, rotating starts from {letter(run.first)}.</p>
       {!!s.n && (run.variant ? <>
@@ -332,7 +342,7 @@ function Matches({run,results,watch}: {run: Run; results: Trial[]; watch: (i:num
   const names = run.seats.map((s,i) => letter(i) + ' · ' + s.name);
   const wins = results.map(({a},i) => a.winner === null ? -1 : pairs[i][a.winner]);
   return <>
-    <Banner title={run.mode === 'league' ? 'Tournament' : 'Gauntlet'} sub={'Head-to-head / ' + pairs.length + ' games'} />
+    <Title title={run.mode === 'league' ? 'Tournament' : 'Gauntlet'} sub={'Head to head, ' + pairs.length + ' games'} />
     <section className="pt-box">
       <h3>Matchups</h3>
       <p>Each deck started five times per matchup. Incomplete games are excluded. Open a pairing to replay it with local seats A and B.</p>

@@ -26,7 +26,8 @@ async function image(req) {
   const hit = (await kept.match(req.url)) ?? (await cache.match(req.url));
   if (hit) return hit;
   // The same picture in the ordinary size does for a smaller or larger one when there's no connection, or a very slow one.
-  const usual = req.url.replace(/(scryfall\.io\/)(?:small|large)\//, '$1normal/');
+  // It also stands in for the art behind a deck's name, which is placed so that the same part of the card shows.
+  const usual = req.url.replace(/(scryfall\.io\/)(?:small|large|art_crop)\//, '$1normal/');
   const spare = usual === req.url ? undefined : (await kept.match(usual)) ?? (await cache.match(usual));
   const asked = download(req, cache);
   if (!spare) return asked;

@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, colorsOf, frontType, isExtra, mainType, TYPES, type Card, type CardDB } from '../core/cards.ts';
 import { deckText } from '../core/exporters.ts';
 import { canBeCommander, cardLegalityByFormat, checkDeck, copyLimit, formatName, resolve, ruleFor, type Resolved } from '../core/formats.ts';
@@ -15,7 +15,7 @@ import { AddCardsSheet, homeFor } from '../ui/add.tsx';
 import { CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
 import { Bars, Columns, Meter } from '../ui/charts.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
+import { Button, CardImage, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
 import { go, useRoute } from '../ui/router.ts';
 import { useWide } from '../ui/wide.ts';
 import { useArt } from '../store/artwork.ts';
@@ -24,7 +24,7 @@ import { PickSheet } from '../ui/pick.tsx';
 import { ReplaceSheet } from '../ui/build.tsx';
 import { replaceable } from '../core/replace.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
-import { FORMAT_OPTIONS } from './Decks.tsx';
+import { deckArt, FORMAT_OPTIONS, leadOf } from './Decks.tsx';
 import { PowerTab } from './Power.tsx';
 
 const printOf = (db: CardDB, d: { print?: string; card: Card }) => (d.print && db.printById(d.print)) || db.defaultPrinting(d.card);
@@ -54,18 +54,32 @@ export function DeckPage({ id }: { id: string }) {
   const art = useArt(), kept = art.decks;
   const check = useMemo(() => deck && checkDeck(db, deck.cards, deck.format), [db, deck]);
   if (!deck || !check) return <><Header title="Deck" backTo="decks" /><main><Empty title="This deck was deleted" action={<Button onClick={() => go('decks')}>Go to your decks</Button>} /></main></>;
-  const rule = ruleFor(deck.format);
+  const rule = ruleFor(deck.format), list = resolve(db, deck), lead = leadOf(db, deck, list), stock = allocate(deck.cards, data.entries);
+  const leaders = list.filter((d) => d.board === 'command').map((d) => d.card.name.split(' // ')[0]);
   const missing = () => {
     return [...allocate(deck.cards, data.entries).missing].map(([oid, k]) => { const c = db.card(oid); return `${k} ${c ? c.name.split(' // ')[0] : deck.cards.find((x) => x.oid === oid)?.name ?? 'Unknown card'}`; });
   };
   const file = (deck.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'deck') + '.txt';
   return (
     <>
-      <Header title={deck.name} backTo="decks" sub={`${formatName(deck.format)}, ${check.count}${rule.exact ? ` of ${rule.size}` : ''} cards${check.side ? `, ${check.side} in sideboard` : ''}`} actions={<><IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} /><IconButton icon="more" label="Deck options" onClick={() => setSheet('menu')} /></>}>
-        <Segmented label="Deck view" value={tab} onChange={setTab} options={[['cards', 'Cards'], ['suggest', 'Suggest'], ...(rated(deck.format) ? [['power', 'Power'] as const] : []), ['stats', 'Stats'], ['legal', check.legal ? 'Legal' : `Legal (${check.issues.length})`]]} />
-      </Header>
+      <Header over title={deck.name} backTo="decks" actions={<IconButton icon="more" label="Deck options" onClick={() => setSheet('menu')} />} />
+      <div className="hero">
+        <div className="hero-art" style={deckArt(lead)} aria-hidden="true" />
+        <div className="hero-in">
+          <div><h1>{deck.name}</h1><p>{leaders.length ? `${deck.format === 'commander' ? 'Commander' : formatName(deck.format)}: ${leaders.join(' and ')}` : formatName(deck.format)}{check.side ? `, ${check.side} in sideboard` : ''}</p></div>
+          <div className="hero-do">
+            {rated(deck.format) && check.legal ? <><Button kind="main" icon="play" onClick={() => go(`playtest?deck=${deck.id}`)}>Watch a match</Button><IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} /></> : <Button kind="main" icon="plus" onClick={() => setSheet('add')}>Add cards</Button>}
+            <IconButton icon="share" label="Share deck" onClick={() => setSheet('share')} />
+          </div>
+          {deck.cards.length > 0 && <div className="standing">
+            <span><b>{check.count}</b>{check.count < rule.size || (rule.exact && check.count !== rule.size) ? ` of ${rule.size}` : ''} cards</span><span><b>{stock.have}</b> owned</span>{stock.total > stock.have && <span><b>{stock.total - stock.have}</b> to find</span>}
+            {check.legal ? <span className="ok"><Icon name="check" size={17} />Legal</span> : <button type="button" className="link" onClick={() => setTab('legal')}>{plural(check.issues.length, 'thing')} to fix</button>}
+          </div>}
+          <Segmented text label="Deck view" value={tab} onChange={setTab} options={[['cards', 'Cards'], ['suggest', 'Suggest'], ...(rated(deck.format) ? [['power', 'Power'] as const] : []), ['stats', 'Stats'], ['legal', 'Legality']]} />
+        </div>
+      </div>
       <main>
-        {tab === 'cards' && <CardsTab deck={deck} onLegal={() => setTab('legal')} issues={check.issues.length} />}
+        {tab === 'cards' && <CardsTab deck={deck} />}
         {tab === 'suggest' && <SuggestTab deck={deck} />}
         {tab === 'power' && rated(deck.format) && <PowerTab deck={deck} />}
         {tab === 'stats' && <StatsTab deck={deck} />}
@@ -117,7 +131,7 @@ function DeckSheet({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   );
 }
 
-function QuickAdd({ deck }: { deck: Deck }) {
+function QuickAdd({ deck, children }: { deck: Deck; children?: ReactNode }) {
   const db = useDB();
   const { owned } = useData();
   const [text, setText] = useState('');
@@ -133,7 +147,7 @@ function QuickAdd({ deck }: { deck: Deck }) {
   }, [q, db, owned, fi]);
   return (
     <div className="quick-add">
-      <label className="search-box"><Icon name="plus" size={20} /><input type="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Add a card by name" placeholder="Add a card by name" value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <div className="search-bar"><label className="search-box"><Icon name="plus" size={20} /><input type="search" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Add a card by name" placeholder="Add a card by name" value={text} onChange={(e) => setText(e.target.value)} /></label>{children}</div>
       {found.length > 0 && (
         <div className="quick-list">
           {found.map((c) => {
@@ -150,12 +164,12 @@ function QuickAdd({ deck }: { deck: Deck }) {
   );
 }
 
-function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLegal: () => void }) {
+function CardsTab({ deck }: { deck: Deck }) {
   const db = useDB();
   const { entries } = useData();
   const has = useMemo(() => allocate(deck.cards, entries), [deck, entries]);
-  const [layout, setLayout] = usePref<'list' | 'grid'>('deck-layout', 'list');
-  const [open, setOpen] = useState<string>();
+  const [layout, setLayout] = usePref<'stacks' | 'grid' | 'list'>('deck-show', 'stacks');
+  const [open, setOpen] = useState<string>(), [choose, setChoose] = useState(false);
   const groups = useMemo(() => groupDeck(resolve(db, deck)), [db, deck]);
   const lost = deck.cards.filter((c) => !db.card(c.oid));
   const wide = useWide() > 0, at = new URLSearchParams(useRoute().seen?.split('?')[1]), seen = at.get('d') === deck.id ? at.get('l') : undefined;
@@ -163,19 +177,22 @@ function CardsTab({ deck, issues, onLegal }: { deck: Deck; issues: number; onLeg
   const sel = wide ? undefined : deck.cards.find((c) => lineKey(c) === open);
   return (
     <>
-      <QuickAdd deck={deck} />
-      {!deck.cards.length ? <Empty title="An empty deck">{ruleFor(deck.format).command ? 'Start by adding your commander above. Suggestions will follow its colors and abilities.' : 'Add a few cards above. Once the deck has a direction, suggestions will build on it.'}</Empty> : (
-        <div className="deck-tools">
-          {issues > 0 ? <button type="button" className="link" onClick={onLegal}>{plural(issues, 'thing')} to fix before it’s legal</button> : <span className="ok"><Icon name="check" size={16} />Legal in {formatName(deck.format)}</span>}
-          <IconButton icon={layout === 'list' ? 'grid' : 'list'} label={layout === 'list' ? 'Show pictures' : 'Show as a list'} onClick={() => setLayout(layout === 'list' ? 'grid' : 'list')} />
-        </div>
-      )}
+      <QuickAdd deck={deck}>{deck.cards.length > 0 && <IconButton icon={layout === 'stacks' ? 'columns' : layout} label="Show the cards another way" onClick={() => setChoose(true)} />}</QuickAdd>
+      {choose && <Sheet title="Show the cards as" onClose={() => setChoose(false)}>{([['stacks', 'columns', 'Columns', 'Each kind side by side, laid over one another'], ['grid', 'grid', 'Pictures', 'Every card in full'], ['list', 'list', 'List', 'With what you own, and how many to play']] as const).map(([k, icon, name, detail]) => <MenuItem key={k} icon={k === layout ? 'check' : icon} detail={detail} onClick={() => { setLayout(k); setChoose(false); }}>{name}</MenuItem>)}</Sheet>}
+      {!deck.cards.length ? <Empty title="An empty deck">{ruleFor(deck.format).command ? 'Start by adding your commander above. Suggestions will follow its colors and abilities.' : 'Add a few cards above. Once the deck has a direction, suggestions will build on it.'}</Empty> : null}
       {lost.length > 0 && (
         <section className="panel"><h2>Can’t be found</h2><p className="hint">The card database doesn’t have {lost.length === 1 ? 'this card' : 'these cards'}. {lost.length === 1 ? 'It stays' : 'They stay'} in the deck and in exports, but can’t be checked. Remove a card here and add it again by name to repair it.</p>
           <ul className="format-list">{lost.map((c) => <li key={lineKey(c)}><span>{c.qty} {c.name ?? 'Unknown card'}</span><Button kind="quiet" label={`Remove ${c.name ?? 'unknown card'}`} onClick={() => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: setDeckCard(x.cards, { ...c, qty: 0 }) })); say('Removed', 'Undo', undo); }}>Remove</Button></li>)}</ul>
         </section>
       )}
-      {groups.map((g) => (
+      {layout === 'stacks' ? <div className="stacks" style={{ '--n': groups.length } as React.CSSProperties}>{groups.map((g) => (
+        <section key={g.title}>
+          <h2>{g.title} <span className="muted">{g.n}</span></h2>
+          <div>{g.cards.map((d) => (
+            <button type="button" key={lineKey(d)} className="stack-card" aria-current={seen === lineKey(d) || undefined} aria-label={`${d.card.name}${d.qty > 1 ? `, ${d.qty} copies` : ''}`} onClick={() => pick(d)}><CardImage print={printOf(db, d)} />{d.qty > 1 && <span className="pill-n">{d.qty}</span>}</button>
+          ))}</div>
+        </section>
+      ))}</div> : groups.map((g) => (
         <section key={g.title} className="deck-group">
           <h2>{g.title} <span>{g.n}</span></h2>
           <div className={layout === 'grid' ? 'tile-grid' : ''}>

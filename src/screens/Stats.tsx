@@ -29,7 +29,7 @@ export function CollectionStatsView({ entries, mine }: { entries: Entry[]; /** T
   const [allSets, setAllSets] = useState(false);
   const sets = allSets ? s.sets : s.sets.slice(0, 8);
   const missing = (code: string) => { keepFor('search-rule', { ...NEW_RULE, text: `s:${code} -is:owned unique:prints include:extras order:set` }); go('search'); };
-  const open = mine ? (q: string) => { keepFor('collection-text', q); keepFor('collection-filters', NO_FILTERS); keepFor('collection-tab', 'all'); go(''); } : undefined;
+  const open = mine ? (q: string) => { keepFor('collection-text', q); keepFor('collection-filters', NO_FILTERS); go(''); } : undefined;
   const on = (q: (key: string) => string) => open && ((key: string) => open(q(key)));
   const decade = s.byYear.length > 12;
   const years = decade ? byDecade(s.byYear) : s.byYear;
@@ -66,7 +66,7 @@ export function Stats() {
   const data = useData();
   return (
     <>
-      <Header title="Stats" />
+      <Header title="Stats" backTo="" />
       <main className="stats">
         {data.entries.length ? <CollectionStatsView mine entries={data.entries} /> : <Empty title="No numbers yet" action={<Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button>}>Log some cards and this page shows what your collection is made of.</Empty>}
         {data.decks.length > 0 && (

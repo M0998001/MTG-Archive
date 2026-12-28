@@ -277,7 +277,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
 
   return (
     <div className="scan">
-      <Header title="Scan cards" backTo="search" actions={<>{torch !== null && <IconButton icon="light" label="Light" active={torch} onClick={() => void setLight()} />}<IconButton icon="photo" label="Read from a photo" onClick={() => photo.current!.click()} /></>} />
+      <Header title="Scan cards" backTo="" actions={<>{torch !== null && <IconButton icon="light" label="Light" active={torch} onClick={() => void setLight()} />}<IconButton icon="photo" label="Read from a photo" onClick={() => photo.current!.click()} /></>} />
       <input ref={photo} type="file" accept="image/*" multiple hidden onChange={(e) => { const l = [...(e.target.files ?? [])]; if (l.length) void fromPhoto(l); e.target.value = ''; }} />
       <div className={cx('stage', camera !== 'on' && camera !== 'starting' && 'stage-off')} ref={stage}>
         <video ref={video} playsInline muted autoPlay />

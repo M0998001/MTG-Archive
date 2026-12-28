@@ -5,25 +5,23 @@ import { pendingCount, useCloud } from '../store/cloud.ts';
 import { deleteBinder, removeEntries, save, useData } from '../store/store.ts';
 import type { Entry, Saved } from '../store/types.ts';
 import { NO_BINDER, useDB, useEnv } from '../ui/app-context.ts';
-import { Browse } from '../ui/browse.tsx';
+import { Browse, type BrowseProps } from '../ui/browse.tsx';
 import { BinderSheet, EditEntrySheet, FINISH_NAME } from '../ui/cards-ui.tsx';
 import { FINISH_BIT } from '../core/cards.ts';
 import { Decisions } from '../ui/decisions.tsx';
 import { Dividers } from '../ui/dividers.tsx';
-import { ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
+import { Album, ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
 import { BinderPages } from '../ui/locate.tsx';
 import { AddCardsSheet } from '../ui/add.tsx';
-import { DeckList } from './Decks.tsx';
-import { GoalCard, GoalSheet } from './Goals.tsx';
+import { GoalLink, GoalSheet } from './Goals.tsx';
 import { useSmartCount } from './Search.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Confirm, copyText, cx, Empty, giveFile, Header, IconButton, keepFor, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
+import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { usePick } from '../store/pick.ts';
 import { PickSheet, progress } from '../ui/pick.tsx';
-import { WorthALook } from '../ui/build.tsx';
 import { TagSheet } from '../ui/tags.tsx';
 import { EntryActions } from '../ui/entry.tsx';
 import { ListSheet, MoveSheet, useHeld } from '../ui/move.tsx';
@@ -50,69 +48,54 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
   );
 }
 
-/** @param decks open on the decks */
-export function Collection({ decks = false }: { decks?: boolean }) {
-  const data = useData();
-  const cloud = useCloud();
-  const env = useEnv();
-  const [kept, setKept] = useKept<'binders' | 'decks' | 'all'>('collection-tab', 'binders');
-  const tab = decks ? 'decks' : kept;
-  // Coming back here opens the section that was open last, decks included.
-  useEffect(() => { if (decks) setKept('decks'); }, [decks]);
-  const setTab = (t: typeof kept) => { setKept(t); if (decks && t !== 'decks') { keepFor('collection-tab', t); go('', { replace: true }); } };
-  const pick = usePick();
+/** Your cards as a gallery: a search, the binders as albums, the way to everything else, then every card. */
+export function Collection() {
+  const data = useData(), cloud = useCloud(), env = useEnv(), pick = usePick();
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
   const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal' | 'add'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
   const smart = data.searches.filter((s) => s.shelf);
-  const used = total > 0 || smart.length > 0 || data.binders.length > 0 || data.goals.length > 0 || data.decks.length > 0 || decks;
-  const value = <section><button type="button" className="loose" onClick={() => go('value')}><span>Value</span><span>What your cards sell for<Icon name="chevron" size={18} /></span></button></section>;
+  const used = total > 0 || smart.length > 0 || data.binders.length > 0 || data.goals.length > 0 || data.decks.length > 0;
   const welcome = (
     <Empty title="Every card has a place." action={<><Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button><Button icon="search" onClick={() => go('search?to=collection')}>Search by name</Button><Button icon="upload" onClick={() => go('import')}>Import a list</Button><Button icon="decks" onClick={() => go('decks')}>Build a deck</Button></>}>
       Scan your first card, search by name or import a collection.
     </Empty>
   );
+  // Questions about the cards themselves stay in sight, even during a search.
+  const urgent = <><Decisions /><LostCards entries={data.entries} /></>;
+  const open = (id: string) => go(`binder/${id}`), fresh = <Album name="New binder" icon="plus" onClick={() => setSheet('binder')} />;
+  const lead = (
+    <>
+      {pick && <button type="button" className="loose" onClick={() => go('pick')}><span>Pick list: {pick.title}<small>{progress(pick)}</small></span><span><Icon name="chevron" size={18} /></span></button>}
+      <BackupReminder total={total} />
+      {view === 'compact'
+        ? <>{(data.binders.length > 0 || smart.length > 0) && <div className="binder-list"><Dividers binders={data.binders} entries={data.entries} onOpen={open} />{smart.map((s) => <SmartRow key={s.id} saved={s} />)}</div>}<Button icon="plus" onClick={() => setSheet('binder')}>New binder</Button></>
+        : <Shelf all={view === 'all'} binders={data.binders} entries={data.entries} onOpen={open}>{smart.map((s) => <SmartAlbum key={s.id} saved={s} />)}{fresh}</Shelf>}
+      <div className="links" role="group" aria-label="More of your collection">
+        {data.goals.filter((g) => g.pinned).map((g) => <GoalLink key={g.id} goal={g} />)}
+        {data.goals.length > 0 ? <button type="button" onClick={() => go('goals')}><Icon name="star" size={18} />Goals</button> : <button type="button" onClick={() => setSheet('goal')}><Icon name="star" size={18} />New goal</button>}
+        <button type="button" onClick={() => go('value')}><Icon name="value" size={18} />Value</button>
+        <button type="button" onClick={() => go('tags')}><Icon name="tag" size={18} />Tags</button>
+        <button type="button" onClick={() => go('history')}><Icon name="history" size={18} />History</button>
+      </div>
+    </>
+  );
   return (
     <>
-      <Header brand title="Collection" actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>} />
+      <Header top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} /><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>} />
       <main>
-        {used ? (
-          <>
-            <div className="page-title"><h1>My collection</h1><p>{plural(total, 'card')}{data.binders.length > 0 && `, ${plural(data.binders.length, 'binder')}`}{data.decks.length > 0 && `, ${plural(data.decks.length, 'deck')}`}</p>{cloud.session && pendingCount() > 0 && <p className="hint">Saved here, sync pending</p>}</div>
-            <Button kind="main" wide icon="plus" onClick={() => setSheet('add')}>Add cards</Button>
-            {pick && <button type="button" className="loose" onClick={() => go('pick')}><span>Pick list: {pick.title}<small>{progress(pick)}</small></span><span><Icon name="chevron" size={18} /></span></button>}
-            <Segmented label="View" value={tab} onChange={setTab} options={[['binders', 'Binders'], ['decks', 'Decks'], ['all', 'All cards']]} />
-          </>
-        ) : <div className="welcome-art" style={{ backgroundImage: artUrl('meridian') }} />}
-        <Decisions />
-        <LostCards entries={data.entries} />
-        <BackupReminder total={total} />
-        {!used ? welcome : tab === 'decks' ? <><DeckList />{value}</> : tab === 'binders' ? (
-          <>
-            <section>
-              <div className="section-head"><h2>Binders</h2>{data.binders.length > 0 && <Button kind="quiet" icon="arrange" onClick={() => setSheet('arrange')}>Arrange</Button>}</div>
-              {view === 'compact' ? <Dividers binders={data.binders} entries={data.entries} onOpen={(id) => go(`binder/${id}`)} /> : <Shelf binders={data.binders} entries={data.entries} onOpen={(id) => go(`binder/${id}`)} />}
-              {smart.length > 0 && <div className="shelf">{smart.map((s) => (view === 'compact' ? <SmartRow key={s.id} saved={s} /> : <SmartCover key={s.id} saved={s} />))}</div>}
-              <div className="after-list"><Button icon="plus" onClick={() => setSheet('binder')}>New binder</Button></div>
-            </section>
-            <section>
-              <div className="section-head"><h2>Goals</h2>{data.goals.length > 0 && <Button kind="quiet" onClick={() => go('goals')}>See all</Button>}</div>
-              {data.goals.filter((g) => g.pinned).map((g) => <GoalCard key={g.id} goal={g} />)}
-              {!data.goals.length && <p className="hint">Pick a set or paste a list, and see what you have and what’s left to find.</p>}
-              <div className="after-list"><Button icon="star" onClick={() => setSheet('goal')}>New goal</Button></div>
-            </section>
-            <WorthALook />
-            {value}
-          </>
-        ) : <EntryBrowser id="collection" entries={data.entries} empty={welcome} env={env} />}
+        {used && urgent}
+        {!used ? <><div className="welcome-art" style={{ backgroundImage: artUrl('meridian') }} />{urgent}{welcome}</>
+          : !data.entries.length ? <>{lead}{welcome}</>
+          : <EntryBrowser id="collection" title="All cards" placeholder={`Search your ${plural(total, 'card')}`} entries={data.entries} lead={lead} tools={<IconButton icon="plus" label="Add cards" onClick={() => setSheet('add')} />} empty={welcome} env={env} />}
       </main>
       {sheet === 'menu' && (
         <Sheet title="Your collection" onClose={() => setSheet('')}>
+          <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="upload" detail="From ManaBox, Moxfield, a spreadsheet or a list" onClick={() => go('import')}>Import cards</MenuItem>
           <MenuItem icon="download" detail="Spreadsheet, text, or a full backup" onClick={() => setSheet('export')}>Export</MenuItem>
           <MenuItem icon="share" detail="Give someone a link to look through it" onClick={() => setSheet('share')}>Share collection</MenuItem>
-          <MenuItem icon="tag" detail="Your own private labels for copies" onClick={() => go('tags')}>Tags</MenuItem>
-          <MenuItem icon="plus" onClick={() => setSheet('binder')}>New binder</MenuItem>
+          {data.binders.length > 0 && <MenuItem icon="arrange" detail="Their order, and whether they show as covers or a list" onClick={() => setSheet('arrange')}>Arrange binders</MenuItem>}
         </Sheet>
       )}
       {sheet === 'add' && <AddCardsSheet to={{ in: 'collection' }} onClose={() => setSheet('')} />}
@@ -126,20 +109,15 @@ export function Collection({ decks = false }: { decks?: boolean }) {
 }
 
 /** A saved search among the binders. It shows what matches now, and holds nothing itself. */
-function SmartCover({ saved }: { saved: Saved }) {
-  const c = useCover()(saved.cover ?? 'vesper', '#23858a'), n = useSmartCount(saved);
-  return (
-    <button type="button" className={cx('cover', 'cover-smart', saved.name.length > 26 && 'cover-wide')} style={c.style} onClick={() => go(`search/${saved.id}`)}>
-      <span className="cover-tag"><Icon name="search" size={14} />Smart Binder</span><b>{saved.name}</b><span className="cover-count">{smartCount(n)}</span>
-      {c.print && <span className="cover-credit">Art: {c.print.artist || 'unknown'}</span>}
-    </button>
-  );
+function SmartAlbum({ saved }: { saved: Saved }) {
+  const n = useSmartCount(saved);
+  return <Album name={saved.name} note={smartCount(n)} art={useCover()(saved.cover ?? 'vesper', '#343842').style} mark="search" says="Smart Binder." onClick={() => go(`search/${saved.id}`)} />;
 }
 function SmartRow({ saved }: { saved: Saved }) {
   const n = useSmartCount(saved);
   return <button type="button" className="loose" onClick={() => go(`search/${saved.id}`)}><span>{saved.name}<span className="sr">, Smart Binder</span></span><span>{smartCount(n)}<Icon name="chevron" size={18} /></span></button>;
 }
-const smartCount = (n: number | undefined) => (n === undefined ? 'Paused. Open it to see why' : n ? `${plural(n, 'card')} right now` : 'Nothing matches right now');
+const smartCount = (n: number | undefined) => (n === undefined ? 'Paused' : n ? `${plural(n, 'card')} now` : 'No matches');
 
 /** Cards whose printing the database can't find, or that are logged in a finish it doesn't come in. They're still counted and exported, and can be fixed here. */
 function LostCards({ entries }: { entries: Entry[] }) {
@@ -173,7 +151,7 @@ function BackupReminder({ total }: { total: number }) {
 }
 
 /** A browsable list of entries with select, move and remove. */
-function EntryBrowser({ id, entries, env, empty }: { id: string; entries: Entry[]; env: ReturnType<typeof useEnv>; empty: React.ReactNode }) {
+function EntryBrowser({ id, entries, env, empty, placeholder = 'Search these cards', title, lead, tools }: { id: string; entries: Entry[]; env: ReturnType<typeof useEnv>; empty: React.ReactNode } & Partial<Pick<BrowseProps, 'placeholder' | 'title' | 'lead' | 'tools'>>) {
   const [editing, setEditing] = useState<Entry>();
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [use, setUse] = useState<'' | 'tag' | 'pick' | 'move' | 'list'>('');
@@ -190,13 +168,12 @@ function EntryBrowser({ id, entries, env, empty }: { id: string; entries: Entry[
   }, [!picked, wide, !dragged]);
   return (
     <>
-      <Browse id={id} env={env} entries={entries} placeholder="Search these cards" defaultSort="added" empty={empty}
+      <Browse id={id} env={env} entries={entries} placeholder={placeholder} title={title} defaultSort="added" empty={empty} lead={!picked && lead}
         onOpen={(r) => (wide ? go(`card/${r.card.oid}?p=${r.print.id}&e=${r.entry!.id}`) : setEditing(r.entry))}
         pick={{ ids: picked, set: setPicked }}
-        top={entries.length > 0 && (
-          <div className={cx('select-bar', picked && 'selecting')}>
-            {picked ? (
-              <>
+        tools={<><Button kind="quiet" onClick={() => setPicked(new Set())}>Select</Button>{tools}</>}
+        selecting={picked && (
+          <div className="select-bar selecting">
                 <span role="status">{n ? `${plural(n, 'card')} selected` : wide ? 'Pick cards to select them. Hold Shift for a range' : 'Tap cards to select them'}</span>
                 <Button kind="quiet" disabled={!n} onClick={() => setUse('tag')}>Tag</Button>
                 <Button kind="quiet" disabled={!n} onClick={() => setUse('move')}>Move</Button>
@@ -204,8 +181,6 @@ function EntryBrowser({ id, entries, env, empty }: { id: string; entries: Entry[
                 <Button kind="quiet" disabled={!n} onClick={() => setUse('pick')}>Pick list</Button>
                 <Button kind="quiet" disabled={!n} onClick={remove}>Remove</Button>
                 <Button kind="quiet" onClick={() => setPicked(null)}>Done</Button>
-              </>
-            ) : <Button kind="quiet" onClick={() => setPicked(new Set())}>Select</Button>}
           </div>
         )} />
       {editing && <EntryActions entry={editing} onClose={() => setEditing(undefined)} />}

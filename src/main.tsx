@@ -17,6 +17,7 @@ import { BinderPage, Collection } from './screens/Collection.tsx';
 import { Search, Searches } from './screens/Search.tsx';
 import { CardPage } from './screens/CardPage.tsx';
 import { DeckPage } from './screens/DeckPage.tsx';
+import { Decks } from './screens/Decks.tsx';
 import { Scan } from './screens/Scan.tsx';
 import { Stats } from './screens/Stats.tsx';
 import { Settings } from './screens/Settings.tsx';
@@ -38,11 +39,13 @@ import { SharedPage } from './screens/SharedPage.tsx';
 const playtest = () => import('./screens/Playtest.tsx');
 const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 
+const STATS: Area = ['stats', 'Stats', 'stats', ['stats']];
 const TABS: Area[] = [
-  ['', 'Collection', 'collection', ['', 'binder', 'decks', 'deck', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'build', 'artwork', 'compare']],
-  ['search', 'Search & add', 'search', ['search', 'searches', 'card', 'scan', 'import']],
-  ['stats', 'Stats', 'stats', ['stats']],
-  ['playtest', 'Playtest', 'playtest', ['playtest']],
+  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import']],
+  ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
+  ['scan', 'Scan', 'scan', ['scan']],
+  ['search', 'Search', 'search', ['search', 'searches', 'card']],
+  ['playtest', 'Play', 'playtest', ['playtest']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -63,14 +66,14 @@ function Frame() {
   const fail = () => { giveUpWide(); say('The side-by-side layout ran into a problem, so it’s off for now'); };
   return (
     <div className={side ? 'frame has-side' : 'frame'}>
-      {full && <FrameGuard key="rail" onFail={fail}><Rail areas={TABS} /></FrameGuard>}
+      {full && <FrameGuard key="rail" onFail={fail}><Rail areas={[...TABS, STATS]} /></FrameGuard>}
       <div key="page" className={CARDS.includes(at) ? 'page page-cards' : 'page'} hidden={!full && !!seen}>{/* A new epoch means another account or none, so nothing open on screen may carry over. */}<Guard key={epoch} at={route.key}><Screen /></Guard></div>
       {(side || seen) && (
         <Side key="side" wide={full}>
           <Beside.Provider value={full}><Guard key={epoch} at={seen ?? ''}>{seen ? <Card at={seen} /> : <FrameGuard onFail={fail}><SideEmpty /></FrameGuard>}</Guard></Beside.Provider>
         </Side>
       )}
-      {!full && <TabBar key="tabs" />}
+      {!full && <Dock key="tabs" />}
     </div>
   );
 }
@@ -92,10 +95,10 @@ function Screen() {
     case 'searches': return <Searches />;
     case 'card': return <Card at={r.key} />;
     case 'compare': return <ComparePage a={r.params.get('a') ?? undefined} b={r.params.get('b') ?? undefined} />;
-    case 'decks': return <Collection key="decks" decks />;
+    case 'decks': return <Decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
-    case 'playtest': return <Suspense fallback={<><Header title="Playtest" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest /></Suspense>;
+    case 'playtest': return <Suspense fallback={<><Header top title="Play" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest key={r.params.get('deck') ?? ''} deck={r.params.get('deck') ?? undefined} /></Suspense>;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
     case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;
@@ -105,14 +108,14 @@ function Screen() {
   }
 }
 
-function TabBar() {
-  const r = useRoute();
-  const at = r.path[0] ?? '';
+/** On a phone, statistics open from the collection, so that's the place that stays marked. */
+function Dock() {
+  const at = useRoute().path[0] ?? '', here = at === 'stats' ? '' : at;
   return (
-    <nav className="tabs" aria-label="Main">
+    <nav className="dock" aria-label="Main">
       {TABS.map(([to, label, icon, has]) => (
-        <button type="button" key={label} aria-current={has.includes(at) ? 'page' : undefined} onClick={() => go(to)}>
-          <Icon name={icon} /><span>{label}</span>
+        <button type="button" key={label} className={to === 'scan' ? 'dock-scan' : undefined} aria-label={to === 'scan' ? 'Scan cards' : undefined} aria-current={has.includes(here) ? 'page' : undefined} onClick={() => go(to)}>
+          <Icon name={icon} size={to === 'scan' ? 26 : 23} />{to !== 'scan' && <span>{label}</span>}
         </button>
       ))}
     </nav>

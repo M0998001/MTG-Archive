@@ -23,12 +23,14 @@ await new Promise((r) => server.stdout.once('data', r));
 
 const browser = safari ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const errors = [];
-const phone = async (opts = {}) => {
+/** @param gallery leave the pictures on, the way the app opens. The other tests read their results from lists. */
+const phone = async ({ gallery, ...opts } = {}) => {
   const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
   const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'light', ...opts });
   if (!safari) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${APP}` });
   // Pictures come from Scryfall; tests run without it and use the stand-in card faces.
   await ctx.route(/scryfall\.io/, (r) => r.abort());
+  if (!gallery) await ctx.addInitScript(() => { for (const [k, v] of [['layout-search', 'list'], ['deck-show', 'list']]) if (!localStorage.getItem(`mtg-archive-pref-${k}`)) localStorage.setItem(`mtg-archive-pref-${k}`, JSON.stringify(v)); });
   const p = await ctx.newPage();
   p.setDefaultTimeout(9000);
   p.on('pageerror', (e) => errors.push(`${p.url()} ${e.message}`));
@@ -41,13 +43,17 @@ const shot = async (p, name, full) => { if (shots) { await p.waitForTimeout(350)
 const nav = (p, n) => p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: n }).click();
 /** Wait until a deck with this name is on the device. A reload straight after a tap can come before the save. */
 const stored = async (p, name) => { for (let i = 0; i < 60; i++) { if (await p.evaluate((name) => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((x) => !x.deleted && x.data?.kind === 'deck' && x.data.name === name)); }; }; }), name)) return; await p.waitForTimeout(50); } throw new Error(`${name} was never saved`); };
-/** Go to a part of the app. Decks are a section of the collection, and scanning starts from Search. */
-const tab = async (p, n) => { await nav(p, n === 'Decks' ? 'Collection' : n === 'Scan' ? 'Search' : n); if (n === 'Decks') await p.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Decks' }).click(); if (n === 'Scan') await p.getByRole('button', { name: 'Scan cards' }).first().click(); };
+/** Go to a part of the app. On a phone, statistics open from the collection. */
+const tab = async (p, n) => { if (n !== 'Stats') return nav(p, n); await nav(p, 'Collection'); await p.locator('.header').getByRole('button', { name: 'Stats' }).click(); };
+/** Open the sheet that puts binders in order. */
+const arrange = async () => { await btn(p, 'Import, export and share').click(); await btn(p, /^Arrange binders/).click(); };
 const btn = (p, n, o = {}) => p.getByRole('button', { name: n, ...o });
 const toast = (p, t) => p.locator('.toast', { hasText: t }).waitFor();
 const steps = [], skipped = [];
 class Skip extends Error {}
-const step = async (name, f) => { try { await f(); steps.push(name); console.log(`ok   ${name}`); } catch (e) { if (e instanceof Skip) { skipped.push(name); console.log(`skip ${name}: ${e.message}`); return; } console.log(`FAIL ${name}\n${e.message}`); if (shots) await p.screenshot({ path: `${shots}/fail.png` }); await finish(1); } };
+/** Starts at the step whose name holds these words, for working on one of the later ones, which stand on their own: E2E_FROM='pick list' node test/e2e.mjs */
+let from = process.env.E2E_FROM ?? '';
+const step = async (name, f) => { if (from && !name.includes(from)) return; from = ''; try { await f(); steps.push(name); console.log(`ok   ${name}`); } catch (e) { if (e instanceof Skip) { skipped.push(name); console.log(`skip ${name}: ${e.message}`); return; } console.log(`FAIL ${name}\n${e.message}`); if (shots) await p.screenshot({ path: `${shots}/fail.png` }); await finish(1); } };
 async function finish(code) { await browser.close(); server.kill(); await mock.close(); process.exit(code); }
 
 const p = await phone();
@@ -98,8 +104,8 @@ await step('filters narrow results and can be removed', async () => {
   await btn(p, 'Back').click();
   assert.equal(await p.getByRole('searchbox').inputValue(), 'lightning bolt', 'search is remembered when coming back');
   await p.getByRole('searchbox').fill('');
-  await btn(p, /^Filters/).click();
-  await btn(p, 'Green', { exact: true }).click();
+  await btn(p, /^More filters/).click();
+  await p.locator('.sheet').getByRole('button', { name: 'Green', exact: true }).click();
   await btn(p, 'Creature', { exact: true }).click();
   await p.getByLabel('Mana value, at most').fill('3');
   await shot(p, '05-filters');
@@ -117,17 +123,17 @@ await step('import a spreadsheet with binders', async () => {
   await p.getByText('1 line didn’t match a card').waitFor();
   await shot(p, '07-import', true);
   await btn(p, 'Import 77 cards').click();
-  await p.locator('.cover', { hasText: 'Trades' }).waitFor();
+  await p.locator('.album', { hasText: 'Trades' }).waitFor();
   await shot(p, '08-collection', true);
 });
 await step('browse a binder, select and move cards', async () => {
-  await p.locator('.cover', { hasText: 'Trades' }).click();
+  await p.locator('.album', { hasText: 'Trades' }).click();
   await btn(p, 'Select', { exact: true }).click();
   await btn(p, /Counterspell/).click();
   await btn(p, 'Move', { exact: true }).click();
   await p.locator('.sheet').getByRole('button', { name: 'Elves' }).click();
   await toast(p, 'Moved 2 cards to Elves');
-  await p.locator('.count', { hasText: '5 cards' }).waitFor();
+  await p.locator('.header p', { hasText: '5 cards' }).waitFor();
   await shot(p, '09-binder');
 });
 await step('edit a stack', async () => {
@@ -141,9 +147,8 @@ await step('edit a stack', async () => {
 await step('everything is still there after closing the app', async () => {
   await p.waitForTimeout(300);
   await p.goto(`http://localhost:${APP}/#/`); await p.reload();
-  await p.locator('.cover', { hasText: 'Trades' }).waitFor();
-  await p.getByText('77 cards').first().waitFor();
-  await btn(p, 'All cards').click();
+  await p.locator('.album', { hasText: 'Trades' }).waitFor();
+  await p.getByPlaceholder('Search your 77 cards').waitFor();
   await p.getByRole('searchbox').fill('cond:hp');
   await p.locator('.count', { hasText: /^1 card$/ }).waitFor();
   await p.getByRole('searchbox').fill('');
@@ -196,9 +201,9 @@ await step('one owned copy is not counted for two printings', async () => {
   assert.deepEqual(await p.locator('.results .print-line').allInnerTexts(), ['Double Masters #129', 'Magic 2010 #146', 'Limited Edition Beta #162', 'Limited Edition Alpha #161']);
 });
 await step('looking at printings, filters go by the printing, and missing ones can be exported', async () => {
-  await btn(p, /^Filters/).click(); await p.getByLabel('Your copies').selectOption({ label: 'This printing, owned' }); await btn(p, 'Show 1 printing').click();
+  await btn(p, /^More filters/).click(); await p.getByLabel('Your copies').selectOption({ label: 'This printing, owned' }); await btn(p, 'Show 1 printing').click();
   await p.locator('.count', { hasText: '1 printing' }).waitFor(); assert.match(await p.locator('.results .row').first().innerText(), /Double Masters #129/);
-  await btn(p, /^Filters/).click(); await p.getByLabel('Your copies').selectOption({ label: 'Any printing, owned' }); await btn(p, 'Show 4 printings').click(); await btn(p, /Remove filter Owned/).click();
+  await btn(p, /^More filters/).click(); await p.getByLabel('Your copies').selectOption({ label: 'Any printing, owned' }); await btn(p, 'Show 4 printings').click(); await btn(p, /Remove filter Owned/).click();
   await tab(p, 'Stats'); await btn(p, 'Show what’s missing from Double Masters').click(); await p.locator('.count', { hasText: 'printing' }).waitFor();
   assert.equal(await p.locator('.results .qty').count(), 0, 'nothing owned is listed as missing');
   await btn(p, 'Use this list').click(); await shot(p, '24-missing'); await btn(p, /Copy as text/).click(); await toast(p, 'List copied'); await p.getByRole('searchbox').fill('');
@@ -234,7 +239,7 @@ await step('when nothing matches, it says what is in the way and keeps the rest'
   await btn(p, /^Without “Red”/).click(); await p.locator('.results .row', { hasText: 'Damnation' }).waitFor(); await btn(p, 'Clear search').click();
 });
 await step('filters can match all, match any and leave out', async () => {
-  await btn(p, /^Filters/).click(); await p.getByLabel('Legal in').selectOption('commander'); await p.getByLabel('Mana value, at most').fill('3');
+  await btn(p, /^More filters/).click(); await p.getByLabel('Legal in').selectOption('commander'); await p.getByLabel('Mana value, at most').fill('3');
   await btn(p, 'Match any').click(); for (const n of ['Tokens', 'Mana ramp', 'Card draw']) await p.locator('.sheet').getByRole('button', { name: n, exact: true }).click(); await btn(p, /^Match any \(3\)/).waitFor();
   await btn(p, 'Leave out').click(); await p.locator('.sheet').getByRole('button', { name: 'Land', exact: true }).click(); await p.getByLabel('Any other search term').fill('c:g'); await btn(p, 'Add condition').click(); await shot(p, '46-groups'); await btn(p, /^Show \d+ cards?$/).click();
   const got = await p.locator('.results .row-name b').allInnerTexts(); assert.deepEqual(got, ['Arcane Signet', 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Night’s Whisper'.replace('’', "'"), 'Sol Ring']); await shot(p, '47-groups-results');
@@ -245,12 +250,12 @@ await step('a search can be saved, found again, shown as a Smart Binder and dele
   await btn(p, 'Save search').click(); await p.getByLabel('Name', { exact: true }).fill('Cheap helpers'); await p.getByLabel(/Smart Binder/).check(); await btn(p, /Ember/).click(); await shot(p, '48-save'); await btn(p, 'Save', { exact: true }).click(); await toast(p, 'Smart Binder saved');
   await p.getByRole('heading', { name: 'Cheap helpers' }).waitFor(); await p.locator('.count', { hasText: '4 cards' }).waitFor(); await p.waitForTimeout(300);
   await p.reload(); await p.locator('.count', { hasText: '4 cards' }).waitFor();
-  await tab(p, 'Collection'); await btn(p, 'Binders').click(); const cover = p.locator('.cover-smart', { hasText: 'Cheap helpers' }); await cover.getByText('4 cards right now').waitFor(); await shot(p, '49-smart', true); await cover.click();
+  await tab(p, 'Collection'); const cover = p.locator('.album', { hasText: 'Cheap helpers' }); await cover.getByText('4 cards now').waitFor(); await shot(p, '49-smart', true); await cover.click();
   await p.getByText('What it looks for').click(); await btn(p, 'Remove left-out filter Land').click(); await btn(p, 'Save changes').click(); await toast(p, 'Search updated'); await btn(p, 'Undo').click(); await p.waitForTimeout(300);
-  await btn(p, 'Back').click(); await cover.getByText('4 cards right now').waitFor();
+  await btn(p, 'Back').click(); await cover.getByText('4 cards now').waitFor();
   await tab(p, 'Search'); await btn(p, 'Clear search').or(p.getByRole('searchbox')).first().waitFor(); await p.locator('.plain-row', { hasText: 'Cheap helpers' }).or(p.locator('.conditions')).first().waitFor();
   await p.goto(`http://localhost:${APP}/#/searches`); await p.locator('.plain-row', { hasText: 'Cheap helpers' }).click(); await btn(p, 'Search options').click(); await btn(p, /Delete Smart Binder/).click(); await btn(p, 'Delete Smart Binder').last().click(); await toast(p, 'Deleted Cheap helpers');
-  assert.equal(await p.locator('.cover-smart').count(), 0); await p.waitForTimeout(300); assert.equal(await cards(), before);
+  assert.equal(await p.locator('.album', { hasText: 'Cheap helpers' }).count(), 0); await p.waitForTimeout(300); assert.equal(await cards(), before);
 });
 await step('recent searches can be cleared or turned off', async () => {
   await p.goto(`http://localhost:${APP}/#/search`); await p.reload(); await p.getByRole('heading', { name: 'Recent searches' }).waitFor(); await p.locator('.plain-row', { hasText: 'Black removal I own' }).waitFor(); await shot(p, '50-recent', true);
@@ -293,15 +298,15 @@ await step('prices live in their own part, each with its date', async () => {
   await p.route(/\/data\//, (r) => r.abort()); await p.reload(); await p.getByText(/3 hours ago/).waitFor(); await p.unroute(/\/data\//);
 });
 await step('the shelf shows covers, and binders can be pinned, arranged and given another cover', async () => {
-  await tab(p, 'Collection'); await btn(p, 'Binders').click(); const names = () => p.locator('.cover > b').allInnerTexts();
-  await p.locator('.cover').first().waitFor(); assert.deepEqual(await names(), ['Trades', 'Elves']);
-  const art = await p.locator('.cover').evaluateAll((l) => Promise.all(l.map((c) => new Promise((ok) => { const m = /url\("(.+?)"\)/.exec(getComputedStyle(c).backgroundImage), i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = m?.[1] ?? ''; }))));
+  await tab(p, 'Collection'); const names = () => p.locator('.album > b').allInnerTexts().then((l) => l.filter((x) => /Trades|Elves/.test(x)));
+  await p.locator('.album').first().waitFor(); assert.deepEqual(await names(), ['Trades', 'Elves']);
+  const art = await p.locator('.album').filter({ hasText: /Trades|Elves/ }).locator('i').evaluateAll((l) => Promise.all(l.map((c) => new Promise((ok) => { const m = /url\("(.+?)"\)/.exec(getComputedStyle(c).backgroundImage), i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = m?.[1] ?? ''; }))));
   assert.deepEqual(art, [1200, 1200], 'cover pictures load');
-  await btn(p, 'Arrange').click(); await btn(p, 'Pin Elves').click(); await shot(p, '30-arrange'); await btn(p, 'Done').click(); assert.deepEqual(await names(), ['Elves', 'Trades']);
-  await btn(p, 'Arrange').click(); await btn(p, 'Pin Elves').click(); assert.deepEqual(await names(), ['Trades', 'Elves']); await btn(p, 'Move Elves up').click(); assert.deepEqual(await names(), ['Elves', 'Trades']); await btn(p, 'Move Elves down').click();
-  await btn(p, 'Compact').click(); await btn(p, 'Done').click(); await p.locator('.divider', { hasText: 'Trades' }).waitFor(); await shot(p, '31-compact', true);
-  await btn(p, 'Arrange').click(); await btn(p, 'Covers').click(); await btn(p, 'Done').click();
-  await p.locator('.cover', { hasText: 'Trades' }).click(); await btn(p, 'Binder options').click(); await btn(p, /Edit binder/).click();
+  await arrange(); await btn(p, 'Pin Elves').click(); await shot(p, '30-arrange'); await btn(p, 'Done').click(); assert.deepEqual(await names(), ['Elves', 'Trades']);
+  await arrange(); await btn(p, 'Pin Elves').click(); assert.deepEqual(await names(), ['Trades', 'Elves']); await btn(p, 'Move Elves up').click(); assert.deepEqual(await names(), ['Elves', 'Trades']); await btn(p, 'Move Elves down').click();
+  await btn(p, 'List', { exact: true }).click(); await btn(p, 'Done').click(); await p.locator('.divider', { hasText: 'Trades' }).waitFor(); await shot(p, '31-compact', true);
+  await arrange(); await btn(p, 'One row').click(); await btn(p, 'Done').click();
+  await p.locator('.album', { hasText: 'Trades' }).click(); await btn(p, 'Binder options').click(); await btn(p, /Edit binder/).click();
   await btn(p, /Ember/).click(); await p.getByLabel('Label').fill('Trade'); await shot(p, '32-edit-binder', true); await btn(p, 'Save binder').click(); await toast(p, 'Binder saved');
 });
 await step('a card can be put in a pocket and found again', async () => {
@@ -318,7 +323,7 @@ await step('a card can be put in a pocket and found again', async () => {
   await btn(p, 'Back').click(); await p.locator('.row-where', { hasText: 'Trades · Page 7 · Pocket 5' }).waitFor(); await shot(p, '34-search-list'); await btn(p, 'Clear search').click();
 });
 await step('a half-sorted binder can be filled page by page', async () => {
-  await tab(p, 'Collection'); await p.locator('.cover', { hasText: 'Trades' }).click(); await btn(p, 'Pages', { exact: true }).click();
+  await tab(p, 'Collection'); await p.locator('.album', { hasText: 'Trades' }).click(); await btn(p, 'Pages', { exact: true }).click();
   await p.getByText('without a pocket').waitFor(); await p.getByLabel('Page', { exact: true }).fill('7'); await btn(p, /^Pocket 5, holds 4 Lightning Bolt/).waitFor();
   await btn(p, 'Pocket 6, empty').click(); await btn(p, /Serra Angel/).first().click(); await toast(p, 'Serra Angel: page 7, pocket 6'); await shot(p, '35-pages');
   // A pocket that's taken says what's in it before anything is shared.
@@ -338,7 +343,7 @@ await step('a goal fills in from owned cards and lists what is missing', async (
   await btn(p, 'Export the missing list').click(); await btn(p, /Copy as text/).click(); await toast(p, 'List copied');
   await p.locator('.row', { hasText: 'Wrath of God' }).waitFor(); await btn(p, 'Owned', { exact: true }).click(); await p.locator('.row', { hasText: 'Damnation' }).locator('.row-main').click();
   await p.locator('.card-page .row .row-main').click(); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed');
-  await tab(p, 'Collection'); await p.locator('.goal-card', { hasText: 'Double Masters' }).getByText(`2 / ${need}`).waitFor(); await shot(p, '39-home', true);
+  await tab(p, 'Collection'); await p.locator('.links button', { hasText: 'Double Masters' }).getByText(`2 / ${need}`).waitFor(); await shot(p, '39-home', true);
 });
 await step('a goal says when a printing has left the database, and only the user replaces it', async () => {
   await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const t = r.result.transaction('items', 'readwrite'), s = t.objectStore('items'), q = s.getAll(); t.oncomplete = () => { r.result.close(); ok(); }; q.onsuccess = () => {
@@ -351,7 +356,7 @@ await step('a goal says when a printing has left the database, and only the user
 });
 await step('bars in the statistics open the cards behind them', async () => {
   await tab(p, 'Stats'); const bar = p.getByRole('list', { name: 'Cards by type' }).getByRole('button', { name: /^Creature/ }), n = Number((await bar.locator('.bar-value').innerText()).split(/\s/)[0]);
-  await bar.click(); await p.locator('.count', { hasText: `${n} cards` }).waitFor(); await p.getByRole('searchbox').fill(''); await btn(p, 'Binders').click();
+  await bar.click(); await p.locator('.count', { hasText: `${n} cards` }).waitFor(); await p.getByRole('searchbox').fill('');
 });
 await step('doubtful scans are checked before they are added', async () => {
   const idOf = async (q, name) => { await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill(q); await btn(p, name).click(); return new URLSearchParams(p.url().split('?')[1]).get('p'); };
@@ -361,9 +366,9 @@ await step('doubtful scans are checked before they are added', async () => {
   await btn(p, 'Add 1 confirmed').click(); await toast(p, 'Added 1 card');
   await btn(p, 'Check 2 cards').click(); await p.locator('.sheet').getByRole('button', { name: /LEA #161/ }).click(); await shot(p, '26-scan-review'); await btn(p, 'This one', { exact: true }).click();
   await btn(p, 'Add 2 cards').click(); await toast(p, 'Added 2 cards'); await btn(p, 'Undo').click(); await btn(p, 'Add 2 cards').waitFor(); await btn(p, 'Clear').click();
-  await tab(p, 'Collection'); await p.getByText('78 cards').first().waitFor();
-  await btn(p, 'All cards').click(); await p.getByRole('searchbox').fill('!"Sol Ring"'); await p.locator('.count', { hasText: '4 cards' }).waitFor(); await btn(p, /^Sol Ring/).first().click(); await btn(p, /Edit copies/).click(); await btn(p, 'One fewer').click(); await btn(p, 'Save', { exact: true }).click(); await toast(p, 'Saved');
-  await p.getByRole('searchbox').fill(''); await btn(p, 'Binders').click(); await p.getByText('77 cards').first().waitFor();
+  await tab(p, 'Collection'); await p.getByPlaceholder('Search your 78 cards').waitFor();
+  await p.getByRole('searchbox').fill('!"Sol Ring"'); await p.locator('.count', { hasText: '4 cards' }).waitFor(); await btn(p, /^Sol Ring/).first().click(); await btn(p, /Edit copies/).click(); await btn(p, 'One fewer').click(); await btn(p, 'Save', { exact: true }).click(); await toast(p, 'Saved');
+  await p.getByRole('searchbox').fill(''); await p.getByPlaceholder('Search your 77 cards').waitFor();
 });
 await step('an import that does not quite match waits for a decision', async () => {
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill('Name,Set code,Collector number,Quantity\nLightning Bolt,M10,999,1\nSol Ring,CMR,472,1');
@@ -401,7 +406,7 @@ await step('a backup says what it will change, and restoring can be undone', asy
   await p.getByText('These decks will be removed: Elf Party').waitFor();
   await shot(p, '20-restore', true);
   await btn(p, 'Replace everything').last().click(); await toast(p, 'Backup restored');
-  await btn(p, 'Undo').click(); await p.getByText('77 cards').first().waitFor();
+  await btn(p, 'Undo').click(); await p.getByPlaceholder('Search your 77 cards').waitFor();
   await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, /Before restoring a backup/).waitFor();
 });
 await step('a failed save is impossible to miss and nothing is lost', async () => {
@@ -417,11 +422,11 @@ await step('a failed save is impossible to miss and nothing is lost', async () =
 });
 await step('a second tab follows along', async () => {
   const t = await p.context().newPage(); t.setDefaultTimeout(9000); await t.goto(`http://localhost:${APP}/#/`);
-  await t.getByText('77 cards').first().waitFor().catch(async (e) => { throw new Error(`${e.message}\nFirst tab: ${(await p.locator('body').innerText()).slice(0, 200)}\nSecond tab: ${(await t.locator('body').innerText()).slice(0, 300)}`); });
+  await t.getByPlaceholder('Search your 77 cards').waitFor().catch(async (e) => { throw new Error(`${e.message}\nFirst tab: ${(await p.locator('body').innerText()).slice(0, 200)}\nSecond tab: ${(await t.locator('body').innerText()).slice(0, 300)}`); });
   await t.goto(`http://localhost:${APP}/#/search`); await t.getByRole('searchbox').fill('sol ring'); await t.getByRole('button', { name: /^Sol Ring/ }).first().click();
   await btn(t, 'Add to collection').click(); await btn(t, 'Add 1 copy').click(); await toast(t, 'Added 1');
-  await p.goto(`http://localhost:${APP}/#/`); await p.getByText('78 cards').first().waitFor();
-  await btn(t, 'Undo').click(); await p.getByText('77 cards').first().waitFor();
+  await p.goto(`http://localhost:${APP}/#/`); await p.getByPlaceholder('Search your 78 cards').waitFor();
+  await btn(t, 'Undo').click(); await p.getByPlaceholder('Search your 77 cards').waitFor();
   // Both tabs add a copy to the same stack at the same moment.
   const at = t.url().split('#')[1]; await p.goto(`http://localhost:${APP}/#${at}`);
   for (const x of [p, t]) { await btn(x, 'Add to collection').click(); await btn(x, 'Add 1 copy').waitFor(); }
@@ -429,7 +434,7 @@ await step('a second tab follows along', async () => {
   const all = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.filter((x) => !x.deleted && x.kind === 'entry').reduce((n, x) => n + x.data.qty, 0)); }; }; }));
   await p.waitForTimeout(400); assert.equal(await all(), 79, 'both copies are stored');
   await btn(t, 'Undo').click(); await btn(p, 'Undo').click(); await p.waitForTimeout(400); assert.equal(await all(), 77); await t.close();
-  await p.goto(`http://localhost:${APP}/#/`); await p.getByText('77 cards').first().waitFor();
+  await p.goto(`http://localhost:${APP}/#/`); await p.getByPlaceholder('Search your 77 cards').waitFor();
 });
 await step('two tabs filing, editing and adding at once keep the right number of cards', async () => {
   const t = await p.context().newPage(); t.setDefaultTimeout(9000); const both = [p, t], sheet = (x) => x.locator('.sheet');
@@ -486,8 +491,8 @@ await step('two tabs filing, editing and adding at once keep the right number of
   await p.reload(); await open(p); assert.equal(await sheet(p).getByLabel('Finish').inputValue(), 'foil'); await btn(p, 'Remove', { exact: true }).click(); await toast(p, 'Removed');
   await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('!"Harmonize"'); await btn(p, /^Harmonize/).first().click(); await t.goto(p.url());
   // One copy taken out in each tab leaves none.
-  for (const x of both) { await x.goto(`http://localhost:${APP}/#/`); await btn(x, 'All cards').click(); await x.getByRole('searchbox').fill('Harmonize'); await btn(x, /^Harmonize/).first().click(); await btn(x, 'Remove one copy').waitFor(); }
-  await atOnce('Remove one copy', 'Remove from collection'); await p.waitForTimeout(500); assert.equal((await all()).filter((e) => e.qty > 0).length, 0); for (const x of both) { await x.getByRole('searchbox').fill(''); await btn(x, 'Binders').click(); }
+  for (const x of both) { await x.goto(`http://localhost:${APP}/#/`); await x.getByRole('searchbox').fill('Harmonize'); await btn(x, /^Harmonize/).first().click(); await btn(x, 'Remove one copy').waitFor(); }
+  await atOnce('Remove one copy', 'Remove from collection'); await p.waitForTimeout(500); assert.equal((await all()).filter((e) => e.qty > 0).length, 0); for (const x of both) { await x.getByRole('searchbox').fill(''); }
   // Four copies filed from three, then the same answer in both tabs.
   await p.goto(`http://localhost:${APP}/#/search`); await btn(p, 'All cards').click(); await p.getByRole('searchbox').fill('!"Harmonize"'); await btn(p, /^Harmonize/).first().click(); await btn(p, 'Add to collection').click(); for (let i = 0; i < 2; i++) await sheet(p).getByRole('button', { name: 'One more' }).click(); await btn(p, 'Add 3 copies').click(); await toast(p, 'Added 3');
   await t.goto(p.url()); await t.reload(); await p.evaluate(() => { window.realPost = BroadcastChannel.prototype.postMessage; }); for (const x of both) await x.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {}; IDBDatabase.prototype.realTx = IDBDatabase.prototype.transaction; });
@@ -506,13 +511,13 @@ await step('two tabs filing, editing and adding at once keep the right number of
   // 5. Three binders that could be taken for each other.
   await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(`Quantity,Name,Binder,Binder ID\n1,Forest,Trades (blue),${crypto.randomUUID()}\n2,Forest,Trades (red),${crypto.randomUUID()}\n3,Forest,Trades (blue),${crypto.randomUUID()}`);
   await p.getByText('Use the 3 binders named in the file').waitFor(); await p.getByText('Where the cards will go').click(); assert.deepEqual((await p.locator('.routes li').allInnerTexts()).map((x) => /\d+ cards?/.exec(x)[0]), ['1 card', '2 cards', '3 cards']); await shot(p, '59-routes', true);
-  await p.goto(`http://localhost:${APP}/#/`); await p.getByText('77 cards').first().waitFor();
+  await p.goto(`http://localhost:${APP}/#/`); await p.getByPlaceholder('Search your 77 cards').waitFor();
 });
 await step('cards logged before this version open unchanged', async () => {
   const o = await phone();
   await o.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const d = r.result; const from = d.transaction('files').objectStore('files').get('carddb'); from.onsuccess = () => { const w = d.transaction('items', 'readwrite'); const id = '11111111-1111-4111-8111-111111111111';
     w.objectStore('items').put({ id, kind: 'entry', deleted: false, dirty: true, modified: 5, data: { id, kind: 'entry', print: window.OLD_PRINT ?? '', oid: '', qty: 3, finish: 'nonfoil', condition: 'NM', lang: 'en', binder: null, added: 5 } }); w.oncomplete = ok; }; }; }));
-  await o.reload(); await o.getByText('3 cards').first().waitFor(); await o.getByText('3 cards can’t be matched to a printing').waitFor();
+  await o.reload(); await o.getByPlaceholder('Search your 3 cards').waitFor(); await o.getByText('3 cards can’t be matched to a printing').waitFor();
   await btn(o, 'Review').click(); await btn(o, /3 Unknown card/).waitFor(); await o.context().close();
 });
 await step('collection statistics', async () => { await tab(p, 'Stats'); await p.getByRole('heading', { name: 'Set progress' }).waitFor(); await shot(p, '15-stats', true); });
@@ -561,22 +566,22 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.getByLabel('Password').fill('correct horse');
   await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click();
   await q.getByText('Synced just now').waitFor();
-  await tab(q, 'Collection'); await q.getByText('77 cards').first().waitFor(); await q.locator('.goal-card', { hasText: 'Double Masters' }).waitFor(); await q.locator('.cover', { hasText: 'Trade' }).first().waitFor(); await shot(q, '40-dark-home', true);
-  await q.locator('.goal-card').click(); await shot(q, '41-dark-goal'); await btn(q, 'Back').click(); await q.locator('.cover', { hasText: 'Trade' }).first().click(); await btn(q, /^Lightning Bolt/).first().click(); await btn(q, /Find or move it/).click(); await shot(q, '42-dark-locate'); await btn(q, 'Done').click(); await tab(q, 'Collection');
+  await tab(q, 'Collection'); await q.getByPlaceholder('Search your 77 cards').waitFor(); await q.locator('.links button', { hasText: 'Double Masters' }).waitFor(); await q.locator('.album', { hasText: 'Trade' }).first().waitFor(); await shot(q, '40-dark-home', true);
+  await q.locator('.links button', { hasText: 'Double Masters' }).click(); await shot(q, '41-dark-goal'); await btn(q, 'Back').click(); await q.locator('.album', { hasText: 'Trade' }).first().click(); await btn(q, /^Lightning Bolt/).first().click(); await btn(q, /Find or move it/).click(); await shot(q, '42-dark-locate'); await btn(q, 'Done').click(); await tab(q, 'Collection');
   await tab(q, 'Decks'); await q.getByText('Elf Party').click(); await btn(q, 'Deck options').click(); await btn(q, /Name, format/).click();
   await q.getByRole('textbox', { name: 'Name' }).fill('Elf Parade'); await btn(q, 'Save deck').click();
   await q.waitForTimeout(2500);
   await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
   await tab(p, 'Decks'); await p.getByText('Elf Parade').waitFor();
   // The same card regraded differently on both phones: both answers are kept, and the user picks.
-  const regrade = async (x, grade) => { await tab(x, 'Collection'); await btn(x, 'All cards').click(); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); await x.getByLabel('Condition').selectOption(grade); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
+  const regrade = async (x, grade) => { await tab(x, 'Collection'); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); await x.getByLabel('Condition').selectOption(grade); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
   await q.context().setOffline(true); await regrade(q, 'DMG'); await regrade(p, 'HP'); await p.waitForTimeout(2200);
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await shot(q, '28-choose');
   await btn(q, 'Heavily played').click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200);
   assert.equal(await mock.psql("select string_agg(data->>'condition' || coalesce(data->>'clash',''), ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), 'HP');
   await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Counted differently on both phones: neither number is dropped, and the two are never added together.
-  const recount = async (x, by) => { await tab(x, 'Collection'); await btn(x, 'All cards').click(); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); for (let i = 0; i < by; i++) await x.locator('.sheet').getByRole('button', { name: 'One more' }).click(); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
+  const recount = async (x, by) => { await tab(x, 'Collection'); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); for (let i = 0; i < by; i++) await x.locator('.sheet').getByRole('button', { name: 'One more' }).click(); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
   const held = () => mock.psql("select string_agg(data->>'qty', ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), had = Number(await held());
   await q.context().setOffline(true); await recount(q, 1); await recount(p, 2); await p.waitForTimeout(2200); assert.equal(Number(await held()), had + 2);
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await q.getByRole('heading', { name: 'Counterspell: copies' }).waitFor(); await shot(q, '28-choose-count');
@@ -633,9 +638,11 @@ await step('opens and searches with no connection', async () => {
   await o.getByRole('searchbox').fill('sol ring'); await o.locator('.count', { hasText: '1 card' }).waitFor();
   // A deck saved beforehand shows its pictures, both faces, at every size. A card logged meanwhile is counted once after reconnecting.
   const seen = (l) => l.evaluate((i) => i.complete && i.naturalWidth === 63), drawn = async (l) => { for (let i = 0; i < 60 && !(await l.count() && await seen(l)); i++) await o.waitForTimeout(100); assert.ok(await seen(l)); };
-  await o.goto(deckAt); await o.reload(); await o.getByRole('heading', { name: 'Trip' }).first().waitFor(); await drawn(o.locator('.row img').first()); await btn(o, 'Show pictures').click(); await drawn(o.locator('.tile img').first()); await shot(o, '134-offline-deck');
+  await o.goto(deckAt); await o.reload(); await o.getByRole('heading', { name: 'Trip' }).first().waitFor(); await drawn(o.locator('.stack-card img').first()); await btn(o, 'Show the cards another way').click(); await btn(o, /^Pictures/).click(); await drawn(o.locator('.tile img').first());
+  // The art behind its name comes from the same saved picture.
+  assert.equal(await o.locator('.hero-art').evaluate((x) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = /url\("([^"]+)"\)/.exec(getComputedStyle(x).backgroundImage)[1]; })), 63); await shot(o, '134-offline-deck');
   await btn(o, /^Delver of Secrets/).first().click(); await btn(o, 'View card').click(); await drawn(o.locator('.card-page .card-large img')); await btn(o, 'Show back').click(); await btn(o, 'Show front').waitFor(); await drawn(o.locator('.card-page .card-large img')); await shot(o, '135-offline-card');
-  await btn(o, /^Add to collection/).first().click(); await btn(o, /^Add/).last().click(); await o.waitForTimeout(400); await ctx.setOffline(false); await o.waitForTimeout(400); await o.reload(); await nav(o, 'Collection'); await o.locator('.page-title', { hasText: '1 card' }).waitFor();
+  await btn(o, /^Add to collection/).first().click(); await btn(o, /^Add/).last().click(); await o.waitForTimeout(400); await ctx.setOffline(false); await o.waitForTimeout(400); await o.reload(); await nav(o, 'Collection'); await o.getByPlaceholder('Search your 1 card').waitFor();
   await ctx.close();
 });
 await step('a pasted deck keeps every line, shows its sections, and only splits where the user agrees', async () => {
@@ -655,13 +662,13 @@ await step('a recovered search looks in the recovered deck, and a deck says whic
   const old = file({ decks: [burn, trade], goals: [{ ...goal, id: id(3) }, { ...goal, id: id(4), finish: 'foil' }], searches: [{ id: id(5), kind: 'search', name: 'Bolts', added: 1, rule: { ...none, text: 'lightning bolt', scope: { in: 'decks', deck: id(1) } } }] });
   const now = file({ decks: [{ ...burn, cards: [{ oid: uuid('Island'), name: 'Island', qty: 4, board: 'main' }] }, { ...trade, notes: 'unpaid' }], goals: [{ ...goal, id: id(3) }] });
   const paste = async (text) => { await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(text); };
-  await paste(now); await btn(q, 'Restore', { exact: true }).click(); await q.getByRole('heading', { name: 'My collection' }).waitFor();
+  await paste(now); await btn(q, 'Restore', { exact: true }).click(); await q.getByRole('heading', { name: 'Collection' }).waitFor();
   await paste(old); await q.getByText('Bolts was made for Burn as it was in the backup', { exact: false }).waitFor(); await q.getByText('Only foils count.', { exact: false }).waitFor(); await q.getByText('These decks have different notes now: Trade', { exact: false }).waitFor();
   await btn(q, 'The deck as it is now').click(); await q.locator('b', { hasText: /^Burn$/ }).waitFor(); await btn(q, 'The deck from the backup').click(); await q.locator('b', { hasText: 'Burn (backup)' }).waitFor();
-  await btn(q, 'Bring them back too').click(); await q.setViewportSize({ width: 390, height: 1700 }); await shot(q, '71-restore-choices'); await q.setViewportSize({ width: 390, height: 844 }); await btn(q, 'Restore', { exact: true }).click(); await q.getByRole('heading', { name: 'My collection' }).waitFor();
+  await btn(q, 'Bring them back too').click(); await q.setViewportSize({ width: 390, height: 1700 }); await shot(q, '71-restore-choices'); await q.setViewportSize({ width: 390, height: 844 }); await btn(q, 'Restore', { exact: true }).click(); await q.getByRole('heading', { name: 'Collection' }).waitFor();
   await paste(old); await btn(q, 'Nothing to restore').waitFor();
   await q.goto(`http://localhost:${APP}/#/search/${id(5)}`); await q.locator('.results .row', { hasText: 'Lightning Bolt' }).waitFor(); assert.equal(await q.getByLabel('Deck', { exact: true }).locator('option:checked').textContent(), 'Burn (backup)');
-  await q.goto(`http://localhost:${APP}/#/search`); await btn(q, 'Bolts Burn (backup)').waitFor(); await btn(q, 'My decks', { exact: true }).click(); await q.getByRole('searchbox').fill('s:lea lightning'); await q.getByText('Matches LEA #161').waitFor(); await q.getByText('Double Masters #129').waitFor(); await q.locator('.toast').waitFor({ state: 'detached', timeout: 15000 }); await shot(q, '72-deck-printing');
+  await q.goto(`http://localhost:${APP}/#/search`); await btn(q, 'Bolts Burn (backup)').waitFor(); await btn(q, 'Decks, my decks', { exact: true }).click(); await q.getByRole('searchbox').fill('s:lea lightning'); await q.getByText('Matches LEA #161').waitFor(); await q.getByText('Double Masters #129').waitFor(); await q.locator('.toast').waitFor({ state: 'detached', timeout: 15000 }); await shot(q, '72-deck-printing');
   await btn(q, 'Only printings I used').click(); await q.getByText('Your decks have the card, but not that printing of it.').waitFor(); await shot(q, '73-deck-printing-none'); await btn(q, 'Show 1 card in other printings').click(); await q.getByText('Matches LEA #161').waitFor();
   await q.context().close();
 });
@@ -676,9 +683,9 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await btn(q, /^Name, format/).click();
   await q.getByLabel('Format').selectOption({ label: 'Commander' });
   await btn(q, 'Save deck').click();
-  await q.locator('header', { hasText: 'Commander,' }).waitFor();
+  await q.locator('.hero p', { hasText: 'Commander' }).waitFor();
   await stored(q, 'Test elves');
-  await nav(q, 'Playtest');
+  await nav(q, 'Play');
   await btn(q, '2', { exact: true }).click();
   await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByText('100/100 cards supported · No substitutions').count(), 2);
@@ -714,33 +721,33 @@ await step('Playtest tells a pilot about the winning combos in a saved deck', as
   await btn(q, /^Name, format/).click();
   await q.getByLabel('Format').selectOption({ label: 'Commander' });
   await btn(q, 'Save deck').click();
-  await q.locator('header', { hasText: 'Commander,' }).waitFor();
+  await q.locator('.hero p', { hasText: 'Commander' }).waitFor();
   await stored(q, 'Test combo');
-  await nav(q, 'Playtest');
+  await nav(q, 'Play');
   await q.getByText('1 winning combo known').waitFor();
   await q.getByText(/Tymna the Weaver.*100 cards/).click();
   await q.getByText(/Kitchen Finks \+ Elvish Archdruid|Elvish Archdruid \+ Kitchen Finks/).waitFor(); await shot(q, '81-playtest-combo', true);
   await q.context().close();
 });
 await step('cards can be added by name, by camera or from a list, from the collection, a binder or a deck', async () => {
-  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
-  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Search & add', 'Stats', 'Playtest']); await shot(q, '80-collection', true);
+  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
+  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Play']); await shot(q, '80-collection', true);
   // From a binder, by name. The search stays put, and each tap adds one copy that Undo takes back.
-  await q.locator('.cover', { hasText: 'Trades' }).click(); await btn(q, 'Add cards').click(); await shot(q, '81-add-sheet'); await btn(q, /^Search by name/).click();
+  await q.locator('.album', { hasText: 'Trades' }).click(); await btn(q, 'Add cards').click(); await shot(q, '81-add-sheet'); await btn(q, /^Search by name/).click();
   assert.equal(await q.getByLabel('Adding to').locator('option:checked').textContent(), 'Binder: Trades'); await shot(q, '82-adding', true);
   await q.getByRole('searchbox').fill('sol ring'); await btn(q, 'Add Sol Ring to Trades', { exact: true }).click(); await btn(q, 'Add Sol Ring to Trades, 1 there').click(); await btn(q, 'Add Sol Ring to Trades, 2 there').waitFor(); await toast(q, 'Added Sol Ring'); await shot(q, '83-add-results'); await btn(q, 'Undo').last().click(); await btn(q, 'Add Sol Ring to Trades, 1 there').waitFor();
-  await btn(q, 'Printings', { exact: true }).click(); await btn(q, 'Add Sol Ring, Limited Edition Alpha 269, to Trades', { exact: true }).click(); await btn(q, 'Add Sol Ring, Limited Edition Alpha 269, to Trades, 1 there').waitFor(); await btn(q, 'Cards', { exact: true }).click();
+  await btn(q, 'Every printing', { exact: true }).click(); await btn(q, 'Add Sol Ring, Limited Edition Alpha 269, to Trades', { exact: true }).click(); await btn(q, 'Add Sol Ring, Limited Edition Alpha 269, to Trades, 1 there').waitFor(); await btn(q, 'Every printing', { exact: true }).click();
   // A deck made in the collection, filled by name, by scan and from a list.
   await tab(q, 'Decks'); await btn(q, 'New deck').last().click(); await q.getByLabel('Name').fill('Burn'); await q.getByLabel('Format').selectOption('modern'); await btn(q, 'Create deck').click();
   await btn(q, 'Add cards').click(); await btn(q, /^Search by name/).click(); await q.getByRole('searchbox').fill('lightning bolt'); await btn(q, 'Add Lightning Bolt to Burn', { exact: true }).click(); await btn(q, 'Add Lightning Bolt to Burn, 1 there').waitFor();
   await q.locator('.results .row-main', { hasText: 'Lightning Bolt' }).first().click(); await btn(q, 'Add this printing to Burn').click(); await toast(q, 'Added to Burn'); const print = new URLSearchParams(q.url().split('?')[1]).get('p'); await btn(q, 'Back').click(); await btn(q, 'Add Lightning Bolt to Burn, 2 there').waitFor(); const there = q.url();
-  await btn(q, 'Done').click(); await q.getByText(/^Modern, 2/).waitFor(); await q.goto(there); await btn(q, 'Add Lightning Bolt to Burn, 2 there').waitFor();
+  await btn(q, 'Done').click(); await q.locator('.standing', { hasText: '2 of 60 cards' }).waitFor(); await q.goto(there); await btn(q, 'Add Lightning Bolt to Burn, 2 there').waitFor();
   await q.evaluate((print) => { const deck = decodeURIComponent(location.hash).match(/deck:([\w-]+)/)[1]; localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([{ key: 'a', print, name: 'Lightning Bolt', qty: 2, finish: 'nonfoil', sure: true, picked: true, binder: null, deck }])); }, print);
   const here = q.url().replace('#/search', '#/scan'); await q.goto(here); await q.reload(); await q.getByText('Deck: Burn').first().waitFor(); await q.getByText(/Also log these in my/).waitFor(); await shot(q, '84-scan-deck', true);
-  await btn(q, 'Add 2 cards').click(); await toast(q, 'Added 2 cards to Burn'); await q.evaluate(() => { location.hash = '#/'; }); await q.getByText('3 cards, 1 binder, 1 deck').waitFor(); await tab(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Burn' }).getByText('4 of 60 cards').waitFor(); await shot(q, '85-decks', true);
-  await q.locator('.deck-tile').click(); await btn(q, 'Add cards').click(); await btn(q, /^Import a list/).click(); await q.getByLabel('Or paste a list').fill('3 Fireball\n\nSideboard\n2 Counterspell'); await btn(q, 'Add 5 cards to Burn').click(); await q.getByText('Modern, 7 cards, 2 in sideboard').or(q.getByText('Modern, 7 of 60 cards, 2 in sideboard')).waitFor();
-  // Back in the collection, the section left open is still the one showing, and the old address for decks works.
-  await nav(q, 'Collection'); await q.locator('.deck-tile').waitFor(); await btn(q, 'Binders', { exact: true }).click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor(); await q.goto(`http://localhost:${APP}/#/decks`); await q.locator('.deck-tile').waitFor(); await btn(q, 'All cards').click(); await q.locator('.count', { hasText: '3 cards' }).or(q.getByText('3 cards').first()).first().waitFor();
+  await btn(q, 'Add 2 cards').click(); await toast(q, 'Added 2 cards to Burn'); await q.evaluate(() => { location.hash = '#/'; }); await q.getByPlaceholder('Search your 3 cards').waitFor(); await tab(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Burn' }).getByText('4 of 60 cards').waitFor(); await shot(q, '85-decks', true);
+  await q.locator('.deck-tile').click(); await btn(q, 'Add cards').click(); await btn(q, /^Import a list/).click(); await q.getByLabel('Or paste a list').fill('3 Fireball\n\nSideboard\n2 Counterspell'); await btn(q, 'Add 5 cards to Burn').click(); await q.locator('.standing', { hasText: '7 of 60 cards' }).waitFor(); await q.getByText('Modern, 2 in sideboard').waitFor();
+  // Decks have a place of their own.
+  await nav(q, 'Collection'); await q.locator('.album', { hasText: 'Trades' }).waitFor(); await nav(q, 'Decks'); await q.locator('.deck-tile').waitFor();
   // Under the clock, iOS blurs a strip about 34 points deep below the safe area. Nothing to read may be in it.
   assert.equal(await q.locator('meta[name="apple-mobile-web-app-status-bar-style"]').getAttribute('content'), 'default');
   await q.evaluate(() => document.documentElement.style.setProperty('--top', '62px')); assert.ok((await q.locator('.header-row').boundingBox()).y >= 96); await shot(q, '86-under-clock');
@@ -748,7 +755,7 @@ await step('cards can be added by name, by camera or from a list, from the colle
 });
 await step('cards meant for a deck or binder that was deleted wait for a new place', async () => {
   const q = await phone(), uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
-  await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
+  await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
   await tab(q, 'Decks'); await btn(q, 'New deck').last().click(); await q.getByLabel('Name').fill('Burn'); await btn(q, 'Create deck').click(); await q.getByRole('heading', { name: 'Burn' }).first().waitFor(); const deck = q.url().split('deck/')[1];
   // Logging was left on from an earlier deck, which is when these used to slip into the collection.
   await q.evaluate(([deck, print]) => { localStorage.setItem('mtg-archive-pref-scan-log-deck', 'true'); localStorage.setItem('mtg-archive-scan-tray:device', JSON.stringify([{ key: 'a', print, name: 'Lightning Bolt', qty: 2, finish: 'nonfoil', sure: true, picked: true, binder: null, deck }])); }, [deck, uuid('Lightning Bolt/2xm 129 f')]);
@@ -757,10 +764,10 @@ await step('cards meant for a deck or binder that was deleted wait for a new pla
   await q.getByLabel('Put them in').selectOption({ label: 'Binder: Trades' }); await btn(q, 'Add 2 cards').click(); await toast(q, 'Added 2 cards to Trades');
   await q.goto(`http://localhost:${APP}/#/search?to=deck:${deck}`); await q.getByLabel('That deck was deleted. Where should cards go now?').waitFor(); await q.getByRole('searchbox').fill('sol ring'); assert.ok(await btn(q, 'Add Sol Ring to a deck that was deleted').isDisabled()); await q.getByLabel('That deck was deleted. Where should cards go now?').selectOption({ label: 'Binder: Trades' }); await btn(q, 'Add Sol Ring to Trades', { exact: true }).click(); await btn(q, 'Add Sol Ring to Trades, 1 there').waitFor();
   await q.goto(`http://localhost:${APP}/#/import?to=deck:${deck}`); await q.getByLabel('Or paste a list').fill('1 Fireball'); await q.getByText('The deck you chose has been deleted').waitFor(); assert.ok(await btn(q, 'Create deck with 1 card').isDisabled()); await q.getByLabel('Put them in').selectOption({ label: 'A new deck' }); await btn(q, 'Create deck with 1 card').click(); await q.getByText('Fireball').first().waitFor();
-  await nav(q, 'Collection'); await q.getByText('4 cards, 1 binder, 1 deck').waitFor(); await q.context().close();
+  await nav(q, 'Collection'); await q.getByPlaceholder('Search your 4 cards', { exact: true }).waitFor(); await q.context().close();
 });
 await step('yesterday’s changes can be taken back, and a deck can go back to an earlier version', async () => {
-  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,3,Trades\nSol Ring,1,Trades'); await btn(q, 'Import 4 cards').click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
+  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,3,Trades\nSol Ring,1,Trades'); await btn(q, 'Import 4 cards').click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
   await btn(q, 'Settings').click(); await q.getByText('Everything is saved on this device.').waitFor(); await q.getByText('No backup file yet.').waitFor(); assert.equal(await q.getByText('In your account').count(), 0); await shot(q, '90-safety', true);
   await q.goto(`http://localhost:${APP}/#/import?to=deck`); await q.getByLabel('Or paste a list').fill('4 Llanowar Elves\n4 Elvish Mystic'); await q.getByLabel('Deck name').fill('Elves'); await btn(q, 'Create deck with 8 cards').click(); await q.waitForURL(/#\/deck\//);
   // Two later edits, a day on: one card out, another in, and a note.
@@ -775,8 +782,8 @@ await step('yesterday’s changes can be taken back, and a deck can go back to a
   // Opened again, it says it was taken back, and offers only to bring it back.
   await q.goto(`http://localhost:${APP}/#/history`); await btn(q, /^Restore: changed deck Elves.*Taken back/).click(); await q.getByRole('heading', { name: 'Already taken back' }).waitFor(); assert.equal(await btn(q, 'Take this back').count(), 0); await shot(q, '94b-already'); await btn(q, 'Close').last().click();
   // A deleted binder comes back with its cards in it.
-  await nav(q, 'Collection'); await btn(q, 'Binders', { exact: true }).click(); await q.locator('.cover', { hasText: 'Trades' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Delete/).click(); await shot(q, '95-delete-binder'); await btn(q, /^Delete the binder and its cards/).click(); await q.getByRole('dialog').last().getByRole('button', { name: /Delete/ }).last().click(); await toast(q, 'Deleted Trades');
-  await q.goto(`http://localhost:${APP}/#/history`); await btn(q, 'Recently deleted').click(); await btn(q, /Trades/).first().waitFor(); await shot(q, '96-deleted', true); await btn(q, /Trades/).first().click(); await btn(q, 'Take this back').click(); await q.getByText('Nothing deleted').waitFor(); await nav(q, 'Collection'); await q.locator('.cover', { hasText: 'Trades' }).getByText('4 cards').waitFor();
+  await nav(q, 'Collection'); await q.locator('.album', { hasText: 'Trades' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Delete/).click(); await shot(q, '95-delete-binder'); await btn(q, /^Delete the binder and its cards/).click(); await q.getByRole('dialog').last().getByRole('button', { name: /Delete/ }).last().click(); await toast(q, 'Deleted Trades');
+  await q.goto(`http://localhost:${APP}/#/history`); await btn(q, 'Recently deleted').click(); await btn(q, /Trades/).first().waitFor(); await shot(q, '96-deleted', true); await btn(q, /Trades/).first().click(); await btn(q, 'Take this back').click(); await q.getByText('Nothing deleted').waitFor(); await nav(q, 'Collection'); await q.locator('.album', { hasText: 'Trades' }).getByText('4 cards').waitFor();
   await q.context().close();
 });
 await step('a scan says what it will change, keeps what isn’t certain, and is never added twice', async () => {
@@ -794,30 +801,30 @@ await step('a scan says what it will change, keeps what isn’t certain, and is 
   // No room to write the tray down.
   await q.evaluate(() => { const real = Storage.prototype.setItem; window.room = () => { Storage.prototype.setItem = real; }; Storage.prototype.setItem = function (k, v) { if (k.includes('scan-tray')) throw new DOMException('full', 'QuotaExceededError'); real.call(this, k, v); }; });
   await btn(q, 'One more').click(); await q.getByText('These scans are only in memory').waitFor(); await shot(q, '98-only-in-memory', true); await q.evaluate(() => window.room()); await btn(q, 'Try saving again').click(); await q.getByText('These scans are only in memory').waitFor({ state: 'detached' }); await btn(q, 'Clear').click();
-  await nav(q, 'Collection'); await q.getByText('46 cards, 1 deck').waitFor(); await tab(q, 'Decks'); await q.locator('.deck-tile').getByText(/^1 (of \d+ )?card/).waitFor(); await q.context().close();
+  await nav(q, 'Collection'); await q.getByPlaceholder('Search your 46 cards').waitFor(); await tab(q, 'Decks'); await q.locator('.deck-tile').getByText(/, 1 (of \d+ )?card/).waitFor(); await q.context().close();
 });
 await step('the same list can be compared, so only what’s missing is added', async () => {
   const q = await phone(), csv = (n) => `Name,Set code,Collector number,Quantity,Condition,Binder\nLightning Bolt,2xm,129,${n},NM,Trades\nSol Ring,lea,269,1,NM,Trades`;
   const paste = async (t) => { await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(t); };
-  await paste(csv(3)); await btn(q, 'Import 4 cards').click(); await q.locator('.cover').waitFor();
+  await paste(csv(3)); await btn(q, 'Import 4 cards').click(); await q.locator('.album').first().waitFor();
   await paste(csv(3)); await q.getByText('You already imported this same list').waitFor(); await btn(q, 'Add what’s missing').click(); assert.ok(await btn(q, 'Nothing to add').isDisabled());
-  await paste(''); await paste(csv(5)); await btn(q, 'Add what’s missing').click(); await btn(q, 'Add 2 cards', { exact: true }).waitFor(); await shot(q, '99-compare', true); await btn(q, 'Add 2 cards', { exact: true }).click(); await q.getByText('6 cards, 1 binder').waitFor();
+  await paste(''); await paste(csv(5)); await btn(q, 'Add what’s missing').click(); await btn(q, 'Add 2 cards', { exact: true }).waitFor(); await shot(q, '99-compare', true); await btn(q, 'Add 2 cards', { exact: true }).click(); await q.getByPlaceholder('Search your 6 cards').waitFor();
   await paste(csv(5).replace(/NM/, 'LP')); await btn(q, 'Add what’s missing').click(); await q.getByText('5 cards are here, but logged differently').waitFor(); await shot(q, '99-compare-near', true); await btn(q, 'They’re the same cards').click(); await btn(q, 'Nothing to add').waitFor(); await btn(q, 'They’re extra, add them').click(); await btn(q, 'Add 5 cards').waitFor(); await q.context().close();
 });
 await step('one copy of three can be tagged, and a Smart Binder finds it after new names, a backup and a restore', async () => {
   let q = await phone(); const LIST = 'Name,Set code,Collector number,Quantity,Binder,Page,Pocket\nSol Ring,CMR,472,3,Commander,14,6\nLightning Bolt,LEA,161,1,Commander,14,7\nForest,FDN,280,4,,,';
-  await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(LIST); await btn(q, 'Import 8 cards').click(); await q.locator('.cover', { hasText: 'Commander' }).click();
+  await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(LIST); await btn(q, 'Import 8 cards').click(); await q.locator('.album', { hasText: 'Commander' }).click();
   await btn(q, /^Sol Ring/).click(); await btn(q, /^Tags/).click(); await q.getByText('3 of 3 copies here').waitFor(); await btn(q, 'One fewer').click(); await btn(q, 'One fewer').click(); await q.getByText('1 of 3 copies here').waitFor();
   await q.getByLabel('New tag').fill('Available for trade'); await btn(q, 'Add tag').click(); await q.getByText('Adds “Available for trade” to 1 copy.').waitFor(); await shot(q, '100-tag-copies', true); await btn(q, 'Tag 1 copy').click(); await toast(q, 'Tagged 1 Sol Ring');
-  await q.getByText('4 cards in 3 stacks').waitFor(); await btn(q, 'Pages', { exact: true }).click(); await q.getByLabel('Page', { exact: false }).first().waitFor(); await q.locator('.pager input').fill('14'); await btn(q, /^Pocket 6, holds 2 Sol Ring, 1 Sol Ring|^Pocket 6, holds 1 Sol Ring, 2 Sol Ring/).waitFor(); await btn(q, 'Cards', { exact: true }).click();
+  await q.locator('.header p', { hasText: '4 cards' }).waitFor(); await btn(q, 'Pages', { exact: true }).click(); await q.getByLabel('Page', { exact: false }).first().waitFor(); await q.locator('.pager input').fill('14'); await btn(q, /^Pocket 6, holds 2 Sol Ring, 1 Sol Ring|^Pocket 6, holds 1 Sol Ring, 2 Sol Ring/).waitFor(); await btn(q, 'Cards', { exact: true }).click();
   // Several at once, with the number of copies said first.
   await btn(q, 'Select', { exact: true }).click(); await btn(q, 'Select all 4').click(); await shot(q, '101-selecting', true); await btn(q, 'Tag', { exact: true }).click(); await q.getByText('On 1 of 4 now').waitFor(); await q.getByLabel('New tag').fill('Signed'); await btn(q, 'Add tag').click(); await q.getByText('Adds “Signed” to 4 copies.').waitFor(); await shot(q, '102-tag-many', true); await btn(q, 'Tag 4 cards').click(); await toast(q, 'Tagged 4 cards'); await btn(q, 'Undo').last().click();
   // From the tag to a search, and from that to a Smart Binder.
-  await nav(q, 'Collection'); await btn(q, 'Import, export and share').click(); await btn(q, /^Tags/).click(); await btn(q, /^Available for trade/).waitFor(); await shot(q, '103-tags', true); await btn(q, /^Available for trade/).click(); await btn(q, /^See its cards/).click(); await q.locator('.results .row', { hasText: 'Sol Ring' }).waitFor(); await q.getByText('Tagged Available for trade').waitFor(); await shot(q, '104-tag-search', true);
-  await btn(q, 'Save search').click(); await q.getByLabel('Name', { exact: true }).fill('Trades'); await q.getByLabel('Show it with my binders').check(); await btn(q, 'Save', { exact: true }).click(); await q.locator('.results .count', { hasText: '1 card' }).waitFor(); const smart = q.url();
-  const still = async (w) => { await w.goto(smart); await w.locator('.results .row', { hasText: 'Sol Ring' }).waitFor(); await w.locator('.count-head small', { hasText: '1 copy' }).waitFor(); };
+  await nav(q, 'Collection'); await btn(q, /^Tags/).click(); await btn(q, /^Available for trade/).waitFor(); await shot(q, '103-tags', true); await btn(q, /^Available for trade/).click(); await btn(q, /^See its cards/).click(); await q.locator('.results .row', { hasText: 'Sol Ring' }).waitFor(); await q.getByText('Tagged Available for trade').waitFor(); await shot(q, '104-tag-search', true);
+  await btn(q, 'Save search').click(); await q.getByLabel('Name', { exact: true }).fill('Trades'); await q.getByLabel('Show it with my binders').check(); await btn(q, 'Save', { exact: true }).click(); await q.locator('.count', { hasText: '1 card' }).waitFor(); const smart = q.url();
+  const still = async (w) => { await w.goto(smart); await w.locator('.results .row', { hasText: 'Sol Ring' }).waitFor(); await w.locator('.scope small', { hasText: '1 copy' }).waitFor(); };
   await q.goto(`http://localhost:${APP}/#/tags`); await btn(q, /^Available for trade/).click(); await btn(q, 'Rename').click(); await q.getByLabel('Name', { exact: true }).fill('signed'); await q.getByText('You already have a tag called Signed.').waitFor(); assert.ok(await btn(q, 'Save name').isDisabled()); await q.getByLabel('Name', { exact: true }).fill('Swaps'); await btn(q, 'Save name').click(); await btn(q, /^Swaps/).waitFor();
-  await nav(q, 'Collection'); await q.locator('.cover', { hasText: 'Commander' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Edit binder/).click(); await q.getByLabel('Name', { exact: true }).fill('Good cards'); await q.getByLabel('Where it’s kept').fill('Office, top shelf'); await shot(q, '105-binder-shelf', true); await btn(q, 'Save binder').click(); await q.getByText('4 cards, Office, top shelf').waitFor(); await still(q);
+  await nav(q, 'Collection'); await q.locator('.album', { hasText: 'Commander' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Edit binder/).click(); await q.getByLabel('Name', { exact: true }).fill('Good cards'); await q.getByLabel('Where it’s kept').fill('Office, top shelf'); await shot(q, '105-binder-shelf', true); await btn(q, 'Save binder').click(); await q.getByText('4 cards, Office, top shelf').waitFor(); await still(q);
   await nav(q, 'Collection'); await btn(q, 'Import, export and share').click(); await btn(q, /^Export/).click(); await q.getByText('go only into a full backup').waitFor(); const [file] = await Promise.all([q.waitForEvent('download'), btn(q, /^Full backup/).click()]); const text = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8'); await q.context().close();
   q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.locator('input[type=file]').first().setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) }); await q.getByText('Tags to bring back: Signed, Swaps.').waitFor(); await btn(q, 'Restore', { exact: true }).click(); await toast(q, 'Backup restored'); await still(q); await q.getByText('Good cards · Page 14 · Pocket 6').waitFor(); await shot(q, '106-smart-restored', true);
   // Without its tag the search stops, rather than finding every card, and can be mended.
@@ -828,25 +835,25 @@ await step('a pick list follows the shelf, keeps its ticks, and moves cards only
   const uid = (c) => `${c === 'm' ? 'c' : c}`.repeat(8) + '-0000-4000-8000-000000000000';
   const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`);
   await q.getByLabel('Or paste a list').fill('Name,Set code,Collector number,Quantity,Binder,Binder layout,Page,Side,Pocket,Divider,Binder ID\n' + [['Sol Ring', 'CMR', 472, 1, 'Main', '9 pockets', 2, 'front', 1, '', uid('m')], ['Harmonize', 'CMR', 233, 1, 'Main', '9 pockets', 1, 'back', 2, '', uid('m')], ['Lightning Bolt', 'LEA', 161, 2, 'Main', '9 pockets', 1, 'front', 5, '', uid('m')], ['Serra Angel', 'LEA', 39, 1, 'Main', '9 pockets', '', '', '', '', uid('m')], ['Counterspell', 'ICE', 64, 1, 'Long box', 'Box', '', '', '', 'Blue', uid('a')], ['Putrefy', 'CMR', 289, 1, 'Long box', 'Box', '', '', '', 'Multicolor', uid('b')], ['Forest', 'FDN', 280, 1, '', '', '', '', '', '', '']].map((r) => r.join()).join('\n'));
-  await btn(q, 'Import 8 cards').click(); await q.locator('.cover', { hasText: 'Main' }).waitFor(); await btn(q, 'All cards').click(); await btn(q, 'Select', { exact: true }).click(); await btn(q, 'Select all 8').click(); await btn(q, 'Pick list').click(); await q.getByText('8 cards from your selection').waitFor(); await shot(q, '110-make-pick', true); await btn(q, 'Make the list').click();
+  await btn(q, 'Import 8 cards').click(); await q.locator('.album', { hasText: 'Main' }).waitFor(); await btn(q, 'Select', { exact: true }).click(); await btn(q, 'Select all 8').click(); await btn(q, 'Pick list').click(); await q.getByText('8 cards from your selection').waitFor(); await shot(q, '110-make-pick', true); await btn(q, 'Make the list').click();
   const order = async () => (await q.locator('.pick').allInnerTexts()).map((t) => t.split('\n')[0]), titles = async () => (await q.locator('.pick-stop h2').allInnerTexts());
   await q.getByText('0 of 8 found').waitFor(); assert.deepEqual(await order(), ['Lightning Bolt', 'Harmonize', 'Sol Ring', 'Serra Angel', 'Counterspell', 'Putrefy', 'Forest']); const t = await titles(); assert.equal(t.length, 4); assert.equal(t[0], 'Main'); assert.equal(t[3], 'Not in a binder'); assert.notEqual(t[1], t[2]);
   await q.getByText('No pocket chosen').waitFor(); await btn(q, /^Lightning Bolt/).click(); await btn(q, /^Forest/).click(); await q.getByText('3 of 8 found').waitFor(); await shot(q, '111-pick', true);
   // Ticks outlive the app, and change nothing about the cards.
-  await q.waitForTimeout(300); await q.reload(); await q.getByText('3 of 8 found').waitFor(); await nav(q, 'Collection'); await q.getByText('8 cards, 3 binders').waitFor(); await btn(q, /^Pick list/).waitFor(); await shot(q, '112-pick-banner'); await btn(q, /^Pick list/).click();
+  await q.waitForTimeout(300); await q.reload(); await q.getByText('3 of 8 found').waitFor(); await nav(q, 'Collection'); await q.getByPlaceholder('Search your 8 cards').waitFor(); await btn(q, /^Pick list/).waitFor(); await shot(q, '112-pick-banner'); await btn(q, /^Pick list/).click();
   await btn(q, 'Move the ticked cards').click(); await q.getByLabel('Binder', { exact: true }).selectOption({ label: 'Main' }); await q.getByText('This moves 1 card to Main').waitFor(); await q.getByText('2 cards are there already').waitFor(); await shot(q, '113-move-ticked', true); await btn(q, 'Move 1 card').click(); await toast(q, 'Moved 1 card to Main'); await q.getByText('2 of 7 found').waitFor(); await btn(q, 'Undo').last().click(); await q.getByText('3 of 8 found').waitFor(); assert.equal((await titles()).length, 4);
   await btn(q, 'Finish').click(); await toast(q, 'Your cards are unchanged'); assert.equal(await btn(q, /^Pick list/).count(), 0);
   // For a deck: which copies to fetch, and what isn't owned.
   await q.goto(`http://localhost:${APP}/#/import?to=deck`); await q.getByLabel('Or paste a list').fill('Deck\n4 Lightning Bolt\n1 Sol Ring'); await q.getByLabel('Deck name').fill('Burn'); await btn(q, /^Create deck with/).click(); await q.getByRole('heading', { name: 'Burn' }).first().waitFor(); await btn(q, 'Deck options').click(); await btn(q, /^Pick list/).click(); await q.getByText('2 cards aren’t in your collection').waitFor(); await btn(q, 'Make the list').click(); await q.getByText('0 of 3 found').waitFor(); await q.getByText('2 Lightning Bolt').waitFor(); await shot(q, '114-pick-deck', true);
   // The next free pocket is worked out from what's there, backs included, and fills the gap.
-  await nav(q, 'Collection'); await btn(q, 'Binders', { exact: true }).click(); await q.locator('.cover', { hasText: 'Main' }).click(); await btn(q, /^Serra Angel/).click(); await btn(q, /Choose its place/).click(); await btn(q, /^Next free: page 2, pocket 2/).click(); await btn(q, 'Pocket 2, chosen').waitFor(); await shot(q, '115-next-free', true); await btn(q, 'Save this place').click(); await toast(q, 'Serra Angel: Main, page 2, pocket 2'); await q.context().close();
+  await nav(q, 'Collection'); await q.locator('.album', { hasText: 'Main' }).click(); await btn(q, /^Serra Angel/).click(); await btn(q, /Choose its place/).click(); await btn(q, /^Next free: page 2, pocket 2/).click(); await btn(q, 'Pocket 2, chosen').waitFor(); await shot(q, '115-next-free', true); await btn(q, 'Save this place').click(); await toast(q, 'Serra Angel: Main, page 2, pocket 2'); await q.context().close();
 });
 await step('what can I build sorts the lists, shares cards between them, and finds a stand-in', async () => {
-  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('4 Lightning Bolt (LEA) 161\n3 Goblin Grenade\n60 Forest\n1 Ezuri, Renegade Leader\n1 Sol Ring'); await btn(q, /^Import 69 cards/).click(); await q.locator('.page-title', { hasText: '69 cards' }).waitFor();
+  const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('4 Lightning Bolt (LEA) 161\n3 Goblin Grenade\n60 Forest\n1 Ezuri, Renegade Leader\n1 Sol Ring'); await btn(q, /^Import 69 cards/).click(); await q.getByPlaceholder('Search your 69 cards').waitFor();
   await q.goto(`http://localhost:${APP}/#/build`); await q.getByText('No deck lists yet').waitFor();
-  const add = async (name, format, list) => { await q.goto('about:blank'); await q.goto(`http://localhost:${APP}/#/import?to=deck`); await q.getByLabel('Or paste a list').fill(list); await q.getByLabel('Deck name').fill(name); await btn(q, /^Create deck with/).click(); await q.getByRole('heading', { name }).first().waitFor(); await btn(q, 'Deck options').click(); await btn(q, /^Name, format/).click(); await q.getByLabel('Format').selectOption({ label: format }); await btn(q, 'Save deck').click(); await q.locator('header', { hasText: `${format},` }).waitFor(); await stored(q, name); };
+  const add = async (name, format, list) => { await q.goto('about:blank'); await q.goto(`http://localhost:${APP}/#/import?to=deck`); await q.getByLabel('Or paste a list').fill(list); await q.getByLabel('Deck name').fill(name); await btn(q, /^Create deck with/).click(); await q.getByRole('heading', { name }).first().waitFor(); await btn(q, 'Deck options').click(); await btn(q, /^Name, format/).click(); await q.getByLabel('Format').selectOption({ label: format }); await btn(q, 'Save deck').click(); await q.locator('.hero p', { hasText: format }).waitFor(); await stored(q, name); };
   await add('Burn', 'Modern', 'Deck\n4 Lightning Bolt\n56 Forest'); await add('Bolts', 'Modern', 'Deck\n4 Lightning Bolt\n2 Goblin Grenade\n54 Forest'); await add('Goblins', 'Modern', 'Deck\n4 Lightning Bolt\n4 Goblin Grenade\n52 Forest'); await add('Elves', 'Commander', 'Commander\n1 Ezuri, Renegade Leader\n\nDeck\n1 Sol Ring\n50 Forest');
-  await nav(q, 'Collection'); await btn(q, 'Decks', { exact: true }).click(); await btn(q, /^What can I build/).waitFor(); await shot(q, '120-decks', true); await btn(q, /^What can I build/).click();
+  await nav(q, 'Decks'); await btn(q, /^What can I build/).waitFor(); await shot(q, '120-decks', true); await btn(q, /^What can I build/).click();
   await q.getByText('Your cards can make 2 of 4 decks, one at a time.').waitFor(); const heads = await q.locator('main section h2').allInnerTexts(); assert.deepEqual(heads, ['Ready to build', 'Missing some cards', 'Still a draft', 'What counts']);
   await btn(q, /^Elves/).getByText('52 listed').waitFor(); await btn(q, /^Goblins/).getByText('59 / 60').waitFor(); await shot(q, '121-build', true);
   // Every line of an unfinished list is owned, and it still isn't called ready.
@@ -859,7 +866,7 @@ await step('what can I build sorts the lists, shares cards between them, and fin
   const list = () => q.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const g = r.result.transaction('items').objectStore('items').getAll(); g.onsuccess = () => ok(JSON.stringify(g.result.map((x) => x.data).filter(Boolean))); }; })), before = await list();
   await btn(q, 'One at a time').click(); await btn(q, /^Goblins/).click(); await btn(q, 'Find a replacement for Goblin Grenade').click(); await btn(q, 'All legal', { exact: true }).click(); await q.locator('.gap').first().waitFor(); await shot(q, '125-replace', true); assert.equal(await q.locator('.gap', { hasText: 'Lightning Bolt' }).count(), 0, 'a fifth copy is never offered'); assert.equal(await list(), before);
   const use = btn(q, /instead of Goblin Grenade$/).first(); await use.click(); await toast(q, /^Swapped Goblin Grenade for/); await q.waitForTimeout(300); assert.notEqual(await list(), before); await btn(q, 'Undo').last().click(); await btn(q, /^Goblins/).getByText('59 / 60').waitFor();
-  await nav(q, 'Collection'); await btn(q, 'Binders', { exact: true }).click(); await btn(q, /^2 decks you can build/).waitFor(); await shot(q, '126-worth-a-look', true);
+  await q.goto(`http://localhost:${APP}/#/goals`); await btn(q, /^2 decks you can build/).waitFor(); await shot(q, '126-worth-a-look', true);
   await q.goto(`http://localhost:${APP}/#/decks`); await q.locator('.deck-tile', { hasText: 'Goblins' }).click(); await q.locator('.row', { hasText: 'Goblin Grenade' }).click(); await btn(q, /^Find a replacement/).click(); await q.getByText('For the copy you don’t have in Goblins').waitFor(); await q.context().close();
 });
 await step('a deck’s artwork can be saved, stopped, finished later and removed', async () => {
@@ -875,21 +882,39 @@ await step('a deck’s artwork can be saved, stopped, finished later and removed
   await btn(q, 'Deck options').click(); await btn(q, /^Artwork for offline/).getByText('4 of 8 pictures saved').waitFor(); await btn(q, /^Artwork for offline/).click(); await btn(q, 'Save the 4 missing pictures').click(); await q.getByText('All 8 pictures saved').waitFor(); assert.equal(asked.length, 4); await shot(q, '132-art-done', true);
   // What the system clears is noticed.
   await q.evaluate(async () => { const c = await caches.open('deck-art-1'); await c.delete((await c.keys())[0]); }); await q.goto(`http://localhost:${APP}/#/settings`); await btn(q, /^Deck artwork/).click(); await btn(q, /^Trip/).getByText('7 of 8 pictures saved').waitFor(); await shot(q, '133-artwork', true);
-  await btn(q, 'Remove all artwork').click(); await btn(q, 'Remove artwork', { exact: true }).click(); await toast(q, 'Artwork removed'); await btn(q, /^Trip/).getByText('8 pictures').waitFor(); assert.equal(await q.evaluate(async () => (await (await caches.open('deck-art-1')).keys()).length), 0); await nav(q, 'Collection'); await btn(q, 'Decks', { exact: true }).click(); await q.locator('.deck-tile', { hasText: 'Trip' }).waitFor(); await q.context().close();
+  await btn(q, 'Remove all artwork').click(); await btn(q, 'Remove artwork', { exact: true }).click(); await toast(q, 'Artwork removed'); await btn(q, /^Trip/).getByText('8 pictures').waitFor(); assert.equal(await q.evaluate(async () => (await (await caches.open('deck-art-1')).keys()).length), 0); await nav(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Trip' }).waitFor(); await q.context().close();
 });
 const desk = (opts = {}) => phone({ isMobile: false, hasTouch: false, deviceScaleFactor: 1, userAgent: undefined, viewport: { width: 1440, height: 900 }, ...opts });
 /** A computer with the list logged, and two decks that share some cards. */
 const deskWithCards = async (opts) => {
-  const q = await desk(opts); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(LIST); await btn(q, /^Import 77 cards/).click(); await q.locator('.cover', { hasText: 'Trades' }).waitFor();
+  const q = await desk(opts); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(LIST); await btn(q, /^Import 77 cards/).click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
   for (const [name, list] of [['Elf Party', '4 Llanowar Elves\n2 Imperious Perfect\n1 Sol Ring\n20 Forest'], ['Burn', '4 Lightning Bolt\n1 Sol Ring\n20 Forest']]) { await q.goto(`http://localhost:${APP}/#/import?to=deck`); await q.getByLabel('Or paste a list').fill(`Deck\n${list}`); await q.getByLabel('Deck name').fill(name); await btn(q, /^Create deck with/).click(); await q.getByRole('heading', { name }).first().waitFor(); }
   return q;
 };
 const place = (q, name) => q.locator('.rail .place', { hasText: name }), side = (q) => q.locator('.side');
 const cells = (q) => q.locator('.page .cell');
 
+await step('the app opens as a gallery, and everything in it still leads somewhere', async () => {
+  const q = await phone({ gallery: true }); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill(LIST); await btn(q, /^Import 77 cards/).click();
+  // Every card on one wall, three across, under the binders. The number of copies is on the picture.
+  const wall = q.locator('.cell .tile'); await wall.first().waitFor(); const at = await wall.evaluateAll((l) => l.slice(0, 4).map((x) => Math.round(x.getBoundingClientRect().top))); assert.ok(at[0] === at[2] && at[3] > at[0], `three to a row: ${at}`);
+  assert.equal(await q.locator('.tile', { has: q.locator('.pill-n', { hasText: /^30$/ }) }).getAttribute('aria-label'), 'Forest, Foundations 280, 30 copies'); await shot(q, '300-wall', true);
+  await btn(q, /^Newest first\. Sort and layout/).click(); await btn(q, 'Name', { exact: true }).click(); await btn(q, 'High to low, Z to A').waitFor(); await btn(q, 'Low to high, A to Z').click(); await btn(q, 'Close').click(); await btn(q, /^Name\. Sort/).waitFor();
+  // Searching puts the binders away until it's cleared.
+  await q.getByRole('searchbox').fill('t:elf'); await q.locator('.count', { hasText: '9 cards' }).waitFor(); assert.equal(await q.locator('.shelf').count(), 0); await btn(q, 'Clear search').click(); await q.locator('.shelf').waitFor();
+  // In a search of everything, what isn't owned is said and dimmed. A color is one tap.
+  await nav(q, 'Search'); await btn(q, 'Red', { exact: true }).click(); await btn(q, /^Lightning Bolt, 4 copies/).getByText('You have 4').waitFor(); await btn(q, /^Fireball, not owned/).getByText('Not owned').waitFor(); await q.locator('.scope h2', { hasText: '1 is yours' }).waitFor(); await shot(q, '301-red', true); await btn(q, 'Red', { exact: true }).click(); await q.getByRole('heading', { name: 'Explore by purpose' }).waitFor();
+  // A deck opens on its commander's picture, with each kind of card in a column.
+  await q.goto(`http://localhost:${APP}/#/import?to=deck`); await q.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n60 Forest\n39 Swamp'); await q.getByLabel('Deck name').fill('Woods'); await btn(q, /^Create deck with/).click();
+  await q.getByText('Commander: Lathril, Blade of the Elves').waitFor(); await q.locator('.standing', { hasText: '100 cards' }).getByText('Legal').waitFor(); await btn(q, 'Forest, 60 copies').waitFor(); await shot(q, '302-deck', true);
+  await btn(q, 'Forest, 60 copies').click({ position: { x: 40, y: 15 } }); await q.locator('.sheet').getByText('Copies in main deck').waitFor(); await btn(q, 'Close').click(); await btn(q, 'Show the cards another way').click(); await btn(q, /^List/).click(); await q.locator('.deck-group .stepper').first().waitFor();
+  assert.match(await q.locator('.header').evaluate((x) => x.className), /^header header-over$/); await q.evaluate(() => { document.body.style.minHeight = '2000px'; scrollTo(0, 400); }); await q.locator('.header-past').waitFor(); await q.evaluate(() => scrollTo(0, 0));
+  // And one tap puts it at the table.
+  await btn(q, 'Watch a match').click(); await q.getByRole('heading', { name: 'Play', exact: true }).waitFor(); await q.locator('.pt-side strong', { hasText: 'Woods' }).waitFor(); await shot(q, '303-play'); await q.context().close();
+});
 await step('a computer shows binders and decks, the list and the open card side by side', async () => {
   const q = await deskWithCards(); await nav(q, 'Collection'); await place(q, 'Trades').waitFor(); await shot(q, '200-desk-home');
-  assert.equal(await q.locator('.tabs').count(), 0); for (const n of ['Elves', 'Not in a binder', 'Elf Party', 'Burn']) await place(q, n).waitFor();
+  assert.equal(await q.locator('.dock').count(), 0); for (const n of ['Elves', 'Not in a binder', 'Elf Party', 'Burn']) await place(q, n).waitFor();
   await q.getByText('Pick a card to see it here').waitFor(); await place(q, 'Trades').click(); assert.equal(await place(q, 'Trades').getAttribute('aria-current'), 'page');
   // A card opens beside the list, which stays where it was. Looking at another takes its place, and one step back closes it.
   await btn(q, /^Lightning Bolt/).click(); await side(q).getByRole('heading', { name: 'Lightning Bolt' }).first().waitFor(); await side(q).getByText('4 copies, Foil').first().waitFor(); await shot(q, '201-desk-card'); const at = q.url(); assert.match(at, /binder\/.*[?&]i=card/);
@@ -899,8 +924,8 @@ await step('a computer shows binders and decks, the list and the open card side 
   await q.keyboard.press('Escape'); await q.getByText('Pick a card to see it here').waitFor();
   // A deck's card can be changed from beside the deck.
   await place(q, 'Burn').click(); await q.locator('.page .row', { hasText: 'Lightning Bolt' }).locator('.row-main').click(); await side(q).getByRole('heading', { name: 'In Burn' }).waitFor(); await shot(q, '202-desk-deck'); await side(q).getByRole('button', { name: 'Move to maybeboard' }).click(); await q.locator('.page .deck-group', { hasText: 'Maybeboard' }).waitFor(); await side(q).getByText('Copies in maybeboard').waitFor(); await btn(q, 'Undo').click();
-  await nav(q, 'Search'); await q.getByRole('searchbox').fill('lightning bolt'); await q.locator('.results .count', { hasText: '2 cards' }).waitFor(); await cells(q).first().locator('button').first().click(); await side(q).locator('.card-page').waitFor(); assert.equal(await q.getByRole('searchbox').inputValue(), 'lightning bolt'); await shot(q, '203-desk-search'); await nav(q, 'Stats'); await q.locator('.bar').first().waitFor(); await shot(q, '204-desk-stats');
-  await q.locator('.rail-foot button').click(); await q.getByLabel('Side by side').uncheck(); await q.locator('.tabs').waitFor(); assert.equal(await q.locator('.rail').count(), 0); await q.reload(); await q.locator('.tabs').waitFor(); await q.getByLabel('Side by side').check(); await q.locator('.rail').waitFor(); await q.context().close();
+  await nav(q, 'Search'); await q.getByRole('searchbox').fill('lightning bolt'); await q.locator('.count', { hasText: '2 cards' }).waitFor(); await cells(q).first().locator('button').first().click(); await side(q).locator('.card-page').waitFor(); assert.equal(await q.getByRole('searchbox').inputValue(), 'lightning bolt'); await shot(q, '203-desk-search'); await nav(q, 'Stats'); await q.locator('.bar').first().waitFor(); await shot(q, '204-desk-stats');
+  await q.locator('.rail-foot button').click(); await q.getByLabel('Side by side').uncheck(); await q.locator('.dock').waitFor(); assert.equal(await q.locator('.rail').count(), 0); await q.reload(); await q.locator('.dock').waitFor(); await q.getByLabel('Side by side').check(); await q.locator('.rail').waitFor(); await q.context().close();
 });
 await step('every width from 320 to 1440 fits, at twice the size too, and narrowing keeps what was being done', async () => {
   const q = await deskWithCards(); await nav(q, 'Collection'); await place(q, 'Trades').click(); const binder = q.url(); await btn(q, /^Counterspell/).click(); await side(q).locator('.card-page').waitFor();
@@ -909,11 +934,11 @@ await step('every width from 320 to 1440 fits, at twice the size too, and narrow
   // Below 1120 the binders and decks are behind a button.
   await q.keyboard.press('Escape'); await btn(q, 'Binders & decks').click(); await shot(q, '206-desk-drawer'); await q.locator('.sheet .place', { hasText: 'Elves' }).click(); await q.getByRole('heading', { name: 'Elves' }).waitFor(); assert.equal(await q.locator('dialog[open]').count(), 0);
   // Selected cards and a half-made choice are still there on a narrow window, and again on a wide one.
-  await q.setViewportSize({ width: 1440, height: 900 }); await q.locator('.rail-places').waitFor(); await btn(q, 'Select', { exact: true }).click(); await btn(q, /^Imperious Perfect/).click(); await btn(q, 'Move', { exact: true }).click(); await q.getByText('2 from Elves.').waitFor(); await q.setViewportSize({ width: 390, height: 844 }); await q.locator('.tabs').waitFor(); await fits('moving at 390'); await shot(q, '207-desk-narrowed'); await q.locator('.sheet').getByRole('button', { name: /^Trades/ }).waitFor(); await btn(q, 'Close').click(); await q.getByText('2 cards selected').waitFor(); await q.setViewportSize({ width: 1440, height: 900 }); await q.getByText('2 cards selected').waitFor(); await btn(q, 'Done').click();
+  await q.setViewportSize({ width: 1440, height: 900 }); await q.locator('.rail-places').waitFor(); await btn(q, 'Select', { exact: true }).click(); await btn(q, /^Imperious Perfect/).click(); await btn(q, 'Move', { exact: true }).click(); await q.getByText('2 from Elves.').waitFor(); await q.setViewportSize({ width: 390, height: 844 }); await q.locator('.dock').waitFor(); await fits('moving at 390'); await shot(q, '207-desk-narrowed'); await q.locator('.sheet').getByRole('button', { name: /^Trades/ }).waitFor(); await btn(q, 'Close').click(); await q.getByText('2 cards selected').waitFor(); await q.setViewportSize({ width: 1440, height: 900 }); await q.getByText('2 cards selected').waitFor(); await btn(q, 'Done').click();
   // So is a choice about the open card, which fills a narrow window, with nothing behind it to land on.
-  await btn(q, /^Beast Whisperer/).click(); await side(q).getByRole('button', { name: /^Tags/ }).click(); await q.getByLabel('New tag').fill('Signed'); await q.setViewportSize({ width: 390, height: 844 }); await q.locator('.tabs').waitFor(); assert.equal(await q.getByLabel('New tag').inputValue(), 'Signed'); await btn(q, 'Close', { exact: true }).click(); await q.getByRole('heading', { name: 'Where it’s legal' }).waitFor(); assert.ok(await q.locator('.page').isHidden()); await fits('card at 390'); await shot(q, '208-desk-narrow-card'); await btn(q, 'Back').click(); await q.locator('.page .tile').first().waitFor();
+  await btn(q, /^Beast Whisperer/).click(); await side(q).getByRole('button', { name: /^Tags/ }).click(); await q.getByLabel('New tag').fill('Signed'); await q.setViewportSize({ width: 390, height: 844 }); await q.locator('.dock').waitFor(); assert.equal(await q.getByLabel('New tag').inputValue(), 'Signed'); await btn(q, 'Close', { exact: true }).click(); await q.getByRole('heading', { name: 'Where it’s legal' }).waitFor(); assert.ok(await q.locator('.page').isHidden()); await fits('card at 390'); await shot(q, '208-desk-narrow-card'); await btn(q, 'Back').click(); await q.locator('.page .tile').first().waitFor();
   // Twice as large on a laptop leaves room for the phone's layout, and large text still fits in the wide one.
-  await q.setViewportSize({ width: 720, height: 450 }); await q.locator('.tabs').waitFor(); await fits('1440 at 200%'); await q.setViewportSize({ width: 1440, height: 900 }); await q.locator('.rail').waitFor(); await btn(q, /^Beast Whisperer/).click(); await q.evaluate(() => { document.documentElement.style.fontSize = '28px'; }); await fits('large text'); await shot(q, '209-desk-large'); await q.context().close();
+  await q.setViewportSize({ width: 720, height: 450 }); await q.locator('.dock').waitFor(); await fits('1440 at 200%'); await q.setViewportSize({ width: 1440, height: 900 }); await q.locator('.rail').waitFor(); await btn(q, /^Beast Whisperer/).click(); await q.evaluate(() => { document.documentElement.style.fontSize = '28px'; }); await fits('large text'); await shot(q, '209-desk-large'); await q.context().close();
 });
 await step('a computer’s keyboard can do everything the mouse can, and dragging is the same as Move and Add', async () => {
   const q = await deskWithCards(); await nav(q, 'Collection'); await place(q, 'Elves').click(); const first = cells(q).first().locator('button').first(), here = () => q.evaluate(() => Number(document.activeElement.closest('.cell')?.dataset.i ?? -1)), selected = () => q.locator('.page [aria-pressed="true"].tile').count();
@@ -934,12 +959,12 @@ await step('a computer’s keyboard can do everything the mouse can, and draggin
 });
 await step('if the side-by-side layout breaks, the simple one takes over with everything in it', async () => {
   const q = await deskWithCards({ colorScheme: 'dark' }); await nav(q, 'Collection'); await place(q, 'Elves').click(); await btn(q, /^Beast Whisperer/).click(); await side(q).locator('.card-page').waitFor(); await shot(q, '216-desk-dark'); const had = errors.length;
-  await q.route('**/*.js', async (r) => { const a = await r.fetch(), t = await a.text(); await r.fulfill({ response: a, body: t.replace('"rail-kept"', '(()=>{throw new Error("broken on purpose")})()') }); }); await q.reload(); await q.locator('.tabs').waitFor(); await toast(q, 'The side-by-side layout ran into a problem'); assert.equal(await q.locator('.rail').count(), 0); await btn(q, 'Back').click(); await q.locator('.page .tile').first().waitFor();
+  await q.route('**/*.js', async (r) => { const a = await r.fetch(), t = await a.text(); await r.fulfill({ response: a, body: t.replace('"rail-kept"', '(()=>{throw new Error("broken on purpose")})()') }); }); await q.reload(); await q.locator('.dock').waitFor(); await toast(q, 'The side-by-side layout ran into a problem'); assert.equal(await q.locator('.rail').count(), 0); await btn(q, 'Back').click(); await q.locator('.page .tile').first().waitFor();
   const odd = errors.splice(had).filter((e) => !/broken on purpose/.test(e)); assert.deepEqual(odd, []); await q.context().close();
 });
 await step('two decks can be compared, and a pick list prints in full', async () => {
-  const q = await deskWithCards(); await place(q, 'Burn').click(); await btn(q, 'Deck options').click(); await btn(q, /^Compare with another deck/).click(); await q.getByText('21 in both.').waitFor(); await q.getByText('4 only in Burn, 6 only in Elf Party.').waitFor(); await q.locator('.compare tr', { hasText: 'Lightning Bolt' }).waitFor(); assert.equal(await q.locator('.compare tr', { hasText: 'Sol Ring' }).count(), 0); await shot(q, '213-compare'); await btn(q, 'The same in both').click(); await q.locator('.compare tr', { hasText: 'Sol Ring' }).waitFor(); await q.setViewportSize({ width: 390, height: 844 }); await q.locator('.tabs').waitFor(); await btn(q, 'Differences', { exact: true }).click(); await shot(q, '214-compare-phone'); await q.setViewportSize({ width: 1440, height: 900 }); await q.locator('.rail').waitFor();
-  await nav(q, 'Collection'); await btn(q, 'All cards').click(); await btn(q, 'Select', { exact: true }).click(); await btn(q, /^Select all/).click(); await btn(q, 'Pick list').click(); await btn(q, 'Make the list').click(); await q.locator('.pick').first().waitFor(); await q.evaluate(() => { window.print = () => { window.printed = document.querySelectorAll('.paper tbody tr').length; }; }); await btn(q, 'Print the list').click(); await q.waitForFunction(() => window.printed); assert.equal(await q.evaluate(() => window.printed), 15); await q.emulateMedia({ media: 'print' }); await shot(q, '215-paper'); assert.ok(await q.locator('.paper').isVisible()); assert.ok(await q.locator('.rail').isHidden()); await q.context().close();
+  const q = await deskWithCards(); await place(q, 'Burn').click(); await btn(q, 'Deck options').click(); await btn(q, /^Compare with another deck/).click(); await q.getByText('21 in both.').waitFor(); await q.getByText('4 only in Burn, 6 only in Elf Party.').waitFor(); await q.locator('.compare tr', { hasText: 'Lightning Bolt' }).waitFor(); assert.equal(await q.locator('.compare tr', { hasText: 'Sol Ring' }).count(), 0); await shot(q, '213-compare'); await btn(q, 'The same in both').click(); await q.locator('.compare tr', { hasText: 'Sol Ring' }).waitFor(); await q.setViewportSize({ width: 390, height: 844 }); await q.locator('.dock').waitFor(); await btn(q, 'Differences', { exact: true }).click(); await shot(q, '214-compare-phone'); await q.setViewportSize({ width: 1440, height: 900 }); await q.locator('.rail').waitFor();
+  await nav(q, 'Collection'); await btn(q, 'Select', { exact: true }).click(); await btn(q, /^Select all/).click(); await btn(q, 'Pick list').click(); await btn(q, 'Make the list').click(); await q.locator('.pick').first().waitFor(); await q.evaluate(() => { window.print = () => { window.printed = document.querySelectorAll('.paper tbody tr').length; }; }); await btn(q, 'Print the list').click(); await q.waitForFunction(() => window.printed); assert.equal(await q.evaluate(() => window.printed), 15); await q.emulateMedia({ media: 'print' }); await shot(q, '215-paper'); assert.ok(await q.locator('.paper').isVisible()); assert.ok(await q.locator('.rail').isHidden()); await q.context().close();
 });
 await step('a card reader that can’t be downloaded says so, and can be tried again', async () => {
   for (const part of ['**/lang/**', '**/worker.min.js', '**/tesseract.min.js']) {
@@ -948,19 +973,19 @@ await step('a card reader that can’t be downloaded says so, and can be tried a
   }
 });
 await step('no page is wider than the phone', async () => {
-  await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.cover').first().waitFor();
+  await p.goto(`http://localhost:${APP}/#/import`); await p.getByLabel('Or paste a list').fill(LIST); await btn(p, /^Import 77 cards/).click(); await p.locator('.album').first().waitFor();
   // With the largest text the app allows, and on the narrowest iPhone.
   await p.setViewportSize({ width: 320, height: 568 }); // Letters are spread a little as well, because fonts differ in width between devices.
   const big = () => p.evaluate(() => { document.documentElement.style.fontSize = '28px'; if (document.getElementById('wide')) return; const s = document.createElement('style'); s.id = 'wide'; s.textContent = '* { letter-spacing: .07em !important; }'; document.head.append(s); });
   for (const r of ['', 'history', 'tags', 'pick', 'build', 'artwork', 'goals', 'search', 'search?to=collection', 'decks', 'stats', 'playtest', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.getByRole('navigation').waitFor(); await big(); await p.waitForTimeout(150); { const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321).slice(0, 3).map((x) => x.className || x.tagName)]); assert.ok(w[0] <= 320, `${r || 'home'} with large text: ${w}`); } await shot(p, `large-${r || 'home'}`); }
-  const fits = async (what) => { await big(); await p.waitForTimeout(150); const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth, ...[...document.querySelectorAll('.sheet-body')].map((x) => x.scrollWidth)), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321 && !x.closest('.narrow, .print-scroll, .tabs, .header, .toasts')).slice(0, 4).map((x) => x.getAttribute('class') || `${x.tagName} in ${x.parentElement.className}`)]); assert.ok(w[0] <= 320, `${what} with large text: ${w}`); await shot(p, `large-${what}`, true); };
-  await p.goto(`http://localhost:${APP}/#/`); await btn(p, 'Add cards').click(); await fits('add'); await btn(p, 'Close').click(); await btn(p, 'Binders', { exact: true }).click(); await p.locator('.cover').first().waitFor(); await fits('shelf'); await p.locator('.cover').first().click(); await btn(p, 'Pages', { exact: true }).click(); await fits('pages');
+  const fits = async (what) => { await big(); await p.waitForTimeout(150); const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth, ...[...document.querySelectorAll('.sheet-body')].map((x) => x.scrollWidth)), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321 && !x.closest('.narrow, .links, .shelf, .stacks, .text-tabs, .print-scroll, .dock, .header, .toasts')).slice(0, 4).map((x) => x.getAttribute('class') || `${x.tagName} in ${x.parentElement.className}`)]); assert.ok(w[0] <= 320, `${what} with large text: ${w}`); await shot(p, `large-${what}`, true); };
+  await p.goto(`http://localhost:${APP}/#/`); await btn(p, 'Add cards').click(); await fits('add'); await btn(p, 'Close').click(); await p.locator('.album').first().waitFor(); await fits('shelf'); await p.locator('.album').first().click(); await btn(p, 'Pages', { exact: true }).click(); await fits('pages');
   await btn(p, 'Pocket 1, empty').click(); await p.locator('.sheet .row-main').first().click(); await fits('locate'); await btn(p, /Save this place|Cancel/).first().click();
   // Tags and pick lists, with long names.
-  await p.goto(`http://localhost:${APP}/#/`); await btn(p, 'All cards').click(); await btn(p, 'Select', { exact: true }).click(); await btn(p, /^Select all/).click(); await fits('selecting'); await btn(p, 'Tag', { exact: true }).click(); await p.getByLabel('New tag').fill('Available for trade or perhaps for lending'); await btn(p, 'Add tag').click(); await fits('tag-sheet'); await btn(p, /^Tag \d+ cards/).click();
+  await p.goto(`http://localhost:${APP}/#/`); await btn(p, 'Select', { exact: true }).click(); await btn(p, /^Select all/).click(); await fits('selecting'); await btn(p, 'Tag', { exact: true }).click(); await p.getByLabel('New tag').fill('Available for trade or perhaps for lending'); await btn(p, 'Add tag').click(); await fits('tag-sheet'); await btn(p, /^Tag \d+ cards/).click();
   await btn(p, 'Select', { exact: true }).click(); await btn(p, /^Select all/).click(); await btn(p, 'Pick list').click(); await fits('pick-sheet'); await btn(p, 'Make the list').click(); await p.locator('.pick').first().waitFor(); await fits('pick-list'); await nav(p, 'Collection'); await fits('pick-banner'); await p.goto(`http://localhost:${APP}/#/tags`); await btn(p, /^Available for trade/).waitFor(); await fits('tags-full');
   await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('removal I own'); await p.keyboard.press('Enter'); await p.locator('.results .row').first().waitFor(); await fits('results'); await p.getByRole('searchbox').fill('light'); await p.locator('.suggest-row').first().waitFor(); await fits('suggestions'); await p.keyboard.press('Enter');
-  await btn(p, /^Filters/).click(); await fits('filters'); await btn(p, 'Match any').click(); await fits('match-any'); await btn(p, /^Show/).click(); await btn(p, 'Save search').click(); await fits('save-search'); await btn(p, 'Save', { exact: true }).click(); await btn(p, 'Search options').waitFor(); await fits('saved-search'); await btn(p, 'Search options').click(); await btn(p, 'Syntax help').click(); await fits('syntax-help'); await btn(p, 'Close').click();
+  await btn(p, /^More filters/).click(); await fits('filters'); await btn(p, 'Match any').click(); await fits('match-any'); await btn(p, /^Show/).click(); await btn(p, 'Save search').click(); await fits('save-search'); await btn(p, 'Save', { exact: true }).click(); await btn(p, 'Search options').waitFor(); await fits('saved-search'); await btn(p, 'Search options').click(); await btn(p, 'Syntax help').click(); await fits('syntax-help'); await btn(p, 'Close').click();
   await p.goto(`http://localhost:${APP}/#/value`); await p.locator('.value-total').waitFor(); await fits('value'); await btn(p, 'Look up').click(); await fits('value-lookup');
   // Every part of a deck, with long names in the opening hand, and the other pages a card leads to.
   await p.goto(`http://localhost:${APP}/#/import?to=deck`); await p.getByLabel('Or paste a list').fill('Commander\n1 Lathril, Blade of the Elves\n\nDeck\n35 Delver of Secrets // Insectile Aberration\n34 Emeritus of Conflict // Lightning Bolt\n30 Forest'); await p.getByLabel('Deck name').fill('A deck with quite a long name'); await btn(p, /^Create deck with/).click(); await p.getByRole('heading', { name: 'A deck with quite a long name' }).waitFor(); const deck = p.url();
