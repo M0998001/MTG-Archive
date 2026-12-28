@@ -805,6 +805,18 @@ The 27th fixed a gap that ran across many cards: ward is now paid whenever an ab
 
 Later on the 27th, about ninety more one-off cards in the 15,000s and 16,000s were read for real: Words of Wind and Worship, Noetic Scales, Doom Foretold, Liliana's last ability, Drain Life, Vanish into Memory (the creature comes back at the next upkeep and the caster discards), Broadcast Takeover, Weird Harvest, Treasure Hunt, Swans of Bryn Argoll (damage becomes cards), Spirit of Resistance, Purity, Battletide Alchemist and Pyromancer's Gauntlet (all applied inside the damage step), among others. Mentor's Guidance only scries and draws; its copy is not made yet.
 
+On the 28th every card in that last batch was watched, not only a dozen, and
+that found eight that were wrong. Noetic Scales, Doom Foretold, Wick's Patrol,
+Seasoned Cryomancer and Auratouched Mage never used their new rules, because
+the pattern didn't match the card's real wording, so the old simplification ran
+instead. (They were still counted as simplified.) Swans of Bryn Argoll only
+worked outside combat, Words of Wind could return itself, and Answered Prayers
+said nothing. All are fixed. Patterns are now built from each card's own text,
+and a check lists any rule that no card uses. About eighty more cards were
+read, among them Chains of Mephistopheles, Zur's Weirding, Storage Matrix,
+Konda's Banner, Spirit-Sister's Call, Infernal Tutor, The Rack and Emrakul's
+Evangel. Mentor's Guidance still doesn't copy itself.
+
 Three limits to know about. Verrak and Ashnod copy an ability only after it has happened once. Ranar goes by whose turn it is when a permanent is exiled. Vexing Puzzlebox rolls its die or taps for mana to spend at once, and Hex Parasite always pays mana, not life.
 
 These work for every card that says them:
