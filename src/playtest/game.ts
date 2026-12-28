@@ -912,6 +912,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(n>0 && diverted.has(p.did)) { diverted.delete(p.did); const c=p.library.shift(); if(c) { p.exile.push(c); text.permit(p,c); log(p.id+' exiles '+c.name+' instead of drawing it, and can play it this turn.'); } if(!--n) return; }
     if(all.some(q=>q.scripted && !q.out && ruled(q,'noDraws')>0)) { log('Nobody can draw cards.'); return; }
     if(p.scripted && n>0 && !p.hand.length && ruled(p,'phial')) n+=1;
+    if(p.scripted && n>0 && !p.hand.length && !p.out && ruled(p,'scrivener')) { n+=1; p.life-=1; log(p.id+' draws an extra card and loses 1 life with Blood Scrivener.'); }
     if(p.scripted && n>0 && p.library.length>1 && ruled(p,'choosy')) { const back:Piece[]=[]; for(let i=0;i<n && i<p.library.length;i++) { const land=p.lands+p.hand.filter(c=>c.kind==='land').length<5; const j=p.library.findIndex((c,k)=>k>=i && (c.kind==='land')===land); if(j>i) back.push(...p.library.splice(i,j-i)); } p.library.push(...back); }
     const bottom=p.scripted && ruled(p,'bottomDraw')>0;
     if(p.scripted && n>0 && p.library.length>3 && ruled(p,'bestOf3')) for(let i=0;i<n && p.library.length>i+3;i++) { const seen=p.library.splice(i,3).sort((a,b)=>Number((b.kind==='land')===(p.lands<4))-Number((a.kind==='land')===(p.lands<4)) || pieceWorth(p,b)-pieceWorth(p,a)); p.library.splice(i,0,seen[0]); p.library.push(seen[1],seen[2]); if(!i) log(p.id+' picks the best of three to draw.'); }
@@ -1347,6 +1348,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(s.card.name==='Urborg, Tomb of Yawgmoth') types|=4;
       if(s.card.name==='Yavimaya, Cradle of Growth') types|=16;
     }
+    if(all[0].scripted && alive().some(q=>q.enchantments.length && ruled(q,'blanket'))) types|=4;
     return types;
   }
   function landTypes(p:Player) {
