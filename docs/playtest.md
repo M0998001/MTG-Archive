@@ -943,4 +943,22 @@ everything (Pernicious Deed, Ratchet Bomb, Ugin), cards exiled "until the end of
 your next turn" (Prosper, Light Up the Stage), and cards that return themselves
 from the graveyard untapped.
 
+A second round that day used eight more decks (tokens, artifacts, Zombies,
+Auras, mill, big creatures, politics, counters) and a count of every card, turn
+by turn, in a few hundred random games. Fixed:
+
+- Equipment knocked off a creature (Disarm, Fulgent Distraction and the like)
+  left the game. It now lies unattached on the battlefield.
+- A creature used up twice for one cost could take another creature with it.
+- Damage "divided as you choose" on an attack (Inferno Titan) also hit the
+  creature dealing it when it was aimed at a player.
+- What an ability is going to sacrifice isn't burned first to pay its mana.
+- Counters aren't taken from creatures that would die without them.
+- Cards that watch for lands are cast before the land. X spells that make things
+  wait for a bigger X, and convoke, improvise and delve make X bigger.
+- Sylvan Library, Glimmervoid, Gilded Goose and "tap target creature" are used
+  with more sense.
+- On the watch screen, a land or artifact that is a creature for now is shown
+  once, and copies of artifacts are marked as tokens.
+
 These are still rules of thumb. Nobody plans two turns ahead, bluffs, or makes deals.

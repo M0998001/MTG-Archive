@@ -91,3 +91,75 @@ test('A generic cost leaves the only Forest for the green card in hand', () => {
   }
   assert.ok(both > 20);
 });
+
+// Every card somebody owns is in one place at the end, and only there. Tokens are left out.
+const lost = (g: ReturnType<typeof play>, want: number[]) => g.film.filter((b) => b.kind === 'turn').flatMap((b) => b.sides.flatMap((s, i) => {
+  const all = [s.hand, s.field, s.grave, s.exile, s.command].flatMap((l) => l.flatMap((x) => [x, ...((x as { on?: typeof l }).on ?? [])])).filter((x) => !x.token);
+  return s.out || s.left + all.length === want[i] ? [] : [`${b.round}: ${s.left + all.length} of ${want[i]}`];
+}));
+
+test('Equipment that is knocked off stays on the battlefield', () => {
+  const pup = () => made('Pup', '{G}', 1, 'Creature — Dog', '', { power: '2', toughness: '2', colors: 16 }), sword = () => made('Plain Sword', '{1}', 1, 'Artifact — Equipment', 'Equipped creature gets +2/+2.\nEquip {1}');
+  const off = () => made('Disarm', '{U}', 1, 'Instant', 'Unattach all Equipment from target creature.', { colors: 2, produces: 0 }), island = () => made('Island', '', 0, 'Basic Land — Island', '({T}: Add {U}.)', { produces: 2, flags: 2 });
+  let dropped = 0;
+  for (let seed = 1; seed < 12; seed++) {
+    const g = play([seated('A', pup, sword), { name: 'B', identity: 31, gaps: [], command: [], library: Array.from({ length: 99 }, (_, i) => (i % 2 ? island() : off())) }], seed, 9);
+    dropped += g.film.filter((b) => / drops Plain Sword/.test(b.text)).length;
+    assert.deepEqual(lost(g, [99, 99]), []);
+  }
+  assert.ok(dropped > 3);
+});
+
+test('Damage divided when a creature attacks doesn’t land on the creature itself', () => {
+  const giant = () => made('Split Giant', '{2}', 2, 'Creature — Giant', 'Whenever this creature enters or attacks, it deals 3 damage divided as you choose among one, two, or three targets.', { power: '3', toughness: '3', colors: 8 });
+  let hit = 0;
+  for (let seed = 1; seed < 8; seed++) for (const b of play([seated('A', giant), seated('B', forest)], seed, 8).film) { if (/Split Giant (?:deals|splits) 3 damage/.test(b.text)) hit++; for (const x of b.sides[0].field) assert.ok(!x.hurt, b.text); }
+  assert.ok(hit > 3);
+});
+
+test('A copy of an artifact is shown as a token', () => {
+  const orb = () => made('Odd Orb', '{3}', 3, 'Artifact', '{T}: Add {C}.'), copy = () => made('Second Look', '{2}', 2, 'Sorcery', "Create a token that's a copy of target artifact you control.");
+  let seen = 0;
+  for (let seed = 1; seed < 8; seed++) { const g = play([seated('A', orb, copy), seated('B', forest)], seed, 9); for (const b of g.film) seen += b.sides[0].field.filter((x) => x.name === 'Odd Orb' && x.token).length; assert.deepEqual(lost(g, [99, 99]), []); }
+  assert.ok(seen > 0);
+});
+
+test('Every card is accounted for when creatures are sacrificed for mana and for abilities', () => {
+  const sprout = () => made('Sprout', '{G}', 1, 'Artifact Creature — Saproling', 'Sacrifice this creature: Add {G}.', { power: '1', toughness: '1', colors: 16, produces: 16 });
+  const breaker = () => made('Breaker', '{2}{G}', 3, 'Creature — Ogre', '{2}, Sacrifice two artifacts: This creature deals 3 damage to target player.', { power: '3', toughness: '3', colors: 16 });
+  for (let seed = 1; seed < 25; seed++) assert.deepEqual(lost(play([seated('A', sprout, breaker), seated('B', forest)], seed, 12), [99, 99]), []);
+});
+
+test('Glimmervoid waits for an artifact', () => {
+  const v = () => made('Glimmervoid', '', 0, 'Land', "At the beginning of the end step, if you control no artifacts, sacrifice this land.\n{T}: Add one mana of any color.", { produces: 31 }), orb = () => made('Odd Orb', '{3}', 3, 'Artifact', '{T}: Add {C}.');
+  let waited = 0, played = 0;
+  for (let seed = 1; seed < 12; seed++) for (const b of play([seated('A', v, orb), seated('B', forest)], seed, 8).film) { const s = b.sides[0]; if (s.hand.some((x) => x.name === 'Glimmervoid') && !s.field.some((x) => x.name === 'Odd Orb')) waited++; if (/^A plays Glimmervoid/.test(b.text)) { played++; assert.ok(s.field.some((x) => x.name === 'Odd Orb')); } }
+  assert.ok(waited && played);
+});
+
+test('Something that watches for lands is cast before the land is played', () => {
+  const crab = () => made('Watchful Crab', '{G}', 1, 'Creature — Crab', 'Landfall — Whenever a land you control enters, target opponent mills three cards.', { power: '0', toughness: '2', colors: 16 });
+  let first = 0, after = 0;
+  for (let seed = 1; seed < 15; seed++) { const f = play([seated('A', crab), seated('B', forest)], seed, 5).film; for (let r = 2; r <= 5; r++) { const t = f.filter((b) => b.round === r && b.active === 0), c = t.findIndex((b) => /^A casts Watchful/.test(b.text)), l = t.findIndex((b) => /^A plays Forest/.test(b.text)); if (c >= 0 && l >= 0) { if (c < l) first++; else after++; } } }
+  assert.ok(first > after * 3, `${first} before, ${after} after`);
+});
+
+test('What an ability will sacrifice isn’t used up first to pay its mana', () => {
+  const works = () => made('Iron Works', '{1}', 1, 'Artifact', 'Sacrifice an artifact: Add {C}{C}.'), orb = () => made('Fine Relic', '{2}', 2, 'Artifact', '');
+  const maker = () => made('Tinkering Ogre', '{1}{G}', 2, 'Creature — Ogre', 'When this creature enters, create two 1/1 colorless Thopter artifact creature tokens with flying.\n{2}, Sacrifice two artifacts: Target creature gets -4/-4 until end of turn.', { power: '3', toughness: '3', colors: 16 });
+  const pup = () => made('Pup', '{G}', 1, 'Creature — Dog', '', { power: '3', toughness: '3', colors: 16 });
+  let used = 0;
+  for (let seed = 1; seed < 30; seed++) for (const [i, b, film] of play([seated('A', works, orb, maker), seated('B', pup)], seed, 9).film.map((b, i, all) => [i, b, all] as const)) {
+    if (!/^A activates Tinkering Ogre/.test(b.text)) continue; used++;
+    const same = film.slice(0, i).filter((o) => o.round === b.round && o.active === b.active), at = same.findIndex((o) => /sacrifices Thopter for Iron Works/.test(o.text));
+    if (at >= 0) assert.ok(!same.slice(at).some((o) => /sacrifices (?:Fine Relic|Iron Works) for Tinkering Ogre/.test(o.text)), `seed ${seed}`);
+  }
+  assert.ok(used > 3, `${used}`);
+});
+
+test('An X spell that would make one small thing waits for more mana', () => {
+  const march = () => made('Small March', '{X}{G}{G}', 2, 'Sorcery', 'Create X 1/1 green Saproling creature tokens.', { colors: 16 });
+  const sizes: number[] = [];
+  for (let seed = 1; seed < 15; seed++) for (const f of play([seated('A', march), seated('B', forest)], seed, 12).frames) { const x = /^A casts Small March · X = (\d+)/.exec(f.event); if (x) sizes.push(+x[1]); }
+  assert.ok(sizes.length > 5 && sizes.every((n) => n > 1), sizes.join());
+});
