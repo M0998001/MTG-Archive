@@ -59,7 +59,7 @@ export function piece(c: Card, cmd = false, texts = true): Piece {
       text:front.name==='Akoum Warrior'?'trample':''};
   }
   const creature = /\bCreature\b/.test(c.type);
-  const numeric = /^\d+$/.test(c.power ?? '') && /^\d+$/.test(c.toughness ?? '');
+  const numeric = /^-?\d+$/.test(c.power ?? '') && /^\d+$/.test(c.toughness ?? '');
   const text = c.text.trim().toLowerCase();
   const {pump,immune,guardDraw,guardScry,cycle,select,aura,benefit,creates,kit,drawOnEntry,kind:known, colors, typed, entry, subtypes, abilities} = rules(c);
   const cost = Math.max(0, Math.ceil(c.mv));

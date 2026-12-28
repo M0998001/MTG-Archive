@@ -1197,6 +1197,12 @@ test('A Horror borrows an artifact for the turn, and blue mana pays for its colo
   assert.ok(said.some((e) => /the abilities of Test Engine for the turn/.test(e))); assert.ok(said.some((e) => /^A draws 1 with Test Tinkerer/.test(e)));
   assert.ok(!said.some((e) => /^B draws 1 with Test Engine/.test(e)), 'the engine itself needs red mana, which nobody has');
 });
+test('What stays tapped holds, and a modal spell with one unreadable mode is simplified', () => {
+  const rod = read(card('Test Rod', '{2}', 'Artifact', 'You may choose not to untap this artifact during your untap step.\n{2}, {T}: Target creature gets +0/+3 for as long as this artifact remains tapped.'));
+  assert.equal(rod.unread.length, 0); assert.equal(rod.held, 'Target creature gets +0/+3 for as long as ~ remains tapped.'); assert.deepEqual(rod.actives[0].effects, [{ do: 'deed', k: 'r_hold' }]);
+  const haze = read(card('Test Haze', '{1}{B}', 'Sorcery', 'Choose one —\n• All creatures get -2/-2 until end of turn.\n• Dance a jig with each planeswalker.')); assert.equal(haze.unread.length, 0); assert.ok(nearly.has('Test Haze'));
+  assert.deepEqual(read(card('Brave Soul', '{W}', 'Instant', 'Target creature you control gains protection from each of your opponents until end of turn.')).spell[0], { do: 'pump', p: 0, t: 0, keys: ['hexproof', 'prot players'], on: { target: { types: ['creature'], who: 'you' }, upTo: 1, optional: false } });
+});
 test('No two of the one-card rules share a name', () => {
   const source = readFileSync(new URL('../src/playtest/interpreter.ts', import.meta.url), 'utf8'), from = source.indexOf('  function deed(p: Player'), body = source.slice(from, source.indexOf('\n  }\n', from));
   const names = [...body.matchAll(/^ {6}((?:case '\w+': ?)+)/gm)].flatMap((m) => [...m[1].matchAll(/'(\w+)'/g)].map((n) => n[1])), twice = names.filter((n, i) => names.indexOf(n) !== i);
