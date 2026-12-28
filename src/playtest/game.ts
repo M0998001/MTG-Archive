@@ -1939,7 +1939,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const entering=p.sources.find(s=>s.card===land);
     if(!entering) return;
     if(land.entry.startsWith('district') && takeSource(p,entering,'graveyard')) {
-      p.stats.sacrifices++; p.stats.searched++;
+      p.stats.sacrifices++;
       const found=findBasics(p,1,false,Number(land.entry.slice(8)),true,true);
       gainLife(p,1);
       log(p.id+' sacrifices '+land.name+' · '+(found||'no matching basic')+' · gains 1 life.');
@@ -1964,6 +1964,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     }
     p.library=shuffle(p.library,p.rnd);
     for(const c of entered) { selectionLand(p,c); landfall(p,c); }
+    p.stats.searched++;
     return names.join(', ');
   }
   /** Damage to a player, after whatever doubles or adds to it. */
@@ -2668,13 +2669,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(p.id+' finds '+(names[0]??'no matching creature')+' with '+c.name+'.');
     }
     if(c.entry==='woodElves' || (c.entry==='orchid' && rivals(p).some(q=>q.lands>p.lands))) {
-      p.stats.searched++;
       const found=findBasics(p,1,false,c.entry==='woodElves'?16:1,false);
       log(p.id+' finds '+(found||'no matching land')+' with '+c.name+'.');
     }
     if(c.entry==='springbloom' && p.lands && p.library.filter(x=>x.basic).length>=2) {
       sacrificeLand(p,c.name);
-      p.stats.searched++;
       log(p.id+' finds '+findBasics(p,2)+' with '+c.name+'.');
     }
     if(c.entry==='goose') makeFood(p,c.name);
@@ -6143,7 +6142,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       log(leaders.map(u=>u.card.name).join(', ')+' give other attackers +1/+0 each.');
     }
     for(const u of attack) for(const c of u.equipment) if(c.name===animist && p.library.some(x=>x.basic && x.kind==='land')) {
-      p.stats.searched++;
       const land=findBasics(p,1);
       log(p.id+' finds '+land+' tapped with '+animist+'.');
       if(p.out || alive().length<2) return;
@@ -6850,7 +6848,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         checkPoison();
       }
       for(let i=0;i<searches && !p.out && !overflow;i++) {
-        p.stats.searched++;
         const found=findBasics(p,1);
         log(p.id+' searches with Kodama of the West Tree · '+(found||'no basic found')+'.');
       }
@@ -7098,7 +7095,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       };
       if(entry==='wilds' && p.library.some(c=>c.basic) && tap(4,[16])) {
         sacrificeSource();
-        p.stats.searched++;
         const found=findBasics(p,2);
         log(p.id+' sacrifices '+name+' and finds '+found+'.');
         return true;
@@ -7106,7 +7102,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(entry==='escape' && !p.board.some(u=>ready(p,u) && power(p,u)<=2 && !has(u,'shroud') &&
         rivals(p).some(q=>q.board.some(b=>!b.tapped))) && p.library.some(c=>c.basic) && tap(0)) {
         sacrificeSource();
-        p.stats.searched++;
         const found=findBasics(p,1);
         log(p.id+' sacrifices '+name+' and finds '+found+'.');
         return true;
@@ -7313,7 +7308,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         makeFood(p,u.card.name);
       } else if(key==='hart') {
         sacrifice(p,u,u.card.name);
-        p.stats.searched++;
         if(!p.out) log(p.id+' finds '+findBasics(p,2)+' with Burnished Hart.');
       } else {
         u.plus+=growthAmount(p)+2*growthFactor(p);
@@ -7458,7 +7452,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         leave(p,item);
         p.stats.sacrifices++;
         const found=findBasics(p,1);
-        if(found) p.stats.searched++;
         log(p.id+' sacrifices '+bauble+' · '+(found||'no basic found')+'.');
         return true;
       }
@@ -7668,7 +7661,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const land=s.card;
     if(land.entry==='basicFetch' || land.entry==='passage') {
       takeSource(p,s,'graveyard');
-      p.stats.sacrifices++; p.stats.searched++;
+      p.stats.sacrifices++;
       return ' → '+(findBasics(p,1,false,0,land.entry!=='passage' || p.lands<3)||'no basic land found');
     }
     const weight=landWeight(p);
