@@ -905,9 +905,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(p.scripted && n>0 && p.library.length>n && ruled(p,'plenty')) for(let i=0;i<n;i++) { const want=p.hand.filter(c=>c.kind==='land').length<(p.lands<6?1:0), at=p.library.findIndex((c,j)=>j>=i && (c.kind==='land')===want); if(at>i) { const passed=p.library.splice(i,at-i); p.library.push(...passed); } if(at>=0) log(p.id+' looks for a '+(want?'land':'nonland card')+' with Abundance.'); }
     if(p.scripted && n>0 && p.library.length && alive().some(q=>ruled(q,'ubaMask'))) { const seen=p.library.splice(0,n); p.exile.push(...seen); for(const c of seen) text.permit(p,c); log(p.id+' exiles '+seen.map(c=>c.name).join(', ')+' face up instead of drawing.'); return; }
     if(p.scripted && ruled(p,'contract')) { text.contract(p,n); return; }
+    // Chains of Mephistopheles: a card is discarded for each one drawn, or milled with nothing to discard.
+    if(p.scripted && n>Number(normalDraw) && !pilfering && alive().some(q=>ruled(q,'chains'))) { const keep=normalDraw?1:0, extra8=n-keep; if(keep) draw(p,keep,failed,true); pilfering=true; try { for(let i=0;i<extra8 && !p.out;i++) { if(p.hand.length) { const d=selectCards(p,false,1)[0]; if(d) { text.fire('discard',{p,piece:d}); log(p.id+' discards '+d.name+' to draw, because of Chains of Mephistopheles.'); } draw(p,1); } else { mill(p,1); log(p.id+' mills a card instead of drawing.'); } } } finally { pilfering=false; } return; }
+    // Zur's Weirding: anyone else may pay 2 life to bury a card about to be drawn.
+    if(p.scripted && n>0 && !pilfering && alive().some(q=>ruled(q,'weirding'))) { let left8=n; for(let i=0;i<n && p.library.length;i++) { const c=p.library[0], payer=rivals(p).filter(q=>q.life>12 && !steady(q)).sort((a,b)=>b.life-a.life)[0]; if(payer && (c.kind==='land'?p.lands<4:c.cost>=4 || pieceWorth(p,c)>=6)) { payer.life-=2; mill(p,1); left8--; log(payer.id+' pays 2 life so '+p.id+' doesn’t draw '+c.name+'.'); } else { pilfering=true; try { draw(p,1,failed,normalDraw && i===0); } finally { pilfering=false; } left8--; if(p.out) return; } } if(left8<=0) return; n=left8; }
     if(n>0 && diverted.has(p.did)) { diverted.delete(p.did); const c=p.library.shift(); if(c) { p.exile.push(c); text.permit(p,c); log(p.id+' exiles '+c.name+' instead of drawing it, and can play it this turn.'); } if(!--n) return; }
     if(all.some(q=>q.scripted && !q.out && ruled(q,'noDraws')>0)) { log('Nobody can draw cards.'); return; }
     if(p.scripted && n>0 && !p.hand.length && ruled(p,'phial')) n+=1;
+    if(p.scripted && n>0 && !p.hand.length && !p.out && ruled(p,'scrivener')) { n+=1; p.life-=1; log(p.id+' draws an extra card and loses 1 life with Blood Scrivener.'); }
     if(p.scripted && n>0 && p.library.length>1 && ruled(p,'choosy')) { const back:Piece[]=[]; for(let i=0;i<n && i<p.library.length;i++) { const land=p.lands+p.hand.filter(c=>c.kind==='land').length<5; const j=p.library.findIndex((c,k)=>k>=i && (c.kind==='land')===land); if(j>i) back.push(...p.library.splice(i,j-i)); } p.library.push(...back); }
     const bottom=p.scripted && ruled(p,'bottomDraw')>0;
     if(p.scripted && n>0 && p.library.length>3 && ruled(p,'bestOf3')) for(let i=0;i<n && p.library.length>i+3;i++) { const seen=p.library.splice(i,3).sort((a,b)=>Number((b.kind==='land')===(p.lands<4))-Number((a.kind==='land')===(p.lands<4)) || pieceWorth(p,b)-pieceWorth(p,a)); p.library.splice(i,0,seen[0]); p.library.push(seen[1],seen[2]); if(!i) log(p.id+' picks the best of three to draw.'); }
@@ -1343,6 +1348,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(s.card.name==='Urborg, Tomb of Yawgmoth') types|=4;
       if(s.card.name==='Yavimaya, Cradle of Growth') types|=16;
     }
+    if(all[0].scripted && alive().some(q=>q.enchantments.length && ruled(q,'blanket'))) types|=4;
     return types;
   }
   function landTypes(p:Player) {
@@ -3490,7 +3496,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(name==='Swallowed by Leviathan') text.run(answer.owner,[{do:'surveil',n:2}],{card:answer.card});
       if(name==="Thassa's Intervention") every*=2;
       let toll9=0; if(name==='Rites of Refusal') { const o=answer.owner, open9=available(stopped.owner).reduce((n,s)=>n+(s.amount??1),0), k=Math.min(o.hand.length,Math.max(1,Math.floor(open9/3)+1)); for(let i=0;i<k;i++) throwAway(o,1); toll9=3*k; log(o.id+' discards '+k+' for Rites of Refusal.'); }
-      const price=toll9?toll9:name==='Repulsive Mutation'?Math.max(0,...answer.owner.board.map(u=>power(answer.owner,u))):name==='Aether Spike'?spiked:own?.tax===-1?every:name==='Bring the Ending'?(stopped.owner.poison>=3?0:2):name==='Anticognition'?(rivals(answer.owner).some(q=>q.graveyard.length>=8)?0:2):name==="Silumgar's Scorn"?(answer.owner.hand.some(c=>c.subtypes.includes('Dragon')) || answer.owner.board.some(u=>is(answer.owner,u,'Dragon'))?0:1):name==='Dispelling Exhale'?(answer.owner.hand.some(c=>c.subtypes.includes('Dragon')) || answer.owner.board.some(u=>is(answer.owner,u,'Dragon'))?4:2):name==='We Say Thee Nay!'?teamwork(answer.owner):own?.sure && holds(answer.owner,own.sure,answer.card)?0:answer.card.name==='Dazzling Denial' && answer.owner.board.some(u=>is(answer.owner,u,'Bird'))?4:name===lofty && answer.owner.board.some(u=>has(u,'flying'))?4:name===jwari?1:(answer.card.prog?.counter?.taxOf!==undefined?fixed(answer.owner,answer.card.prog.counter.taxOf,answer.card):answer.card.prog?.counter?.tax) ?? answer.card.prog?.snare?.tax ?? counterTaxes.get(name);
+      const price=toll9?toll9:name==='Protect the Negotiators'?answer.owner.board.length:name==='Repulsive Mutation'?Math.max(0,...answer.owner.board.map(u=>power(answer.owner,u))):name==='Aether Spike'?spiked:own?.tax===-1?every:name==='Bring the Ending'?(stopped.owner.poison>=3?0:2):name==='Anticognition'?(rivals(answer.owner).some(q=>q.graveyard.length>=8)?0:2):name==="Silumgar's Scorn"?(answer.owner.hand.some(c=>c.subtypes.includes('Dragon')) || answer.owner.board.some(u=>is(answer.owner,u,'Dragon'))?0:1):name==='Dispelling Exhale'?(answer.owner.hand.some(c=>c.subtypes.includes('Dragon')) || answer.owner.board.some(u=>is(answer.owner,u,'Dragon'))?4:2):name==='We Say Thee Nay!'?teamwork(answer.owner):own?.sure && holds(answer.owner,own.sure,answer.card)?0:answer.card.name==='Dazzling Denial' && answer.owner.board.some(u=>is(answer.owner,u,'Bird'))?4:name===lofty && answer.owner.board.some(u=>has(u,'flying'))?4:name===jwari?1:(answer.card.prog?.counter?.taxOf!==undefined?fixed(answer.owner,answer.card.prog.counter.taxOf,answer.card):answer.card.prog?.counter?.tax) ?? answer.card.prog?.snare?.tax ?? counterTaxes.get(name);
       if(answer.original && answer.card.prog?.snare && answer.card.kind==='body') { enter(answer.owner,answer.card); onEntry(answer.owner,answer.card); } else if(answer.original) leave(answer.owner,answer.card);
       if(name!==stupor && castVeil(stopped.owner,answer.owner)) {
         log(stopped.card.name+' cannot be countered thanks to '+summer+'.');
@@ -6688,12 +6694,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       let copper=0, raids=0, searches=0;
       let hit=0,lifeLost=0,elves=0,hits=0,gloves=0,poison=0,fangs=0;
       // Apply infect and wither after all creatures assign this step's damage.
-      const minus=new Map<Unit,number>();
+      const minus=new Map<Unit,number>(), swanned=new Map<Player,number>();
       const spread:string[]=[];
       const hurt=(from:Unit,to:Unit,n:number)=>{
         if(n>0 && soak(to,n,has)) return;
         if(n>0 && p.watching) { (to.hurtBy??=[]).push(from.card); wounds.push({from,to,n}); }
         if(has(from,'infect') || has(from,'wither')) minus.set(to,(minus.get(to)??0)+n);
+        else if(p.scripted && n>0 && to.card.prog?.statics.some(s=>s.rule==='swans')) { const q8=from.controller??(p.board.includes(from)?p:q); swanned.set(q8,(swanned.get(q8)??0)+n); log(to.card.name+' takes no damage from '+from.card.name+'.'); }
         else to.damage+=n;
       };
       // Each source with lifelink gives one gain event per damage step.
@@ -6790,6 +6797,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(u.card.name==='Lathril, Blade of the Elves') elves+=left*repeats(p,u.card);
       }
       for(const [body,n] of minus) body.plus-=n;
+      for(const [q8,n] of swanned) if(!q8.out) { draw(q8,n); log(q8.id+' draws '+n+' for the damage.'); }
       if(sore) for(const owner of [p,q]) for(const u of owner.board.slice()) { const n=u.damage-(sore.get(u)??u.damage); if(n>0 && owner.board.includes(u)) text.fire('hurt',{p:owner,unit:u,amount:n}); }
       for(const {from,to,n} of wounds) text.fire('maims',{p:from.controller??p,unit:from,foe:to,amount:n});
       if(p.out || alive().length<2) return;
@@ -8030,6 +8038,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function throwAway(p:Player,n:number) {
     const cards=selectCards(p,false,Math.min(n,p.hand.length));
+    if(p.scripted && p.index!==active && ruled(p,'academy')) { const c=cards.filter(c=>c.kind!=='land' && p.graveyard.includes(c)).sort((a,b)=>pieceWorth(p,b)-pieceWorth(p,a))[0]; if(c) { p.graveyard.splice(p.graveyard.indexOf(c),1); p.library.unshift(c); log(c.name+' goes on top of the library with Nephalia Academy.'); } }
     if(p.scripted && ruled(p,'leng')) for(const c of cards) if(c.kind!=='land' && p.graveyard.includes(c)) { p.graveyard.splice(p.graveyard.indexOf(c),1); p.library.unshift(c); log(c.name+' goes on top of the library with Library of Leng.'); break; }
     for(const c of cards) text.fire('discard',{p,piece:c});
     return cards.length;
@@ -8436,6 +8445,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(ring) rings.get(ring)!.tapped=false;
         log(q.id+' untaps permanents with Seedborn Muse.');
       }
+      // Storage Matrix: one kind of permanent wakes up, whichever is worth the most.
+      const matrix=p.scripted && alive().some(q=>q.artifacts.some(c=>!tappedArtifacts.has(c) && c.prog?.statics.some(s=>s.rule==='storage'))), shut8=matrix?{units:p.board.filter(u=>u.tapped),sources:p.sources.filter(s=>s.spent),items:p.artifacts.filter(c=>tappedArtifacts.has(c))}:undefined;
       for(const item of p.artifacts) if(!heldItems.has(item)) { tappedArtifacts.delete(item); tappedNexus.delete(item); }
       const ring=ringOf(p);
       if(ring) rings.get(ring)!.tapped=false;
@@ -8453,6 +8464,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(starved && s.spent && s.card.kind==='land') { if(!parched.delete(s.card)) { parched.add(s.card); continue; } }
         if(!monoliths.has(s.card.name) && s.card.name!=='Mana Vault' && !heldItems.has(s.card)) s.spent=false;
       }
+      if(shut8) { const value={land:shut8.sources.filter(s=>s.card.kind==='land').length*1.6,creature:shut8.units.reduce((n,u)=>n+1+power(p,u)*0.6,0),artifact:shut8.sources.filter(s=>s.card.artifact).length*1.7+shut8.items.length*1.5+shut8.units.filter(u=>u.card.artifact).length*2}, kind=(Object.keys(value) as (keyof typeof value)[]).sort((a,b)=>value[b]-value[a])[0], fits8=(c:Piece)=>kind==='land'?c.kind==='land':kind==='artifact'?!!c.artifact:c.kind==='body'; if(value[kind]>0) { for(const u of shut8.units) if(p.board.includes(u) && !fits8(u.card)) u.tapped=true; for(const s of shut8.sources) if(p.sources.includes(s) && !fits8(s.card) && (s.card.kind==='land' || s.card.artifact || s.card.kind==='body')) s.spent=true; for(const c of shut8.items) if(!fits8(c)) tappedArtifacts.add(c); log(p.id+' can untap only '+kind+'s with Storage Matrix.'); } }
       // "Players can't untap more than one land": the best of what woke up stays that way.
       for(const {f,n,by} of capped(p)) {
         const up=[...woke.filter(u=>!u.tapped && p.board.includes(u) && fits(f,u.card,p,by)).map(u=>({u,s:undefined,v:power(p,u)+u.card.cost})),...drained.filter(s=>!s.spent && p.sources.includes(s) && fits(f,s.card,p,by)).map(s=>({u:undefined,s,v:s.card.kind==='land'?1:2}))].sort((a,b)=>b.v-a.v).slice(n);
