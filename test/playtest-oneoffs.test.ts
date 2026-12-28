@@ -163,3 +163,50 @@ test('An X spell that would make one small thing waits for more mana', () => {
   for (let seed = 1; seed < 15; seed++) for (const f of play([seated('A', march), seated('B', forest)], seed, 12).frames) { const x = /^A casts Small March · X = (\d+)/.exec(f.event); if (x) sizes.push(+x[1]); }
   assert.ok(sizes.length > 5 && sizes.every((n) => n > 1), sizes.join());
 });
+
+const island = () => made('Island', '', 0, 'Basic Land — Island', '({T}: Add {U}.)', { produces: 2, flags: 2 });
+
+test('A card that destroys anything isn’t spent on a mana rock while there’s a creature to cast', () => {
+  const beast = () => made('Beast Within', '{2}{G}', 3, 'Instant', 'Destroy target permanent. Its controller creates a 3/3 green Beast creature token.', { colors: 16 });
+  const ox = () => made('Big Ox', '{3}{G}', 4, 'Creature — Ox', '', { power: '4', toughness: '4', colors: 16 }), rock = () => made('Plain Rock', '{2}', 2, 'Artifact', '{T}: Add {C}.', { produces: 32 });
+  let casts = 0;
+  for (let seed = 1; seed < 15; seed++) { const g = play([seated('A', beast, ox), seated('B', rock)], seed, 8); casts += g.film.filter((b) => b.text === 'A casts Big Ox.').length; assert.ok(!g.film.some((b) => b.text === 'A casts Beast Within.')); }
+  assert.ok(casts > 10);
+});
+
+test('A creature given protection in response isn’t destroyed by that ability', () => {
+  const mother = () => made('Mother of Runes', '{G}', 1, 'Creature — Human Cleric', '{T}: Target creature you control gains protection from the color of your choice until end of turn.', { power: '1', toughness: '1', colors: 1 });
+  const maw = () => made('Hungry Maw', '{2}{G}', 3, 'Creature — Elemental', 'When this creature enters, destroy target creature an opponent controls.', { power: '3', toughness: '2', colors: 16 });
+  let saved = 0;
+  for (let seed = 1; seed < 20; seed++) { const f = play([seated('A', maw), seated('B', mother)], seed, 7).film; for (const [i, b] of f.entries()) { const m = /^B taps Mother of Runes to protect (.+)\.$/.exec(b.text); if (!m) continue; saved++; assert.notEqual(f[i + 1]?.text, `Hungry Maw destroys ${m[1]}.`); } }
+  assert.ok(saved > 3);
+});
+
+test('Something that gains from every spell is cast before the spells', () => {
+  const sky = () => made('Sky Caller', '{U}', 1, 'Creature — Merfolk', 'Whenever you cast an instant or sorcery spell, create a 2/2 blue Drake creature token with flying.', { power: '1', toughness: '1', colors: 2 }), look = () => made('Quick Look', '{U}', 1, 'Sorcery', 'Draw a card.', { colors: 2 });
+  const seat = { name: 'A', identity: 31, gaps: [], command: [], library: Array.from({ length: 99 }, (_, i) => (i % 2 ? island() : i % 4 ? sky() : look())) };
+  let first = 0, after = 0;
+  for (let seed = 1; seed < 20; seed++) { const f = play([seat, seated('B', forest)], seed, 5).film; for (let r = 2; r < 6; r++) { const t = f.filter((b) => b.round === r && b.active === 0).map((b) => b.text), a = t.indexOf('A casts Sky Caller.'), b = t.indexOf('A casts Quick Look.'); if (a >= 0 && b >= 0) { if (a < b) first++; else after++; } } }
+  assert.ok(first > after * 3, `${first} before, ${after} after`);
+});
+
+test('First-strike damage is shown', () => {
+  const twin = () => made('Twin Blade', '{G}', 1, 'Creature — Warrior', 'Double strike', { power: '2', toughness: '2', colors: 16, keywords: ['Double strike'] });
+  const f = play([seated('A', twin), seated('B', forest)], 3, 6).film.filter((b) => b.kind === 'damage');
+  assert.ok(f.length > 2); assert.ok(!f.some((b) => /No damage gets through/.test(b.text)));
+});
+
+test('Pilots don’t start a loop nobody can stop', () => {
+  const poly = () => made('Polyraptor', '{G}', 1, 'Creature — Dinosaur', 'Enrage — Whenever this creature is dealt damage, create a token that’s a copy of this creature.'.replace('’', "'"), { power: '5', toughness: '5', colors: 16 });
+  const raptor = (name: string) => () => made(name, '{G}', 1, 'Creature — Dinosaur', 'Whenever another Dinosaur you control enters, this creature deals 2 damage to it.', { power: '2', toughness: '3', colors: 8 });
+  const run = (name: string, n: number) => Array.from({ length: n }, (_, i) => play([seated('A', poly, raptor(name)), seated('B', forest)], i + 1, 5));
+  assert.ok(run('Marauding Raptor', 8).every((g) => !/loop/i.test(g.reason)));
+  assert.ok(run('Some Other Raptor', 8).some((g) => /loop/i.test(g.reason)));
+});
+
+test('A big team trick waits for a team', () => {
+  const will = () => made("Akroma's Will", '{1}{G}', 2, 'Instant', 'Choose one. If you control a commander as you cast this spell, you may choose both instead.\n• Creatures you control gain flying, vigilance, and double strike until end of turn.\n• Creatures you control gain lifelink, indestructible, and protection from each color until end of turn.', { colors: 1 });
+  const wall = () => made('Small Goat', '{G}', 1, 'Creature — Goat', '', { power: '0', toughness: '3', colors: 16 }), ox = () => made('Big Ox', '{3}{G}', 4, 'Creature — Ox', '', { power: '6', toughness: '4', colors: 16 });
+  const turns = (c: typeof wall) => { let n = 0; for (let seed = 1; seed < 12; seed++) n += play([seated('A', will, c), seated('B', forest)], seed, 8).film.filter((b) => b.active === 0 && /^A casts Akroma/.test(b.text)).length; return n; };
+  assert.equal(turns(wall), 0); assert.ok(turns(ox) > 0);
+});

@@ -207,7 +207,7 @@ function Replay({ game, seats }: { game: Game; seats: Seat[] }) {
   function jump(i: number) { play(false); seek(i); }
   return <>
     {table && <Watch game={game} seats={seats} close={() => { setTable(false); window.scrollTo(0,0); }} />}
-    <Banner title={end ? game.winner === null ? 'Game incomplete' : letter(game.winner) + ' wins · ' + seats[game.winner].name : 'Watch the table'}
+    <Banner title={end ? game.winner === null ? / draw$/.test(game.reason) ? 'A draw' : 'Game incomplete' : letter(game.winner) + ' wins · ' + seats[game.winner].name : 'Watch the table'}
       sub={'Round ' + f.round + ' / ' + (end ? game.reason : 'Seat ' + letter(f.active))} art={end ? 'ember' : 'vesper'} />
     <button className="btn btn-main" onClick={() => setTable(true)}>Watch the game</button>
     <section className="pt-table">

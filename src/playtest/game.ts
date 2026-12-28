@@ -3863,6 +3863,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       (!has(u,'indestructible') || ['bounce','exile','path','rift','warp'].includes(c.kind));
   }
   const flexible=['Beast Within','Generous Gift',"Assassin's Trophy"];
+  /** How much a player wants to answer something now: a real threat comes first, a 3/3 after a good creature of one's own. */
+  const urge=(score:number)=>Math.max(1.5,Math.min(8,1+score*0.9));
+  /** Not worth a card that could destroy anything: a mana rock, or less than the best creature there. */
+  const petty=(p:Player,c:Piece,best:ObjectRef)=>{ const t=target(p,c); return best.score<5 || (!!t && best.score<=threat(t.q,t.u)+1.5); };
   function compensate(q:Player,c:Piece) {
     if(q.out) return;
     if(c.name==="Assassin's Trophy") findBasics(q,1,false,0,false);
@@ -4389,7 +4393,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const benefit=rivals(p).reduce((n,q)=>n+count(q),0)-count(p);
       const cost=discounted(p,c,4);
       const overload=benefit>0 && clears(p) && (benefit>1 || !single || !payment(pool,c.needs,discounted(p,c))) && !!payment(pool,[1,1],cost);
-      return {single,overload,cost:overload?cost:discounted(p,c),value:overload?20:single && (p.plain || rivals(p).length<2 || single.score>=3)?8:-1};
+      return {single,overload,cost:overload?cost:discounted(p,c),value:overload?20:single && (p.plain || rivals(p).length<2 || single.score>=3)?p.plain?8:urge(single.score+1):-1};
     }
     const blast=c.kind==='blast', all=objects(p,blast);
     const single=all.filter(t=>t.unit?legalVictim(c,t.unit):!hiddenPermanent(t) && (!blast || !indestructible(t))).sort((a,b)=>b.score-a.score)[0];
@@ -4398,7 +4402,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const overload=c.name!==stupor && c.kind!=='warp' && all.length>0 && (many || !single) && !!payment(pool,c.needs,cost);
     // Hold a Rift for overload unless one threat warrants using it immediately.
     const now=single && (blast || c.name===stupor || single.score>=(c.kind==='rift'?8:4) || single.score>=p.life);
-    return {single,overload,cost:overload?cost:discounted(p,c),value:overload?20:now?8:-1};
+    return {single,overload,cost:overload?cost:discounted(p,c),value:overload?20:!now?-1:p.plain || blast || single.score>=p.life?8:urge(single.score)};
   }
   function overload(p:Player,blast:boolean,blastSpell?:Piece) {
     // Take attachments first so simultaneous bounce never discards an attached Aura.
@@ -4926,6 +4930,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           let more=Math.max(0,Math.min(40,Math.floor((idle-help)/c.prog.x))); if(c.prog.capX) more=Math.min(more,all.length-textX); textX+=more; help+=more*c.prog.x; } } else if(c.prog?.x && p.guise && chosenX.get(c)) textX=chosenX.get(c)!; // Paid for already.
       if(trini && cost<3) cost=3;
       let value=cost+(c.cmd?3:0)+(gift?c.cost:0);
+      // Somebody to fight with comes before another thing that sits there.
+      if(!p.plain && c.kind==='body' && c.p>1) value+=p.board.some(u=>power(p,u)>1)?0.3:1.2;
       const boost=c.prog?.extras && !bonus && !offer && !flashback && !escaping.includes(c)?text.additions(p,c,textX,(more,n)=>!!payment(pool,(free?[]:needs).concat(more),cost+n)):undefined, plainNeeds=needs, plainCost=cost;
       const owed=!!c.prog?.extras?.some(a=>a.must) && !!boost && !boost.list.some(e=>e.a.must);
       if(boost?.list.length) { needs=(free?[]:needs).concat(boost.needs); cost+=boost.mana; }
@@ -4942,7 +4948,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       } else if(c.prog && c.kind!=='body' && c.prog.triggers.length===1 && c.prog.triggers[0].on==='enters' && c.prog.triggers[0].self && !c.prog.actives.length && !c.prog.statics.length && text.total(c.prog.triggers[0].effects,p,{card:c})<=0) value=-1; // Nothing for it to do yet.
       if(c.prog?.snare && p.lands<c.cost+4 && p.hand.length<7) value=-1; // Waits to counter something.
       if(c.kind==='melody' && !melody(p).n) value=-1;
-      if(removalKinds.includes(c.kind)) value=(answersByName.get(c.name)?.loss??0)<p.life && optionsFor(p,c,rivals(p)).length?8:-1;
+      if(removalKinds.includes(c.kind)) { const best=(answersByName.get(c.name)?.loss??0)<p.life?optionsFor(p,c,rivals(p))[0]:undefined; value=!best?-1:p.plain?8:!best.unit && best.score<4 && p.hand.length<7?-1:urge(best.score); }
       if(c.kind==='landAura') value=landTarget(p,c) && !(c.prog?.plot && !c.prog.plot.mana.length && !c.prog.plot.wide && !c.prog.actives.length && c.prog.triggers.length && text.total(c.prog.triggers[0].effects,p,{card:c})<=0)?10:-1;
       { const f=c.prog?.triggers.flatMap(t=>t.effects).find(e=>e.do==='champion'); if(f?.do==='champion' && !p.board.some(u=>!u.card.cmd && fits(f.filter,u.card,p,c))) value=-1; } // Nobody to champion yet.
       if(c.kind==='aura') value=(c.name===animateDead?animationTarget():c.prog?.curse?curseTarget(p,c):auraTarget(p,c))?9:-1;
@@ -4958,8 +4964,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const pick=target(p,c);
         // Keep an instant for combat rather than spending it on a minor creature.
         value=pick && (pick.score>=(c.instant?4:p.plain || rivals(p).length<2 || p.hand.length>6?0:3) || (!c.instant && pick.score>=p.life/3) || pick.score>=p.life)?8:-1;
+        // Something small can wait until the mana has nothing better to do.
+        if(pick && value===8 && !p.plain && pick.score<p.life) value=urge(c.kind==='warp'?optionsFor(p,c,rivals(p))[0]?.score ?? 0:threat(pick.q,pick.u));
       }
-      if(flexible.includes(c.name) && !target(p,c) && permanentTarget(p,c)) value=8;
+      if(flexible.includes(c.name)) { const best=permanentTarget(p,c); if(p.plain?best && !target(p,c):best && !petty(p,c,best)) value=p.plain?8:Math.max(value,urge(best!.score)); }
       if((flexible.includes(c.name) || c.name==="Hero's Downfall") && rivals(p).some(q=>q.walkers.some(w=>!permanentHex.has(w.card) && !permanentArmor.has(w.card)))) value=9;
       if(c.kind==='walker') value=9;
       if(c.kind==='massReturn') {
@@ -5056,7 +5064,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const fire=c.kind==='ignition'?p.board.filter(u=>!has(u,'shroud')).sort((a,b)=>power(p,b)-power(p,a))[0]:undefined;
       if(c.kind==='ignition') value=fire && power(p,fire)>0 && (power(p,fire)>=4 || rivals(p).some(q=>q.board.length))?12:-1;
       const bothModes=c.kind==='akroma' && p.board.some(u=>u.card.cmd);
-      if(c.kind==='akroma') value=p.board.some(u=>ready(p,u) && !has(u,'defender'))?12:-1;
+      if(c.kind==='akroma') { const push=p.board.filter(u=>ready(p,u) && !has(u,'defender')); value=push.length && (p.plain || push.reduce((n,u)=>n+Math.max(0,power(p,u)),0)>=6)?12:-1; }
       if(c.kind==='colorGuard' || c.kind==='summer') value=-1;
       const pumpHost=c.pump?p.board.filter(u=>!has(u,'defender') &&
         (c.pump!.team || (!has(u,'shroud') && !protectedFrom(u,c))) &&
@@ -5165,6 +5173,10 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       for(const y of choices.filter(y=>y!==x && y.plan && y.value>=3 && !y.held && y.cost>0 && !p.command.includes(y.c)).sort((a,b)=>b.cost-a.cost)) if(y.cost<=left) { left-=y.cost; other+=y.cost; }
       if(other>x.c.cost+1) x.value=2.5;
     }
+    // Whatever gains from every spell comes down before the spells, when there's mana for one more.
+    if(!forced && !bonus && !offer && !p.plain && p.turn) for(const x of choices) if(x.plan && x.value>0 && !x.c.spell && !x.c.colors && /whenever you cast (?:or copy )?(?:an instant|a noncreature|a spell|your first|your second)/i.test(x.c.said ?? '')) {
+      const left=common.reduce((n,s)=>n+capacity(s),0)-x.cost, next=choices.filter(y=>y!==x && y.plan && y.value>=x.value && y.value<12 && y.c.spell && y.cost<=left); if(next.length) x.value=Math.max(...next.map(y=>y.value))+0.1;
+    }
     choices.sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
     if((bonus || offer) && !choice) return false;
@@ -5253,7 +5265,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const host=c.kind==='landAura'?landTarget(p,c):undefined;
     const reanimated=c.kind==='aura' && c.name===animateDead?animationTarget():undefined;
     const wearer=c.kind==='aura' && c.name!==animateDead?c.prog?.curse?curseTarget(p,c):auraTarget(p,c):undefined;
-    const victim=!choice.mode && removal.includes(c.kind)?target(p,c):undefined;
+    const better=!p.plain && flexible.includes(c.name)?permanentTarget(p,c):undefined;
+    const victim=!choice.mode && removal.includes(c.kind) && !(better && !petty(p,c,better))?target(p,c):undefined;
     const alternate=flexible.includes(c.name) && !victim?permanentTarget(p,c):undefined;
     const walker=flexible.includes(c.name) || c.name==="Hero's Downfall"?rivals(p).flatMap(q=>q.walkers.filter(w=>!permanentHex.has(w.card) && !permanentArmor.has(w.card)).map(w=>({q,w})))
       .sort((a,b)=>b.w.loyalty-a.w.loyalty)[0]:undefined;
@@ -5940,6 +5953,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   /** Spells something on the table forbids. */
   function forbidden(p:Player,c:Piece,offered=false) {
+    if(text.endless(p,c)) return true;
     if(p.scripted && c.kind==='body' && ruled(p,'noBodies')) return true;
     if(p.scripted && p.hand.includes(c) && ruled(p,'frenzy')) return true;
     if(all.some(q=>!q.out && q.scripted && ruled(q,'nevermore') && standing(q).some(({card})=>hushedNames.get(card)===c.name && (card.prog?.statics ?? NONE).some(s=>s.rule==='nevermore')))) return true;
@@ -6287,6 +6301,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(p.scripted && sent.length===1 && has(sent[0],'needs company')) sent.length=0;
       // Something that only attacks alone goes instead of the others when there's little in its way.
       if(p.scripted && sent.length>1) { const solo=sent.find(u=>has(u,'attacks alone')); if(solo) { const only=q.life>8 && q.board.filter(b=>!b.tapped && !has(b,"can't block")).length<2; sent.splice(0,sent.length,...sent.filter(u=>only?u===solo:!has(u,'attacks alone'))); } }
+      // Nothing gets through to somebody with protection from everything, so only what gains from attacking goes.
+      if(!p.plain && (protectedPlayers.has(q) || steady(q)) && !q.walkers.length) sent.splice(0,sent.length,...sent.filter(u=>u.goaded || (p.scripted && has(u,'must attack')) || /whenever [^.]*attacks?\b/i.test(u.card.said ?? '')));
       sizes.set(q,sent);
       const open=sent.map(u=>power(p,u)*(has(u,'double strike')?2:1)).sort((a,b)=>b-a);
       const walls=q.board.filter(b=>!b.tapped && !has(b,"can't block")).length;
@@ -8831,7 +8847,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   const winner = specialWinner ?? (!loopLimit && !overflow && alive().length===1 ? alive()[0].index : null);
   if(winner===null && !alive().length) reason='Simultaneous elimination · draw';
-  else if (winner === null) reason = loopLimit?'Loop limit reached · incomplete':overflow ? 'Creature limit reached · incomplete' : 'Round limit reached · incomplete';
+  else if (winner === null) reason = loopLimit && all.some(q=>text.locked(q))?'Endless loop · draw':loopLimit?'Loop limit reached · incomplete':overflow ? 'Creature limit reached · incomplete' : 'Round limit reached · incomplete';
   log(winner === null ? reason : letter(winner) + ' wins by ' + reason + '.');
   film?.end(winner===null?reason:letter(winner)+' wins');
   return { round, starter, winner, finish, reason, frames, film: film?.beats ?? [], stats: all.map(p => p.stats), exits, seed, simplified };
