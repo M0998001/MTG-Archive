@@ -57,7 +57,7 @@ if (fuzz) {
     const before = JSON.stringify(seats), t = performance.now();
     try { const g = simulate(seats, i, 0, false, 60, true); rounds += g.round; const why = g.winner === null ? g.reason : 'won'; ends[why] = (ends[why] ?? 0) + 1; if (/Loop|Creature/.test(why)) { const last = new Map(); for (const f of simulate(seats, i, 0, true, 60, true).frames.slice(-300)) last.set(f.event, (last.get(f.event) ?? 0) + 1); console.log(`  ${why}: ${[...last].sort((a, b) => b[1] - a[1]).slice(0, 7).map((x) => `${x[1]} × ${x[0].slice(0, 130)}`).join(' // ')}`); } } catch (e) { broke++; const w = e.stack.split('\n').slice(0, 3).join(' '); seen.set(w, (seen.get(w) ?? 0) + 1); }
     if (JSON.stringify(seats) !== before) moved++;
-    const ms = performance.now() - t; if (ms > slow[0]) slow = [ms, seats.map((s) => s.command[0].name).join(' / ')];
+    const ms = performance.now() - t; if (ms > 15000) { const g = simulate(seats, i, 0, true, 60, true), last = new Map(); for (const f of g.frames) last.set(f.event, (last.get(f.event) ?? 0) + 1); console.log(`  Slow game ${i}: ${ms.toFixed(0)} ms, ${g.round} rounds, ${g.frames.length} events, most in play ${Math.max(...g.frames.at(-1).table.map((p) => p.board?.length ?? 0))}: ${[...last].sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => `${x[1]} × ${x[0].slice(0, 130)}`).join(' // ')}`); } if (ms > slow[0]) slow = [ms, seats.map((s) => s.command[0].name).join(' / ')];
   }
   console.log(`Fuzz: ${fuzz} games from ${pool.length} cards, ${names.length} colors; ${broke} threw, ${moved} changed a list, ${(rounds / fuzz).toFixed(1)} rounds, slowest ${slow[0].toFixed(0)} ms (${slow[1]}); ${JSON.stringify(ends)}`);
   for (const [w, n] of seen) console.log(`  ${n} × ${w}`);
