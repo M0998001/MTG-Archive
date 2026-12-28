@@ -1046,6 +1046,7 @@ function readAll(c: Card): Script {
     if ((m = /^(?:If ~ was kicked, it enters with|~ enters with) (an?|one|two|three|four|five|six|eight) \+1\/\+1 counters? on it(?: if it was kicked)?( and with ([a-z ]+))?\.$/.exec(l)) && /kicked/.test(l)) { out.countersIf = { n: num(m[1]), cond: { is: 'kicked' } }; if (m[3] && keysOf(m[3])) out.statics.push({ self: true, keys: keysOf(m[3])!, cond: { is: 'kicked' } }); continue; }
     if (/^~ enters with an? \+1\/\+1 counter on it for each time it was kicked\.$/.test(l)) { out.counters = { of: 'kicks', times: 1 }; continue; }
     if (!l || NOTHING.test(l)) continue;
+    if (spell && (m = /^When MUGGED, (DEED \w+\.)$/.exec(l))) { const e = effectsOf(m[1]); if (e) { out.triggers.push({ on: 'mugged', self: true, grave: true, effects: e } as Trigger); continue; } }
     if ((m = /^When you cycle ~, (.+)$/.exec(l))) { const e = effectsOf(m[1][0].toUpperCase() + m[1].slice(1)); if (e) { out.triggers.push({ on: 'cycled', self: true, effects: e }); continue; } }
     const keys = keysOf(l.replace(/\.$/, '')); if (keys) { for (const k of keys) if (k === 'undying') out.persist = 'plus'; else if (k === 'persist') out.persist = 'minus'; else out.keywords.push(k); continue; }
     if (more(l, out, c) || lines3(l, out, c) || lines4(l, out, c) || lines5(l, out, c) || lines6(l, out, c) || lines7(l, out, c) || lines8(l, out, c)) continue;
