@@ -826,6 +826,10 @@ matches and the older reading is used. Every new entry is watched in a few
 games as it's added. Some only matter in a spot that never came up in those
 games, so they have been read and type-checked but not seen.
 
+By the end of that night the table held 2,274 cards. Cards whose only unread
+line is about drafting ("as you draft a card") are played without it, as if
+they were never drafted.
+
 Where a card asks for a choice (a name, a color, a pile, a vote), the pilot
 makes it, and says so in the log. Mentor's Guidance now copies itself.
 
