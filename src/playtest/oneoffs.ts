@@ -3,6 +3,7 @@
 import type { Piece } from './decks.ts';
 import type { ObjectRef, Player, Unit } from './game.ts';
 import type { Context, Game } from './interpreter.ts';
+import { castFrom } from './interpreter.ts';
 import type { Script } from './reader.ts';
 
 /** A creature and whoever controls it. */
@@ -25,6 +26,16 @@ export interface H {
 }
 /** How much doing it is worth, and what it does. */
 export type Verse = readonly [number | ((p: Player, x: Context) => number), (p: Player, x: Context, N: string) => void];
+
+/** What has to be true before some counterspells can be aimed: who would counter, what, and whose it is. */
+export const BARS: Record<string, (p: Player, c: Piece, q: Player) => boolean> = {
+  'Dispersal Shield': (p, c) => c.cost <= Math.max(0, ...p.board.map((u) => u.card.cost), ...p.artifacts.map((o) => o.cost), ...p.enchantments.map((o) => o.cost)),
+  'Unified Will': (p, _c, q) => p.board.length > q.board.length,
+  'Jaded Response': (p, c) => p.board.some((u) => (u.card.printedColors ?? 0) & (c.printedColors ?? 0)),
+  'Second Guess': (p, _c, q) => p.table.reduce((n, o) => n + o.did.casts.length, 0) === 2 || (q.did.casts.length === 2 && p.table.every((o) => o === q || !o.did.casts.length)),
+  "Laquatus's Disdain": (_p, c) => castFrom.get(c) === 'graveyard',
+  'Molten Influence': (_p, _c, q) => q.life <= 10,
+};
 
 export function oneoffs(h: H): Record<string, Verse> {
   const { g } = h;
@@ -292,6 +303,14 @@ export function oneoffs(h: H): Record<string, Verse> {
   /** Lands make another color for as long as something is in play. */
   const twist9 = (x: Context, to: Record<number, number>, all = false): void => { const l = twisted.get(x.card) ?? [], done = new Set(l.map((o) => o.s)); let n = 0; for (const q of g.alive()) for (const s of q.sources) { if (done.has(s) || s.card.kind !== 'land') continue; const b = [1, 2, 4, 8, 16].find((b) => s.card.typed & b) ?? (all ? 1 : 0), c = to[b]; if (!c) continue; l.push({ s, a: s.colors, b: s.card.colors }); s.colors = c; s.card.colors = c; n++; } twisted.set(x.card, l); if (n) g.log(`${x.card.name} changes what ${n} lands make.`); const check = (): void => { if (g.alive().some((q) => g.objects(q, [q]).some((r) => r.card === x.card))) { g.soon(g.active(), check); return; } for (const o of twisted.get(x.card) ?? []) { o.s.colors = o.a; o.s.card.colors = o.b; } twisted.delete(x.card); }; if (!WATCHED.has(x.card)) { WATCHED.add(x.card); g.soon(g.active(), check); } };
   const WATCHED = new WeakSet<Piece>();
+  const LICID = new WeakSet<Piece>(), AGED = new WeakSet<Piece>(), maze9 = new WeakMap<Piece, { turn: number; hue: number }>();
+  const LICIDS: Record<string, string> = { 'Quickening Licid': 'first strike', 'Gliding Licid': 'flying', 'Tempting Licid': 'All creatures able to block ~ do so.', 'Corrupting Licid': 'fear', 'Enraging Licid': 'haste', 'Stinging Licid': 'Whenever ~ becomes tapped, DEED stinglic.', 'Convulsing Licid': "~ can't block.", 'Calming Licid': "~ can't attack." };
+  /** A Licid stops being a creature and goes onto another one as an Aura. */
+  const licid = (p: Player, x: Context, t: T): void => { const u = h.me(p, x); if (!u || u === t.u) return; const c = u.card.front ?? u.card; LICID.add(c); p.board.splice(p.board.indexOf(u), 1); t.u.auras.push(c); const say = LICIDS[c.name]; if (say) h.lend(t.u, say, true); if (c.name === 'Transmogrifying Licid') base(t.u, t.u.card.p + 1, t.u.card.t + 1); g.log(`${c.name} becomes an Aura on ${t.u.card.name}.`); g.casualties(); };
+  /** The size and keywords of the enchantments that turn into creatures. */
+  const AWAKE: Record<string, [number, number, string[]]> = { 'Opal Archangel': [5, 5, ['flying', 'vigilance']], 'Opal Champion': [3, 3, ['first strike']], 'Opal Titan': [4, 4, []], 'Opal Gargoyle': [2, 2, ['flying']], 'Opal Guardian': [3, 4, ['flying', 'protection from red']], 'Opal Caryatid': [2, 2, []], 'Opal Acrolith': [2, 4, []], 'Opal Avenger': [3, 5, []], 'Hidden Spider': [3, 5, ['reach']], 'Hidden Stag': [3, 2, []], 'Hidden Guerrillas': [5, 3, ['trample']], 'Hidden Predators': [4, 4, []], 'Hidden Herd': [3, 3, []], 'Lurking Skirge': [3, 2, ['flying']], 'Lurking Jackals': [3, 2, []], 'Veiled Crocodile': [4, 4, []], 'Veiled Serpent': [4, 4, []], 'Veiled Apparition': [3, 3, ['flying']], 'Veil of Birds': [1, 1, ['flying']] };
+  const awaken = (p: Player, x: Context, size = AWAKE[x.card.name]): Unit | undefined => { if (!size || !p.enchantments.includes(x.card) || p.board.some((u) => u.card === x.card || u.card.front === x.card)) return undefined; g.rouse(p, x.card, size[0], size[1], size[2], true); const u = p.board.find((u) => u.card === x.card || u.card.front === x.card); if (u) g.log(`${x.card.name} becomes a ${size[0]}/${size[1]} creature.`); return u; };
+  const mimic9 = (p: Player, x: Context, hue: number, a: number, b: number, key: string): void => { const u = h.me(p, x); if (u && ((x.piece?.printedColors ?? 0) & hue) === hue) h.pump(u, a - u.card.p, b - u.card.t, key); };
   return {
     nexus: [(p) => Math.max(0, ...p.board.map((u) => u.plus - h.v(u) * 0.2), ...h.own(p, (r) => !r.unit).map((r) => h.tally(r.card!) - r.score * 0.3)) * 1.4 - 0.5, (p, _x, N) => { const all = [...p.board.filter((u) => u.plus > 0).map((u) => ({ n: u.plus, s: u.plus - h.v(u) * 0.2, go: () => { u.plus = 0; }, w: u.card.name })), ...h.own(p, (r) => !r.unit && h.tally(r.card!) > 0).map((r) => ({ n: h.tally(r.card!), s: h.tally(r.card!) - r.score * 0.3, go: () => { h.tally(r.card!, -h.tally(r.card!)); }, w: r.name }))].sort((a, b) => b.s - a.s)[0]; if (!all) return; all.go(); g.draw(p, all.n); g.log(`${N} takes ${all.n} counters from ${all.w}, and ${p.id} draws as many.`); g.casualties(); }],
     scrollsmith: [1, (p) => { const c = h.best(p, p.graveyard.filter((c) => c.kind !== 'land' && c.kind !== 'body' && !c.proxy)); if (c) { h.exile(p, p.graveyard, c); h.play(p, [c], 1); } }],
@@ -3135,6 +3154,59 @@ export function oneoffs(h: H): Record<string, Verse> {
     benthic: [(p) => (p.turn && !p.did.attacked && short9(p) && g.rivals(p).some((q) => q.sources.some((s) => s.spent && s.card.kind === 'land')) ? 2.4 : -9), (p) => { const o = g.rivals(p).flatMap((q) => q.sources.filter((s) => s.spent && s.card.kind === 'land').map((s) => ({ q, s })))[0]; if (!o) return; o.s.spent = false; g.mana(p, o.s.card.colors || 32, 1); g.log(`${o.q.id}'s ${o.s.card.name} untaps, and ${p.id} adds one mana.`); }],
     cravenh: [1, (p, x) => { const u = h.me(p, x); if (g.active() !== p && u && p.board.filter((v) => v !== u && !v.tapped).length < 1) h.lend(u, "~ can't block."); }],
     timeher: [1, (p) => { for (const u of p.board) if (/^Level up/m.test((u.card.front ?? u.card).said ?? '') && u.card.first) h.pump(u, 2, 2); }],
+    uchuul: [1, (p, x) => { const o = grave9(p, () => true); if (!o) return; h.exile(o.q, o.q.graveyard, o.c); g.log(`${x.card.name} exiles ${o.c.name} from ${o.q.id}'s graveyard.`); h.twin(p, x.card); }],
+    entrailsf: [1, (p, x) => { const u = h.me(p, x), o = grave9(p, () => true); if (!u) return; if (o) { h.exile(o.q, o.q.graveyard, o.c); g.log(`${x.card.name} exiles ${o.c.name}.`); h.plus(p, u, 1); } else u.tapped = true; }],
+    licidgood: [(p, x) => { const u = h.me(p, x), t = h.mine(p, (v) => v !== u && g.power(p, v) > 1)[0]; return u && t && p.turn && !p.did.attacked && !LICID.has(x.card.front ?? x.card) ? 1.4 : -9; }, (p, x) => { const t = h.mine(p, (v) => v.card !== x.card && g.power(p, v) > 1).sort((a, b) => Number(g.ready(p, b)) - Number(g.ready(p, a)))[0]; if (t) licid(p, x, { q: p, u: t }); }],
+    licidbad: [(p, x) => (h.me(p, x) && h.foes(p).length && !LICID.has(x.card.front ?? x.card) ? 1.2 + h.vf(p) * 0.2 : -9), (p, x) => { const t = h.foes(p)[0]; if (t) licid(p, x, t); }],
+    licidsteal: [(p, x) => { const u = h.me(p, x); return u && !LICID.has(x.card.front ?? x.card) ? h.vf(p, (v) => !v.card.cmd) - h.v(u) : -9; }, (p, x) => { const t = h.foes(p, (v) => !v.card.cmd)[0]; if (!t || !g.ward(p, t.q, x.card, t.u)) return; const r = g.objects(p, [t.q]).find((r) => r.unit === t.u); if (!r) return; g.steal(p, r); licid(p, x, { q: p, u: t.u }); g.log(`${p.id} takes ${t.u.card.name}.`); }],
+    stinglic: [1, (p) => { g.drain(p, 2, 'Stinging Licid'); }],
+    leechlic: [1, (p, x) => { const t = h.all((u) => u.auras.includes(x.card))[0]; if (t && g.active() === t.q) h.face(p, x, t.q, 1); }],
+    awaken9: [1, (p, x) => { awaken(p, x); }],
+    unawaken: [1, (p, x) => { const u = p.board.find((u) => u.card === x.card || u.card.front === x.card); if (!u || !p.turn) return; g.log(`${x.card.name} goes back to being an enchantment.`); p.board.splice(p.board.indexOf(u), 1); if (!p.enchantments.includes(x.card)) p.enchantments.push(x.card); }],
+    opalaven: [1, (p, x) => { if (p.life <= 10) awaken(p, x); }],
+    hidspider: [1, (p, x) => { if (/^(?:[^\n(]*, )?flying/im.test(x.piece?.said ?? '')) awaken(p, x); }],
+    hidpred: [1, (p, x) => { if (h.all((u, q) => q !== p && g.power(q, u) > 3).length) awaken(p, x); }],
+    hidherd: [1, (p, x) => { const q = g.active(); if (q !== p && q.sources.length && !q.sources.at(-1)!.card.basic) awaken(p, x); }],
+    lurkjack: [1, (p, x) => { if (g.rivals(p).some((q) => q.life <= 10)) awaken(p, x); }],
+    veilcroc: [1, (p, x) => { if (g.alive().some((q) => !q.hand.length)) awaken(p, x); }],
+    veilserp: [1, (p, x) => { const u = awaken(p, x); if (u) h.lend(u, "~ can't attack unless defending player controls an Island.", true); }],
+    veilapp: [1, (p, x) => { const u = awaken(p, x); if (u) h.lend(u, 'At the beginning of your upkeep, sacrifice ~ unless you pay {1}{U}.', true); }],
+    veilsent: [1, (p, x) => { const n = x.piece?.cost ?? 0; if (n > 0) awaken(p, x, [n, n, []]); }],
+    nowish: [-9, (p) => { g.log(`${p.id} has no cards outside the game.`); }],
+    nowish2: [1, (p) => { g.log(`${p.id} has no cards outside the game.`); }],
+    coaxblind: [(p) => (p.exile.some((c) => c.subtypes.includes('Eldrazi')) ? 4 : -9), (p) => { const c = h.best(p, p.exile.filter((c) => c.subtypes.includes('Eldrazi'))); if (!c) return; p.exile.splice(p.exile.indexOf(c), 1); p.hand.push(c); g.log(`${p.id} takes ${c.name} back from exile.`); }],
+    nolands1: [0.8, (p, x) => { const q = h.foe(p); h.rule(p, q, x, "You can't play lands."); g.log(`${q.id} can't play lands this turn.`); }],
+    nolands0: [-9, (p, x) => { h.rule(p, h.foe(p), x, "You can't play lands."); }],
+    nolandsall: [1, (p, x) => { const q = g.active(); h.rule(p, q, x, "You can't play lands."); }],
+    wormsearth: [1, (p, x) => { const q = g.active(); h.rule(p, q, x, "You can't play lands."); const l = g.objects(q, [q]).filter((r) => r.card?.kind === 'land').sort((a, b) => a.score - b.score), me = g.objects(p, [p]).find((r) => r.card === x.card); if (q === p || !me) return; if (l.length > 7) { for (const r of l.slice(0, 2)) g.giveUp(q, r, x.card.name); } else if (q.life > 15 && q.hand.some((c) => c.kind === 'land')) h.face(p, x, q, 5); else return; g.log(`${x.card.name} is destroyed.`); me.take?.('graveyard'); }],
+    sphinxdec: [(p) => 1.5, (p, x) => { for (const q of g.rivals(p)) g.soon(q, () => { h.rule(p, q, x, "You can't cast instant or sorcery spells."); }); g.log("Opponents can't cast instants or sorceries on their next turns."); }],
+    ceasefire: [0.8, (p, x) => { const q = g.active() === p ? h.foe(p) : g.active(); h.rule(p, q, x, "You can't cast creature spells."); g.log(`${q.id} can't cast creatures this turn.`); }],
+    manamaze: [1, (_p, x) => { const c = x.piece, was = maze9.get(x.card); if (!c) return; if (was && was.turn === h.turn() && (was.hue & (c.printedColors ?? 0))) { g.quash(c, x.card.name); return; } maze9.set(x.card, { turn: h.turn(), hue: c.printedColors ?? 0 }); }],
+    conjban: [1.2, (p, x) => { const q = h.foe(p), n = q.command.find((c) => c.cost > 0 && c.cost <= q.lands + 2)?.name ?? q.library.concat(q.hand).filter((c) => c.kind !== 'land').sort((a, b) => g.worth(q, b) - g.worth(q, a))[0]?.name; if (n) { g.log(`${p.id} names ${n}: nobody can cast it until ${p.id}'s next turn.`); namedc.set(p.command[0] ?? x.card, n); for (const o of g.alive()) h.rule(p, o, x, 'Whenever you cast a spell, DEED conjban2.', true); } }],
+    conjban2: [1, (_p, x) => { const n = g.alive().map((q) => q.command[0]).concat(x.card).map((c) => c && namedc.get(c)).find(Boolean); if (n && x.piece?.name === n) g.quash(x.piece, "Conjurer's Ban"); }],
+    vexq: [1, (_p, x) => { const q = x.player; if (q && !q.out) g.draw(q, 1); }],
+    putaway: [1, (p) => { const c = h.best(p, p.graveyard.filter((c) => !c.cmd && c.kind !== 'land')); if (c && g.worth(p, c) > 2) { p.graveyard.splice(p.graveyard.indexOf(c), 1); g.graveLeft(p, [c]); p.library.push(c); g.shuffle(p); g.log(`${p.id} shuffles ${c.name} into the library.`); } }],
+    foldinto: [1, (_p, x) => { const q = x.player, c = q && h.best(q, q.hand.filter((c) => c.kind === 'body' && !c.cmd && !c.proxy)); if (!q || !c) return; q.hand.splice(q.hand.indexOf(c), 1); g.log(`${q.id} puts ${c.name} onto the battlefield instead.`); g.field(q, c, false); }],
+    surgical9: [1, (_p, x) => { const q = x.player, c = x.piece; if (!q || !c) return; wipename(q, c.name); g.shuffle(q); }],
+    invsurg: [1, (p, x) => { const q = x.player, c = x.piece; if (!q || !c || kinds4(p) < 4) return; wipename(q, c.name); g.shuffle(q); }],
+    indpara: [1, (p, x) => { const q = x.player, c = x.piece; if (q && c?.cost && p.sources.some((s) => (s.colors | s.card.colors) & 4)) { g.mill(q, c.cost); g.log(`${q.id} mills ${c.cost} cards.`); } }],
+    spellshq: [1, (_p, x) => { const q = x.player; if (!q) return; const seen: Piece[] = []; let c: Piece | undefined; while (q.library.length && !c) { const o = q.library.shift()!; if (o.spell) c = o; else seen.push(o); } q.library.push(...seen); if (!c) { g.shuffle(q); return; } g.log(`${q.id} reveals ${c.name} and casts it for free.`); q.exile.push(c); if (!c.proxy && !c.prog?.x && !['counter', 'swat'].includes(c.kind)) g.free(q, q, c); g.shuffle(q); }],
+    clashq: [1, (p, x) => { const t = x.piece; if (!t) return; const k = (c: Piece): string[] => [c.kind === 'body' ? 'c' : '', c.artifact ? 'a' : '', c.enchantment ? 'e' : '', c.instant ? 'i' : c.spell ? 's' : '', c.kind === 'walker' ? 'w' : ''].filter(Boolean), c = p.hand.filter((c) => c.kind !== 'land' && !c.cmd && !c.proxy && !c.prog?.x && !['counter', 'swat'].includes(c.kind) && k(c).some((o) => k(t).includes(o))).sort((a, b) => b.cost - a.cost)[0]; if (!c) return; g.log(`${p.id} casts ${c.name} for free.`); h.exile(p, p.hand, c); g.free(p, p, c); }],
+    swiftsil: [1, (p) => { g.draw(p, 1); }],
+    minamed: [1, (_p, x) => { const q = x.player; if (q) g.log(`${q.id} reveals ${q.hand.map((c) => c.name).join(', ') || 'nothing'}. Nothing was spliced.`); }],
+    jacedef: [1, (p, x) => { if (x.piece?.kind === 'walker' && x.piece.subtypes.includes('Jace')) h.do(p, x, 'scry 2.'); }],
+    tefimp: [1, (p, x) => { const u = h.me(p, x), c = x.card.front ?? x.card; if (!u) return; if (h.tally(c)) { h.tally(c, -1); g.log(`${c.name} phases in.`); g.draw(p, 1); return; } h.tally(c, 1); g.log(`${c.name} phases out.`); g.phase(p, u); h.toss(p, 1, x); }],
+    ertfam: [1, (p, x) => { const u = h.me(p, x), c = x.card.front ?? x.card; if (!u) return; if (h.tally(c)) { h.tally(c, -1); return; } if (h.spend(p, 1, x)) { g.log(`${p.id} pays to keep ${c.name} from phasing out.`); return; } h.tally(c, 1); g.log(`${c.name} phases out.`); g.mill(p, 3); g.phase(p, u); }],
+    ertfam2: [1, (p) => { g.mill(p, 3); g.log(`${p.id} mills three cards.`); }],
+    serrasb: [1, (_p, x) => { const t = h.all((u) => u.auras.includes(x.card))[0]; if (!t) return; if ((t.u.card.printedColors ?? 0) & 1) h.pump(t.u, 1, 2); else h.pump(t.u, -2, -1); g.casualties(); }],
+    nyxinf: [1, (_p, x) => { const t = h.all((u) => u.auras.includes(x.card))[0]; if (!t || AGED.has(x.card)) return; AGED.add(x.card); const k = t.u.card.enchantment ? 2 : -2; base(t.u, t.u.card.p + k, t.u.card.t + k); g.log(`${t.u.card.name} gets ${k > 0 ? '+2/+2' : '-2/-2'}.`); g.casualties(); }],
+    clutchun: [1, (_p, x) => { const t = h.all((u) => u.auras.includes(x.card))[0]; if (!t || AGED.has(x.card)) return; AGED.add(x.card); const k = h.sub(t.q, t.u.card, 'Zombie') ? 3 : -3; base(t.u, t.u.card.p + k, t.u.card.t + k); g.log(`${t.u.card.name} gets ${k > 0 ? '+3/+3' : '-3/-3'}.`); g.casualties(); }],
+    favdest: [1, (_p, x) => { const t = h.all((u) => u.auras.includes(x.card))[0]; if (!t) return; if ((t.u.card.printedColors ?? 0) & 1) h.pump(t.u, 1, 2); if (t.q.board.length > 1) h.pump(t.u, 0, 0, 'shroud'); }],
+    phyboon: [1, (_p, x) => { const t = h.all((u) => u.auras.includes(x.card))[0]; if (!t) return; if ((t.u.card.printedColors ?? 0) & 4) h.pump(t.u, 2, 1); else h.pump(t.u, -1, -2); g.casualties(); }],
+    mimwood: [1, (p, x) => { mimic9(p, x, 20, 4, 5, 'wither'); }],
+    mimshore: [1, (p, x) => { mimic9(p, x, 18, 5, 3, 'trample'); }],
+    mimnight: [1, (p, x) => { mimic9(p, x, 5, 4, 4, 'flying'); }],
+    mimriver: [1, (p, x) => { mimic9(p, x, 10, 3, 3, 'unblockable'); }],
     // VERSES
   };
 }

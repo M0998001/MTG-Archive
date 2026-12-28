@@ -29,6 +29,7 @@ import { type Zones, animateDead, ragavan, etali, livingDeath, riseRealms, braid
 import { capacity, payment, unspentColors, type Source, type Payment } from './mana.ts';
 import { random, shuffle, type Piece, type Seat } from './decks.ts';
 import { blocks, plan, weigh, type Attacker, type Clash } from './tactics.ts';
+import { BARS } from './oneoffs.ts';
 import { NONE, cages, prey, handLand, inked, facing, corrupted, exhumed, aiming7, hushedNames, eonGuard, stopped7, bluing, trading, tapwatch, raids, buckled, clinging, castFrom, crewedBy, bruised, clued, counting, delving, swells, lentCycling, helped, moonlight, hoarding, lentOnly, lentMany, geared, pipped, fixed, gagged, soak, decoy, tintOf, abated, banned, lentTo, aided, freed, haunts, raised, overkill, lastHit, loreNow, tallied, wakened, swapHit, typesIn, diverted, untimely, vanishing, barred as unblockableBy, paid, suits, sureOf, warded, sheltered, grown, cheaper, dealt as amped, echoes, fits, lent, lentLand, rich, tagalongs, given, holds, interpreter, kicks, onTop, own, ruled, size, slowed, type Own, standing } from './interpreter.ts';
 import type { Line } from './lines.ts';
 import { dungeons } from './dungeons.ts';
@@ -3434,7 +3435,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
           (x.kind==='misstep' && manaValue===1) || x.kind===(body?'creatureCounter':'noncreature'))
           && (!x.prog?.counter || fits(x.prog.counter.filter,top,stack[stack.length-1].owner)) && (!x.prog?.snare || fits(x.prog.snare.filter,top,stack[stack.length-1].owner))
           && (x.entry!=='dispel' || top.instant) && (x.name!==snare || manaValue===2) && (x.name!==fluster || top.spell)
-          && (x.name!=='Swan Song' || top.spell || top.enchantment) && pay(x));
+          && (x.name!=='Swan Song' || top.spell || top.enchantment) && (BARS[x.name]?.(q,top,stack[stack.length-1].owner) ?? true) && pay(x));
         const response=q.hand.find(x=>x.name!==pact && legal(x))??q.hand.find(x=>x.name===pact && legal(x));
         if(!response) {
           const stop=canCounter && !stack.some(s=>s.card.phantom)?text.foil(q,top,stack[stack.length-1].owner):undefined;
