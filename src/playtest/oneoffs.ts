@@ -3,8 +3,8 @@
 import type { Piece } from './decks.ts';
 import type { ObjectRef, Player, Unit } from './game.ts';
 import type { Context, Game } from './interpreter.ts';
-import { castFrom } from './interpreter.ts';
-import type { Script } from './reader.ts';
+import { castFrom, paid } from './interpreter.ts';
+import type { Effect, Script } from './reader.ts';
 
 /** A creature and whoever controls it. */
 export type T = { q: Player; u: Unit };
@@ -23,10 +23,16 @@ export interface H {
   vb(p: Player, f: F): number; /** Whoever has the most to lose. */ foe(p: Player): Player; weak(p: Player): Player; toss(q: Player, n: number, x: Context): Piece[]; /** Pick from a hand that's been revealed. */ rip(p: Player, q: Player, x: Context, f: F, to?: 'grave' | 'exile'): Piece | undefined;
   /** Brings back one certain card, which can be the one doing it. */ again(p: Player, x: Context, c: Piece, to: To): Piece[]; /** How many times it was kicked. */ kicks(c: Piece): number; mate(p: Player, c: Piece): Unit | undefined; /** Anything the reader understands, such as "transform ~." */ do(p: Player, x: Context, text: string): void; /** Where it was cast from. */ from(c: Piece): string | undefined; roll(p: Player, d: number): number; coin(p: Player): boolean; tally(c: Piece, n?: number): number; is(c: Piece, t: string): boolean; sub(p: Player, c: Piece, t: string): boolean; fight(p: Player, x: Context, a: Unit | undefined, t: T | undefined): void; vfight(p: Player): number; flick(p: Player, x: Context, u: Unit | undefined, tapped?: boolean): void;
   /** A rule that lasts for the turn, or until this player's next one. */ rule(p: Player, q: Player, x: Context, text: string, next?: boolean): void; hue(c: Piece): number; /** Cards exiled with something, and cards put with them. */ kept(c: Piece, add?: Piece[]): Piece[]; sac(p: Player, u: Unit | undefined, x: Context): boolean; free(p: Player, q: Player, c: Piece): void; play(p: Player, cs: Piece[], turns?: number): void; exile(q: Player, pile: Piece[], c: Piece): void; hush(p: Player, us: Unit[], x: Context): void; vhush(p: Player, ts: T[]): number; fighters(f?: (u: Unit, q: Player) => boolean): T[]; me(p: Player, x: Context): Unit | undefined; turn(): number; once(c: Piece): boolean; best(p: Player, cs: Piece[]): Piece | undefined; spend(p: Player, n: number, x: Context): boolean; script(text: string): Script; steal(p: Player, x: Context, t: T | undefined, turn?: boolean): boolean;
+  /** Carry out effects as this player. */ run(p: Player, es: Effect[], x: Context): void; /** What something was just aimed with. */ aimed(): { p: Player; c: Piece } | undefined; /** Cards exiled with it, or used to craft it. */ cage(c: Piece): Piece[];
+  /** Suspended cards, and adding or taking off time counters. */ clocks(q: Player): { c: Piece; n: number }[]; wind(q: Player, c: Piece, n: number): void; /** Everything a spell could be aimed at. */ aimable(p: Player, c: Piece): ObjectRef[]; /** A copy of a spell, aimed at one creature. */ onto(p: Player, c: Piece, u: Unit): void; legal(p: Player, r: ObjectRef, c: Piece): boolean;
+  pays(p: Player, needs: number[], mana: number, c: Piece, unit?: Unit): boolean; tribe(p: Player): string; standing(p: Player): { card: Piece; unit?: Unit }[]; ruled(p: Player, k: string): number; /** How much mana went into it, if it was cast. */ paid(c: Piece): number | undefined; /** Who saddled or crewed it last. */ saddlers(c: Piece): Unit[]; worthOf(p: Player, c: Piece): number; castable(c: Piece): boolean; /** The player chosen for something. */ sworn(c: Piece, q?: Player): Player | undefined; clue(p: Player, n: number, x: Context): void;
+  /** Turned face up without paying. */ reveal(p: Player, u: Unit, why: string): void; /** Attackers it's banded with. */ band(u: Unit): Unit[] | undefined; /** What something was made from. */ encage(c: Piece, all: Piece[]): void; /** Cast from the graveyard, already paid for. */ recast(p: Player, c: Piece): void;
 }
 /** How much doing it is worth, and what it does. */
 export type Verse = readonly [number | ((p: Player, x: Context) => number), (p: Player, x: Context, N: string) => void];
 
+const atPlayer = (c: Piece): boolean => c.kind === 'burn' || /"to":"(?:any|opp)"|"who":"opp"(?![^{}]*"types")/.test(JSON.stringify(c.prog?.spell ?? '')) && c.kind !== 'body';
+const atKind = (c: Piece, f: RegExp): boolean => { const t = JSON.stringify(c.prog?.spell ?? '').match(/"target":\{[^{}]*\}/g) ?? []; return t.some((x) => f.test(x) && !/"who":"you"/.test(x)); };
 /** What has to be true before some counterspells can be aimed: who would counter, what, and whose it is. */
 export const BARS: Record<string, (p: Player, c: Piece, q: Player) => boolean> = {
   'Dispersal Shield': (p, c) => c.cost <= Math.max(0, ...p.board.map((u) => u.card.cost), ...p.artifacts.map((o) => o.cost), ...p.enchantments.map((o) => o.cost)),
@@ -35,6 +41,13 @@ export const BARS: Record<string, (p: Player, c: Piece, q: Player) => boolean> =
   'Second Guess': (p, _c, q) => p.table.reduce((n, o) => n + o.did.casts.length, 0) === 2 || (q.did.casts.length === 2 && p.table.every((o) => o === q || !o.did.casts.length)),
   "Laquatus's Disdain": (_p, c) => castFrom.get(c) === 'graveyard',
   'Molten Influence': (_p, _c, q) => q.life <= 10,
+  // What the spell is aimed at decides whether these can stop it.
+  Outwit: (_p, c) => atPlayer(c), 'Psychic Rebuttal': (_p, c) => atPlayer(c), 'Cerulean Drake': (_p, c) => atPlayer(c), 'Shell of the Last Kappa': (_p, c) => atPlayer(c),
+  Nix: (_p, c) => paid.get(c)?.masks.length === 0,
+  "Teferi's Response": (p, c) => p.lands > 0 && atKind(c, /"land"/), 'Vigilant Martyr': (p, c) => (p.enchantments.length > 0 || p.board.some((u) => u.card.enchantment || u.auras.length)) && atKind(c, /"enchantment"/),
+  'Ring of Immortals': (p, c) => p.board.length > 0 && ((!!c.instant && atKind(c, /"(?:creature|permanent|artifact|enchantment|any)"/)) || (c.kind === 'aura' && !!c.prog?.curse)),
+  Equinox: (_p, c) => /"do":"destroy"[^]*"land"|"land"[^]*"do":"destroy"/.test(JSON.stringify(c.prog?.spell ?? '')) || ['Armageddon', 'Ravages of War', 'Stone Rain', 'Strip Mine'].includes(c.name),
+  Mistfolk: (p, c) => p.board.length > 0 && p.board.every((u) => u.card.name === 'Mistfolk' || u.card.cost < 3) && (atKind(c, /"creature"/) || ['path', 'exile', 'destroy', 'bounce'].includes(c.kind)),
 };
 
 export function oneoffs(h: H): Record<string, Verse> {

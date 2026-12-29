@@ -307,7 +307,7 @@ export function lines3(l: string, out: Script, c: Card): boolean {
   if (/^When ~ dies, put it on the bottom of its owner's library\.$/.test(l)) { out.triggers.push({ on: 'dies', self: true, effects: [{ do: 'sink' }] }); return true; }
   if ((m = /^((?:\{[^}]+\})+): Put ~ from your hand onto the battlefield(?: tapped)?\.$/.exec(l))) { const cost = costOf(m[1]); if (!cost || cost.x) return false; out.actives.push({ cost: { ...cost, exileHand: true }, effects: [{ do: 'arrive' }], from: 'hand' }); return true; }
   if ((m = /^~ enters with an? ([a-z]+) counter on it for each (.+?) of the chosen type\.$/.exec(l)) && out.tally === undefined) { const f = filterOf(m[2]); if (!f) return false; out.tally = { of: 'count', filter: { ...f, chosen: true }, times: 1 }; return true; }
-  if (l === 'Read ahead' || l === 'Banding' || /"bands with other/.test(l) || /^~ saddles Mounts and crews Vehicles as though /.test(l) || /^~ crews Vehicles as though /.test(l)) return true;
+  if (l === 'Read ahead' || /"bands with other/.test(l) || /^~ saddles Mounts and crews Vehicles as though /.test(l) || /^~ crews Vehicles as though /.test(l)) return true;
   if (/^You may cast ~ as though it had flash if you pay .+ more to cast it\.$/.test(l) || /^You may cast ~ as though it had flash\. If you cast it any time a sorcery couldn't have been cast, /.test(l)) return true;
   if (/^Flashback—/.test(l) || /^(?:Each creature|Creatures|A creature|Creature|Equipped creature|Enchanted creature)(?: you control)? can block an additional creature each combat\.$/.test(l)) return !spell || /^Flashback/.test(l);
   if ((m = /^(?:[A-Z][\w' -]*? — )?[^:"]+: (.+?)\.(?: Activate only .+)?$/.exec(l)) && IDLE.test(m[1])) return true;

@@ -6,16 +6,16 @@ import { simulate } from '../src/playtest/game.ts';
 import { plain } from '../src/playtest/film.ts';
 import { VERSED, check, versed } from '../src/playtest/swaps.ts';
 
-const table = readFileSync(new URL('../src/playtest/oneoffs.ts', import.meta.url), 'utf8');
+const [table, encores, rules] = ['oneoffs', 'encores', 'interpreter'].map((n) => readFileSync(new URL(`../src/playtest/${n}.ts`, import.meta.url), 'utf8'));
 
 test('Every one-off line names an entry that exists', () => {
   const missing = new Set<string>();
-  for (const parts of Object.values(VERSED)) for (const [, , , text] of parts) for (const [, key] of text.matchAll(/DEED (\w+)/g)) if (!new RegExp(`^\\s+${key}: \\[`, 'm').test(table)) missing.add(key);
+  for (const parts of Object.values(VERSED)) for (const [, , , text] of parts) for (const [, key] of text.matchAll(/DEED (\w+)/g)) if (!new RegExp(`^\\s+${key}: \\[`, 'm').test(table) && !new RegExp(`(?:^|[ ,{])${key}: (?:\\[|\\w+\\()`, 'm').test(encores) && !rules.includes(`case '${key}'`)) missing.add(key);
   assert.deepEqual([...missing], []);
 });
 
 test('No one-off entry is defined twice', () => {
-  const keys = [...table.matchAll(/^\s+(\w+): \[(?:\(|-?[\d.]+,)/gm)].map((m) => m[1]);
+  const keys = [...table.matchAll(/^\s+(\w+): \[(?:\(|-?[\d.]+,)/gm)].concat([...encores.slice(encores.indexOf('verses')).matchAll(/^    (\w+): \[(?:\(|-?[\d.]+,)/gm)]).map((m) => m[1]);
   assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
 });
 

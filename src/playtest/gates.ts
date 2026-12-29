@@ -6,7 +6,7 @@ import { conditionOf, costOf, plain, read, effectsOf, type Condition, type Effec
 
 const both = (a: Condition | undefined, b: Condition): Condition => (a ? { is: 'and', of: [a, b] } : b);
 const has = (min: number): Condition => ({ is: 'tally', min });
-const HANDLED = new Set(['triggers', 'actives', 'statics', 'spell', 'loyalty', 'keywords', 'x', 'unread', 'mana', 'yields', 'ward', 'immune']);
+const HANDLED = new Set(['triggers', 'actives', 'statics', 'spell', 'loyalty', 'keywords', 'x', 'unread', 'mana', 'yields', 'ward', 'immune', 'regen']);
 /** Add what these lines say to a script, for as long as `cond` holds. */
 function join(out: Script, c: Card, text: string, cond: Condition) {
   const s = read({ ...c, text }); out.unread.push(...s.unread);
@@ -14,7 +14,7 @@ function join(out: Script, c: Card, text: string, cond: Condition) {
   out.triggers.push(...s.triggers.map((t) => ({ ...t, cond: both(t.cond, cond) }))); out.actives.push(...s.actives.map((a) => ({ ...a, cond: both(a.cond, cond) })));
   out.statics.push(...s.statics.map((x) => ({ ...x, cond: both(x.cond, cond) })));
   if (s.keywords.length) out.statics.push({ self: true, keys: s.keywords, cond }); if (s.ward) out.statics.push({ self: true, ward: s.ward, cond }); if (s.immune) out.statics.push({ self: true, shelter: s.immune, cond });
-  for (const y of s.yields ?? []) (out.yields ??= []).push({ ...y, cond: y.cond ? both(y.cond, cond) : cond });
+  if (s.regen) out.actives.push({ cost: s.regen, effects: [{ do: 'brace', on: 'self' } as Effect], cond }); for (const y of s.yields ?? []) (out.yields ??= []).push({ ...y, cond: y.cond ? both(y.cond, cond) : cond });
   if (s.mana) (out.yields ??= []).push({ colors: s.mana.colors, amount: s.mana.amount, tap: true, cost: 0, cond });
 }
 /** The whole card, if it's one of these. */

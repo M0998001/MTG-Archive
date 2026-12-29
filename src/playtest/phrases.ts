@@ -422,6 +422,7 @@ export interface Yield { colors: number; amount: Amount; /** All of one color, o
 /** What mana with a string attached can be spent on. */
 export function spendOn(raw: string): Filter | undefined {
   let w = raw.replace(/^to (?:foretell a card from your hand|pay a disturb cost|turn permanents face up) or /, 'to ').replace(/, unlock a door, or turn a permanent face up$/, '').replace(/ or activate an equip ability$/, '').replace(/, activate an ability of (.+?), or pay a cost that contains \{C\}$/, ' or activate an ability of $1').replace(/ or cast a spell with morph$/, '');
+  if (/^to (?:activate power-up abilities|POWER UP)$/.test(w)) return { types: ['nothing'], powered: true }; if (w === 'to MASK') return { types: ['nothing'], upturn: true, down: true };
   if (w === 'to cast DEVOID') return { types: ['card'], devoid: true };
   { const b = /^to cast (creature )?spells with mana value (\d) or greater or (?:creature )?spells with \{X\} in their mana costs$/.exec(w); if (b) return { types: [b[1] ? 'creature' : 'card'], bigX: +b[2] }; }
   if (w === 'to turn permanents face up') return { types: ['nothing'], upturn: true };
@@ -433,7 +434,7 @@ export function spendOn(raw: string): Filter | undefined {
   if (!(m = /^to cast (?:an? )?(.+)$/.exec(w))) return; w = m[1]; let zoned: Filter['zoned'];
   if ((m = /^spells?(?: with flashback)? from (exile|your graveyard|a graveyard|anywhere other than your hand)$/.exec(w))) { zoned = m[1] === 'exile' ? 'exile' : m[1][0] === 'y' || m[1][0] === 'a' && m[1][1] === ' ' ? 'grave' : 'away'; w = 'spells'; }
   const two = /^(.+?) or (?:spells? with \{X\} in (?:their|its) mana costs?)$/.exec(w); if (two) return;
-  if (/^spells?$/.test(w)) return { types: ['card'], ...(zoned ? { zoned } : {}), ...(able ? { able } : {}) }; if (/kicked|face-down|don't own|devoid|without/.test(w)) return;
+  if (/^spells?$/.test(w)) return { types: ['card'], ...(zoned ? { zoned } : {}), ...(able ? { able } : {}) }; if (/^KICKED spells?$/i.test(w)) return { types: ['card'], kicked: true }; if (/kicked|face-down|don't own|devoid|without/.test(w)) return;
   const f = filterOf(w.replace(/^your commander$/, 'commander').replace(/ spells? of the chosen type$/, ' of the chosen type').replace(/ spells?$/, '').replace(/ and\/or /g, ' or ').replace(/instant and sorcery/, 'instant or sorcery')) ?? filterOf(w);
   return f && { ...f, ...(able ? { able } : {}) };
 }
