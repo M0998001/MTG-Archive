@@ -125,6 +125,8 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
   useEffect(() => {
     const d = ref.current!;
     d.showModal();
+    sheets = [...sheets, d];
+    toastListeners.forEach((l) => l());
     const root = document.documentElement;
     root.classList.add('locked');
     // iOS slides the keyboard over the page instead of shrinking it, so lift the sheet by hand.
@@ -139,6 +141,8 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
       vv?.removeEventListener('resize', lift);
       vv?.removeEventListener('scroll', lift);
       removeEventListener('card-opened', onOpened);
+      sheets = sheets.filter((x) => x !== d);
+      toastListeners.forEach((l) => l());
       d.close(); if (!document.querySelector('dialog[open]')) root.classList.remove('locked'); };
   }, []);
   // Drawn outside the page, so it stays up when the window is made narrower and something else takes the page's place.
@@ -176,6 +180,8 @@ export function Confirm({ title, children, action, onConfirm, onClose, danger }:
 interface Toast { id: number; text: string; action?: string; run?: () => void }
 let toast: Toast | null = null;
 const toastListeners = new Set<() => void>();
+/** Open sheets, the top one last. Nothing outside the top one can be seen properly or tapped, so messages are shown in it. */
+let sheets: HTMLDialogElement[] = [];
 let toastTimer: ReturnType<typeof setTimeout>;
 /** A short message. One that offers Undo reports a change, so it waits until that change is really on the device. */
 export function say(text: string, action?: string, run?: () => void) {
@@ -189,8 +195,9 @@ function show(text: string, action?: string, run?: () => void) {
   toastListeners.forEach((l) => l());
 }
 export function Toasts() {
-  const t = useSyncExternalStore((f) => { toastListeners.add(f); return () => { toastListeners.delete(f); }; }, () => toast);
-  return (
+  const listen = (f: () => void) => { toastListeners.add(f); return () => { toastListeners.delete(f); }; };
+  const t = useSyncExternalStore(listen, () => toast), over = useSyncExternalStore(listen, () => sheets.at(-1));
+  const messages = (
     <div className="toasts" role="status">
       {t && (
         <div className="toast" key={t.id}>
@@ -200,6 +207,7 @@ export function Toasts() {
       )}
     </div>
   );
+  return over ? createPortal(messages, over) : messages;
 }
 
 // Card pieces ------------------------------------------------------------------------------------------------
