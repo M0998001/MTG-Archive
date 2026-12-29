@@ -26,7 +26,7 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Account.** The last tab holds your account, friends and shared links. While nobody is signed in, opening the app offers an account at most once a day, and everything except syncing and sharing works without one.
 - **Friends.** Make an account with a username nobody else has, add friends by username or invite link, and choose which friends see your collection, a binder or a deck. They see the latest version and can't change it, and you can take it back at any time. Nobody can search for you without your exact username, and other people never see your email.
 - **Private, public and trade.** Your collection is private until you make it public, and public means friends you've accepted, nobody else. Each binder can go along with that, or be private, public or a trade binder. A private binder is left out of a public collection and of its links.
-- **Wants.** List the cards you're looking for. When a friend has one in a trade binder or a collection you can see, you both see the match. If they keep it private, neither of you is told.
+- **Wants.** List the cards you're looking for, or add everything a deck is missing in one tap. When a friend has one in a trade binder or a collection you can see, you both see the match. If they keep it private, neither of you is told.
 - **Sharing by link.** A live link to a collection, binder or deck that anyone can open without an account. Notes, tags, goals, saved searches and where cards and binders are kept are never included.
 
 ## Put it online

@@ -1,4 +1,5 @@
 // What a deck is missing, and what could be played instead.
+import { WantMissing } from './missing.tsx';
 import { useMemo, useState } from 'react';
 import { missingList, builds, byCloseness, gapText, gapWhy, type Build, type Gap } from '../core/build.ts';
 import { goalRows } from '../core/goals.ts';
@@ -50,6 +51,7 @@ export function GapsSheet({ build: b, together, free, exact = false, onClose }: 
             : <p key={lineKey(g.line)}>{g.need} {g.name}</p>;
         })}</section>}
       {b.swaps.length > 0 && <section><h3>In another printing</h3><p className="hint">These count because the rules don’t care about the printing.</p><ul className="change-lines">{b.swaps.map((s) => <li key={lineKey(s.line)}>{s.qty} {s.name}</li>)}</ul></section>}
+      <WantMissing lacking={b.gaps.map((g) => ({ oid: g.line.oid, name: g.name, n: g.need }))} />
       <div>
         {b.gaps.length > 0 && <MenuItem icon="list" detail={gapText(db, b.gaps)} onClick={() => void copyText(missingList(db, [b], exact), `Copied ${plural(short(b), 'missing card')}`)}>Copy the missing cards</MenuItem>}
         {b.have - b.assumed > 0 && !together && <MenuItem icon="pin" detail="Where your copies are, in the order of your shelf" onClick={() => setPick(true)}>Pick list</MenuItem>}
