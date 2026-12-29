@@ -6,7 +6,7 @@
 create table if not exists public.records (
   user_id  uuid   not null default auth.uid() references auth.users (id) on delete cascade,
   id       uuid   not null,
-  kind     text   not null check (kind in ('entry', 'binder', 'deck', 'goal', 'search', 'tag')),
+  kind     text   not null check (kind in ('entry', 'binder', 'deck', 'goal', 'search', 'tag', 'want')),
   data     jsonb,
   deleted  boolean not null default false,
   modified bigint not null default 0,  -- when the user made the change, in milliseconds, from their device
@@ -18,10 +18,12 @@ alter table public.records drop column if exists changes;
 alter table public.records add column if not exists seen     jsonb not null default '{}';   -- for each device, the number of its last change that this version includes
 alter table public.records add column if not exists received timestamptz not null default now();
 create index if not exists records_rev  on public.records (user_id, rev);
--- Tables made by an earlier version of this file didn't know about goals, saved searches or tags.
+-- Tables made by an earlier version of this file didn't know about goals, saved searches, tags or wants.
 alter table public.records drop constraint if exists records_kind_check;
-alter table public.records add constraint records_kind_check check (kind in ('entry', 'binder', 'deck', 'goal', 'search', 'tag'));
+alter table public.records add constraint records_kind_check check (kind in ('entry', 'binder', 'deck', 'goal', 'search', 'tag', 'want'));
 create index if not exists records_kind on public.records (user_id, kind, id) where not deleted;
+-- For finding a wanted card in a friend's collection.
+create index if not exists records_card on public.records (user_id, (data ->> 'oid')) where kind = 'entry' and not deleted;
 create sequence if not exists public.records_rev_seq;
 drop trigger  if exists stamp_record on public.records;
 drop function if exists public.stamp_record();
@@ -104,6 +106,8 @@ declare
   last uuid;
   n int;
   page_size constant int := 2000;
+  -- Binders their owner keeps private are left out of the collection, along with what's in them.
+  hidden text[] := case when what = 'collection' then array(select r.id::text from public.records r where r.user_id = owner and r.kind = 'binder' and not r.deleted and r.data ->> 'show' = 'private') else '{}' end;
 begin
   result := jsonb_build_object('kind', what, 'owner', shown_name, 'updated',
     (select max(r.received) from public.records r where r.user_id = owner
@@ -121,7 +125,7 @@ begin
   if after is null then
     result := result || jsonb_build_object('binders', coalesce((
       select jsonb_agg(jsonb_build_object('id', r.id, 'kind', 'binder', 'name', r.data -> 'name', 'color', r.data -> 'color', 'order', r.data -> 'order', 'added', r.data -> 'added'))
-      from public.records r where r.user_id = owner and r.kind = 'binder' and not r.deleted and (what = 'collection' or r.id = item)), '[]'::jsonb));
+      from public.records r where r.user_id = owner and r.kind = 'binder' and not r.deleted and (what = 'collection' or r.id = item) and r.id::text <> all (hidden)), '[]'::jsonb));
   end if;
 
   select jsonb_agg(x.e order by x.id), count(*), (array_agg(x.id order by x.id desc))[1] into page, n, last from (
@@ -129,7 +133,7 @@ begin
       'qty', r.data -> 'qty', 'finish', r.data -> 'finish', 'condition', r.data -> 'condition', 'lang', r.data -> 'lang', 'binder', r.data -> 'binder', 'added', r.data -> 'added') as e
     from public.records r
     where r.user_id = owner and r.kind = 'entry' and not r.deleted and (r.data ->> 'qty')::numeric > 0 and (after is null or r.id > after)
-      and (what = 'collection' or r.data ->> 'binder' = item::text)
+      and (what = 'collection' or r.data ->> 'binder' = item::text) and coalesce(r.data ->> 'binder', '') <> all (hidden)
     order by r.id limit page_size) x;
   return result || jsonb_build_object('entries', coalesce(page, '[]'::jsonb), 'next', case when n = page_size then last end);
 end $$;
@@ -326,19 +330,58 @@ begin
     where g.user_id = auth.uid() group by g.kind, g.target) x), '[]'::jsonb);
 end $$;
 
--- Everything friends let you see, by name. Things they have deleted are left out.
+-- Everything friends let you see, by name, including binders they've made public or put up for trade. Things they have deleted are left out.
 create or replace function public.shared_with_me() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception 'Not signed in'; end if;
-  return coalesce((select jsonb_agg(jsonb_build_object('owner', x.username, 'kind', x.kind, 'target', x.target, 'name', x.name, 'since', x.since) order by lower(x.username), x.kind, lower(x.name)) from (
-    select p.username, g.kind, g.target, min(g.since) as since, coalesce(r.data ->> 'name', '') as name
-    from public.grants g
+  return coalesce((select jsonb_agg(jsonb_build_object('owner', x.username, 'kind', x.kind, 'target', x.target, 'name', x.name, 'trade', x.trade) order by lower(x.username), x.kind, lower(x.name)) from (
+    select p.username, g.kind, g.target, left(coalesce(r.data ->> 'name', ''), 100) as name, coalesce(r.data ->> 'show' = 'trade' and g.kind = 'binder', false) as trade
+    from (
+      select user_id, kind, target from public.grants where friend = uid or friend is null
+      union
+      select r.user_id, 'binder', r.id from public.records r where r.kind = 'binder' and not r.deleted and r.data ->> 'show' in ('public', 'trade')
+        and r.user_id in (select case when f.asker = uid then f.asked else f.asker end from public.friends f where uid in (f.asker, f.asked) and f.accepted is not null)
+    ) g
     join public.profiles p on p.user_id = g.user_id
     left join public.records r on r.user_id = g.user_id and r.id = g.target and r.kind = g.kind and not r.deleted
-    where (g.friend = uid or g.friend is null) and g.user_id <> uid and public.are_friends(g.user_id, uid) and (g.kind = 'collection' or r.id is not null)
-    group by p.username, g.kind, g.target, r.data ->> 'name') x), '[]'::jsonb);
+    where g.user_id <> uid and public.are_friends(g.user_id, uid) and (g.kind = 'collection' or r.id is not null)) x), '[]'::jsonb);
+end $$;
+
+-- Cards one friend wants and the other has where the first may see them: a public collection, a public or trade binder, or something
+-- shared with them. Both friends are told. A want that nobody has stays with whoever wants it.
+create or replace function public.trade_matches() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  return coalesce((
+    with sides as materialized (
+      select p.username, s.way, s.wanter, s.owner,
+        exists (select 1 from public.grants g where g.user_id = s.owner and g.kind = 'collection' and (g.friend = s.wanter or g.friend is null)) as all_open
+      from (select case when f.asker = uid then f.asked else f.asker end as id from public.friends f where uid in (f.asker, f.asked) and f.accepted is not null) them
+      cross join lateral (values ('have', uid, them.id), ('want', them.id, uid)) as s (way, wanter, owner)
+      join public.profiles p on p.user_id = them.id
+    ), binders as materialized (
+      select s.way, s.wanter, s.owner, b.id::text as id, left(b.data ->> 'name', 100) as name, coalesce(b.data ->> 'show' = 'trade', false) as trade,
+        coalesce(b.data ->> 'show', '') in ('public', 'trade') or s.all_open and coalesce(b.data ->> 'show', '') <> 'private'
+          or exists (select 1 from public.grants g where g.user_id = s.owner and g.kind = 'binder' and g.target = b.id and (g.friend = s.wanter or g.friend is null)) as open
+      from sides s join public.records b on b.user_id = s.owner and b.kind = 'binder' and not b.deleted
+    ), wants as materialized (
+      select s.*, w.id, w.id::text as oid, left(w.data ->> 'name', 200) as name, left(w.data ->> 'qty', 6) as qty
+      from sides s join public.records w on w.user_id = s.wanter and w.kind = 'want' and not w.deleted
+    ), found as (
+      select w.username, w.way, w.id, w.name, w.qty,
+        jsonb_agg(jsonb_build_object('binder', b.name, 'trade', coalesce(b.trade, false), 'print', left(e.data ->> 'print', 40), 'finish', left(e.data ->> 'finish', 10),
+          'condition', left(e.data ->> 'condition', 5), 'lang', left(e.data ->> 'lang', 5), 'qty', left(e.data ->> 'qty', 6)) order by coalesce(b.trade, false) desc, e.id) as spots
+      from wants w
+      cross join lateral (select r.id, r.data from public.records r where r.user_id = w.owner and r.kind = 'entry' and not r.deleted and r.data ->> 'oid' = w.oid limit 300) e
+      left join binders b on b.way = w.way and b.wanter = w.wanter and b.owner = w.owner and b.id = e.data ->> 'binder'
+      where coalesce(b.open, w.all_open) and case when jsonb_typeof(e.data -> 'qty') = 'number' then (e.data ->> 'qty')::numeric > 0 else false end
+      group by w.username, w.way, w.id, w.name, w.qty
+      limit 2000)
+    select jsonb_agg(jsonb_build_object('friend', x.username, 'way', x.way, 'oid', x.id, 'name', x.name, 'qty', x.qty, 'spots', x.spots) order by lower(x.name), lower(x.username)) from found x), '[]'::jsonb);
 end $$;
 
 create or replace function public.open_shared(owner_name text, what text, item uuid default null, after uuid default null) returns jsonb
@@ -346,8 +389,9 @@ language plpgsql stable security definer set search_path = '' as $$
 declare uid uuid := auth.uid(); them uuid := public.person(owner_name);
 begin
   if uid is null then raise exception 'Not signed in'; end if;
-  if them is null or not public.are_friends(them, uid) or not exists (
-    select 1 from public.grants g where g.user_id = them and g.kind = what and g.target is not distinct from item and (g.friend = uid or g.friend is null)) then return null; end if;
+  if them is null or not public.are_friends(them, uid) then return null; end if;
+  if not exists (select 1 from public.grants g where g.user_id = them and g.kind = what and g.target is not distinct from item and (g.friend = uid or g.friend is null))
+    and not (what = 'binder' and exists (select 1 from public.records r where r.user_id = them and r.id = item and r.kind = 'binder' and not r.deleted and r.data ->> 'show' in ('public', 'trade'))) then return null; end if;
   return public.shared_view(them, what, item, (select username from public.profiles where user_id = them), after);
 end $$;
 
@@ -402,3 +446,5 @@ revoke execute on function public.shared_with_me() from public, anon;
 grant  execute on function public.shared_with_me() to authenticated;
 revoke execute on function public.open_shared(text, text, uuid, uuid) from public, anon;
 grant  execute on function public.open_shared(text, text, uuid, uuid) to authenticated;
+revoke execute on function public.trade_matches() from public, anon;
+grant  execute on function public.trade_matches() to authenticated;

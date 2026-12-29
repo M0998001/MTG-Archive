@@ -1,22 +1,26 @@
 // Usernames, friends, and what friends show each other. The rules about who may see what live in supabase/schema.sql.
 import { useSyncExternalStore } from 'react';
 import { CloudError, authed, call, getCloud, onCloud, openAll, uploadFirst, type Share, type Shared } from './cloud.ts';
-import { Stale } from './store.ts';
+import { getData, Stale } from './store.ts';
 
 export type Kind = Share['kind'];
 export interface People { username: string | null; friends: string[]; incoming: string[]; outgoing: string[]; blocked: string[] }
 /** Something a friend lets this person see. */
-export interface FromFriend { owner: string; kind: Kind; target: string | null; name: string }
+export interface FromFriend { owner: string; kind: Kind; target: string | null; name: string; trade: boolean }
+/** Copies of a card where a friend may see them. */
+export interface Spot { binder: string | null; trade: boolean; print: string; finish: string; condition: string; lang: string; qty: number }
+/** A card one of two friends wants and the other has. 'have': the friend has it. 'want': the friend wants it. */
+export interface Match { friend: string; way: 'have' | 'want'; oid: string; name: string; qty: number; spots: Spot[] }
 /** Who may see one of this person's things. */
 export interface Grant { kind: Kind; target: string | null; everyone: boolean; names: string[] }
-export interface PeopleState { people?: People; shared: FromFriend[]; grants: Grant[]; error?: string }
+export interface PeopleState { people?: People; shared: FromFriend[]; grants: Grant[]; matches: Match[]; error?: string }
 
 export const NAME_RULE = /^[A-Za-z][A-Za-z0-9_]{2,19}$/;
 export const NAME_HINT = '3 to 20 letters, numbers or underscores, starting with a letter.';
 const TAKEN = 'That username is taken. Try another.';
 
-const EMPTY: PeopleState = { shared: [], grants: [] };
-let state = EMPTY, who: string | undefined, looked = 0;
+const EMPTY: PeopleState = { shared: [], grants: [], matches: [] };
+let state = EMPTY, who: string | undefined, looked = 0, synced: number | undefined;
 const listeners = new Set<() => void>();
 const set = (s: PeopleState) => { state = s; for (const l of listeners) l(); };
 export const usePeople = () => useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, () => state);
@@ -40,11 +44,16 @@ export async function setUsername(name: string) {
   await loadPeople();
 }
 
+const num = (x: unknown) => Math.max(1, Math.round(Number(x)) || 1);
+/** What decides who sees which of this person's cards, and which cards they're looking for. */
+const offer = () => { const d = getData(); return JSON.stringify([d.wants.map((w) => [w.id, w.qty]), d.binders.map((b) => [b.id, b.show])]); };
+let asOf = '';
 /** Fetch everything about friends again. An answer for an account that has since signed out is dropped. */
 export async function loadPeople(): Promise<void> {
   const s = getCloud().session;
   if (!s) return;
   looked = Date.now();
+  asOf = offer();
   try {
     let people: People = await rpc('my_people');
     const w = wanted();
@@ -52,8 +61,8 @@ export async function loadPeople(): Promise<void> {
       if (!people.username && (await rpc('claim_username', { wanted: w.name })) === 'ok') people = { ...people, username: w.name };
       localStorage.removeItem(WANTED);
     }
-    const [shared, grants] = await Promise.all([rpc('shared_with_me'), rpc('my_grants')]);
-    if (getCloud().session?.userId === s.userId) set({ people, shared, grants });
+    const [shared, grants, found] = await Promise.all([rpc('shared_with_me'), rpc('my_grants'), rpc('trade_matches')]);
+    if (getCloud().session?.userId === s.userId) set({ people, shared, grants, matches: (found as any[]).map((m) => ({ ...m, qty: num(m.qty), spots: m.spots.map((s: any) => ({ ...s, qty: num(s.qty) })) })) });
   } catch (e) {
     if (!(e instanceof Stale) && getCloud().session?.userId === s.userId) set({ ...state, error: (e as Error).message });
   }
@@ -89,8 +98,12 @@ export const inviteUrl = (name: string) => `${location.origin + location.pathnam
 export const friendPath = (x: FromFriend) => `with/${x.owner}/${x.kind}${x.target ? `/${x.target}` : ''}`;
 
 onCloud(() => {
-  const id = getCloud().session?.userId;
-  if (id === who) return;
+  const id = getCloud().session?.userId, { sync, lastSync } = getCloud();
+  if (id === who) {
+    // Once new wants or binder settings are in the cloud, friends' cards are matched against them. Otherwise now and then is enough.
+    if (id && sync === 'idle' && lastSync !== synced) { synced = lastSync; if (offer() !== asOf || Date.now() - looked > 50_000) void loadPeople(); }
+    return;
+  }
   who = id;
   set(EMPTY);
   if (id) void loadPeople();

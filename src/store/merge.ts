@@ -113,8 +113,8 @@ export const PRINTING = ['print', 'oid', 'name', 'set', 'num'];
 /** A pocket only means something in its own binder, so the two always change together. */
 const WHERE = ['binder', 'place'];
 /** Choices that can't be combined. If both sides made a different one, the user is asked. */
-export const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'], goal: ['name'], search: ['name', 'rule'], tag: ['name'] };
-const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes', goal: undefined, search: undefined, tag: undefined };
+export const ASK: Record<Item['kind'], string[]> = { entry: ['print', 'finish', 'condition', 'lang', 'binder'], binder: ['name'], deck: ['name', 'format'], goal: ['name'], search: ['name', 'rule'], tag: ['name'], want: [] };
+const NOTE: Record<Item['kind'], string | undefined> = { entry: 'note', binder: undefined, deck: 'notes', goal: undefined, search: undefined, tag: undefined, want: undefined };
 const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 /**
  * Two versions of a note, one after the other. Only a whole note that's already there is left out: "signed" and "unsigned" are different

@@ -144,9 +144,9 @@ input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .toasts { position: fixed; z-index: 20; left: 16px; right: 16px; bottom: calc(var(--tabs) + 12px); display: grid; justify-items: center; pointer-events: none; }
 /* A message never covers the button that starts a playtest. */
 :root:has(.pt-go) .toasts { bottom: calc(var(--tabs) + 4.75rem); }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; background: var(--ink); color: var(--ground); border-radius: 26px; padding: 6px 6px 6px 20px; min-height: 48px; max-width: 520px; box-shadow: 0 6px 20px rgb(8 9 12 / .3); animation: rise .2s ease-out; }
+.toast { display: flex; align-items: center; gap: 8px; background: var(--ink); color: var(--ground); border-radius: 26px; padding: 6px 6px 6px 20px; min-height: 48px; max-width: 520px; box-shadow: 0 6px 20px rgb(8 9 12 / .3); animation: rise .2s ease-out; }
 .toast span { padding-right: 10px; }
-.toast button { border: 0; background: none; color: var(--ground); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; min-height: 40px; padding: 0 12px; }
+.toast button { pointer-events: auto; border: 0; background: none; color: var(--ground); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; min-height: 40px; padding: 0 12px; }
 
 /* Card pictures */
 .card-img { position: relative; display: block; width: 100%; aspect-ratio: 63 / 88; border-radius: 4.75% / 3.4%; overflow: hidden; background: var(--sunk); flex: none; }
@@ -657,6 +657,13 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
   .paper td { padding: 3pt 6pt 3pt 0; border-top: .5pt solid #999; vertical-align: top; } .paper td:nth-child(4) { text-align: right; } .paper-box { width: 14pt; } .paper td:nth-child(2) { width: 18pt; text-align: right; }
   .rail, .side, .tabs, .toasts { display: none !important; }
 }
+
+/* Wants, and who can see what */
+.want { border-bottom: 1px solid var(--line); padding-bottom: 10px; } .want .row { border-bottom: 0; }
+.want-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .want-foot > :first-child { flex: 1; min-width: 0; }
+.want-add { display: flex; gap: 6px; align-items: start; } .want-add .finder { flex: 1; min-width: 0; }
+.who { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.9375rem; line-height: 1.35; } .who li { overflow-wrap: anywhere; }
+.show-pick { display: grid; gap: 6px; }
 
 /* Friends and sharing */
 .friends { display: grid; gap: 22px; align-content: start; }

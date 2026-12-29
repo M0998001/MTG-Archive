@@ -72,6 +72,10 @@ export interface Clash { field: string; other: Record<string, unknown>;
   /** For a number of copies in a deck: which line. */
   line?: string }
 
+/** 'private' stays out of a public collection. 'trade' is open to friends whatever the collection is, as cards on offer. */
+export const SHOWS = ['private', 'public', 'trade'] as const;
+export type Show = (typeof SHOWS)[number];
+
 export interface Binder {
   id: string;
   kind: 'binder';
@@ -88,6 +92,8 @@ export interface Binder {
   pockets?: 4 | 9 | 12;
   /** Where the binder or box itself is kept, such as "Office, top shelf". Only ever shown to the owner. */
   shelf?: string;
+  /** Who may see it. Without this it goes along with the rest of the collection. */
+  show?: Show;
   order: number;
   added: number;
   clash?: Clash[];
@@ -177,5 +183,8 @@ export interface Saved {
 /** A label only the owner sees. Stacks point to it by id. */
 export interface Tag { id: string; kind: 'tag'; name: string; added: number; clash?: Clash[] }
 
-export type Item = Entry | Binder | Deck | Goal | Saved | Tag;
+/** A card the owner is looking for. Its id is the card's own, so the same card can't be on the list twice, even from two phones. */
+export interface Want { id: string; kind: 'want'; name: string; qty: number; added: number; clash?: Clash[] }
+
+export type Item = Entry | Binder | Deck | Goal | Saved | Tag | Want;
 export type Kind = Item['kind'];

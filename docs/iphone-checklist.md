@@ -50,4 +50,6 @@ Once accounts are on, also try these with a throwaway account:
 | Turn off a shared link, then open it in a private tab | The link no longer works | |
 | On a second phone, make another account from your invite link, send the request and accept it | Each of you appears on the other's Friends page | |
 | Share one deck with that friend only | They see that deck and nothing else, without your notes | |
+| Put a card in a trade binder, and have your friend add it to their Wants | Both of you see the match after a minute or a reload | |
+| Make that binder private | The match is gone for both of you | |
 | Untick them under **What friends can see** | The deck is gone from their Friends page after they reopen it | |

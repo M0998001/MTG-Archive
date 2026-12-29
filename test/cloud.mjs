@@ -135,5 +135,34 @@ try {
   await push(ann, { id: list, kind: 'deck', data: null, rev: (await rows(ann)).find((r) => r.id === list).rev }); assert.deepEqual(await call(cat, 'public.shared_with_me()'), [], 'a deleted deck leaves the list');
   await m.as(ann, 'select public.delete_account()');
   assert.deepEqual([(await people(cat)).friends, (await people(ben)).outgoing, await m.psql('select count(*) from public.grants'), await call(null, "public.username_free('Annie')")], [[], [], '0', 't']);
+
+  // Private, public and trade binders, and cards friends want from each other.
+  const [eve, fay, gus] = [id(), id(), id()]; await m.psql(`insert into auth.users values ${[eve, fay, gus].map((u, i) => `('${u}','${'efg'[i]}@friends')`).join()}`);
+  for (const [u, n2] of [[eve, 'Eve'], [fay, 'Fay'], [gus, 'Gus']]) await call(u, `public.claim_username('${n2}')`);
+  await call(fay, "public.ask_friend('Eve')"); await call(eve, "public.accept_friend('Fay')");
+  const [bolt, ring, elf, bear] = [id(), id(), id(), id()], [bPriv, bPub, bTrade, bPlain] = [id(), id(), id(), id()];
+  const bind = (i, name, show) => ({ id: i, kind: 'binder', data: { id: i, kind: 'binder', name, shelf: 'private shelf', ...(show ? { show } : {}) } }), want = (o, name, qty = 1) => ({ id: o, kind: 'want', data: { id: o, kind: 'want', name, qty } });
+  const has = (o, binder, name, qty = 1) => { const i = id(); return entry(i, { oid: o, binder, name, qty, print: i, finish: 'foil', condition: 'NM', note: 'private note' }); };
+  await push(eve, bind(bPriv, 'Kept'), bind(bPub, 'Shown', 'public'), bind(bTrade, 'Swaps', 'trade'), bind(bPlain, 'Plain'), has(bolt, bPriv, 'Bolt'), has(ring, bTrade, 'Ring', 2), has(elf, bPlain, 'Elf'), has(bear, null, 'Bear'));
+  const setShow = async (i, name, show) => { const row = (await rows(eve)).find((x) => x.id === i); assert.ok((await push(eve, { ...bind(i, name, show), rev: row.rev }))[0].ok); };
+  await setShow(bPriv, 'Kept', 'private');
+  await push(fay, want(bolt, 'Bolt'), want(ring, 'Ring', 3), want(elf, 'Elf'), want(bear, 'Bear')); await push(gus, want(ring, 'Ring'));
+  const pairs = async (u) => (await call(u, 'public.trade_matches()')).map((x) => `${x.way} ${x.name} ${x.friend} ${x.spots.map((y) => `${y.binder ?? '-'}${y.trade ? '*' : ''}${y.qty}`)}`);
+  // The collection is private, so only what's in the trade binder can be seen, by both of them and by nobody else.
+  assert.deepEqual(await pairs(fay), ['have Ring Eve Swaps*2']); assert.deepEqual(await pairs(eve), ['want Ring Fay Swaps*2']); assert.deepEqual(await pairs(gus), [], 'not a friend');
+  assert.deepEqual((await call(fay, 'public.shared_with_me()')).map((x) => [x.kind, x.name, x.trade]), [['binder', 'Shown', false], ['binder', 'Swaps', true]]);
+  assert.equal((await look2(fay, 'binder', bTrade, 'Eve')).entries.length, 1); assert.deepEqual([await look2(fay, 'binder', bPlain, 'Eve'), await look2(fay, 'binder', bPriv, 'Eve'), await look2(fay, 'collection', null, 'Eve'), await look2(gus, 'binder', bTrade, 'Eve')], [null, null, null, null]);
+  // Public: everything but the private binder, for friends and for links alike.
+  await call(eve, "public.share_with('collection', null, true, '{}')");
+  assert.deepEqual(await pairs(fay), ['have Bear Eve -1', 'have Elf Eve Plain1', 'have Ring Eve Swaps*2']); assert.deepEqual(await pairs(eve), ['want Bear Fay -1', 'want Elf Fay Plain1', 'want Ring Fay Swaps*2']);
+  const all2 = await look2(fay, 'collection', null, 'Eve'); assert.deepEqual([all2.entries.map((e) => e.name).sort(), all2.binders.map((b2) => b2.name).sort()], [['Bear', 'Elf', 'Ring'], ['Plain', 'Shown', 'Swaps']]); assert.ok(!/Kept|Bolt|private/.test(JSON.stringify(all2)));
+  const open2 = await open(await share(eve, 'collection')); assert.ok(!/Kept|Bolt|private/.test(JSON.stringify(open2))); assert.equal(open2.entries.length, 3);
+  assert.ok(!JSON.stringify([await call(fay, 'public.trade_matches()'), await call(eve, 'public.trade_matches()')]).match(new RegExp(`private|${eve}|${fay}|@friends`)), 'no notes, ids or emails');
+  // Sharing the private binder with one person by name is still a choice.
+  await call(eve, `public.share_with('binder', '${bPriv}', false, '{Fay}')`); assert.ok((await pairs(fay)).includes('have Bolt Eve Kept1')); await call(eve, `public.share_with('binder', '${bPriv}', false, '{}')`);
+  // Nothing a friend writes can break the other's list.
+  await push(fay, { id: id(), kind: 'entry', data: { oid: ring, qty: 'lots', binder: 'nowhere' } }, { id: id(), kind: 'want', data: { name: { a: 1 }, qty: [] } }, { id: id(), kind: 'binder', data: { show: ['trade'], name: 5 } }); await push(eve, want(ring, 'Ring')); assert.equal((await pairs(eve)).length, 3);
+  await denied(m.as(null, 'select public.trade_matches()'), 'signed out');
+  await call(fay, "public.drop_friend('Eve')"); assert.deepEqual([await pairs(eve), await pairs(fay), await look2(fay, 'binder', bTrade, 'Eve')], [[], [], null], 'it ends with the friendship');
   console.log('Cloud database checks passed');
 } finally { await m.close(); }

@@ -35,6 +35,7 @@ import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
 import { Account } from './screens/Account.tsx';
 import { usePeople } from './store/people.ts';
+import { Wants } from './screens/Wants.tsx';
 import { Welcome } from './ui/welcome.tsx';
 import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
 
@@ -44,7 +45,7 @@ const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 
 const STATS: Area = ['stats', 'Stats', 'stats', ['stats']];
 const TABS: Area[] = [
-  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import']],
+  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import', 'wants']],
   ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
@@ -92,6 +93,7 @@ function Screen() {
     case 'artwork': return <ArtworkPage />;
     case 'build': return <BuildPage />;
     case 'tags': return <Tags />;
+    case 'wants': return <Wants />;
     case 'pick': return <PickPage />;
     case 'goals': return <Goals />;
     case 'goal': return <GoalPage key={b} id={b} />;

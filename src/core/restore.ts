@@ -1,6 +1,6 @@
 // Reads a backup file and works out exactly what restoring it would change, before anything is written.
 import { FINISHES } from './cards.ts';
-import { BOARDS, CONDITIONS, type Binder, type Clash, type Counted, type Deck, type DeckCard, type Entry, type Goal, type Item, type Saved, type Tag } from '../store/types.ts';
+import { BOARDS, CONDITIONS, type Binder, type Clash, type Counted, type Deck, type DeckCard, type Entry, type Goal, type Item, type Saved, type Tag, type Want, SHOWS } from '../store/types.ts';
 import { cleanPlace, placeText, POCKETS } from './places.ts';
 import { ASK, askedAbout, lineId, lineKey, noteParts, openClashes, otherCount, PRINTING, same } from '../store/merge.ts';
 import { binderLabel, nameKey, pairUp } from './binders.ts';
@@ -9,7 +9,7 @@ import type { CardDB } from './cards.ts';
 import { moveDeck, readRule, sameRule } from './rule.ts';
 import { cleanTags, TAG_LENGTH } from './tags.ts';
 
-type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[]; tags?: Tag[];
+type Data = { entries: Entry[]; binders: Binder[]; decks: Deck[]; goals?: Goal[]; searches?: Saved[]; tags?: Tag[]; wants?: Want[];
   /** In a backup: stacks that more copies were moved out of than they had, still waiting for an answer. */
   owed?: Entry[];
   /** On this device: the same, along with stacks that were emptied by moving their copies. */
@@ -45,7 +45,7 @@ export function readBackup(raw: string): ReadBackup | null {
   let b: Backup;
   try { b = JSON.parse(raw); } catch { return /"app"\s*:\s*"mtg-archive"/.test(raw) ? fail('This backup file is damaged or was cut short.') : null; }
   if (b?.app !== 'mtg-archive') return null;
-  if (b.version !== 1 && b.version !== 2) fail('This backup was made by a newer version of the app. Reload the app and try again.');
+  if (b.version !== 1 && b.version !== 2 && b.version !== 3) fail('This backup was made by a newer version of the app. Reload the app and try again.');
   if (![b.entries, b.binders, b.decks].every(Array.isArray)) fail('This backup file is damaged.');
   const skipped: string[] = [];
   const seen = new Set<string>();
@@ -61,7 +61,7 @@ export function readBackup(raw: string): ReadBackup | null {
 
   const binders = b.binders.filter((x) => (text(x?.name) ? fresh(x, `Binder “${x.name}”`) : (skipped.push('A binder with no name'), false)))
     .map((x): Binder => ({ id: x.id, kind: 'binder', name: x.name.slice(0, 60), color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#5b6470', order: Number.isFinite(x.order) ? x.order : 0, added: time(x.added),
-      ...(text(x.cover) && /^(\w{1,20}|print:[0-9a-f-]{36})$/i.test(x.cover) ? { cover: x.cover } : {}), ...(text(x.label) ? { label: x.label.slice(0, 20) } : {}), ...(x.pinned === true ? { pinned: true } : {}), ...(x.box === true ? { box: true } : {}), ...(POCKETS.includes(x.pockets as 9) ? { pockets: x.pockets } : {}), ...(text(x.shelf) ? { shelf: x.shelf.slice(0, 40) } : {}), ...asked('binder', x, `binder “${x.name}”`) }));
+      ...(text(x.cover) && /^(\w{1,20}|print:[0-9a-f-]{36})$/i.test(x.cover) ? { cover: x.cover } : {}), ...(text(x.label) ? { label: x.label.slice(0, 20) } : {}), ...(x.pinned === true ? { pinned: true } : {}), ...(x.box === true ? { box: true } : {}), ...(POCKETS.includes(x.pockets as 9) ? { pockets: x.pockets } : {}), ...(text(x.shelf) ? { shelf: x.shelf.slice(0, 40) } : {}), ...(SHOWS.includes(x.show as 'trade') ? { show: x.show } : {}), ...asked('binder', x, `binder “${x.name}”`) }));
   const inBackup = new Set(binders.map((x) => x.id));
   const worn = (x: Entry, what: string): { tags?: string[] } => {
     if (x.tags === undefined) return {};
@@ -98,7 +98,9 @@ export function readBackup(raw: string): ReadBackup | null {
   });
   if (b.tags !== undefined && !Array.isArray(b.tags)) fail('This backup file is damaged.');
   const tags = b.tags?.filter((x) => (text(x?.name) ? fresh(x, `Tag “${x.name}”`) : (skipped.push('A damaged tag'), false))).map((x): Tag => ({ id: x.id.toLowerCase(), kind: 'tag', name: x.name.slice(0, TAG_LENGTH), added: time(x.added), ...asked('tag', x, `tag “${x.name}”`) }));
-  return { entries, binders, decks, ...(tags ? { tags } : {}), ...(owed.length ? { owed } : {}), ...(goals ? { goals } : {}), ...(searches ? { searches } : {}), made: text(b.made) ? b.made : '', skipped };
+  if (b.wants !== undefined && !Array.isArray(b.wants)) fail('This backup file is damaged.');
+  const wants = b.wants?.filter((x) => (text(x?.name) && count(x.qty) ? fresh(x, `Wanted card “${x.name}”`) : (skipped.push('A damaged wanted card'), false))).map((x): Want => ({ id: x.id.toLowerCase(), kind: 'want', name: x.name.slice(0, 200), qty: Math.min(x.qty, 999), added: time(x.added) }));
+  return { entries, binders, decks, ...(tags ? { tags } : {}), ...(wants ? { wants } : {}), ...(owed.length ? { owed } : {}), ...(goals ? { goals } : {}), ...(searches ? { searches } : {}), made: text(b.made) ? b.made : '', skipped };
 }
 function fail(why: string): never { throw new Error(why); }
 
@@ -119,6 +121,8 @@ export interface Plan { put: Item[]; remove: string[]; cards: [before: number, a
   newSearches: string[]; lostSearches: string[];
   /** And for tags. */
   newTags: string[]; lostTags: string[];
+  /** And for the cards on the wants list. */
+  newWants: string[]; lostWants: string[];
   /** Decks that are here in a newer version, with the old one on a separate copy, and the searches coming back that look in them. */
   moved: { deck: string; to: string; searches: string[] }[];
   /** Tagged copies that will lose their tags, because the backup is from before tags and they can't be matched to a stack in it. */
@@ -135,15 +139,15 @@ function putBack(now: Data, b: Data): Item[] {
   const here = new Map([...now.entries, ...(now.emptied ?? [])].map((e) => [e.id, e])), decks = new Map(now.decks.map((d) => [d.id, d]));
   const moveOn = (l: Clash[] | undefined, was: string | undefined, is: string | undefined, line?: string) => l?.map((c) => (c.field === 'qty' && is && c.over === was && c.line === line ? { ...c, over: is } : c));
   // A backup from before tags and shelf labels existed says nothing about them, so what's here stays.
-  const keeps = <T extends Entry | Binder>(x: T, old: T | undefined, k: 'tags' | 'shelf'): T => (b.tags || !old || !(k in old) ? x : { ...x, [k]: old[k as keyof T] });
+  const keeps = <T extends Entry | Binder>(x: T, old: T | undefined, k: 'tags' | 'shelf' | 'show'): T => ((k === 'show' ? b.wants : b.tags) || !old || !(k in old) ? x : { ...x, [k]: old[k as keyof T] });
   const shelves = new Map(now.binders.map((x) => [x.id, x]));
   const entries = [...b.entries, ...owing(b)].map((x) => { const e = keeps(x, here.get(x.id), 'tags'), r = recount(e, here.get(e.id)); return r.is && e.clash ? { ...r.item, clash: moveOn(e.clash, r.was, r.is) } : r.item; });
-  return [...b.binders.map((x) => keeps(x, shelves.get(x.id), 'shelf')), ...entries, ...b.decks.map((d) => {
+  return [...b.binders.map((x) => keeps(keeps(x, shelves.get(x.id), 'shelf'), shelves.get(x.id), 'show')), ...entries, ...b.decks.map((d) => {
     const mine = new Map(decks.get(d.id)?.cards.map((c) => [lineId(c), c]));
     let clash = d.clash;
     const cards = d.cards.map((c) => { const r = recount(c, mine.get(lineId(c))); clash = moveOn(clash, r.was, r.is, lineId(c)); return r.item; });
     return { ...d, cards, ...(clash ? { clash } : {}) };
-  }), ...(b.goals ?? []), ...(b.searches ?? []), ...(b.tags ?? [])];
+  }), ...(b.goals ?? []), ...(b.searches ?? []), ...(b.tags ?? []), ...(b.wants ?? [])];
 }
 
 /**
@@ -172,17 +176,18 @@ function keepTagged(now: Data, b: Data): { b: Data; untagged: number } {
 /** Make everything match the backup. */
 export function planReplace(now: Data, file: Data): Plan {
   const { b, untagged } = keepTagged(now, file);
-  const keep = new Set([...b.entries, ...owing(b), ...b.binders, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? []), ...(b.tags ?? [])].map((x) => x.id));
+  const keep = new Set([...b.entries, ...owing(b), ...b.binders, ...b.decks, ...(b.goals ?? []), ...(b.searches ?? []), ...(b.tags ?? []), ...(b.wants ?? [])].map((x) => x.id));
   // A backup from before goals or saved searches existed says nothing about them, so they stay.
   const goals = b.goals ? now.goals ?? [] : [];
-  const searches = b.searches ? now.searches ?? [] : [], tags = b.tags ? now.tags ?? [] : [];
-  const remove = [...now.entries, ...owing(now), ...now.binders, ...now.decks, ...goals, ...searches, ...tags].filter((x) => !keep.has(x.id)).map((x) => x.id);
+  const searches = b.searches ? now.searches ?? [] : [], tags = b.tags ? now.tags ?? [] : [], wants = b.wants ? now.wants ?? [] : [];
+  const remove = [...now.entries, ...owing(now), ...now.binders, ...now.decks, ...goals, ...searches, ...tags, ...wants].filter((x) => !keep.has(x.id)).map((x) => x.id);
   return {
     put: putBack(now, b), remove, cards: [total(now.entries), total(b.entries)], binders: [now.binders.length, b.binders.length], decks: [now.decks.length, b.decks.length],
     newDecks: b.decks.filter((d) => !now.decks.some((x) => x.id === d.id)).map((d) => d.name), lostDecks: now.decks.filter((d) => !keep.has(d.id)).map((d) => d.name), disputed: owing(b).reduce((n, e) => n - e.qty, 0), kept: 0, unsure: [], unsureDecks: [], notes: [],
     newGoals: (b.goals ?? []).filter((g) => !now.goals?.some((x) => x.id === g.id)).map((g) => g.name), lostGoals: goals.filter((g) => !keep.has(g.id)).map((g) => g.name),
     newSearches: (b.searches ?? []).filter((s) => !now.searches?.some((x) => x.id === s.id)).map((s) => s.name), lostSearches: searches.filter((s) => !keep.has(s.id)).map((s) => s.name),
-    newTags: (b.tags ?? []).filter((t) => !now.tags?.some((x) => x.id === t.id)).map((t) => t.name), lostTags: tags.filter((t) => !keep.has(t.id)).map((t) => t.name), moved: [], untagged,
+    newTags: (b.tags ?? []).filter((t) => !now.tags?.some((x) => x.id === t.id)).map((t) => t.name), lostTags: tags.filter((t) => !keep.has(t.id)).map((t) => t.name),
+    newWants: (b.wants ?? []).filter((w) => !now.wants?.some((x) => x.id === w.id)).map((w) => w.name), lostWants: wants.filter((w) => !keep.has(w.id)).map((w) => w.name), moved: [], untagged,
   };
 }
 
@@ -307,9 +312,10 @@ export function planMissing(now: Data, b: Data, newId: () => string, addUnsure =
     for (const d of uses) moved.set(d, [...(moved.get(d) ?? []), s.name]);
     return [{ ...s, rule }];
   });
-  put.push(...goals, ...searches);
+  const wants = (b.wants ?? []).filter((w) => !now.wants?.some((x) => x.id === w.id));
+  put.push(...goals, ...searches, ...wants);
   const newBinders = put.filter((x) => x.kind === 'binder').length;
-  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], disputed, kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [], newTags: newTags.map((t) => t.name), lostTags: [],
+  return { put, remove: [], cards: [total(now.entries), total(now.entries) + added], binders: [now.binders.length, now.binders.length + newBinders], decks: [now.decks.length, now.decks.length + newDecks.length], newDecks, lostDecks: [], disputed, kept: kept.size, unsure, unsureDecks, notes, newGoals: goals.map((g) => g.name), lostGoals: [], newSearches: searches.map((s) => s.name), lostSearches: [], newWants: wants.map((w) => w.name), lostWants: [], newTags: newTags.map((t) => t.name), lostTags: [],
     moved: copies.flatMap((c) => (moved.has(c.deck) ? [{ deck: now.decks.find((x) => x.id === c.deck.id)!.name, to: c.to.name, searches: moved.get(c.deck)! }] : [])) };
 }
 /** The same rule with the ids of binders and tags swapped for the ones in use here. */
@@ -375,7 +381,7 @@ export function compareBackup(now: Data, file: Data): Compared {
     if (a !== z) out.different.push(`${(inBackup.get(k) ?? open.get(k))!.name}: questions about copies moved in two places at once, ${a} in the file and ${z} here`);
   }
 
-  const pair = <T extends Binder | Deck | Goal | Saved | Tag>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
+  const pair = <T extends Binder | Deck | Goal | Saved | Tag | Want>(f: T[], h: T[], what: string, differs: (x: T, y: T) => string[]) => {
     const { pairs, unclear } = pairUp<T>(f, h), taken = new Set([...pairs.values()].map((y) => y.id));
     const title = (x: T, all: T[]) => (x.kind === 'binder' ? binderLabel(x, all as Binder[]) : x.name);
     for (const x of f) {
@@ -387,11 +393,12 @@ export function compareBackup(now: Data, file: Data): Compared {
     for (const y of h) if (!taken.has(y.id)) out.onlyHere.push(`${what} “${title(y, h)}”`);
     for (const n of unclear) out.unclear.push(`${what} “${n}”: ${f.filter((x) => nameKey(x) === nameKey({ name: n })).length} in the file, ${h.filter((x) => nameKey(x) === nameKey({ name: n })).length} here`);
   };
-  pair(file.binders, now.binders, 'Binder', (x, y) => [...(x.color !== y.color ? ['color'] : []), ...(x.cover !== y.cover ? ['cover'] : []), ...((x.label ?? '') !== (y.label ?? '') ? ['label'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : []), ...(!x.box !== !y.box || (x.pockets ?? 9) !== (y.pockets ?? 9) ? ['page layout'] : []), ...((x.shelf ?? '') !== (y.shelf ?? '') ? ['shelf'] : [])]);
+  pair(file.binders, now.binders, 'Binder', (x, y) => [...(x.show !== y.show ? ['who can see it'] : []), ...(x.color !== y.color ? ['color'] : []), ...(x.cover !== y.cover ? ['cover'] : []), ...((x.label ?? '') !== (y.label ?? '') ? ['label'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : []), ...(!x.box !== !y.box || (x.pockets ?? 9) !== (y.pockets ?? 9) ? ['page layout'] : []), ...((x.shelf ?? '') !== (y.shelf ?? '') ? ['shelf'] : [])]);
   pair(file.decks, now.decks, 'Deck', (x, y) => [...(x.format !== y.format ? ['format'] : []), ...(sameCards(x.cards, y.cards) ? [] : ['cards']), ...((x.notes ?? '') !== (y.notes ?? '') ? ['notes'] : []), ...(same(x.meant ?? {}, y.meant ?? {}) ? [] : ['answers about its power'])]);
   pair(file.goals ?? [], now.goals ?? [], 'Goal', (x, y) => [...(x.set !== y.set || !same(x.list, y.list) ? ['cards'] : []), ...(x.count !== y.count || x.variants !== y.variants || x.finish !== y.finish ? ['what counts'] : []), ...(!x.pinned !== !y.pinned ? ['pin'] : [])]);
   pair(file.searches ?? [], now.searches ?? [], 'Saved search', (x, y) => [...(sameRule(pointTo(x.rule, ids, tagIds), y.rule) ? [] : ['what it looks for']), ...(!x.pinned !== !y.pinned || !x.shelf !== !y.shelf ? ['pin'] : []), ...(x.cover !== y.cover ? ['cover'] : [])]);
   pair(file.tags ?? [], now.tags ?? [], 'Tag', () => []);
+  if (file.wants || now.wants?.length) pair(file.wants ?? [], now.wants ?? [], 'Wanted card', (x, y) => (x.qty !== y.qty ? ['how many'] : []));
   out.exact = !out.onlyInFile.length && !out.onlyHere.length && !out.different.length;
   return out;
 }

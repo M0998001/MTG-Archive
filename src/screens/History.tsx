@@ -29,7 +29,7 @@ export function History() {
   const [tab, setTab] = useState<'all' | 'deleted'>('all');
   const [open, setOpen] = useState<Op>();
   const [most, setMost] = useState(60);
-  const gone = useMemo(() => { const here = new Set([...data.entries, ...data.binders, ...data.decks, ...data.goals, ...data.searches, ...data.tags].map((x) => x.id)); return new Map(deletions(ops ?? [], (id) => here.has(id)).map((d) => [d.op, d.gone])); }, [ops, data]);
+  const gone = useMemo(() => { const here = new Set([...data.entries, ...data.binders, ...data.decks, ...data.goals, ...data.searches, ...data.tags, ...data.wants].map((x) => x.id)); return new Map(deletions(ops ?? [], (id) => here.has(id)).map((d) => [d.op, d.gone])); }, [ops, data]);
   const list = (ops ?? []).filter((o) => tab === 'all' || gone.has(o)), shown = list.slice(0, most), back = useMemo(() => cancelled(ops ?? []), [ops]);
   return (
     <>
