@@ -18,7 +18,7 @@ import { Button, CardImage, Chip, cx, Empty, Field, IconButton, plural, remScale
 import { startDrag } from './move.tsx';
 import { useRoute } from './router.ts';
 import { useWide } from './wide.ts';
-import { CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
+import { CardLinks, CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
 
 const TYPE_CHOICES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle'];
 const toggle = <T,>(l: T[], v: T) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
@@ -182,6 +182,7 @@ function PeekSheet({ row, onClose, onMore }: { row: Row; onClose: () => void; on
     <Sheet title={row.card.name} onClose={onClose} footer={<>{hasBack(row.print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}<Button wide onClick={onMore}>Card options</Button></>}>
       <div className="peek"><CardImage print={row.print} size="large" face={back ? 'back' : 'front'} eager /></div>
       <p className="hint center-text">{row.print.set.name} #{row.print.number}{special}{e && `, ${plural(e.qty, 'copy', 'copies')}`}</p>
+      <CardLinks print={row.print} />
     </Sheet>
   );
 }

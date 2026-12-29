@@ -11,7 +11,7 @@ import { EntryPanel } from '../ui/entry.tsx';
 import { Beside } from '../ui/wide.ts';
 import { DeckLinePanel } from './DeckPage.tsx';
 import { useDB, useEnv } from '../ui/app-context.ts';
-import { AddSheet, AddToDeckSheet, CardRow, EditEntrySheet, entryLine, PrintLine, PrintPicker } from '../ui/cards-ui.tsx';
+import { AddSheet, AddToDeckSheet, CardLinks, CardRow, EditEntrySheet, entryLine, PrintLine, PrintPicker } from '../ui/cards-ui.tsx';
 import { addOne, destName, readDest } from '../ui/add.tsx';
 import { Button, CardImage, Empty, Header, Main, Mana, plural, RulesText, say } from '../ui/parts.tsx';
 import { whereText } from '../core/places.ts';
@@ -95,6 +95,7 @@ export function CardPage({ oid, printId, side, to, entry, line }: { /** The stac
           <Button kind={dest?.in === 'deck' ? 'plain' : 'main'} icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
           <Button icon="decks" onClick={() => setSheet('deck')}>Add to deck</Button>
         </div>
+        <CardLinks print={print} />
 
         {faces.map((f, i) => (
           <section key={i} className="card-text">
@@ -122,7 +123,6 @@ export function CardPage({ oid, printId, side, to, entry, line }: { /** The stac
 
         {card.prints.length > 1 && <section><h2>{plural(card.prints.length, 'printing')}</h2><PrintPicker card={card} value={print.index} onPick={(p) => { setBack(false); go(`card/${oid}?p=${p.id}${to ? `&to=${to}` : ''}${entry ? `&e=${entry}` : ''}`, { replace: true }); }} /></section>}
         {beside && <Lately oid={oid} />}
-        <p className="hint"><a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer">Rulings on Scryfall</a> <button type="button" className="link card-prices" onClick={() => go(`value?card=${oid}`)}>Prices</button></p>
       </Main>
       {sheet === 'add' && <AddSheet print={print} binder={dest?.in === 'binder' && !dest.gone ? dest.id : undefined} onClose={() => setSheet('')} />}
       {sheet === 'deck' && <AddToDeckSheet print={print} onClose={() => setSheet('')} onNew={() => setSheet('newdeck')} />}

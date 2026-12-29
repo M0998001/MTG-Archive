@@ -16,6 +16,7 @@ import { cleanTags } from '../core/tags.ts';
 import { TagChips } from './tags.tsx';
 import { Button, CardImage, cx, Field, Mana, MenuItem, plural, say, Segmented, Select, SetIcon, Sheet, Stepper, usePref } from './parts.tsx';
 import { Icon } from './icons.tsx';
+import { go } from './router.ts';
 
 export const FINISH_NAME: Record<Finish, string> = { nonfoil: 'Nonfoil', foil: 'Foil', etched: 'Etched foil' };
 export type Layout = 'grid' | 'list';
@@ -150,6 +151,16 @@ export function GoneSheet({ entry, change, onClose }: { entry: Entry; change?: P
       <div className="where-line"><span><b>{next.qty} {p?.card.name ?? entry.name ?? 'Unknown card'}</b>{p && <PrintLine print={p} />}<span>{[entryLine(next), next.note && `Note: ${next.note}`].filter(Boolean).join('. ')}</span></span></div>
       {!moved && <Button icon="plus" onClick={bring}>Put {next.qty === 1 ? 'it' : 'them'} back in my collection</Button>}
     </Sheet>
+  );
+}
+
+/** What a card costs, and what the rules say about it. */
+export function CardLinks({ print }: { print: Printing }) {
+  return (
+    <div className="card-links-row">
+      <button type="button" onClick={() => go(`value?card=${print.card.oid}`)}><Icon name="value" size={24} /><span>Prices<small>Every printing</small></span></button>
+      <a href={`https://scryfall.com/card/${print.set.code}/${encodeURIComponent(print.number)}`} target="_blank" rel="noreferrer"><Icon name="rulings" size={24} /><span>Rulings<small>On Scryfall</small></span></a>
+    </div>
   );
 }
 

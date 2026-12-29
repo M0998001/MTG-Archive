@@ -903,8 +903,13 @@ await step('the app opens as a gallery, and everything in it still leads somewhe
   // The app says what it's called.
   await q.locator('.header').getByRole('img', { name: 'MTG Archive' }).waitFor();
   // Names instead of pictures. A name opens its card's picture, and the choice is kept.
-  await btn(q, 'Show names').click(); await btn(q, /^Forest, Foundations 280, 30 copies/).click(); await q.locator('.sheet .peek .card-img').waitFor(); await shot(q, '304-peek'); await btn(q, 'Card options').click(); await q.locator('.sheet .peek').waitFor({ state: 'detached' }); await q.locator('.sheet').waitFor(); await btn(q, 'Close').click(); assert.equal(await q.locator('.cell .tile').count(), 0); await shot(q, '305-names', true);
+  await btn(q, 'Show names').click(); await btn(q, /^Forest, Foundations 280, 30 copies/).click(); await q.locator('.sheet .peek .card-img').waitFor(); await shot(q, '304-peek'); await q.locator('.sheet').getByRole('link', { name: /^Rulings/ }).waitFor(); await btn(q, 'Card options').click(); await q.locator('.sheet .peek').waitFor({ state: 'detached' }); await q.locator('.sheet').waitFor(); await btn(q, 'Close').click(); assert.equal(await q.locator('.cell .tile').count(), 0); await shot(q, '305-names', true);
   await q.reload(); await q.locator('.name-row').first().waitFor(); await btn(q, 'Show pictures').click(); await wall.first().waitFor();
+  // Prices and rulings sit right under a card's picture, in the first screenful.
+  await q.locator('.tile', { hasText: 'Lightning Bolt' }).first().or(btn(q, /^Lightning Bolt,/).first()).first().click(); await q.locator('.sheet').getByRole('button', { name: /^Prices/ }).waitFor(); await btn(q, 'View card').click();
+  const rulings = q.locator('.card-page').getByRole('link', { name: /^Rulings/ }); await rulings.waitFor(); assert.match(await rulings.getAttribute('href'), /^https:\/\/scryfall\.com\/card\//); await shot(q, '306-card');
+  assert.ok(await rulings.evaluate((x) => scrollY === 0 && x.getBoundingClientRect().bottom <= document.querySelector('.dock').getBoundingClientRect().top), 'in reach without scrolling');
+  await q.locator('.card-page').getByRole('button', { name: /^Prices/ }).click(); await q.waitForURL(/#\/value\?card=/); await nav(q, 'Collection');
   // Searching puts the binders away until it's cleared.
   await q.getByRole('searchbox').fill('t:elf'); await q.locator('.count', { hasText: '9 cards' }).waitFor(); assert.equal(await q.locator('.shelf').count(), 0); await btn(q, 'Clear search').click(); await q.locator('.shelf').waitFor();
   // In a search of everything, what isn't owned is said and dimmed. A color is one tap.
