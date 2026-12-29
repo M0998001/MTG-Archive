@@ -528,7 +528,8 @@ await step('create an account and upload what was logged before', async () => {
   await p.goto(`http://localhost:${APP}/#/settings`);
   await btn(p, 'Create account').first().click();
   await p.getByText('This device has 77 cards and 1 deck').waitFor();
-  await p.getByLabel('Email').fill('me@example.com'); await p.getByLabel('Password').fill('correct horse');
+  await p.getByLabel('Email').fill('me@example.com'); await p.getByLabel('Username').fill('Al'); await p.getByLabel('Password').fill('correct horse');
+  await p.locator('form').getByRole('button', { name: 'Create account' }).last().click(); assert.equal(mock.users.size, 0, 'a username that’s too short is refused before anything is made'); await p.getByText('Choose a username with').waitFor(); await p.getByLabel('Username').fill('Alara');
   await shot(p, '17-account', true);
   await p.locator('form').getByRole('button', { name: 'Create account' }).last().click();
   await p.getByText('Synced just now').waitFor();
@@ -595,6 +596,33 @@ await step('a second phone gets the same collection, and edits travel both ways'
   mock.ctl.down = false; await btn(p, 'Sync now').click(); await p.getByText('Synced just now').waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted"), '2');
   await q.context().close();
+});
+await step('two people become friends and share with each other', async () => {
+  const f = await phone(); const kept = async (who) => JSON.parse(await mock.psql(`select coalesce(json_agg(kind || ':' || (friend is null) order by kind), '[]') from public.grants where user_id = '${mock.users.get(who).id}'`));
+  // Bo opens Alara's invite link with no account yet. Her name is taken, so Bo picks another.
+  await f.goto(`http://localhost:${APP}/#/add/Alara`); await f.getByText('Alara invited you').waitFor(); await f.getByLabel('Email').fill('bo@example.com'); await f.getByLabel('Password').fill('correct horse');
+  const join = f.locator('form').getByRole('button', { name: 'Create account' }).last(); await f.getByLabel('Username').fill('ALARA'); await join.click(); await f.getByText('That username is taken').waitFor(); assert.equal(mock.users.size, 1);
+  await f.getByLabel('Username').fill('Bo_Dega'); await shot(f, '63-invited', true); await join.click();
+  await f.getByText('You’re Bo_Dega').waitFor(); assert.equal(await f.getByLabel('Add a friend by username').inputValue(), 'Alara');
+  await btn(f, 'Send request').click(); await toast(f, 'Request sent to Alara'); await btn(f, 'Cancel request to Alara').waitFor();
+  await f.getByLabel('Add a friend by username').fill('nobody_at_all'); await btn(f, 'Send request').click(); await f.getByText('Nobody can be added by that username').waitFor();
+  // Nothing is visible while the request waits.
+  await p.goto(`http://localhost:${APP}/#/settings`); await p.reload(); await btn(p, /^Friends/).click(); await p.getByText('Waiting for your answer').waitFor(); await shot(p, '64-request'); await btn(p, 'Accept Bo_Dega').click(); await p.getByText('Bo_Dega isn’t sharing anything').waitFor();
+  // A deck for Bo alone.
+  await tab(p, 'Decks'); await p.getByText('Elf Parade', { exact: true }).click(); await btn(p, 'Share deck').click(); await p.getByLabel('Bo_Dega').check(); await shot(p, '65-share-friends'); await btn(p, 'Save who can see it').click(); await toast(p, 'Shared'); await btn(p, 'Close').click();
+  assert.deepEqual(await kept('me@example.com'), ['deck:false']);
+  await f.goto(`http://localhost:${APP}/#/friends`); await btn(f, /^Elf Parade/).waitFor(); assert.equal(await btn(f, /^Whole collection/).count(), 0); await shot(f, '66-friends', true);
+  await btn(f, /^Elf Parade/).click(); await f.getByText('Shared by Alara').waitFor(); await shot(f, '67-friend-deck'); await btn(f, 'Save a copy to my decks').click(); await toast(f, 'Saved to your decks');
+  // The whole collection for every friend, seen without notes or places, then taken back while Bo is looking.
+  await tab(p, 'Collection'); await btn(p, 'Import, export and share').click(); await btn(p, /Share collection/).click(); await p.getByLabel(/^All friends/).check(); await btn(p, 'Save who can see it').click(); await toast(p, 'Shared'); await btn(p, 'Close').click();
+  await f.goto(`http://localhost:${APP}/#/friends`); await f.reload(); await btn(f, /^Whole collection/).click(); await f.getByRole('heading', { name: 'Alara’s collection' }).waitFor(); await f.getByText(/7\d cards/).first().waitFor(); assert.ok(!/Grandpa|Pocket|me@example/.test(await f.content())); const there = f.url();
+  await p.goto(`http://localhost:${APP}/#/friends`); await p.reload(); await p.getByRole('heading', { name: 'What friends can see' }).waitFor(); await btn(p, /^Whole collection/).click(); await p.getByLabel(/^All friends/).uncheck(); await btn(p, 'Save who can see it').click(); await toast(p, 'No friends can see it'); await btn(p, 'Close').click();
+  await f.reload(); await f.getByText('This isn’t shared with you now').waitFor(); assert.equal(f.url(), there);
+  // Renaming, then parting ways.
+  await btn(p, 'Change username').click(); await p.getByLabel('New username').fill('Alara_B'); await btn(p, 'Save username').click(); await p.getByText('You’re Alara_B').first().waitFor();
+  await f.goto(`http://localhost:${APP}/#/friends`); await f.reload(); await f.getByRole('heading', { name: 'Alara_B' }).waitFor(); await btn(f, 'Options for Alara_B').click(); await btn(f, 'Remove friend').click(); await btn(f, 'Remove friend').last().click(); await toast(f, 'was removed'); await f.getByText('No friends here yet').waitFor();
+  assert.deepEqual(await kept('me@example.com'), []); assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted and user_id <> (select id from auth.users where email = 'me@example.com')"), '1', 'the copy Bo saved is Bo’s to keep');
+  await f.context().close(); await p.goto(`http://localhost:${APP}/#/settings`); await p.getByText('Synced just now').waitFor();
 });
 await step('an expired sign-in renews itself', async () => {
   await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('mtg-archive-session')); s.expires = 0; localStorage.setItem('mtg-archive-session', JSON.stringify(s)); });

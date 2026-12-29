@@ -23,7 +23,8 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. A list can be added whole, or compared so that only what's missing is added. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
 - **Offline.** Search, your collection and your decks work without a connection. Save a deck's pictures before you travel, and see exactly which ones are on the device.
-- **Sharing.** A live link to a collection, binder or deck that anyone can open without an account. Notes, tags, goals, saved searches and where cards and binders are kept are never included.
+- **Friends.** Make an account with a username nobody else has, add friends by username or invite link, and choose which friends see your collection, a binder or a deck. They see the latest version and can't change it, and you can take it back at any time. Nobody can search for you without your exact username, and other people never see your email.
+- **Sharing by link.** A live link to a collection, binder or deck that anyone can open without an account. Notes, tags, goals, saved searches and where cards and binders are kept are never included.
 
 ## Put it online
 
@@ -38,6 +39,8 @@ You do this once. It takes about 15 minutes.
 After about six minutes the app is at `https://<your GitHub name>.github.io/MTG-Archive/`. Accounts and sharing stay off until step 2 below. Everything else works.
 
 ### 2. Turn on accounts and sharing
+
+This copy is already connected to a Supabase project, with `schema.sql` in place. Steps 3 and 4 are still the owner's to do in Supabase's dashboard. For a copy of your own, do all six.
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open its **SQL Editor**, paste in all of [`supabase/schema.sql`](supabase/schema.sql), and press **Run**.

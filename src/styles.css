@@ -655,3 +655,12 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
   .paper td { padding: 3pt 6pt 3pt 0; border-top: .5pt solid #999; vertical-align: top; } .paper td:nth-child(4) { text-align: right; } .paper-box { width: 14pt; } .paper td:nth-child(2) { width: 18pt; text-align: right; }
   .rail, .side, .tabs, .toasts { display: none !important; }
 }
+
+/* Friends and sharing */
+.friends { display: grid; gap: 22px; align-content: start; }
+.friends h2 { overflow-wrap: anywhere; }
+.friends .format-list li > :first-child { overflow-wrap: anywhere; min-width: 0; }
+.friend-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.me { display: grid; gap: 10px; } .me p { overflow-wrap: anywhere; }
+.add-friend { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.share-part { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
