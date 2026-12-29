@@ -183,7 +183,7 @@ test('A creature given protection in response isn’t destroyed by that ability'
 });
 
 test('Something that gains from every spell is cast before the spells', () => {
-  const sky = () => made('Sky Caller', '{U}', 1, 'Creature — Merfolk', 'Whenever you cast an instant or sorcery spell, create a 2/2 blue Drake creature token with flying.', { power: '1', toughness: '1', colors: 2 }), look = () => made('Quick Look', '{U}', 1, 'Sorcery', 'Draw a card.', { colors: 2 });
+  const sky = () => made('Sky Caller', '{U}', 1, 'Creature — Merfolk', 'Whenever you cast an instant or sorcery spell, create a 2/2 blue Drake creature token with flying.', { power: '1', toughness: '1', colors: 2 }), look = () => made('Quick Look', '{U}', 1, 'Sorcery', 'Each opponent loses 1 life.', { colors: 2 });
   const seat = { name: 'A', identity: 31, gaps: [], command: [], library: Array.from({ length: 99 }, (_, i) => (i % 2 ? island() : i % 4 ? sky() : look())) };
   let first = 0, after = 0;
   for (let seed = 1; seed < 20; seed++) { const f = play([seat, seated('B', forest)], seed, 5).film; for (let r = 2; r < 6; r++) { const t = f.filter((b) => b.round === r && b.active === 0).map((b) => b.text), a = t.indexOf('A casts Sky Caller.'), b = t.indexOf('A casts Quick Look.'); if (a >= 0 && b >= 0) { if (a < b) first++; else after++; } } }

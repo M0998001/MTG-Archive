@@ -996,4 +996,30 @@ published app and watched on its own screen. That turned up:
 - Marauding Raptor and Polyraptor set each other off for ever and nobody can stop
   them. Pilots avoid it, and if it happens the game is called a draw.
 
+On the 29th the pilots were measured instead of watched. New pilots played old
+ones with the same decks and the same shuffles, each deck going to each side in
+turn, so only the choices differed. The decks were random two-color piles of
+real cards. What changed:
+
+- Creatures are cast before most other things for the same mana, and mana rocks
+  and ramp come first only in the first three turns. This was nearly all of the
+  gain.
+- With one opponent left, attacks accept more trades and a little more risk.
+- Removal looks at what a creature does, not only its power: how close a
+  commander is to 21 damage, what it's carrying, whether it just comes back, and
+  how well its owner is doing.
+- Counterspells aren't spent on one-mana spells (two-mana ones at a bigger
+  table).
+- Lands that enter tapped go down when the mana isn't needed that turn.
+- Mystic Remora is let go once it takes more than a third of the mana.
+
+Two players: the new pilots won 55% of 1,999 games on shuffles not used for
+tuning (give or take 1.6). Four players: 25.6% of 1,997, where 25% is even, so no
+gain that can be told from luck. Bigger tables are still the place to look.
+
+Tried and dropped, because they won no more or won less: working out the best set
+of spells for the turn's mana, stricter and looser mulligans, racing by counting
+turns to a win, scoring creatures by their size and abilities, and going harder
+for whoever is ahead or nearly dead.
+
 These are still rules of thumb. Nobody plans two turns ahead, bluffs, or makes deals.
