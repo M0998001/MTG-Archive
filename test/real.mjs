@@ -230,6 +230,8 @@ try {
 
   const out = await p.evaluate(async (COUNT) => {
     const T = await import('/real-test.js');
+    // The picture site drops a connection now and then. Try a few times before calling it a failure, and say which picture it was.
+    const picture = async (url) => { for (let n = 1; ; n++) try { return await fetch(url, n > 1 ? { cache: 'reload' } : {}); } catch (e) { if (n === 5) throw new Error(`${url}: ${e.message}, ${n} times`); await new Promise((ok) => setTimeout(ok, n * 3000)); } };
     const t0 = performance.now();
     const { db } = await T.loadCards(() => {});
     const loadMs = performance.now() - t0;
@@ -255,7 +257,7 @@ try {
     { const a = T.analyze(db, deck60); suggestions['Modern burn'] = { themes: a.themes.map((x) => x.id), top: T.suggest(db, deck60, a, { owned: new Map(), ownedOnly: false, limit: 14 }).map((x) => x.card.name) }; suggestions['Modern burn'].cheapDamage = suggestions['Modern burn'].top.filter((n) => { const c = mk(n); return c.mv <= 2 && /deals? .*damage/i.test(c.text); }).length; }
 
     // What could stand in for well-known cards, to read through, and checked for the rules that can't bend.
-    const sizes = []; for (const name of ['Lightning Bolt', 'Forest', 'Sol Ring', 'Counterspell', 'Atraxa, Praetors\' Voice', 'Serra Angel', 'Command Tower', 'Beast Within', 'Delver of Secrets', 'Llanowar Elves', 'Rhystic Study', 'Cultivate']) { const r = await fetch(T.imageUrl(db.defaultPrinting(mk(name)), 'normal')); sizes.push(r.ok ? (await r.blob()).size : 0); }
+    const sizes = []; for (const name of ['Lightning Bolt', 'Forest', 'Sol Ring', 'Counterspell', 'Atraxa, Praetors\' Voice', 'Serra Angel', 'Command Tower', 'Beast Within', 'Delver of Secrets', 'Llanowar Elves', 'Rhystic Study', 'Cultivate']) { const r = await picture(T.imageUrl(db.defaultPrinting(mk(name)), 'normal')); sizes.push(r.ok ? (await r.blob()).size : 0); }
     const stand = {};
     for (const [format, lead, rest, olds] of [
       ['commander', 'Lathril, Blade of the Elves', ['Llanowar Elves', 'Elvish Archdruid', 'Beast Whisperer', 'Cultivate', 'Putrefy', 'Command Tower', 'Elvish Mystic', 'Imperious Perfect'], ['Assassin\'s Trophy', 'Demonic Tutor', 'Overgrown Tomb', 'Priest of Titania', 'Toxic Deluge', 'Sol Ring']],
@@ -271,7 +273,7 @@ try {
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const BOX = { x: 60, y: 750 - (960 * 88) / 63 / 2, w: 960, h: (960 * 88) / 63 };
     const photo = async (x) => {
-        const blob = await (await fetch(T.imageUrl(x, 'large'))).blob();
+        const blob = await (await picture(T.imageUrl(x, 'large'))).blob();
         const bmp = await createImageBitmap(blob);
         const c = document.createElement('canvas'); c.width = 1080; c.height = 1500; const g = c.getContext('2d');
         g.fillStyle = `hsl(${rnd() * 360} 25% ${20 + rnd() * 45}%)`; g.fillRect(0, 0, 1080, 1500);
