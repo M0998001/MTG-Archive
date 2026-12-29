@@ -834,9 +834,33 @@ Some choices worth knowing about. Wishes find nothing, because there's no
 sideboard in these games. Prevention spells are used against an attack, not
 against burn. A few triggers that the engine has no moment for ("whenever a
 land becomes tapped", "whenever you gain life, instead…") are settled at the
-end of the turn, with the same result. What still isn't played as printed is
-mostly banding, changing a card's words, choosing new targets for
-somebody else's spell, and looking at face-down cards; those cards stay marked.
+end of the turn, with the same result.
+
+On the evening of the 28th the last 428 cards were read. Many of them needed a
+rule that several cards share, and those live in `src/playtest/encores.ts`:
+
+- **Banding** and "bands with other". The app used to pass over these lines
+  without doing anything and without saying so, which was a mistake. Creatures
+  now attack as a band and are blocked as a group, and the player with the band
+  divides the damage, when attacking and when blocking.
+- **Choosing new targets** for a spell on its way, on either side.
+- **Spell damage that is prevented, moved or turned back** on whoever cast it.
+- **Copying a spell** as it's cast, or onto other creatures it could be aimed at.
+- **Changing a color, a creature type or a word** on a card.
+- **Crafting**, turning the order of play around, taxes on attacking, stopping
+  regeneration, exiling an opening hand with Serum Powder, and mana that can
+  only be spent on some spells.
+
+By the program's own count no card is played with a shortcut or left blank any
+more, apart from the ones named under "What still isn't played". That count
+notices words and numbers that go missing. It can't tell whether a pilot uses a
+card well, or whether an entry has a mistake in it. All 428 were played in
+games without errors, but roughly a hundred of the new entries wait for a spot
+that never came up there, so they have been read and type-checked, not seen.
+
+Pilots seldom use cards that only change a color or a word, and never use a few
+abilities that would rarely be right. When a card gives an opponent an optional
+choice, some pilots always say no.
 
 Where a card asks for a choice (a name, a color, a pile, a vote), the pilot
 makes it, and says so in the log. Mentor's Guidance now copies itself.
@@ -856,28 +880,26 @@ More that the pilot decides for itself: Squall chooses his own power, votes at t
 
 ### Cards nobody plays much
 
-The cards beyond the most popular ten thousand are the loosest in the app. Each one was matched by its own wording. Most do their main job, but piles chosen by opponents, votes, dungeons, time travel, "this turn only" conditions and exact numbers are often replaced with something close. Abilities the pilot would never use are listed as left out.
-
-A deck lists these in two groups:
-
-- **Played with a shortcut**: part of what the card says is left out or done a simpler way.
-- **Stand-ins**: more than half of what one of the card's abilities says was replaced. The card costs what it costs and does something of about the same worth, but it isn't what the card says. Price of Glory, for example, deals 1 damage to each opponent at the end of their turn instead of destroying lands tapped at the wrong time. A deck with any of these isn't described as having no substitutions.
+The cards beyond the most popular ten thousand used to be the loosest in the
+app, and were matched by their wording to something close. Since the 28th they
+play by their printed text like the rest. If a card's wording is ever changed,
+the older, looser reading is used until it's read again, and a deck then names
+it under **Played with a shortcut** or **Stand-ins**.
 
 Things done the same way for many cards:
 
 - An Aura on a land, an artifact or a planeswalker is an ordinary enchantment with its effect on its own. A land that would become a creature is a creature token instead.
 - A creature whose size can't be worked out has a fixed, typical size. A cost or effect with {X} in an unusual place uses a typical number.
-- "Licids", enchantments that wake up as creatures, stickers, clashing, banding, "from outside the game" and prevention shields are replaced or left out.
+- "From outside the game" finds nothing, because there is no sideboard.
 - A double-faced card whose other side can't be read stays on its front side.
 - The drafting line on a draft card does nothing in a game, so leaving it out loses nothing.
 
 ### What still isn't played
 
-Fewer than a hundred cards out of the whole catalog. They stay blank in a game and are named under "Simplifications":
+About sixty cards out of the whole catalog, left for last on purpose. They are named under "Simplifications":
 
-- Enchantments and artifacts whose whole text changes something the game doesn't track, such as creature types for every card, colors of permanents, blocking landwalk, and "bands with other". Playing them as if they did something would be a guess.
-- Attractions, which live in a deck of their own.
-- Cards that meld, and a handful with a price or a condition nothing else uses.
+- Attractions, which live in a deck of their own, and the cards that open or visit them.
+- Stickers, and the cards whose name has a blank to put one on.
 
 ### Other ways to play a card
 
