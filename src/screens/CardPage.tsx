@@ -3,7 +3,9 @@ import { useContext, useMemo, useState } from 'react';
 import { CARD, hasBack, type Card } from '../core/cards.ts';
 import { formatName, RULES } from '../core/formats.ts';
 import { printOf } from '../core/resolve.ts';
-import { useData } from '../store/store.ts';
+import { usePeople } from '../store/people.ts';
+import { useData, wantMore } from '../store/store.ts';
+import { Who } from './Wants.tsx';
 import type { Deck, Entry, Item } from '../store/types.ts';
 import { useOps } from '../store/ops.ts';
 import { changeLines } from '../core/changes.ts';
@@ -62,6 +64,7 @@ export function CardPage({ oid, printId, side, to, entry, line }: { /** The stac
   const [sheet, setSheet] = useState<'' | 'add' | 'deck' | 'newdeck'>('');
   const [editing, setEditing] = useState<Entry>();
   const [locating, setLocating] = useState<Entry>();
+  const about = usePeople().matches.filter((m) => m.oid === oid), theyHave = about.filter((m) => m.way === 'have'), theyWant = about.filter((m) => m.way === 'want'), want = data.wants.find((w) => w.id === oid);
   if (!card) return <><Header title="Card" backTo="search" /><Main><Empty title="This card isn’t in the database">It may have been added to Scryfall recently. New cards arrive every week.</Empty></Main></>;
   const asked = printId ? db.printById(printId) : undefined;
   const print = asked?.card === card ? asked : db.defaultPrinting(card);
@@ -94,7 +97,10 @@ export function CardPage({ oid, printId, side, to, entry, line }: { /** The stac
           {dest && dest.in === 'deck' && !dest.gone && <Button kind="main" wide icon="plus" onClick={() => { const undo = addOne(dest, print, true); say(`Added to ${destName(dest, data)}`, 'Undo', undo); }}>Add this printing to {destName(dest, data)}</Button>}
           <Button kind={dest?.in === 'deck' ? 'plain' : 'main'} icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
           <Button icon="decks" onClick={() => setSheet('deck')}>Add to deck</Button>
+          <Button icon="heart" onClick={() => { if (want) { go('wants'); return; } const undo = wantMore([{ oid, name: card.name, by: 1 }]); say('On your wants', 'Undo', undo); }}>{want ? `Wanted: ${want.qty}` : 'Add to wants'}</Button>
         </div>
+        {theyHave.length > 0 && <Who list={theyHave} />}
+        {theyWant.length > 0 && <p className="hint">{theyWant.map((m) => `${m.friend} wants ${m.qty}`).join(', ')}.</p>}
         <CardLinks print={print} />
 
         {faces.map((f, i) => (

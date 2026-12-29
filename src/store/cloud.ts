@@ -159,7 +159,7 @@ export async function authed(path: string, init: Parameters<typeof call>[1] = {}
 
 interface Owner { id: string; email: string }
 const getOwner = async (): Promise<Owner | undefined> => { const o = await idb.get<Owner | string>('meta', 'owner'); return typeof o === 'string' ? { id: o, email: '' } : o; };
-const hasCards = () => { const d = getData(); return d.entries.length + d.binders.length + d.decks.length + d.goals.length + d.searches.length + d.tags.length > 0; };
+const hasCards = () => { const d = getData(); return d.entries.length + d.binders.length + d.decks.length + d.goals.length + d.searches.length + d.tags.length + d.wants.length > 0; };
 
 /**
  * Start using an account on this device.

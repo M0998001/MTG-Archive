@@ -5,7 +5,7 @@ import { cancelled, MOST_OP, OP, opKey, RECEIPT, takenBack, tooOld, VERSION, typ
 export { takenBack } from './history.ts';
 import { askedAbout, finishFits, lineId, lineKey, merge, otherCount, same, tidy } from './merge.ts';
 import { cleanTags, TAG_LENGTH, tagKey } from '../core/tags.ts';
-import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved, Tag } from './types.ts';
+import type { Binder, Board, Clash, Deck, DeckCard, Entry, Goal, Item, Kind, Place, Saved, Tag, Want } from './types.ts';
 
 /** How an item is stored: the item plus what syncing needs to know about it. */
 export interface Stored {
@@ -46,6 +46,7 @@ export interface Snapshot {
   goals: Goal[];
   searches: Saved[];
   tags: Tag[];
+  wants: Want[];
   /** Stacks that were emptied by moving their copies. Below zero, more were moved than there were, and the user is asked. */
   emptied: Entry[];
   owned: Map<string, number>;
@@ -75,7 +76,7 @@ function inBinder(e: Entry, binder: string | null): Entry {
 }
 
 function build(): Snapshot {
-  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [], tags: Tag[] = [], emptied: Entry[] = [];
+  const entries: Entry[] = [], binders: Binder[] = [], decks: Deck[] = [], goals: Goal[] = [], searches: Saved[] = [], tags: Tag[] = [], wants: Want[] = [], emptied: Entry[] = [];
   const owned = new Map<string, number>(), ownedPrints = new Map<string, number>(), inDecks = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
   for (const s of items.values()) {
@@ -87,6 +88,7 @@ function build(): Snapshot {
     else if (d.kind === 'goal') goals.push(d);
     else if (d.kind === 'search') searches.push(d);
     else if (d.kind === 'tag') tags.push(d);
+    else if (d.kind === 'want') wants.push(d);
     else if (d.kind === 'deck') { decks.push(d); for (const c of d.cards) if (c.board !== 'maybe') bump(inDecks, c.oid, c.qty); }
   }
   // An entry whose binder was deleted on another device falls back to "not in a binder".
@@ -98,7 +100,8 @@ function build(): Snapshot {
   goals.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
   searches.sort((a, b) => pinned(a) - pinned(b) || b.added - a.added);
   tags.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
-  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, tags, emptied, owned, ownedPrints, inDecks };
+  wants.sort((a, b) => a.name.localeCompare(b.name));
+  return { ready, problem, full, epoch, entries, binders, decks, goals, searches, tags, wants, emptied, owned, ownedPrints, inDecks };
 }
 let checking = false;
 function publish() {
@@ -567,6 +570,14 @@ export function tagNamed(name: string): Tag {
   const t: Tag = { id: newId(), kind: 'tag', name: n, added: Date.now() };
   save([t]);
   return t;
+}
+/** Look for more of a card, or fewer. None left takes it off the list. @returns how to undo it */
+export function wantMore(cards: { oid: string; name: string; by: number }[]): () => void {
+  const by = new Map<string, { name: string; n: number }>();
+  for (const c of cards) by.set(c.oid, { name: c.name, n: (by.get(c.oid)?.n ?? snapshot.wants.find((w) => w.id === c.oid)?.qty ?? 0) + c.by });
+  const put: Want[] = [], gone: string[] = [];
+  for (const [id, { name, n }] of by) { const old = snapshot.wants.find((w) => w.id === id); if (n > 0) put.push({ ...(old ?? { id, kind: 'want', added: Date.now() }), name, qty: Math.min(n, 999) }); else if (old) gone.push(id); }
+  return save(put, gone);
 }
 /** Delete a tag and take it off every copy. The copies stay where they are. */
 export function deleteTag(id: string): () => void {

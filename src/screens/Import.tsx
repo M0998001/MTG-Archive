@@ -30,7 +30,7 @@ const inBinders = (n: number) => n.toLocaleString();
 
 export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone: () => void }) {
   const data = useData();
-  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length + data.searches.length + data.tags.length > 0;
+  const has = data.entries.length + data.binders.length + data.decks.length + data.goals.length + data.searches.length + data.tags.length + data.wants.length > 0;
   const [mode, setMode] = useState<'missing' | 'replace'>('missing');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -75,6 +75,8 @@ export function RestorePanel({ backup: b, onDone }: { backup: ReadBackup; onDone
       {untagged > 0 && <div className="notice"><p>{plural(untagged, 'tagged copy', 'tagged copies')} will lose {untagged === 1 ? 'its tags' : 'their tags'}. This backup is from before tags, and {untagged === 1 ? 'that copy doesn’t' : 'those copies don’t'} match a stack in it. The tags themselves stay, and a copy of everything now is kept first.</p>
         <label className="check"><input type="checkbox" checked={untagOk} onChange={(e) => setUntagOk(e.target.checked)} /><span>Restore anyway</span></label></div>}
       {plan.lostTags.length > 0 && <p className="problem">These tags will be removed: {plan.lostTags.join(', ')}.</p>}
+      {plan.lostWants.length > 0 && <p className="problem">These will come off your wants: {plan.lostWants.join(', ')}.</p>}
+      {plan.newWants.length > 0 && <p className="hint">Wanted cards to bring back: {plan.newWants.join(', ')}.</p>}
       {plan.newTags.length > 0 && <p className="hint">Tags to bring back: {plan.newTags.join(', ')}.</p>}
       {plan.notes.length > 0 && <p className="hint">Deck notes to bring back: {plan.notes.join(', ')}.</p>}
       {plan.moved.map((m) => <p key={m.to} className="hint">{m.searches.join(', ')} {m.searches.length === 1 ? 'was' : 'were'} made for {m.deck} as it was in the backup, which is now a separate deck, {m.to}. {m.searches.length === 1 ? 'It' : 'They'} will look in <b>{live ? m.deck : m.to}</b>.</p>)}

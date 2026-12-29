@@ -94,7 +94,7 @@ export async function startMock(port) {
       if (at === 'POST /rest/v1/shares') return send(201, `[${await as(sub, `insert into public.shares (token, kind, target, owner_name) values (${lit(body.token)}, ${lit(body.kind)}, ${lit(body.target)}, ${lit(body.owner_name)}) returning row_to_json(shares)`)}]`);
       if (at === 'DELETE /rest/v1/shares') { await as(sub, `delete from public.shares where token = ${lit(url.searchParams.get('token').replace('eq.', ''))}`); return send(204); }
       if (at === 'POST /rest/v1/rpc/get_share') return send(200, (await as(sub, `select coalesce(public.get_share(${lit(body.share_token)}, ${lit(body.after)}), 'null'::jsonb)`)) || 'null');
-      const people = /^POST \/rest\/v1\/rpc\/(username_free|claim_username|my_people|ask_friend|accept_friend|drop_friend|block_person|share_with|my_grants|shared_with_me|open_shared)$/.exec(at)?.[1];
+      const people = /^POST \/rest\/v1\/rpc\/(username_free|claim_username|my_people|ask_friend|accept_friend|drop_friend|block_person|share_with|my_grants|shared_with_me|trade_matches|open_shared)$/.exec(at)?.[1];
       if (people) {
         const arg = (v) => (Array.isArray(v) ? `array[${v.map(lit).join()}]::text[]` : lit(v)), args = Object.entries(body ?? {}).map(([k, v]) => `${k} => ${arg(v)}`).join(', ');
         const nothing = ['drop_friend', 'block_person', 'share_with'].includes(people);

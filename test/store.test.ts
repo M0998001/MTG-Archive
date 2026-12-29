@@ -383,7 +383,7 @@ test('replacing matches the backup exactly and can be undone', () => {
 });
 test('a damaged or newer backup is refused, and bad rows are named', () => {
   const good = JSON.parse(backup([{ ...E(1), id: uuid('1'), kind: 'entry', added: 1 }], [], []));
-  assert.throws(() => readBackup(JSON.stringify({ ...good, version: 3 })), /newer version/);
+  assert.throws(() => readBackup(JSON.stringify({ ...good, version: 4 })), /newer version/);
   assert.throws(() => readBackup(JSON.stringify(good).slice(0, 200)), /damaged/);
   assert.equal(readBackup('1 Lightning Bolt'), null);
   const r = readBackup(JSON.stringify({ ...good, entries: [...good.entries, { ...good.entries[0], id: uuid('2'), qty: 2.5, name: 'Bolt' }, good.entries[0]] }))!;
@@ -1159,6 +1159,22 @@ test('tags and shelf labels come back from a backup, and an older app turns that
   const mine = S.tagNamed('trade'), p = planMissing(S.getData(), b, () => crypto.randomUUID()); assert.deepEqual([p.newTags, (p.put.find((x) => x.kind === 'entry') as Entry).tags], [[], [mine.id]]); S.save(p.put); assert.equal(compareBackup(S.getData(), b).different.length, 1, 'only its capital letter differs');
   assert.deepEqual(compareBackup({ ...d, tags: [...d.tags] }, { ...b, entries: b.entries.map((e) => ({ ...e, tags: undefined })) }).different, ['2 Lightning Bolt: tags'].map((x) => x.replace('Lightning Bolt', 'card')));
   const bad = JSON.parse(text); bad.entries[0].tags = ['x', t.id]; bad.tags.push({ id: 'no', name: 'Bad' }, {}); const r = readBackup(JSON.stringify(bad))!; assert.equal(r.skipped.length, 3); assert.deepEqual(r.entries[0].tags, [t.id]);
+});
+test('wants add up, come off at none, and are one line per card on every phone', async () => {
+  const X = uuid('w1'), Y = uuid('w2'); S.wantMore([{ oid: X, name: 'Bolt', by: 1 }, { oid: X, name: 'Bolt', by: 2 }]); assert.deepEqual(S.getData().wants.map((w) => [w.id, w.name, w.qty]), [[X, 'Bolt', 3]]);
+  const undo = S.wantMore([{ oid: X, name: 'Bolt', by: -3 }]); assert.deepEqual(S.getData().wants, []); undo(); assert.equal(S.getData().wants[0].qty, 3);
+  // The same card wanted on two phones that haven't met is still one card.
+  await C.signIn('al', 'x'); await C.sync(); pushRows('al', 'other', [{ id: Y, kind: 'want', data: { id: Y, kind: 'want', name: 'Ring', qty: 1, added: 1 }, deleted: false, modified: 5, rev: 0, seq: 1 }]); S.wantMore([{ oid: Y, name: 'Ring', by: 2 }]); await C.sync(); await C.sync();
+  assert.deepEqual(S.getData().wants.map((w) => w.name), ['Bolt', 'Ring']); assert.equal(table('al').get(Y)!.data.qty, S.getData().wants[1].qty);
+  S.wantMore([{ oid: X, name: 'Bolt', by: -9 }]); await C.sync(); assert.equal(table('al').get(X)!.deleted, true); S.wantMore([{ oid: X, name: 'Bolt', by: 1 }]); await C.sync(); assert.equal(table('al').get(X)!.deleted, false, 'and it can be wanted again');
+});
+test('wants and private binders are in a backup, and an older backup can’t make a private binder public', () => {
+  S.save([bind('A', { show: 'private' }), bind('B', { show: 'trade' })]); S.wantMore([{ oid: uuid('w1'), name: 'Bolt', by: 2 }]);
+  const all = () => { const d = S.getData(); return toFile(d.entries, d.binders, d.decks, d.goals, d.searches, d.emptied, d.tags, d.wants); }, text = all(), b = readBackup(text)!; assert.equal(JSON.parse(text).version, 3); assert.deepEqual([b.skipped, b.binders.map((x) => x.show), b.wants!.map((w) => w.qty)], [[], ['private', 'trade'], [2]]); assert.equal(compareBackup(S.getData(), b).exact, true);
+  const d = S.getData(), old = readBackup(toFile(d.entries, d.binders.map(({ show: _, ...x }) => x), [], [], [], [], []))!; const plan = planReplace(S.getData(), old); assert.deepEqual(plan.lostWants, []); S.save(plan.put, plan.remove);
+  assert.deepEqual([S.getData().binders.map((x) => x.show), S.getData().wants.length], [['private', 'trade'], 1]);
+  S.wantMore([{ oid: uuid('w1'), name: 'Bolt', by: -2 }]); assert.deepEqual(planMissing(S.getData(), b, () => crypto.randomUUID()).newWants, ['Bolt']);
+  const bad = JSON.parse(text); bad.binders[0].show = 'everyone'; bad.wants.push({ id: uuid('w3'), name: 'X', qty: -1 }, null); const r = readBackup(JSON.stringify(bad))!; assert.deepEqual([r.binders[0].show, r.skipped.length], [undefined, 2]);
 });
 test('a backup from before tags still restores in full, and leaves the tags here alone', async () => {
   const { readFileSync } = await import('node:fs'), b = readBackup(readFileSync(new URL('./fixtures/backup-v1.json', import.meta.url), 'utf8'))!; assert.deepEqual(b.skipped, []); assert.equal(b.tags, undefined);

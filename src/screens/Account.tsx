@@ -7,6 +7,8 @@ import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
+import { matchCount } from './Wants.tsx';
+import { useShown, VisibilitySheet } from '../ui/visibility.tsx';
 import { UsernameForm } from '../ui/username.tsx';
 
 export const ICON = { collection: 'collection', binder: 'grid', deck: 'decks' } as const;
@@ -142,7 +144,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
 }
 
 function Everybody({ people, add }: { people: People; add?: string }) {
-  const { shared, grants, error } = usePeople();
+  const { shared, grants, matches, error } = usePeople(), theirs = matchCount(matches, 'have'), mine = matchCount(matches, 'want');
   const [name, setName] = useState(add ?? '');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -161,6 +163,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
       </form>
       {(bad || error) && <p className="problem" role="alert">{bad || error}</p>}
       {people.incoming.length > 0 && <section><h2>Waiting for your answer</h2><ul className="format-list">{people.incoming.map((n) => <li key={n}><b>{n}</b><span className="action-row"><Button disabled={busy} label={`Decline ${n}`} onClick={() => void run(() => dropFriend(n), 'Request declined')}>Decline</Button><Button kind="main" disabled={busy} label={`Accept ${n}`} onClick={() => void run(() => acceptFriend(n), (ok) => (ok ? `You and ${n} are friends` : `${n} took the request back`))}>Accept</Button></span></li>)}</ul></section>}
+      {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}
       {people.friends.map((n) => <Friend key={n} name={n} items={shared.filter((x) => x.owner === n)} onMore={() => setOpen(n)} />)}
       {!people.friends.length && !people.incoming.length && <Empty title="No friends here yet">Send your invite link, or type a friend’s username above. Once they accept, what you share with each other shows up here.</Empty>}
       <YourShares grants={grants} />
@@ -175,7 +178,7 @@ function Friend({ name, items, onMore }: { name: string; items: FromFriend[]; on
   return (
     <section>
       <div className="friend-head"><h2>{name}</h2><IconButton icon="more" label={`Options for ${name}`} onClick={onMore} /></div>
-      {items.length ? items.map((x) => <MenuItem key={friendPath(x)} icon={ICON[x.kind]} detail={x.kind === 'collection' ? undefined : KIND[x.kind]} onClick={() => go(friendPath(x))}>{x.name || KIND[x.kind]}</MenuItem>) : <p className="hint">{name} isn’t sharing anything with you yet.</p>}
+      {items.length ? items.map((x) => <MenuItem key={friendPath(x)} icon={x.trade ? 'swap' : ICON[x.kind]} detail={x.trade ? 'Trade binder' : x.kind === 'collection' ? undefined : KIND[x.kind]} onClick={() => go(friendPath(x))}>{x.name || KIND[x.kind]}</MenuItem>) : <p className="hint">{name} isn’t sharing anything with you yet.</p>}
     </section>
   );
 }
@@ -194,11 +197,14 @@ function YourShares({ grants }: { grants: Grant[] }) {
   const { binders, decks } = useData();
   const [open, setOpen] = useState<Grant>();
   const nameOf = (g: Grant) => (g.kind === 'collection' ? KIND.collection : (g.kind === 'binder' ? binders : decks as { id: string; name: string }[]).find((x) => x.id === g.target)?.name);
-  const live = grants.filter(nameOf);
+  const live = grants.filter((g) => g.kind !== 'collection' && nameOf(g)), shown = useShown(), some = grants.find((g) => g.kind === 'collection')?.names ?? [], up = binders.filter((b) => b.show);
+  const [who, setWho] = useState(false);
   return (
     <section>
       <h2>What friends can see</h2>
-      {live.length ? live.map((g) => <MenuItem key={`${g.kind}${g.target}`} icon={ICON[g.kind]} detail={g.everyone ? 'All friends' : g.names.join(', ')} onClick={() => setOpen(g)}>{nameOf(g)}</MenuItem>) : <p className="hint">Nothing yet. Open a deck, a binder or your collection and choose Share.</p>}
+      <MenuItem icon="eye" detail={`${shown === 'public' ? 'Public to friends' : shown === 'some' ? some.join(', ') : 'Private'}${up.length ? `. ${up.map((b) => `${b.name}: ${b.show === 'trade' ? 'trade binder' : b.show}`).join(', ')}` : ''}`} onClick={() => setWho(true)}>Your collection</MenuItem>
+      {who && <VisibilitySheet onClose={() => setWho(false)} />}
+      {live.length ? live.map((g) => <MenuItem key={`${g.kind}${g.target}`} icon={ICON[g.kind]} detail={g.everyone ? 'All friends' : g.names.join(', ')} onClick={() => setOpen(g)}>{nameOf(g)}</MenuItem>) : <p className="hint">To show a deck, open it and choose Share.</p>}
       {open && <ShareSheet kind={open.kind} target={open.target} name={open.kind === 'collection' ? 'your collection' : nameOf(open) ?? 'this'} onClose={() => setOpen(undefined)} />}
     </section>
   );

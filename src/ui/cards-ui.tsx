@@ -1,4 +1,5 @@
 // Pieces that show cards in lists and let the user add or edit copies.
+import { ShowSelect } from './visibility.tsx';
 import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { FINISH_BIT, FINISHES, frontType, type Card, type Finish, type Printing } from '../core/cards.ts';
 import type { Row } from '../core/query.ts';
@@ -231,10 +232,11 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
   const [box, setBox] = useState(!!old?.box);
   const [pockets, setPockets] = useState(pocketsOf(old));
   const [shelf, setShelf] = useState(old?.shelf ?? '');
+  const [show, setShow] = useState(old?.show);
   const submit = () => {
     if (!name.trim()) return;
-    const { label: _l, box: _b, pockets: _p, shelf: _s, ...rest } = old ?? {} as Partial<Binder>;
-    const more = { cover, ...(label.trim() ? { label: label.trim() } : {}), ...(box ? { box } : {}), ...(!box && pockets !== 9 ? { pockets } : {}), ...(shelf.trim() ? { shelf: shelf.trim() } : {}) };
+    const { label: _l, box: _b, pockets: _p, shelf: _s, show: _w, ...rest } = old ?? {} as Partial<Binder>;
+    const more = { cover, ...(label.trim() ? { label: label.trim() } : {}), ...(box ? { box } : {}), ...(!box && pockets !== 9 ? { pockets } : {}), ...(shelf.trim() ? { shelf: shelf.trim() } : {}), ...(show ? { show } : {}) };
     const b: Binder = old ? { ...(rest as Binder), name: name.trim(), color, ...more } : { id: newId(), kind: 'binder' as const, name: name.trim(), color, ...more, order: binders.length, added: Date.now() };
     if (old && !saveEdited(old, b)) { say(`${old.name} was deleted in another tab or on another phone, so nothing was saved`); onClose(); return; }
     if (!old) save([b]);
@@ -246,6 +248,7 @@ export function BinderSheet({ id, onClose }: { id?: string; onClose: (newId?: st
       <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Field label="Name">{(fid) => <input id={fid} value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Trades, Rares, Green" />}</Field>
       </form>
+      <ShowSelect value={show} onChange={setShow} />
       <CoverPicker value={cover} color={color} binder={id} onChange={setCover} />
       <Field label="Label" hint="Shows above the name. Leave it empty to number the binder.">{(fid) => <input id={fid} value={label} maxLength={20} placeholder="Trade" onChange={(e) => setLabel(e.target.value)} />}</Field>
       <div className="filter-group"><h3>How cards are kept in it</h3>

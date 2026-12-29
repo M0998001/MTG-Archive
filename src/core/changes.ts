@@ -6,7 +6,8 @@ import { placeText } from './places.ts';
 
 type Names = { db: CardDB; binders: Binder[]; tags?: Tag[] };
 const FINISH = { nonfoil: 'Nonfoil', foil: 'Foil', etched: 'Etched' };
-const KIND = { binder: 'binder', deck: 'deck', goal: 'goal', search: 'saved search', tag: 'tag' };
+const KIND = { binder: 'binder', deck: 'deck', goal: 'goal', search: 'saved search', tag: 'tag', want: 'wanted card' };
+const SHOW = { '': 'same as the collection', private: 'private', public: 'public', trade: 'trade binder' };
 const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
 const short = (name: string) => name.split(' // ')[0];
 const cardName = (x: { oid: string; name?: string }, { db }: Names) => short(db.card(x.oid)?.name ?? x.name ?? 'Unknown card');
@@ -70,6 +71,8 @@ export function changeLines(steps: Step[], names: Names): string[] {
     if (!a) return [`New ${what}: ${d.name}${d.kind === 'deck' ? `, ${many(d.cards.reduce((n, c) => n + c.qty, 0), 'card')}` : ''}`];
     if (!b) return [`Deleted ${what}: ${d.name}`];
     if (b.kind === 'deck') return deckLines(a as Deck, b, x).map((l) => `${b.name}: ${l}`);
+    if (a.kind === 'want' && b.kind === 'want') return [`Wanted ${short(b.name)}: ${a.qty} to ${b.qty}`];
+    if (a.kind === 'binder' && b.kind === 'binder' && a.name === b.name && !eq(a.show, b.show)) return [`${b.name}: ${SHOW[a.show ?? '']} to ${SHOW[b.show ?? '']}`];
     return [a.kind === b.kind && 'name' in a && a.name !== d.name ? `Renamed ${what}: ${(a as Binder).name} to ${d.name}` : `Changed ${what}: ${d.name}`];
   });
 }
@@ -94,7 +97,7 @@ export function changeTitle(op: Op, names: Names): string {
   for (const s of steps) {
     const d = s.b ?? s.a;
     if (!d || d.kind === 'entry') continue;
-    const what = `${!s.a ? 'made' : !s.b ? 'deleted' : 'changed'} ${d.kind === 'deck' ? 'deck ' : d.kind === 'binder' ? 'binder ' : d.kind === 'goal' ? 'goal ' : d.kind === 'tag' ? 'tag ' : 'search '}${d.name}`;
+    const what = `${!s.a ? 'made' : !s.b ? 'deleted' : 'changed'} ${d.kind === 'deck' ? 'deck ' : d.kind === 'binder' ? 'binder ' : d.kind === 'goal' ? 'goal ' : d.kind === 'tag' ? 'tag ' : d.kind === 'want' ? 'wanted card ' : 'search '}${d.name}`;
     parts.push(parts.length ? what : what[0].toUpperCase() + what.slice(1));
   }
   const text = parts.length > 3 ? `${parts.slice(0, 2).join(', ')} and ${parts.length - 2} more` : parts.join(', ') || 'A small change';
