@@ -91,7 +91,7 @@ export function DeckPage({ id }: { id: string }) {
           <MenuItem icon="edit" onClick={() => setSheet('edit')}>Name, format and notes</MenuItem>
           <MenuItem icon="pin" detail="Where your copies are, in the order of your shelf" onClick={() => setSheet('pick')}>Pick list</MenuItem>
           <MenuItem icon="history" detail="See earlier versions and go back to one" onClick={() => go(`history?deck=${deck.id}`)}>History</MenuItem>
-          <MenuItem icon="share" detail="Give someone a link to this deck" onClick={() => setSheet('share')}>Share deck</MenuItem>
+          <MenuItem icon="share" detail="With friends, or anyone with a link" onClick={() => setSheet('share')}>Share deck</MenuItem>
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
           <MenuItem icon="photo" detail={kept.includes(deck.id) ? artLine(artOf(db, art, deck)) : 'Keep its pictures for when there’s no connection'} onClick={() => setSheet('art')}>Artwork for offline</MenuItem>
           {data.decks.length > 1 && <MenuItem icon="arrange" detail="See what two lists share and where they differ" onClick={() => go(`compare?a=${deck.id}`)}>Compare with another deck</MenuItem>}

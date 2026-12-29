@@ -75,5 +75,65 @@ try {
   assert.equal(await m.psql(`select count(*) from public.records where user_id='${a}'`), '0');
   assert.equal(await open(sc), null);
   assert.equal((await rows(b)).length, 1, 'deleting one account leaves others alone');
+
+  // Usernames: one person each, whatever the capitals.
+  const [ann, ben, cat, dan] = [id(), id(), id(), id()], call = async (who, sql) => { const out = await m.as(who, `select ${sql}`); try { return JSON.parse(out); } catch { return out; } };
+  await m.psql(`insert into auth.users values ${[ann, ben, cat, dan].map((u, i) => `('${u}','${'abcd'[i]}@friends')`).join()}`);
+  assert.equal(await call(null, "public.username_free('Ann')"), 't');
+  assert.deepEqual([await call(ann, "public.claim_username('Ann')"), await call(ben, "public.claim_username('ANN')"), await call(ben, "public.claim_username('b')"), await call(ben, "public.claim_username('Ben; drop')"), await call(ben, "public.claim_username('Admin_')"), await call(ben, "public.claim_username(null)")], ['ok', 'taken', 'bad', 'bad', 'taken', 'bad']);
+  assert.deepEqual([await call(null, "public.username_free('ann')"), await call(ann, "public.username_free('ann')"), await call(null, "public.username_free('no spaces')")], ['f', 't', 'f']);
+  assert.equal(await call(dan, "public.ask_friend('Ann')"), 'nameless', 'a name comes first');
+  for (const [u, n2] of [[ben, 'Ben'], [cat, 'Cat'], [dan, 'Dan']]) assert.equal(await call(u, `public.claim_username('${n2}')`), 'ok');
+  const people = (u) => call(u, 'public.my_people()');
+
+  // Nobody signed out, and nobody going around the functions.
+  for (const f of ["claim_username('x')", 'my_people()', "ask_friend('Ann')", "accept_friend('Ann')", "drop_friend('Ann')", "block_person('Ann', true)", "share_with('collection', null, true, '{}')", 'my_grants()', 'shared_with_me()', "open_shared('Ann', 'collection')"]) await denied(m.as(null, `select public.${f}`), `signed out: ${f}`);
+  for (const t of ['profiles', 'friends', 'blocks', 'grants']) for (const u of [ann, null]) await denied(m.as(u, `select * from public.${t}`), `reading ${t}`);
+  await denied(m.as(ben, `insert into public.grants (user_id, kind, friend) values ('${ann}', 'collection', '${ben}')`), 'letting yourself in');
+  await denied(m.as(ben, `insert into public.friends (asker, asked, accepted) values ('${ann}', '${ben}', now())`), 'accepting for somebody else');
+  for (const f of [`shared_view('${ann}', 'collection', null, '', null)`, "person('Ann')", `are_friends('${ann}', '${ben}')`]) await denied(m.as(ben, `select public.${f}`), `inner function ${f}`);
+
+  // Friends: a request does nothing until it's accepted.
+  const box = id(), box2 = id(), list = id(), c1 = id(), c2 = id();
+  await push(ann, { id: box, kind: 'binder', data: { id: box, name: 'Trades', shelf: 'private shelf' } }, { id: box2, kind: 'binder', data: { id: box2, name: 'Secret' } }, entry(c1, { binder: box, note: 'private note' }), entry(c2, { binder: box2, qty: 3 }), { id: list, kind: 'deck', data: { id: list, name: 'Elves', notes: 'private plan', cards: [] } });
+  await call(ann, "public.share_with('collection', null, true, '{}')");
+  const look2 = (u, kind, target, owner = 'Ann') => call(u, `coalesce(public.open_shared('${owner}', '${kind}', ${target ? `'${target}'` : 'null'}), 'null')`);
+  assert.equal(await look2(ben, 'collection'), null, 'every friend means friends only');
+  assert.deepEqual([await call(ben, "public.ask_friend('@ann')"), await call(ben, "public.ask_friend('Ann')"), await call(ben, "public.ask_friend('nobody_here')"), await call(ben, "public.ask_friend('Ben')")], ['sent', 'sent', 'none', 'self']);
+  assert.deepEqual([(await people(ann)).incoming, (await people(ben)).outgoing, (await people(ben)).friends], [['Ben'], ['Ann'], []]);
+  assert.equal(await look2(ben, 'collection'), null); assert.deepEqual(await call(ben, 'public.shared_with_me()'), []);
+  assert.equal(await call(ben, "public.accept_friend('Ann')"), 'f', 'you can’t accept your own request');
+  assert.equal(await look2(ben, 'collection'), null);
+  assert.equal(await call(ann, "public.accept_friend('Ben')"), 't');
+  assert.deepEqual([(await people(ann)).friends, (await people(ben)).friends], [['Ben'], ['Ann']]);
+  assert.equal((await look2(ben, 'collection')).entries.length, 2);
+
+  // Sharing one thing with one person shows that thing and nothing else.
+  await call(ann, "public.share_with('collection', null, false, '{}')");
+  assert.equal(await look2(ben, 'collection'), null, 'taking it back works right away');
+  await call(cat, "public.ask_friend('Ann')"); await call(ann, "public.ask_friend('Cat')"); assert.deepEqual((await people(cat)).friends, ['Ann'], 'asking back is accepting');
+  await call(ann, `public.share_with('binder', '${box}', false, '{ben,Dan}')`); await call(ann, `public.share_with('deck', '${list}', true, '{}')`);
+  assert.deepEqual((await call(ann, 'public.my_grants()')).sort((x, y) => x.kind.localeCompare(y.kind)), [{ kind: 'binder', target: box, everyone: false, names: ['Ben'] }, { kind: 'deck', target: list, everyone: true, names: [] }], 'only friends can be named');
+  const seen2 = await look2(ben, 'binder', box); assert.deepEqual([seen2.owner, seen2.entries.length, seen2.binders.length], ['Ann', 1, 1]);
+  assert.ok(!/private|Secret/.test(JSON.stringify(seen2)) && !JSON.stringify(seen2).includes(ann));
+  assert.deepEqual([await look2(cat, 'binder', box), await look2(ben, 'binder', box2), await look2(ben, 'collection'), await look2(dan, 'deck', list)], [null, null, null, null]);
+  assert.equal((await look2(cat, 'deck', list)).deck.name, 'Elves');
+  const mine = await call(ben, 'public.shared_with_me()'); assert.deepEqual(mine.map((x) => [x.owner, x.kind, x.name]), [['Ann', 'binder', 'Trades'], ['Ann', 'deck', 'Elves']]); assert.ok(!JSON.stringify(mine).includes(ann) && !JSON.stringify(await people(ben)).includes(ann) && !/@friends/.test(JSON.stringify(await people(ben))), 'no ids or emails');
+  await assert.rejects(call(ben, `public.share_with('deck', '${list}', true, '{}')`), /isn't in your account/, 'only your own things can be shared');
+
+  // A new name takes effect everywhere, and the old one leads nowhere.
+  assert.equal(await call(ann, "public.claim_username('Annie')"), 'ok'); assert.equal(await call(dan, "public.claim_username('Ann')"), 'ok');
+  assert.equal(await look2(ben, 'deck', list), null); assert.equal((await look2(ben, 'deck', list, 'Annie')).deck.name, 'Elves');
+
+  // Leaving and blocking.
+  await call(ben, "public.drop_friend('Annie')");
+  assert.deepEqual([await look2(ben, 'binder', box, 'Annie'), await call(ben, 'public.shared_with_me()')], [null, []]);
+  await call(ben, "public.ask_friend('Annie')"); await call(ann, "public.accept_friend('Ben')"); assert.equal(await look2(ben, 'binder', box, 'Annie'), null, 'being friends again doesn’t bring back what was shared by name');
+  await call(ann, "public.block_person('Ben', true)");
+  assert.deepEqual([await call(ben, "public.ask_friend('Annie')"), (await people(ann)).friends, (await people(ann)).blocked, await call(ann, "public.ask_friend('Ben')"), await look2(ben, 'deck', list, 'Annie')], ['none', ['Cat'], ['Ben'], 'blocked', null]);
+  await call(ann, "public.block_person('Ben', false)"); assert.equal(await call(ben, "public.ask_friend('Annie')"), 'sent');
+  await push(ann, { id: list, kind: 'deck', data: null, rev: (await rows(ann)).find((r) => r.id === list).rev }); assert.deepEqual(await call(cat, 'public.shared_with_me()'), [], 'a deleted deck leaves the list');
+  await m.as(ann, 'select public.delete_account()');
+  assert.deepEqual([(await people(cat)).friends, (await people(ben)).outgoing, await m.psql('select count(*) from public.grants'), await call(null, "public.username_free('Annie')")], [[], [], '0', 't']);
   console.log('Cloud database checks passed');
 } finally { await m.close(); }

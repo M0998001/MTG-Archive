@@ -19,6 +19,7 @@ import { Icon } from '../ui/icons.tsx';
 import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
+import { usePeople } from '../store/people.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { usePick } from '../store/pick.ts';
 import { PickSheet, progress } from '../ui/pick.tsx';
@@ -50,7 +51,7 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
 
 /** Your cards as a gallery: a search, the binders as albums, the way to everything else, then every card. */
 export function Collection() {
-  const data = useData(), cloud = useCloud(), env = useEnv(), pick = usePick();
+  const data = useData(), cloud = useCloud(), env = useEnv(), pick = usePick(), asking = usePeople().people?.incoming.length ?? 0;
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
   const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal' | 'add'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
@@ -76,6 +77,7 @@ export function Collection() {
         {data.goals.length > 0 ? <button type="button" onClick={() => go('goals')}><Icon name="star" size={18} />Goals</button> : <button type="button" onClick={() => setSheet('goal')}><Icon name="star" size={18} />New goal</button>}
         <button type="button" onClick={() => go('value')}><Icon name="value" size={18} />Value</button>
         <button type="button" onClick={() => go('tags')}><Icon name="tag" size={18} />Tags</button>
+        {cloud.configured && <button type="button" onClick={() => go('friends')}><Icon name="friends" size={18} />Friends{asking > 0 && `, ${plural(asking, 'request')}`}</button>}
         <button type="button" onClick={() => go('history')}><Icon name="history" size={18} />History</button>
       </div>
     </>
@@ -94,7 +96,7 @@ export function Collection() {
           <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="upload" detail="From ManaBox, Moxfield, a spreadsheet or a list" onClick={() => go('import')}>Import cards</MenuItem>
           <MenuItem icon="download" detail="Spreadsheet, text, or a full backup" onClick={() => setSheet('export')}>Export</MenuItem>
-          <MenuItem icon="share" detail="Give someone a link to look through it" onClick={() => setSheet('share')}>Share collection</MenuItem>
+          <MenuItem icon="share" detail="With friends, or anyone with a link" onClick={() => setSheet('share')}>Share collection</MenuItem>
           {data.binders.length > 0 && <MenuItem icon="arrange" detail="Their order, and whether they show as covers or a list" onClick={() => setSheet('arrange')}>Arrange binders</MenuItem>}
         </Sheet>
       )}
@@ -224,7 +226,7 @@ export function BinderPage({ id }: { id: string }) {
           {total > 0 && <MenuItem icon="pin" detail="Fetch these cards in page order" onClick={() => setSheet('pick')}>Pick list</MenuItem>}
           <MenuItem icon="download" onClick={() => setSheet('export')}>Export</MenuItem>
           {binder && <>
-            <MenuItem icon="share" detail="Give someone a link to just this binder" onClick={() => setSheet('share')}>Share binder</MenuItem>
+            <MenuItem icon="share" detail="With friends, or anyone with a link" onClick={() => setSheet('share')}>Share binder</MenuItem>
             <MenuItem icon="edit" detail="Name, cover, pockets, and where it’s kept" onClick={() => setSheet('edit')}>Edit binder</MenuItem>
             <MenuItem icon="star" detail={binder.pinned ? undefined : 'Keeps it first on the shelf'} onClick={() => { save([{ ...binder, pinned: binder.pinned ? undefined : true }]); say(binder.pinned ? 'Unpinned' : 'Pinned'); setSheet(''); }}>{binder.pinned ? 'Unpin' : 'Pin'}</MenuItem>
             <MenuItem icon="trash" danger onClick={() => setSheet('delete')}>Delete binder</MenuItem>

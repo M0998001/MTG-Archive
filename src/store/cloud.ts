@@ -38,6 +38,7 @@ let abort = new AbortController();
 const listeners = new Set<() => void>();
 const set = (p: Partial<CloudState>) => { state = { ...state, ...p }; for (const l of listeners) l(); };
 export const getCloud = () => state;
+export const onCloud = (f: () => void) => { listeners.add(f); };
 export const useCloud = () => useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, getCloud);
 
 export class CloudError extends Error {
@@ -60,7 +61,7 @@ function friendly(status: number, code: string, message: string): string {
   return message || 'Something went wrong. Try again.';
 }
 
-async function call(path: string, init: { method?: string; body?: unknown; token?: string | null; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<any> {
+export async function call(path: string, init: { method?: string; body?: unknown; token?: string | null; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<any> {
   await started;
   if (!config) throw new CloudError('Cloud features aren’t set up for this copy of the app.', 0, 'not_configured');
   let res: Response;
@@ -145,7 +146,7 @@ async function token(): Promise<string> {
   refreshing = mine;
   return mine;
 }
-async function authed(path: string, init: Parameters<typeof call>[1] = {}) {
+export async function authed(path: string, init: Parameters<typeof call>[1] = {}) {
   const { signal } = abort;
   const t = await token();
   if (signal.aborted) throw new Stale();
@@ -316,22 +317,27 @@ export interface Share { token: string; kind: 'collection' | 'binder' | 'deck'; 
 export interface Shared { kind: Share['kind']; owner: string; updated?: string; deck?: Deck | null; binders?: Binder[]; entries?: Entry[] }
 
 export const listShares = (): Promise<Share[]> => authed('/rest/v1/shares?select=token,kind,target,owner_name,created_at&order=created_at.desc');
-export async function createShare(kind: Share['kind'], target: string | null, owner: string): Promise<Share> {
-  // The link shows what's in the cloud, so send recent changes there first.
+/** Other people see what's in the cloud, so send recent changes there first. */
+export async function uploadFirst(then: string) {
   await sync();
-  if (state.sync !== 'idle' || pendingItems().length) throw new CloudError(state.sync === 'offline' ? 'You’re offline. Connect so your latest cards can be uploaded, then create the link.' : `Your latest cards haven’t uploaded, so the link would be out of date. ${state.error ?? ''}`, 0, 'not_synced');
+  if (state.sync !== 'idle' || pendingItems().length) throw new CloudError(state.sync === 'offline' ? `You’re offline. Connect so your latest cards can be uploaded, then ${then}.` : `Your latest cards haven’t uploaded, so others would see an old version. ${state.error ?? ''}`, 0, 'not_synced');
+}
+export async function createShare(kind: Share['kind'], target: string | null, owner: string): Promise<Share> {
+  await uploadFirst('create the link');
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   const tok = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
   const rows = await authed('/rest/v1/shares', { body: { token: tok, kind, target, owner_name: owner.slice(0, 40) }, headers: { Prefer: 'return=representation' } });
   return rows[0];
 }
 export const deleteShare = (tok: string) => authed(`/rest/v1/shares?token=eq.${encodeURIComponent(tok)}`, { method: 'DELETE' });
-export async function openShare(tok: string): Promise<Shared | null> {
-  const first = await call('/rest/v1/rpc/get_share', { body: { share_token: tok } });
+export const openShare = (tok: string): Promise<Shared | null> => openAll((next) => call('/rest/v1/rpc/get_share', { body: { share_token: tok, ...(next ? { after: next } : {}) } }));
+/** Large collections come in pages. */
+export async function openAll(get: (next?: string) => Promise<any>): Promise<Shared | null> {
+  const first = await get();
   if (!first) return null;
   const entries: Entry[] = first.entries ?? [];
   for (let next = first.next; next;) {
-    const page = await call('/rest/v1/rpc/get_share', { body: { share_token: tok, after: next } });
+    const page = await get(next);
     if (!page) return null;
     entries.push(...page.entries);
     next = page.next;

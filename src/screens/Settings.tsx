@@ -3,6 +3,7 @@ import { keepArt, useArt } from '../store/artwork.ts';
 import { artSize } from '../ui/artwork.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
+import { NAME_HINT, usePeople, wantUsername } from '../store/people.ts';
 import { readBackup, type ReadBackup } from '../core/restore.ts';
 import { listSafety, type SafetyCopy } from '../store/safety.ts';
 import { storeCards, updateCards } from '../core/loader.ts';
@@ -23,13 +24,14 @@ declare const __VERSION__: string;
 
 const ago = (t?: number) => { if (!t) return 'not yet'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : m < 1440 ? `${plural(Math.round(m / 60), 'hour')} ago` : new Date(t).toLocaleDateString(); };
 
-function SignIn() {
+export function SignIn({ start = 'in' }: { start?: 'in' | 'up' }) {
   const { entries, decks } = useData();
   const cloud = useCloud();
   const copies = entries.reduce((n, e) => n + e.qty, 0);
   const guest = !cloud.owner && copies + decks.length > 0;
   const [add, setAdd] = useState(true);
-  const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [mode, setMode] = useState<'in' | 'up'>(start);
+  const [name, setName] = useState('');
   const [email, setEmail] = useState(cloud.owner ?? '');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,13 +40,13 @@ function SignIn() {
   const run = async (f: () => Promise<void>) => { setBusy(true); setBad(''); setNote(''); try { await f(); } catch (e) { setBad((e as Error).message); } setBusy(false); };
   const submit = () => run(async () => {
     if (mode === 'in') { await signIn(email, pw, add ? 'add' : 'aside'); say('Signed in'); }
-    else if (await signUp(email, pw, add ? 'add' : 'aside')) say('Account created');
-    else { setNote('Check your email for a confirmation link, then sign in here.'); setMode('in'); }
+    else { await wantUsername(email, name); if (await signUp(email, pw, add ? 'add' : 'aside')) say('Account created'); else { setNote('Check your email for a confirmation link, then sign in here.'); setMode('in'); } }
   });
   return (
     <form className="panel" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Segmented label="Account" value={mode} onChange={setMode} options={[['in', 'Sign in'], ['up', 'Create account']]} />
       <Field label="Email">{(id) => <input id={id} type="email" autoComplete="email" inputMode="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+      {mode === 'up' && <Field label="Username" hint={`What friends find you by. ${NAME_HINT}`}>{(id) => <input id={id} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required maxLength={20} value={name} onChange={(e) => setName(e.target.value.trim())} />}</Field>}
       <Field label="Password" hint={mode === 'up' ? 'At least 8 characters.' : undefined}>{(id) => <input id={id} type="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} required minLength={mode === 'up' ? 8 : undefined} value={pw} onChange={(e) => setPw(e.target.value)} />}</Field>
       {bad && <p className="problem" role="alert">{bad}</p>}
       {note && <p className="ok" role="status">{note}</p>}
@@ -89,7 +91,7 @@ function Links() {
 export function Settings() {
   const { meta } = useApp();
   const data = useData();
-  const cloud = useCloud();
+  const cloud = useCloud(), { people } = usePeople();
   const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'remove'>('');
   const [checking, setChecking] = useState(false);
   const [side, setSide] = useState(wantsWide), fits = useMediaFits();
@@ -128,13 +130,14 @@ export function Settings() {
         {cloud.resetting ? <NewPassword email={cloud.resetting} /> : cloud.session ? (
           <section>
             <h2>Account</h2>
-            <p>{cloud.session.email}</p>
+            <p>{people?.username && <><b>{people.username}</b><br /></>}{cloud.session.email}</p>
             <p className={cloud.sync === 'error' ? 'problem' : 'hint'} role="status">{status}</p>
             <div className="action-row"><Button onClick={() => void sync()} disabled={cloud.sync === 'syncing'}>Sync now</Button><Button onClick={() => setSheet('out')}>Sign out</Button></div>
+            <MenuItem icon="friends" detail={people && !people.username ? 'Choose a username so friends can find you' : people?.incoming.length ? `${plural(people.incoming.length, 'request')} waiting` : 'Your username, your friends and what you share'} onClick={() => go('friends')}>Friends</MenuItem>
             <h2>Shared links</h2><Links />
           </section>
         ) : cloud.configured ? (
-          <section><h2>Account</h2><p>Sign in to keep your collection safe in the cloud, use it on other devices, and share it with a link.</p>{cloud.error && <p className="problem">{cloud.error}</p>}{cloud.notice && <p className="ok" role="status">{cloud.notice}</p>}<SignIn key={cloud.owner} />
+          <section><h2>Account</h2><p>Sign in to keep your collection safe in the cloud, use it on other devices, and share it with friends.</p>{cloud.error && <p className="problem">{cloud.error}</p>}{cloud.notice && <p className="ok" role="status">{cloud.notice}</p>}<SignIn key={cloud.owner} />
             {cloud.owner && <div className="notice"><p>The cards on this device belong to {cloud.owner}.{pending > 0 && ` ${plural(pending, 'change')} ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet.`} Sign in to that account to keep syncing.</p><Button onClick={() => setSheet('remove')}>Remove them from this device</Button></div>}</section>
         ) : (
           <section><h2>Account</h2><p>Accounts, syncing and share links aren’t set up for this copy of the app yet. Everything else works, and your cards are saved on this device. The README in the GitHub repository explains the setup.</p></section>
@@ -192,7 +195,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
   const [bad, setBad] = useState('');
   return (
     <Sheet title="Delete your account?" onClose={onClose} footer={<Button kind="danger" wide disabled={text.trim().toLowerCase() !== 'delete'} onClick={() => { deleteAccount().then(() => { say('Account deleted'); onClose(); }).catch((e) => setBad(e.message)); }}>Delete account and all data</Button>}>
-      <p>This erases your collection, binders, decks and shared links from the cloud and from this device. It can’t be undone. Save a full backup first if you might want them back.</p>
+      <p>This erases your collection, binders, decks, username, friends and shared links from the cloud and from this device. It can’t be undone. Save a full backup first if you might want them back.</p>
       <Field label="Type delete to confirm">{(id) => <input id={id} autoCapitalize="none" value={text} onChange={(e) => setText(e.target.value)} />}</Field>
       {bad && <p className="problem">{bad}</p>}
     </Sheet>

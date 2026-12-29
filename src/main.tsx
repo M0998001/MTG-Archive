@@ -33,7 +33,8 @@ import { ComparePage } from './screens/Compare.tsx';
 import { FrameGuard, Rail, Side, SideEmpty, type Area } from './ui/frame.tsx';
 import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
-import { SharedPage } from './screens/SharedPage.tsx';
+import { Friends } from './screens/Friends.tsx';
+import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
 
 /** The playtest pilots know thousands of cards, which is more than the rest of the app together. They arrive once everything else is up. */
 const playtest = () => import('./screens/Playtest.tsx');
@@ -41,7 +42,7 @@ const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 
 const STATS: Area = ['stats', 'Stats', 'stats', ['stats']];
 const TABS: Area[] = [
-  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import']],
+  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import', 'friends', 'add', 'with']],
   ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
@@ -55,7 +56,7 @@ function Card({ at }: { at: string }) {
 }
 
 /** Pages made of cards keep the column for one free, so the page doesn't shift when a card is opened. */
-const CARDS = ['', 'binder', 'deck', 'decks', 'search', 'goal', 'shared'];
+const CARDS = ['', 'binder', 'deck', 'decks', 'search', 'goal', 'shared', 'with'];
 /**
  * The page, with the rail and the open card around it when there's room. The page always sits in the same spot, so making the window
  * narrower or wider never loses what was being done in it.
@@ -104,6 +105,9 @@ function Screen() {
     case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;
     case 'import': return <Import to={r.params.get('to') ?? undefined} />;
     case 'shared': return <SharedPage key={b} token={b} />;
+    case 'with': return <FromFriendPage key={r.path.join('/')} owner={b} kind={r.path[2] ?? ''} target={r.path[3] ?? null} />;
+    case 'friends': return <Friends />;
+    case 'add': return <Friends key={b} add={b} />;
     default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
   }
 }

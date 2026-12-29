@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { resolve } from '../core/formats.ts';
 import { lineKey } from '../store/merge.ts';
-import { openShare, type Shared } from '../store/cloud.ts';
+import { openShare, useCloud, type Shared } from '../store/cloud.ts';
+import { openFromFriend } from '../store/people.ts';
 import { newId, save, useData } from '../store/store.ts';
 import type { Deck } from '../store/types.ts';
 import { NO_BINDER, useDB } from '../ui/app-context.ts';
@@ -13,19 +14,35 @@ import { go } from '../ui/router.ts';
 import { DeckLegality, DeckStats, groupDeck } from './DeckPage.tsx';
 import { CollectionStatsView } from './Stats.tsx';
 
+/** Set while looking at something a friend shares, rather than at a link. */
+const ByFriend = createContext(false);
+
 /** A shared page is often the first thing someone sees of the app, so its name comes first. */
 function Header(p: Parameters<typeof PlainHeader>[0]) {
+  if (useContext(ByFriend)) return <PlainHeader {...p} backTo="friends" />;
   return <><div className="shared-brand"><img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></div><PlainHeader {...p} /></>;
 }
 
-export function SharedPage({ token }: { token: string }) {
+export const SharedPage = ({ token }: { token: string }) => <SharedView get={() => openShare(token)} at={token} />;
+
+export function FromFriendPage({ owner, kind, target }: { owner: string; kind: string; target: string | null }) {
+  const { session } = useCloud();
+  return (
+    <ByFriend.Provider value>
+      {session ? <SharedView get={() => openFromFriend(owner, kind, target)} at={session.userId} gone={`${owner} may have stopped sharing it.`} />
+        : <><Header title="Shared cards" /><main><Empty title="Sign in to see this" action={<Button kind="main" onClick={() => go('friends')}>Sign in</Button>}>{owner} shares this with friends only.</Empty></main></>}
+    </ByFriend.Provider>
+  );
+}
+
+function SharedView({ get, at, gone }: { get: () => Promise<Shared | null>; /** Changes when it must be fetched again. */ at: string; gone?: string }) {
   const [data, setData] = useState<Shared | null>();
   const [bad, setBad] = useState('');
-  const load = () => { setBad(''); openShare(token).then(setData).catch((e) => setBad(e.message)); };
-  useEffect(load, [token]);
+  const load = () => { setBad(''); get().then(setData).catch((e) => setBad(e.message)); };
+  useEffect(load, [at]);
   if (bad) return <><Header title="Shared cards" /><main><Empty title="This couldn’t be loaded" action={<Button onClick={load}>Try again</Button>}>{bad}</Empty></main></>;
   if (data === undefined) return <><Header title="Shared cards" /><main><p className="hint">Loading.</p></main></>;
-  if (!data || (data.kind === 'deck' && !data.deck) || (data.kind === 'binder' && !data.binders?.length)) return <><Header title="Shared cards" /><main><Empty title="This link no longer works" action={<Button onClick={() => go('')}>Open MTG Archive</Button>}>The owner may have turned it off.</Empty></main></>;
+  if (!data || (data.kind === 'deck' && !data.deck) || (data.kind === 'binder' && !data.binders?.length)) return <><Header title="Shared cards" /><main><Empty title={gone ? 'This isn’t shared with you now' : 'This link no longer works'} action={gone ? <Button onClick={() => go('friends')}>Go to Friends</Button> : <Button onClick={() => go('')}>Open MTG Archive</Button>}>{gone ?? 'The owner may have turned it off.'}</Empty></main></>;
   return data.kind === 'deck' ? <SharedDeck deck={data.deck!} owner={data.owner} /> : <SharedCards data={data} />;
 }
 

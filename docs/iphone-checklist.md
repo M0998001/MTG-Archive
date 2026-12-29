@@ -48,3 +48,6 @@ Once accounts are on, also try these with a throwaway account:
 | Change the same card's condition on two phones while both are offline, then reconnect | The second phone asks which one is right | |
 | Leave scans unfinished, sign out when the session has expired, and sign in as someone else | The other person sees no scans | |
 | Turn off a shared link, then open it in a private tab | The link no longer works | |
+| On a second phone, make another account from your invite link, send the request and accept it | Each of you appears on the other's Friends page | |
+| Share one deck with that friend only | They see that deck and nothing else, without your notes | |
+| Untick them under **What friends can see** | The deck is gone from their Friends page after they reopen it | |
