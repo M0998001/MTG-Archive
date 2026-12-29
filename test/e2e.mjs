@@ -24,13 +24,15 @@ await new Promise((r) => server.stdout.once('data', r));
 const browser = safari ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const errors = [];
 /** @param gallery leave the pictures on, the way the app opens. The other tests read their results from lists. */
-const phone = async ({ gallery, ...opts } = {}) => {
+const phone = async ({ gallery, offered, ...opts } = {}) => {
   const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
   const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'light', ...opts });
   if (!safari) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${APP}` });
   // Pictures come from Scryfall; tests run without it and use the stand-in card faces.
   await ctx.route(/scryfall\.io/, (r) => r.abort());
   if (!gallery) await ctx.addInitScript(() => { if (location.protocol === 'http:') for (const [k, v] of [['layout-search', 'list'], ['deck-show', 'list']]) if (!localStorage.getItem(`mtg-archive-pref-${k}`)) localStorage.setItem(`mtg-archive-pref-${k}`, JSON.stringify(v)); });
+  // The offer of an account has a step of its own.
+  if (!offered) await ctx.addInitScript(() => { if (location.protocol === 'http:') localStorage.setItem('mtg-archive-asked', String(Date.now())); });
   const p = await ctx.newPage();
   p.setDefaultTimeout(9000);
   p.on('pageerror', (e) => errors.push(`${p.url()} ${e.message}`));
@@ -523,9 +525,16 @@ await step('cards logged before this version open unchanged', async () => {
 await step('collection statistics', async () => { await tab(p, 'Stats'); await p.getByRole('heading', { name: 'Set progress' }).waitFor(); await shot(p, '15-stats', true); });
 await step('the scanner explains itself when there is no camera', async () => { await tab(p, 'Scan'); await p.getByText(/No camera found|camera is turned off/).waitFor(); await shot(p, '16-scan-none'); });
 
+await step('opening the app offers an account once a day, and it can be put off', async () => {
+  const o = await phone({ offered: true }), offer = o.locator('.sheet', { hasText: 'Welcome to MTG Archive' }); await offer.waitFor(); await shot(o, '16b-welcome');
+  await btn(o, 'Continue without an account').click(); await offer.waitFor({ state: 'detached' }); await o.reload(); await o.getByRole('navigation').first().waitFor(); await o.waitForTimeout(900); assert.equal(await offer.count(), 0, 'not twice in a day');
+  await o.evaluate(() => localStorage.setItem('mtg-archive-asked', String(Date.now() - 2 * 864e5))); await o.goto(`http://localhost:${APP}/?n=1#/shared/nothing-here-at-all`); await o.getByText('This link no longer works').waitFor(); assert.equal(await offer.count(), 0, 'a shared page comes first');
+  await btn(o, 'Open MTG Archive').click(); await offer.waitFor(); await btn(o, 'Close').click(); await offer.waitFor({ state: 'detached' });
+  await nav(o, 'Account'); await btn(o, 'Create account').first().waitFor(); await shot(o, '16c-account-tab'); await o.context().close();
+});
 let link;
 await step('create an account and upload what was logged before', async () => {
-  await p.goto(`http://localhost:${APP}/#/settings`);
+  await p.goto(`http://localhost:${APP}/#/account`);
   await btn(p, 'Create account').first().click();
   await p.getByText('This device has 77 cards and 1 deck').waitFor();
   await p.getByLabel('Email').fill('me@example.com'); await p.getByLabel('Username').fill('Al'); await p.getByLabel('Password').fill('correct horse');
@@ -560,7 +569,7 @@ await step('a friend opens the link without an account', async () => {
 });
 await step('a second phone gets the same collection, and edits travel both ways', async () => {
   const q = await phone({ colorScheme: 'dark' });
-  await q.goto(`http://localhost:${APP}/#/settings`);
+  await q.goto(`http://localhost:${APP}/#/account`);
   await q.getByLabel('Email').fill('me@example.com'); await q.getByLabel('Password').fill('wrong');
   await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click();
   await q.getByText('don’t match an account').waitFor();
@@ -572,7 +581,7 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await tab(q, 'Decks'); await q.getByText('Elf Party').click(); await btn(q, 'Deck options').click(); await btn(q, /Name, format/).click();
   await q.getByRole('textbox', { name: 'Name' }).fill('Elf Parade'); await btn(q, 'Save deck').click();
   await q.waitForTimeout(2500);
-  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
+  await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
   await tab(p, 'Decks'); await p.getByText('Elf Parade').waitFor();
   // The same card regraded differently on both phones: both answers are kept, and the user picks.
   const regrade = async (x, grade) => { await tab(x, 'Collection'); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); await x.getByLabel('Condition').selectOption(grade); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
@@ -580,7 +589,7 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await shot(q, '28-choose');
   await btn(q, 'Heavily played').click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200);
   assert.equal(await mock.psql("select string_agg(data->>'condition' || coalesce(data->>'clash',''), ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), 'HP');
-  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
+  await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Counted differently on both phones: neither number is dropped, and the two are never added together.
   const recount = async (x, by) => { await tab(x, 'Collection'); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); for (let i = 0; i < by; i++) await x.locator('.sheet').getByRole('button', { name: 'One more' }).click(); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
   const held = () => mock.psql("select string_agg(data->>'qty', ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), had = Number(await held());
@@ -588,11 +597,11 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await q.getByRole('heading', { name: 'Counterspell: copies' }).waitFor(); await shot(q, '28-choose-count');
   await btn(q, new RegExp(`^${had + 1} cop`)).click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200); assert.equal(Number(await held()), had + 1);
   await btn(q, /^Counterspell/).first().click(); await btn(q, 'Remove one copy').click(); await toast(q, 'Now').catch(() => {}); await q.waitForTimeout(2200); assert.equal(Number(await held()), had);
-  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
+  await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Offline edits wait, then go out.
   mock.ctl.down = true;
   await p.getByText('Elf Parade').click(); await btn(p, 'Deck options').click(); await btn(p, 'Duplicate').click(); await toast(p, 'duplicated'); await p.waitForTimeout(2000);
-  await p.goto(`http://localhost:${APP}/#/settings`); await p.getByText('having trouble').waitFor();
+  await p.goto(`http://localhost:${APP}/#/account`); await p.getByText('having trouble').waitFor();
   mock.ctl.down = false; await btn(p, 'Sync now').click(); await p.getByText('Synced just now').waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted"), '2');
   await q.context().close();
@@ -603,11 +612,11 @@ await step('two people become friends and share with each other', async () => {
   await f.goto(`http://localhost:${APP}/#/add/Alara`); await f.getByText('Alara invited you').waitFor(); await f.getByLabel('Email').fill('bo@example.com'); await f.getByLabel('Password').fill('correct horse');
   const join = f.locator('form').getByRole('button', { name: 'Create account' }).last(); await f.getByLabel('Username').fill('ALARA'); await join.click(); await f.getByText('That username is taken').waitFor(); assert.equal(mock.users.size, 1);
   await f.getByLabel('Username').fill('Bo_Dega'); await shot(f, '63-invited', true); await join.click();
-  await f.getByText('You’re Bo_Dega').waitFor(); assert.equal(await f.getByLabel('Add a friend by username').inputValue(), 'Alara');
+  await f.getByRole('heading', { name: 'Bo_Dega' }).waitFor(); assert.equal(await f.getByLabel('Add a friend by username').inputValue(), 'Alara');
   await btn(f, 'Send request').click(); await toast(f, 'Request sent to Alara'); await btn(f, 'Cancel request to Alara').waitFor();
   await f.getByLabel('Add a friend by username').fill('nobody_at_all'); await btn(f, 'Send request').click(); await f.getByText('Nobody can be added by that username').waitFor();
   // Nothing is visible while the request waits.
-  await p.reload(); await p.getByText('Synced just now').waitFor(); await btn(p, /^Friends/).click(); await p.getByText('Waiting for your answer').waitFor(); await shot(p, '64-request'); await btn(p, 'Accept Bo_Dega').click(); await p.getByText('Bo_Dega isn’t sharing anything').waitFor();
+  await p.reload(); await p.getByText('Synced just now').waitFor(); await btn(p, 'Account, 1 waiting').waitFor(); await p.getByText('Waiting for your answer').waitFor(); await shot(p, '64-request'); await btn(p, 'Accept Bo_Dega').click(); await p.getByText('Bo_Dega isn’t sharing anything').waitFor();
   // A deck for Bo alone.
   await tab(p, 'Decks'); await p.getByText('Elf Parade', { exact: true }).click(); await btn(p, 'Share deck').click(); await p.getByLabel('Bo_Dega').check(); await shot(p, '65-share-friends'); await btn(p, 'Save who can see it').click(); await toast(p, 'Shared'); await btn(p, 'Close').click();
   assert.deepEqual(await kept('me@example.com'), ['deck:false']);
@@ -619,10 +628,10 @@ await step('two people become friends and share with each other', async () => {
   await p.goto(`http://localhost:${APP}/#/friends`); await p.reload(); await p.getByRole('heading', { name: 'What friends can see' }).waitFor(); await btn(p, /^Whole collection/).click(); await p.getByLabel(/^All friends/).uncheck(); await btn(p, 'Save who can see it').click(); await toast(p, 'No friends can see it'); await btn(p, 'Close').click();
   await f.reload(); await f.getByText('This isn’t shared with you now').waitFor(); assert.equal(f.url(), there);
   // Renaming, then parting ways.
-  await btn(p, 'Change username').click(); await p.getByLabel('New username').fill('Alara_B'); await btn(p, 'Save username').click(); await p.getByText('You’re Alara_B').first().waitFor();
+  await btn(p, 'Change username').click(); await p.getByLabel('New username').fill('Alara_B'); await btn(p, 'Save username').click(); await p.getByRole('heading', { name: 'Alara_B' }).waitFor();
   await f.goto(`http://localhost:${APP}/#/friends`); await f.reload(); await f.getByRole('heading', { name: 'Alara_B' }).waitFor(); await btn(f, 'Options for Alara_B').click(); await btn(f, 'Remove friend').click(); await btn(f, 'Remove friend').last().click(); await toast(f, 'was removed'); await f.getByText('No friends here yet').waitFor();
   assert.deepEqual(await kept('me@example.com'), []); assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted and user_id <> (select id from auth.users where email = 'me@example.com')"), '1', 'the copy Bo saved is Bo’s to keep');
-  await f.context().close(); await p.goto(`http://localhost:${APP}/#/settings`); await p.getByText('Synced just now').waitFor();
+  await f.context().close(); await p.goto(`http://localhost:${APP}/#/account`); await p.getByText('Synced just now').waitFor();
 });
 await step('an expired sign-in renews itself', async () => {
   await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('mtg-archive-session')); s.expires = 0; localStorage.setItem('mtg-archive-session', JSON.stringify(s)); });
@@ -644,7 +653,7 @@ await step('a reset link changes only the password', async () => {
 });
 await step('opens and searches with no connection', async () => {
   // The offline helper is switched off on "localhost" so it can't get in the way of development.
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }); await ctx.addInitScript(() => { if (location.protocol === 'http:') localStorage.setItem('mtg-archive-asked', String(Date.now())); });
   const o = await ctx.newPage(); o.setDefaultTimeout(9000);
   await o.goto(`http://127.0.0.1:${APP}/`); await o.getByRole('navigation').waitFor();
   if (!(await o.evaluate(() => 'serviceWorker' in navigator))) throw new Skip('this test browser has no service workers');
@@ -759,7 +768,7 @@ await step('Playtest tells a pilot about the winning combos in a saved deck', as
 });
 await step('cards can be added by name, by camera or from a list, from the collection, a binder or a deck', async () => {
   const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
-  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Playtest']); await shot(q, '80-collection', true);
+  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Playtest', 'Account']); await shot(q, '80-collection', true);
   // From a binder, by name. The search stays put, and each tap adds one copy that Undo takes back.
   await q.locator('.album', { hasText: 'Trades' }).click(); await btn(q, 'Add cards').click(); await shot(q, '81-add-sheet'); await btn(q, /^Search by name/).click();
   assert.equal(await q.getByLabel('Adding to').locator('option:checked').textContent(), 'Binder: Trades'); await shot(q, '82-adding', true);
@@ -1021,7 +1030,7 @@ await step('no page is wider than the phone', async () => {
   // With the largest text the app allows, and on the narrowest iPhone.
   await p.setViewportSize({ width: 320, height: 568 }); // Letters are spread a little as well, because fonts differ in width between devices.
   const big = () => p.evaluate(() => { document.documentElement.style.fontSize = '28px'; if (document.getElementById('wide')) return; const s = document.createElement('style'); s.id = 'wide'; s.textContent = '* { letter-spacing: .07em !important; }'; document.head.append(s); });
-  for (const r of ['', 'history', 'tags', 'pick', 'build', 'artwork', 'goals', 'search', 'search?to=collection', 'decks', 'stats', 'playtest', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.getByRole('navigation').waitFor(); await big(); await p.waitForTimeout(150); { const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321).slice(0, 3).map((x) => x.className || x.tagName)]); assert.ok(w[0] <= 320, `${r || 'home'} with large text: ${w}`); } await shot(p, `large-${r || 'home'}`); }
+  for (const r of ['', 'history', 'tags', 'pick', 'build', 'artwork', 'goals', 'search', 'search?to=collection', 'decks', 'stats', 'playtest', 'account', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.getByRole('navigation').waitFor(); await big(); await p.waitForTimeout(150); { const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321).slice(0, 3).map((x) => x.className || x.tagName)]); assert.ok(w[0] <= 320, `${r || 'home'} with large text: ${w}`); } await shot(p, `large-${r || 'home'}`); }
   const fits = async (what) => { await big(); await p.waitForTimeout(150); const w = await p.evaluate(() => [Math.max(document.documentElement.scrollWidth, innerWidth, ...[...document.querySelectorAll('.sheet-body')].map((x) => x.scrollWidth)), [...document.querySelectorAll('#root *')].filter((x) => x.getBoundingClientRect().right > 321 && !x.closest('.narrow, .links, .shelf, .stacks, .text-tabs, .print-scroll, .dock, .header, .toasts')).slice(0, 4).map((x) => x.getAttribute('class') || `${x.tagName} in ${x.parentElement.className}`)]); assert.ok(w[0] <= 320, `${what} with large text: ${w}`); await shot(p, `large-${what}`, true); };
   await p.goto(`http://localhost:${APP}/#/`); await btn(p, 'Add cards').click(); await fits('add'); await btn(p, 'Close').click(); await p.locator('.album').first().waitFor(); await fits('shelf'); await p.locator('.album').first().click(); await btn(p, 'Pages', { exact: true }).click(); await fits('pages');
   await btn(p, 'Pocket 1, empty').click(); await p.locator('.sheet .row-main').first().click(); await fits('locate'); await btn(p, /Save this place|Cancel/).first().click();
@@ -1040,7 +1049,7 @@ await step('no page is wider than the phone', async () => {
   await p.goto(`http://localhost:${APP}/#/search`); await p.getByRole('searchbox').fill('!"Lightning Bolt"'); await btn(p, /^Lightning Bolt/).first().click(); await p.locator('.card-page').waitFor(); await fits('card');
   await normal(); for (const [width, height] of [[320, 568], [390, 844], [430, 932]]) { await p.setViewportSize({ width, height }); await tabs(async (what) => { await p.waitForTimeout(120); const w = await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)); assert.ok(w <= width, `${what} at ${width}: ${w}`); if (what === 'deck-stats') { await p.locator('.hand').scrollIntoViewIfNeeded(); await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await shot(p, `hand-${width}`); } }); }
   await p.setViewportSize({ width: 390, height: 844 });
-  for (const r of ['', 'search', 'decks', 'stats', 'playtest', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)) <= 390, r); }
+  for (const r of ['', 'search', 'decks', 'stats', 'playtest', 'account', 'settings', 'import', 'scan']) { await p.goto(`http://localhost:${APP}/#/${r}`); await p.waitForTimeout(80); assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, innerWidth)) <= 390, r); }
 });
 assert.deepEqual(errors, []);
 console.log(`${safari ? 'WebKit' : 'Chrome'}: ${steps.length} steps passed, 0 failed, ${skipped.length} skipped${skipped.length ? ` (${skipped.join('; ')})` : ''}`);

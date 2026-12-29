@@ -33,7 +33,9 @@ import { ComparePage } from './screens/Compare.tsx';
 import { FrameGuard, Rail, Side, SideEmpty, type Area } from './ui/frame.tsx';
 import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
-import { Friends } from './screens/Friends.tsx';
+import { Account } from './screens/Account.tsx';
+import { usePeople } from './store/people.ts';
+import { Welcome } from './ui/welcome.tsx';
 import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
 
 /** The playtest pilots know thousands of cards, which is more than the rest of the app together. They arrive once everything else is up. */
@@ -42,11 +44,12 @@ const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 
 const STATS: Area = ['stats', 'Stats', 'stats', ['stats']];
 const TABS: Area[] = [
-  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import', 'friends', 'add', 'with']],
+  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import']],
   ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['playtest', 'Playtest', 'playtest', ['playtest']],
+  ['account', 'Account', 'account', ['account', 'friends', 'add', 'with']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -106,20 +109,20 @@ function Screen() {
     case 'import': return <Import to={r.params.get('to') ?? undefined} />;
     case 'shared': return <SharedPage key={b} token={b} />;
     case 'with': return <FromFriendPage key={r.path.join('/')} owner={b} kind={r.path[2] ?? ''} target={r.path[3] ?? null} />;
-    case 'friends': return <Friends />;
-    case 'add': return <Friends key={b} add={b} />;
+    case 'account': case 'friends': return <Account />;
+    case 'add': return <Account key={b} add={b} />;
     default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
   }
 }
 
 /** On a phone, statistics open from the collection, so that's the place that stays marked. */
 function Dock() {
-  const at = useRoute().path[0] ?? '', here = at === 'stats' ? '' : at;
+  const at = useRoute().path[0] ?? '', here = at === 'stats' ? '' : at, asking = usePeople().people?.incoming.length ?? 0;
   return (
     <nav className="dock" aria-label="Main">
       {TABS.map(([to, label, icon, has]) => (
-        <button type="button" key={label} className={to === 'scan' ? 'dock-scan' : undefined} aria-label={to === 'scan' ? 'Scan cards' : undefined} aria-current={has.includes(here) ? 'page' : undefined} onClick={() => go(to)}>
-          <Icon name={icon} size={to === 'scan' ? 26 : 23} />{to !== 'scan' && <span>{label}</span>}
+        <button type="button" key={label} className={to === 'scan' ? 'dock-scan' : undefined} aria-label={to === 'scan' ? 'Scan cards' : to === 'account' && asking ? `Account, ${asking} waiting` : undefined} aria-current={has.includes(here) ? 'page' : undefined} onClick={() => go(to)}>
+          <Icon name={icon} size={to === 'scan' ? 26 : 23} />{to !== 'scan' && <span>{label}</span>}{to === 'account' && asking > 0 && <span className="badge" aria-hidden="true">{asking}</span>}
         </button>
       ))}
     </nav>
@@ -161,7 +164,7 @@ function App() {
   const [progress, setProgress] = useState(0);
   const [bad, setBad] = useState('');
   const { ready, problem } = useData();
-  const { resetting } = useCloud();
+  const { resetting, notice } = useCloud();
 
   const load = () => { setBad(''); loadCards((d, t) => setProgress(d / t)).then((d) => { setFits((print, finish) => { const p = d.db.printById(print); return p && !!(p.finishes & FINISH_BIT[finish as Finish]); }); setDb(d); }).catch((e) => setBad(e.message ?? String(e))); };
   useEffect(load, []);
@@ -172,7 +175,7 @@ function App() {
     return () => clearTimeout(t);
   }, [db]);
   useEffect(() => { if (db && ready) addNames(db.db); }, [db, ready]);
-  useEffect(() => { if (resetting) go('settings', { replace: true }); }, [resetting]);
+  useEffect(() => { if (resetting || notice) go('account', { replace: true }); }, [resetting, notice]);
 
   if (problem === 'load') {
     return (
@@ -196,6 +199,7 @@ function App() {
     <AppContext.Provider value={db}>
       <Frame />
       <Unsaved />
+      <Welcome />
       <Toasts />
     </AppContext.Provider>
   );

@@ -9,7 +9,7 @@ export function ShareSheet({ kind, target, name, onClose }: { kind: Share['kind'
   const cloud = useCloud();
   if (!cloud.session) {
     return (
-      <Sheet title="Share" onClose={onClose} footer={cloud.configured ? <Button kind="main" wide onClick={() => go('settings')}>Sign in or create an account</Button> : undefined}>
+      <Sheet title="Share" onClose={onClose} footer={cloud.configured ? <Button kind="main" wide onClick={() => go('account')}>Sign in or create an account</Button> : undefined}>
         <p>{cloud.configured ? `With an account you can show ${name} to friends, or to anyone with a link. They always see the latest version, and can’t change anything.` : 'Sharing needs the cloud setup described in this app’s README. Until then, you can send an export instead.'}</p>
       </Sheet>
     );
@@ -42,7 +42,7 @@ function WithFriends({ kind, target }: { kind: Share['kind']; target: string | n
       <h3>Friends</h3>
       {!people ? <p className={error ? 'problem' : 'hint'}>{error ?? 'Loading your friends.'}</p>
         : !people.username ? <UsernameForm />
-        : !people.friends.length ? <><p className="hint">Add a friend and you can share with them here.</p><Button icon="friends" onClick={() => go('friends')}>Add friends</Button></>
+        : !people.friends.length ? <><p className="hint">Add a friend and you can share with them here.</p><Button icon="friends" onClick={() => go('account')}>Add friends</Button></>
         : <>
           <div>
             <label className="check"><input type="checkbox" checked={at.everyone} onChange={(e) => setDraft({ ...at, everyone: e.target.checked })} /><span>All friends<small>Including anyone you add later</small></span></label>

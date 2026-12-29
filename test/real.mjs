@@ -16,7 +16,7 @@ const server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...proc
 await new Promise((r) => server.stdout.once('data', r));
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: video ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] : [] });
 const { defaultBrowserType: _, ...iphone } = devices['iPhone 14'];
-const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, permissions: video ? ['camera'] : [] });
+const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 844 }, permissions: video ? ['camera'] : [] }); await ctx.addInitScript(() => { if (location.protocol === 'http:') localStorage.setItem('mtg-archive-asked', String(Date.now())); });
 const p = await ctx.newPage();
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.message));

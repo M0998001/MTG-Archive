@@ -64,10 +64,12 @@ main section + section { margin-top: 10px; }
 /* Cards fade out behind the dock rather than showing around its corners. */
 .dock::before { content: ""; position: fixed; z-index: -1; left: 0; right: 0; bottom: 0; height: calc(var(--tabs) + 30px); background: linear-gradient(transparent, var(--ground) 72%); pointer-events: none; }
 .dock::after { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--surface); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); }
-.dock button { flex: 1 1 0; min-width: 0; height: calc(100% - 8px); border-radius: 26px; background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: max(11px, min(.72rem, 3.1vw)); line-height: 1.1; font-weight: 500; color: var(--ink-2); padding: 0; }
+.dock button { position: relative; flex: 1 1 auto; min-width: 0; height: calc(100% - 8px); border-radius: 26px; background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: max(11px, min(.72rem, 3.1vw)); line-height: 1.1; font-weight: 500; color: var(--ink-2); padding: 0; }
 .dock [aria-current] { color: var(--ink); font-weight: 700; } .dock [aria-current] .icon { stroke-width: 2.3; }
-.dock .dock-scan { flex: none; width: 54px; height: 54px; margin: 0 6px; border-radius: 50%; background: var(--main); color: var(--on-main); } .dock .dock-scan[aria-current] { color: var(--on-main); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--main); }
+.dock .dock-scan { flex: none; width: 54px; height: 54px; margin: 0 5px; border-radius: 50%; background: var(--main); color: var(--on-main); } .dock .dock-scan[aria-current] { color: var(--on-main); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--main); }
 .dock button:active { opacity: .7; }
+.dock .badge { top: 4px; right: calc(50% - 22px); }
+@media (max-width: 350px) { .dock { left: 6px; right: 6px; padding: 0 6px; } .dock .dock-scan { width: 48px; height: 48px; margin: 0 3px; } }
 
 /* Controls */
 .btn { min-width: 0; max-width: 100%; min-height: 44px; padding: 9px 18px; border-radius: 22px; border: 1px solid transparent; background: var(--sunk); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px; line-height: 1.2; }
@@ -661,6 +663,7 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .friends h2 { overflow-wrap: anywhere; }
 .friends .format-list li > :first-child { overflow-wrap: anywhere; min-width: 0; }
 .friend-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.me { display: grid; gap: 10px; } .me p { overflow-wrap: anywhere; }
+.me { display: grid; gap: 10px; } .me :is(h2, p) { overflow-wrap: anywhere; }
 .add-friend { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.add-friend > .btn:last-child { grid-column: 1 / -1; }
 .share-part { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }

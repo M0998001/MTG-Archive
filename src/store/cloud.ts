@@ -12,6 +12,8 @@ interface Session { access: string; refresh: string; expires: number; userId: st
 /** 'waiting': reached the cloud, but some changes are still to be sent. */
 export type SyncState = 'off' | 'idle' | 'syncing' | 'waiting' | 'offline' | 'error';
 export interface CloudState {
+  /** The settings have been looked up, so `configured` can be believed. */
+  ready?: boolean;
   configured: boolean;
   session: Session | null;
   sync: SyncState;
@@ -372,7 +374,7 @@ export async function startCloud() {
   try { session = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* damaged: sign in again */ }
   const owner = await getOwner().catch(() => undefined);
   setDevice((await idb.get<string>('meta', 'device').catch(() => undefined)) ?? '');
-  set({ configured: !!config, session, owner: owner?.email, ownerId: owner?.id, lastSync: await idb.get<number>('meta', 'lastSync'), sync: session ? 'idle' : 'off' });
+  set({ ready: true, configured: !!config, session, owner: owner?.email, ownerId: owner?.id, lastSync: await idb.get<number>('meta', 'lastSync'), sync: session ? 'idle' : 'off' });
   settle();
   if (!config) return;
   try { await readEmailLink(); } catch (e) { set({ error: (e as Error).message }); }

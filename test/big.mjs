@@ -11,7 +11,7 @@ const save = process.argv.includes('--save') ? process.argv[process.argv.indexOf
 await build({ stdin: { contents: "export { loadCards } from './src/core/loader.ts'; export { bigBackup } from './test/big.ts';", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'esm', outfile: 'dist/big-test.js', target: 'chrome120' });
 const PORT = process.env.PORT ?? '8093', server = spawn('node', ['scripts/dev.mjs', '--no-build'], { env: { ...process.env, PORT } });
 await new Promise((r) => server.stdout.once('data', r));
-const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined }), ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined }), ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await ctx.addInitScript(() => { if (location.protocol === 'http:') localStorage.setItem('mtg-archive-asked', String(Date.now())); });
 const p = await ctx.newPage(), errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.setDefaultTimeout(120000);
 await ctx.route(/scryfall\.io/, (r) => r.abort());
 const at = (h) => `http://localhost:${PORT}/#/${h}`, btn = (name, o) => p.getByRole('button', { name, ...o }), took = {};
@@ -60,7 +60,7 @@ try {
   console.log(`Slowest searches: ${[...times].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([q, t]) => `${q} ${t}`).join(', ')}`);
   // On a computer: pick 100 of the 10,000 with the mouse, move them once, and take it back.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await p.close();
-  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } }), q = await desk.newPage(), b = (name, o) => q.getByRole('button', { name, ...o }); q.on('pageerror', (e) => errors.push(e.message)); q.setDefaultTimeout(60000); await desk.route(/scryfall\.io/, (r) => r.abort());
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } }), q = (await desk.addInitScript(() => { if (location.protocol === 'http:') localStorage.setItem('mtg-archive-asked', String(Date.now())); }), await desk.newPage()), b = (name, o) => q.getByRole('button', { name, ...o }); q.on('pageerror', (e) => errors.push(e.message)); q.setDefaultTimeout(60000); await desk.route(/scryfall\.io/, (r) => r.abort());
   await q.goto(at('import')); await q.locator('input[type=file]').first().setInputFiles({ name: 'big.json', mimeType: 'application/json', buffer: Buffer.from(text) }); await b('Restore', { exact: true }).click(); await q.getByText('Backup restored').waitFor();
   const kept = () => q.evaluate(() => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const g = r.result.transaction('items').objectStore('items').getAll(); g.onsuccess = () => { r.result.close(); ok(Object.fromEntries(g.result.filter((x) => x.data?.kind === 'entry' && !x.deleted && x.data.qty > 0).map((x) => [x.data.id, [x.data.binder, x.data.qty, x.data.place ?? null]]))); }; }; }));
   const before = await kept(); await q.goto(at('')); await q.locator('.page .tile').first().waitFor();

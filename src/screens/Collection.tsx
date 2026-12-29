@@ -19,7 +19,6 @@ import { Icon } from '../ui/icons.tsx';
 import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
-import { usePeople } from '../store/people.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { usePick } from '../store/pick.ts';
 import { PickSheet, progress } from '../ui/pick.tsx';
@@ -51,7 +50,7 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
 
 /** Your cards as a gallery: a search, the binders as albums, the way to everything else, then every card. */
 export function Collection() {
-  const data = useData(), cloud = useCloud(), env = useEnv(), pick = usePick(), asking = usePeople().people?.incoming.length ?? 0;
+  const data = useData(), cloud = useCloud(), env = useEnv(), pick = usePick();
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
   const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal' | 'add'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
@@ -77,7 +76,6 @@ export function Collection() {
         {data.goals.length > 0 ? <button type="button" onClick={() => go('goals')}><Icon name="star" size={18} />Goals</button> : <button type="button" onClick={() => setSheet('goal')}><Icon name="star" size={18} />New goal</button>}
         <button type="button" onClick={() => go('value')}><Icon name="value" size={18} />Value</button>
         <button type="button" onClick={() => go('tags')}><Icon name="tag" size={18} />Tags</button>
-        {cloud.configured && <button type="button" onClick={() => go('friends')}><Icon name="friends" size={18} />Friends{asking > 0 && `, ${plural(asking, 'request')}`}</button>}
         <button type="button" onClick={() => go('history')}><Icon name="history" size={18} />History</button>
       </div>
     </>
