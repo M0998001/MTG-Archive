@@ -57,6 +57,8 @@ export type Frame = {
 export type Stats = { poisonGiven:number; proliferations:number; loyaltyUses:number; cycles:number; responses:number; saves:number; stopped:number; auras:number; saved:number; attachments:number; equippedDamage:number; sacrifices:number; deaths:number; drained:number; recovered:number; searched:number; tokens:number; blocked:number; turns: number; mulligans: number; misses: number; early: number; cast: number; damage: number; draws: number; kills: number; milled: number; spells: number };
 export type Game = { finish?:'alternate'|'combo'; winner: number | null; reason: string; frames: Frame[]; /** The same game as something to watch. */ film: Beat[]; stats: Stats[]; round: number; starter: number; exits: string[]; seed: number; simplified: boolean };
 export const letter = (i: number) => 'ABCD'[i];
+/** How much sooner a creature is cast than something else for the same mana. Measured in games against pilots without it. */
+const FIRST=8;
 function player(seat: Seat, index: number, seed: number, free: number) {
   const rnd = random(seed + Math.imul(index + 1, 104729));
   const stats: Stats = { poisonGiven:0, proliferations:0, loyaltyUses:0, cycles:0, responses:0, saves:0, stopped:0, auras:0, saved:0, attachments:0, equippedDamage:0, sacrifices:0, deaths:0, drained:0, recovered:0, searched:0, tokens:0, blocked:0, turns: 0, mulligans: 0, misses: 0, early: 0, cast: 0, damage: 0, draws: 0, kills: 0, milled: 0, spells: 0 };
@@ -258,14 +260,19 @@ function remove(p: Player, u: Unit, to: 'graveyard'|'hand'|'exile'|'library'|'te
     else { if(to==='hand') (owner as Player).did.homed=true; leave(p,physical,to); }
   }
 }
-function addSource(p:Player,c:Piece,opponents:number,tapped:boolean,extraTypes:number) {
-  const colors = c.name==='Path of Ancestry' || c.name === 'Command Tower' || c.name === 'Arcane Signet' || c.name==="Commander's Sphere" ? p.identity :
-    c.kind === 'ring' ? 32 : c.colors || (c.proxy ? 31 : 0);
-  const spent = tapped || ['cycleColor','cycle1','lotus','mire','oran','emeria'].includes(c.entry) ||
+/** Whether this land, or rock, comes in tapped right now because of what it is. */
+function arrivesTapped(p:Player,c:Piece,opponents:number,extraTypes:number):boolean {
+  const colors = c.colors || (c.proxy ? 31 : 0);
+  return ['cycleColor','cycle1','lotus','mire','oran','emeria'].includes(c.entry) ||
     (c.entry==='town' && p.stats.turns>3) || (c.entry==='air' && !p.sources.some(s=>s.card.basic)) ||
     (['ardenvale','loch'].includes(c.entry) && !((p.types|extraTypes)&colors)) || c.entry==='bounceLand' || (c.entry==='battle' && p.sources.filter(s=>s.card.basic).length<2) || (c.entry==='crowd' && opponents<2) || (c.entry==='slow' && p.lands<2) ||
     (c.entry==='fast' && p.lands>2) || c.entry==='gain' || c.entry === 'tapped' || c.entry==='cycle2' || c.entry==='cycle3' || c.entry==='scry' || c.entry==='surveil' || (c.entry === 'check' && !((p.types | extraTypes) & colors))
     || (c.entry === 'shock' && p.life <= 5);
+}
+function addSource(p:Player,c:Piece,opponents:number,tapped:boolean,extraTypes:number) {
+  const colors = c.name==='Path of Ancestry' || c.name === 'Command Tower' || c.name === 'Arcane Signet' || c.name==="Commander's Sphere" ? p.identity :
+    c.kind === 'ring' ? 32 : c.colors || (c.proxy ? 31 : 0);
+  const spent = tapped || arrivesTapped(p,c,opponents,extraTypes);
 
   if (c.entry === 'shock' && !spent) p.life -= 2;
   if (c.kind === 'land') { p.lands++; p.types |= c.typed; }
@@ -2826,7 +2833,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function target(p: Player, c: Piece) {
     return rivals(p).flatMap(q => q.board.filter(u=>legalVictim(c,u))
-      .map(u => ({ q, u, score: power(q,u) + (u.card.cmd ? 3 : 0) }))).sort((a,b) => b.score - a.score)[0];
+      .map(u => ({ q, u, score: power(q,u) + (u.card.cmd ? 3 : 0) }))).sort((a,b) => p.plain?b.score - a.score:threat(b.q,b.u)-threat(a.q,a.u))[0];
   }
   function animationTarget() {
     const score=(c:Piece)=>c.cost+c.p+c.t;
@@ -3208,7 +3215,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const pool=available(p);
       const plan=payment(pool,[],age);
       // Keep the engine early, then preserve mana for rebuilding the board.
-      if(plan && (age<=2 || pool.filter(s=>!s.spent && s.colors).length>=age+2)) {
+      if(plan && (p.plain || age<=3 || age*3<=pool.filter(s=>!s.spent).length) && (age<=2 || pool.filter(s=>!s.spent && s.colors).length>=age+2)) {
         spend(p,pool,plan);
         log(p.id+' pays '+age+' for Mystic Remora upkeep.');
       } else {
@@ -3470,6 +3477,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         const q=all[(last.index+step)%all.length];
         if(q.out || !mayCast(q) || (stack.length%2===0)!==(q===p)) continue;
         if(rival && q!==p && q!==rival) continue;
+        // A counterspell waits for something that matters. Fights over the pilot's own spells are always worth it.
+        if(!q.plain && stack.length===1 && c.cost+stackX+Number(!!c.cmd)<(alive().length>2?3:2)) continue;
         const body=stack[stack.length-1].card.kind==='body';
         const sources=available(q);
         const top=stack[stack.length-1].card;
@@ -4956,7 +4965,8 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(aid && !p.plain) { const idle=aid==='delve'?p.graveyard.length-Number(p.graveyard.includes(c)):aid==='improvise'?toolbox(p,pool).length:p.board.filter(u=>!u.tapped && !pool.some(s=>s.unit===u) && (!p.turn || !ready(p,u) || power(p,u)<2)).length;
           let more=Math.max(0,Math.min(40,Math.floor((idle-help)/c.prog.x))); if(c.prog.capX) more=Math.min(more,all.length-textX); textX+=more; help+=more*c.prog.x; } } else if(c.prog?.x && p.guise && chosenX.get(c)) textX=chosenX.get(c)!; // Paid for already.
       if(trini && cost<3) cost=3;
-      let value=cost+(c.cmd?3:0)+(gift?c.cost:0);
+      // Creatures come first: a turn spent on anything else is a turn without somebody to attack or block with.
+      let value=cost+(c.cmd?p.plain?3:5:0)+(gift?c.cost:0)+(c.kind==='body' && !p.plain?FIRST:0);
       // Somebody to fight with comes before another thing that sits there.
       if(!p.plain && c.kind==='body' && c.p>1) value+=p.board.some(u=>power(p,u)>1)?0.3:1.2;
       const boost=c.prog?.extras && !bonus && !offer && !flashback && !escaping.includes(c)?text.additions(p,c,textX,(more,n)=>!!payment(kickPool,(free?[]:needs).concat(more),cost+n)):undefined, plainNeeds=needs, plainCost=cost;
@@ -4985,7 +4995,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(c.name===coat && !p.board.some(u=>u.card.legendary) &&
         p.hand.concat(p.command).some(x=>x.kind==='body' && x.legendary)) value=-1;
       if(c.cmd && c.name===balan) value=11;
-      if (['ring','rock','ramp','typedRamp'].includes(c.kind)) value=10;
+      if (['ring','rock','ramp','typedRamp'].includes(c.kind)) value=p.lands<=3 && !p.plain?15:10;
       if((c.name==='Mox Diamond' || c.name==='Chrome Mox') && !moxFuel(p.hand,c.name)) value=-1;
       if (removal.includes(c.kind)) {
         const pick=target(p,c);
@@ -5195,7 +5205,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     for(const x of choices) { const next=follows.get(x.c); if(next && x.value===12 && !choices.some(y=>next.includes(y.c) && y.value>=0)) { x.value=-1; x.plan=undefined; } }
     // A commander that has died a few times gets expensive. Two or three cards from the hand are usually worth more.
     if(!bonus && !offer && !forced) for(const x of choices) {
-      if(!x.plan || x.c.kind!=='body' || !p.command.includes(x.c) || commandTax(p,x.c)<4 || x.value>=11) continue;
+      if(!x.plan || x.c.kind!=='body' || !p.command.includes(x.c) || commandTax(p,x.c)<4 || x.value>=11+(p.plain?0:FIRST+2)) continue;
       let left=common.reduce((n,s)=>n+capacity(s),0), other=0;
       for(const y of choices.filter(y=>y!==x && y.plan && y.value>=3 && !y.held && y.cost>0 && !p.command.includes(y.c)).sort((a,b)=>b.cost-a.cost)) if(y.cost<=left) { left-=y.cost; other+=y.cost; }
       if(other>x.c.cost+1) x.value=2.5;
@@ -5203,6 +5213,11 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     // Whatever gains from every spell comes down before the spells, when there's mana for one more.
     if(!forced && !bonus && !offer && !p.plain && p.turn) for(const x of choices) if(x.plan && x.value>0 && !x.c.spell && !x.c.colors && /whenever you cast (?:or copy )?(?:an instant|a noncreature|a spell|your first|your second)/i.test(x.c.said ?? '')) {
       const left=common.reduce((n,s)=>n+capacity(s),0)-x.cost, next=choices.filter(y=>y!==x && y.plan && y.value>=x.value && y.value<12 && y.c.spell && y.cost<=left); if(next.length) x.value=Math.max(...next.map(y=>y.value))+0.1;
+    }
+    // More mana is worth little once there's enough for everything in hand.
+    if(!p.plain && !forced && !offer && !bonus && p.lands>=5) {
+      const mana=common.reduce((n,s)=>n+capacity(s),0), top=Math.max(0,...p.hand.concat(p.command).filter(x=>x.kind!=='land').map(x=>x.cost));
+      if(mana>=top) for(const x of choices) if(x.plan && ['ring','rock','ramp','typedRamp','landSearch'].includes(x.c.kind) && x.value===10 && x.cost>1) x.value=x.cost-0.5;
     }
     choices.sort((a,b)=>b.value-a.value);
     const choice=choices.find(x=>x.plan);
@@ -6063,6 +6078,15 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   /** How much of a problem a creature is: what it hits for, how hard it is to stop, and what else it does. */
   const threat=(q:Player,u:Unit)=>{ const v=menaceOf(q,u), aid=q.board.find(b=>(b.card.name===mother || b.card.name==='Giver of Runes') && ready(q,b) && !b.tapped); return !aid?v:aid===u?v+3:v*0.55; };
   const menaceOf=(q:Player,u:Unit)=>{
+    let v=menace0(q,u); const said=u.card.said ?? '';
+    // Something that keeps coming back is hardly worth a card.
+    if(!u.token && (/return (?:~|this card|this creature|it) from (?:your|the) graveyard|\b(?:undying|persist)\b/i.test(said) || said.includes('return '+u.card.name.split(',')[0]+' from your graveyard'))) v*=0.45;
+    if(u.card.cmd) { const most=Math.max(0,...all.filter(x=>!x.out).map(x=>x.taken.get(u.card) ?? 0)); v+=most>=11?4:most>=5?1.5:0; }
+    v+=Math.min(4,u.equipment.concat(u.auras).filter(c=>c.prog?.triggers.some(t=>t.on==='wearerHits' || t.on==='wearerAttacks')).length*2);
+    const foes=all.filter(x=>!x.out && x!==all[active]); if(foes.length>1 && q!==all[active]) v*=0.75+0.5*standingOf(q)/Math.max(1,...foes.map(standingOf));
+    return v;
+  };
+  const menace0=(q:Player,u:Unit)=>{
     const n=Math.max(0,power(q,u)), prog=u.card.prog, often=prog?prog.triggers.filter(t=>!(t.self && (t.on==='enters' || t.on==='dies' || t.on==='cast'))).length+prog.actives.length:0;
     return n*(has(u,'double strike')?1.8:1)+(has(u,'flying') || has(u,'unblockable') || has(u,'trample')?n*0.25:0)+(u.card.cmd?4:1)+Math.min(3,often*1.2)+(prog?.statics.some(s=>!s.self)?1.5:0)+(u.card.colors?1:0);
   };
@@ -6111,15 +6135,17 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   const slick=(p:Player,q:Player,u:Unit)=>has(u,'unblockable') || has(u,'protection from creatures') || (has(u,'islandwalk') && !dry() && !!((q.types&2) || seas() || (q.lands && count(q,dryad)))) ||
     u.equipment.some(c=>c.entry==='trailBoots') && q.sources.some(s=>s.card.kind==='land' && !s.card.basic) || (has(u,'menace') && has(u,'single blocker'));
   /** The creatures on both sides, measured for tactics.ts. */
-  function measure(p:Player,q:Player,units:Unit[],walls:Unit[],aside=false,legal=canBlock as (p:Player,q:Player,u:Unit,b:Unit)=>boolean):Clash {
+  function measure(p:Player,q:Player,units:Unit[],walls:Unit[],aside=false,legal=canBlock as (p:Player,q:Player,u:Unit,b:Unit)=>boolean,seen=false):Clash {
+    // With only one opponent, trades and a little risk favor whoever keeps attacking.
+    const duel=!seen && !p.plain && alive().length<3;
     const quick=(u:Unit)=>has(u,'first strike') || has(u,'double strike'), solid=(u:Unit)=>has(u,'indestructible');
     const attackers=units.map((u):Attacker=>{
       const hit=Math.max(0,power(p,u))*(has(u,'double strike')?2:1), prog=u.card.prog;
       const prize=(prog?.triggers.some(t=>t.self && t.on==='hits')?2.5:0)+(u.equipment.concat(u.auras).some(c=>c.prog?.triggers.some(t=>t.on==='wearerHits'))?2.5:0)+(p.bearer===u && p.ring>3?3:0);
-      return {hit,value:bodyValue(p,u),tough:solid(u)?Infinity:tough(p,u)-u.damage,trample:has(u,'trample'),lone:has(u,'single blocker'),need:need(u),stays:has(u,'vigilance'),prize,
+      return {hit,value:bodyValue(p,u)*(duel?0.6:1),tough:solid(u)?Infinity:tough(p,u)-u.damage,trample:has(u,'trample'),lone:has(u,'single blocker'),need:need(u),stays:has(u,'vigilance'),prize,
         dooms:!aside && ((u.card.cmd && (q.taken.get(u.card)??0)+hit>=21) || q.poison+(has(u,'infect')?hit:toxicValue(u.card))>=poisonLimit)};
     });
-    return {attackers,defenders:walls.map(b=>({value:bodyValue(q,b),tough:tough(q,b)-b.damage,strikes:venom(q,b)?Infinity:Math.max(0,power(q,b))*(has(b,'double strike')?2:1)})),
+    return {attackers,defenders:walls.map(b=>({value:bodyValue(q,b)*(duel?1.4:1),tough:tough(q,b)-b.damage,strikes:venom(q,b)?Infinity:Math.max(0,power(q,b))*(has(b,'double strike')?2:1)})),
       can:units.map(u=>walls.map(b=>legal(p,q,u,b))),
       fells:units.map(u=>walls.map(b=>slain(q,b,p,u) && !(quick(b) && !quick(u) && slain(p,u,q,b)))),stops:units.map(u=>walls.map(b=>slain(p,u,q,b) && !(quick(u) && !quick(b) && slain(q,b,p,u)))),
       life:q.life,aside};
@@ -6709,7 +6735,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     const legal=(u:Unit,b:Unit)=>!(b.hiddenCard && has(u,'nameless')) && (!has(u,'fear') || !!b.card.artifact || !!b.card.black) && !evades(p,q,u,b) && (!u.card.prog || meets(p,q,u,b)) && has(u,'shadow')===has(b,'shadow') && !protectedFrom(u,b.card) && (!has(u,'flying')||has(b,'flying')||has(b,'reach'));
     const slippery=(u:Unit)=>slick(p,q,u) || u===slips;
     const careful=!q.plain && comers.length*blockers.length<=900 && !bold && !oneBlocker && !(p.scripted && comers.some(u=>has(u,'lure')));
-    const answer=careful?blocks(measure(p,q,comers,blockers,!!attackingWalker || protectedPlayers.has(q) || steady(q),(_p,_q,u,b)=>!slippery(u) && legal(u,b)),comers.map((_,i)=>i)):undefined, line=blockers.slice();
+    const answer=careful?blocks(measure(p,q,comers,blockers,!!attackingWalker || protectedPlayers.has(q) || steady(q),(_p,_q,u,b)=>!slippery(u) && legal(u,b),true),comers.map((_,i)=>i)):undefined, line=blockers.slice();
     const fights=answer?comers.map((u,i)=>({u,defenders:(answer.get(i)??[]).map(j=>line[j])})):comers.map(u=>{
       const wall=need(u);
       const landwalk=(has(u,'islandwalk') && !dry() && !!((q.types&2) || seas() || (q.lands && count(q,dryad)))) ||
@@ -7820,7 +7846,13 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         if(fixes || p.lands<3 || (p.lands<c.cost && !payment(available(p),c.needs,c.cost))) candidates.push(back);
       }
     }
-    const priority=(x:Piece)=>{
+    // A land that comes in tapped goes down on a turn that has no use for the mana.
+    const slow=(c:Piece)=>{ if(c.proxy || c.kind!=='land') return false; if(slowed(p,c)) return true; const t=c.prog?.tapped; if(t) return t==='pay'?false:t===true || (t==='late'?p.lands>=2:!holds(p,t,c)); if(c.entry==='reveal') return !p.hand.some(x=>x!==c && x.kind==='land' && (x.typed&c.colors)); return arrivesTapped(p,c,rivals(p).length,p.lands?landTypes(p):0); };
+    const hurry=!p.plain && !spiral && candidates.some(slow) && candidates.some(c=>!slow(c))?(()=>{
+      const now=available(p), fits2=(more:Source[])=>{ let best=0; for(const c of p.command.concat(p.hand)) if(!['land','idle',...counterKinds,...reactions].includes(c.kind) && c.cost>best && payment(now.concat(more),c.needs,discounted(p,c,c.cost+commandTax(p,c)))) best=c.cost; return best; };
+      const quick=candidates.filter(c=>!slow(c)).reduce((k,c)=>k|(c.colors||32),0); return fits2([{colors:quick,amount:1,spent:false}])>fits2([])?-1:1; })():0;
+    const priority=(x:Piece)=>priority0(x)+(hurry && slow(x)?hurry*3:0);
+    const priority0=(x:Piece)=>{
       if(x===top) return score(x)+4;
       if(!spiral && p.graveyard.includes(x.front??x)) return score(x)+5;
       if(!x.front || x.front.kind==='land') return score(x)+(access.has(x.front??x)?3:0);
