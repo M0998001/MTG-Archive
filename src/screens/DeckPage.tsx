@@ -12,7 +12,7 @@ import { lineKey } from '../store/merge.ts';
 import { BOARD_NAME, BOARDS, type Board, type Deck, type DeckCard } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { AddCardsSheet, homeFor } from '../ui/add.tsx';
-import { CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
+import { CardLinks, CardRow, CardTile, PrintPicker } from '../ui/cards-ui.tsx';
 import { Bars, Columns, Meter } from '../ui/charts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, CardImage, Chip, Confirm, copyText, Empty, Field, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Select, Sheet, Stepper, useKept, usePref } from '../ui/parts.tsx';
@@ -251,6 +251,7 @@ function DeckCardSheet({ deck, line, missing, onClose, onMove, beside, onLine }:
       ) : (
         <>
           <div className="sheet-lead split"><span>Copies in {BOARD_NAME[board].toLowerCase()}</span><Stepper label="Copies" value={line.qty} min={1} onChange={set} /></div>
+          {!beside && <CardLinks print={printOf(db, { print: line.print, card })} />}
           {!beside && <MenuItem icon="search" onClick={() => go(`card/${oid}${line.print ? `?p=${line.print}` : ''}`)}>View card</MenuItem>}
           {missing > 0 && replaceable(db, line) && <MenuItem icon="decks" detail={missing < line.qty ? `You’re missing ${missing} of ${line.qty}` : 'You don’t have it'} onClick={() => setSwap(true)}>Find a replacement</MenuItem>}
           {card.prints.length > 1 && <MenuItem icon="photo" detail={plural(card.prints.length, 'printing')} onClick={() => setPick(true)}>Choose the printing</MenuItem>}

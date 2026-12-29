@@ -6,7 +6,7 @@ import { tagNames } from '../core/tags.ts';
 import { stepEntry, useData } from '../store/store.ts';
 import type { Entry } from '../store/types.ts';
 import { useDB } from './app-context.ts';
-import { EditEntrySheet, GoneSheet } from './cards-ui.tsx';
+import { CardLinks, EditEntrySheet, GoneSheet } from './cards-ui.tsx';
 import { LocateSheet } from './locate.tsx';
 import { MoveSheet } from './move.tsx';
 import { MenuItem, plural, say, Sheet } from './parts.tsx';
@@ -37,7 +37,8 @@ export function EntryActions({ entry: opened, onClose }: { entry: Entry; onClose
   if (!now && !doing) return <GoneSheet entry={opened} onClose={onClose} />;
   if (doing === 'edit') return <EditEntrySheet entry={entry} onClose={onClose} />;
   if (doing === 'locate') return <LocateSheet entry={entry} onClose={onClose} />;
-  return <Sheet title={printOf(db, entry)?.card.name ?? db.card(entry.oid)?.name ?? entry.name ?? 'Card'} onClose={onClose}><Menu entry={entry} view onDo={setDoing} onStep={onClose} /></Sheet>;
+  const card = db.card(entry.oid), shown = printOf(db, entry) ?? (card && db.defaultPrinting(card));
+  return <Sheet title={printOf(db, entry)?.card.name ?? db.card(entry.oid)?.name ?? entry.name ?? 'Card'} onClose={onClose}>{shown && <CardLinks print={shown} />}<Menu entry={entry} view onDo={setDoing} onStep={onClose} /></Sheet>;
 }
 
 /** The same, for the stack that was picked in the list beside it. */
