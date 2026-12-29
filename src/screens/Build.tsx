@@ -4,6 +4,7 @@ import { formatName } from '../core/formats.ts';
 import { useData } from '../store/store.ts';
 import { useDB } from '../ui/app-context.ts';
 import { GapsSheet, useBuildRules, useBuilds, type Rules } from '../ui/build.tsx';
+import { WantMissing } from '../ui/missing.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, copyText, cx, Empty, Header, plural, Segmented, useKept } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
@@ -89,7 +90,7 @@ function Together({ rules: { strict, basics } }: { rules: Rules }) {
           </div>
         );
       })}</div>
-      {missing > 0 && chosen.length > 1 && <div className="after-list"><Button icon="list" onClick={() => void copyText(missingList(db, list, strict), `Copied ${plural(missing, 'missing card')}`)}>Copy the missing cards</Button></div>}
+      {missing > 0 && chosen.length > 1 && <div className="after-list action-row"><WantMissing lacking={list.flatMap((b) => b.gaps.map((g) => ({ oid: g.line.oid, name: g.name, n: g.need })))} /><Button icon="list" onClick={() => void copyText(missingList(db, list, strict), `Copied ${plural(missing, 'missing card')}`)}>Copy the missing cards</Button></div>}
       {shown && <GapsSheet build={shown} together={chosen.length > 1} free={free} exact={strict} onClose={() => setOpen(undefined)} />}
     </>
   );
