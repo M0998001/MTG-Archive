@@ -23,6 +23,7 @@ A web app for iPhone that logs your paper Magic: The Gathering cards. It keeps a
 - **Statistics** for the collection and each deck.
 - **Import and export.** ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield, TCGplayer, plain lists, and full backups. A list can be added whole, or compared so that only what's missing is added. Importing and restoring show what will change first, and **Settings > Check a saved backup** compares a file with your cards one by one.
 - **Offline.** Search, your collection and your decks work without a connection. Save a deck's pictures before you travel, and see exactly which ones are on the device.
+- **Account.** The last tab holds your account, friends and shared links. While nobody is signed in, opening the app offers an account at most once a day, and everything except syncing and sharing works without one.
 - **Friends.** Make an account with a username nobody else has, add friends by username or invite link, and choose which friends see your collection, a binder or a deck. They see the latest version and can't change it, and you can take it back at any time. Nobody can search for you without your exact username, and other people never see your email.
 - **Sharing by link.** A live link to a collection, binder or deck that anyone can open without an account. Notes, tags, goals, saved searches and where cards and binders are kept are never included.
 

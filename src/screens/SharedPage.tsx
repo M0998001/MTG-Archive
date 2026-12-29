@@ -19,7 +19,7 @@ const ByFriend = createContext(false);
 
 /** A shared page is often the first thing someone sees of the app, so its name comes first. */
 function Header(p: Parameters<typeof PlainHeader>[0]) {
-  if (useContext(ByFriend)) return <PlainHeader {...p} backTo="friends" />;
+  if (useContext(ByFriend)) return <PlainHeader {...p} backTo="account" />;
   return <><div className="shared-brand"><img className="wordmark" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></div><PlainHeader {...p} /></>;
 }
 
@@ -30,7 +30,7 @@ export function FromFriendPage({ owner, kind, target }: { owner: string; kind: s
   return (
     <ByFriend.Provider value>
       {session ? <SharedView get={() => openFromFriend(owner, kind, target)} at={session.userId} gone={`${owner} may have stopped sharing it.`} />
-        : <><Header title="Shared cards" /><main><Empty title="Sign in to see this" action={<Button kind="main" onClick={() => go('friends')}>Sign in</Button>}>{owner} shares this with friends only.</Empty></main></>}
+        : <><Header title="Shared cards" /><main><Empty title="Sign in to see this" action={<Button kind="main" onClick={() => go('account')}>Sign in</Button>}>{owner} shares this with friends only.</Empty></main></>}
     </ByFriend.Provider>
   );
 }
@@ -42,7 +42,7 @@ function SharedView({ get, at, gone }: { get: () => Promise<Shared | null>; /** 
   useEffect(load, [at]);
   if (bad) return <><Header title="Shared cards" /><main><Empty title="This couldn’t be loaded" action={<Button onClick={load}>Try again</Button>}>{bad}</Empty></main></>;
   if (data === undefined) return <><Header title="Shared cards" /><main><p className="hint">Loading.</p></main></>;
-  if (!data || (data.kind === 'deck' && !data.deck) || (data.kind === 'binder' && !data.binders?.length)) return <><Header title="Shared cards" /><main><Empty title={gone ? 'This isn’t shared with you now' : 'This link no longer works'} action={gone ? <Button onClick={() => go('friends')}>Go to Friends</Button> : <Button onClick={() => go('')}>Open MTG Archive</Button>}>{gone ?? 'The owner may have turned it off.'}</Empty></main></>;
+  if (!data || (data.kind === 'deck' && !data.deck) || (data.kind === 'binder' && !data.binders?.length)) return <><Header title="Shared cards" /><main><Empty title={gone ? 'This isn’t shared with you now' : 'This link no longer works'} action={gone ? <Button onClick={() => go('account')}>Go to your account</Button> : <Button onClick={() => go('')}>Open MTG Archive</Button>}>{gone ?? 'The owner may have turned it off.'}</Empty></main></>;
   return data.kind === 'deck' ? <SharedDeck deck={data.deck!} owner={data.owner} /> : <SharedCards data={data} />;
 }
 

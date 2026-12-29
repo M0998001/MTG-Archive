@@ -29,3 +29,8 @@ export function protection(f: Facts, ago: (t: number) => string): Protection {
     : f.made ? { ok: false, text: `A backup file was made ${ago(f.made)}, but hasn’t been checked.` } : { ok: false, text: 'No backup file yet.' };
   return { here, account, file, short: `${here.ok ? 'Saved here' : 'Not saved here yet'}${!account ? '' : account.ok ? ', and in your account' : f.pending || f.sync !== 'idle' ? ', sync pending' : ''}` };
 }
+
+export const ago = (t?: number) => { if (!t) return 'not yet'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${many(m, 'minute')} ago` : m < 1440 ? `${many(Math.round(m / 60), 'hour')} ago` : new Date(t).toLocaleDateString(); };
+/** Where syncing stands, in a few words. */
+export const syncLine = (c: { sync: 'off' | 'idle' | 'syncing' | 'waiting' | 'offline' | 'error'; error?: string; lastSync?: number }, pending: number): string =>
+  ({ off: '', idle: `Synced ${ago(c.lastSync)}`, syncing: 'Syncing', waiting: `${many(pending, 'change')} still to send`, offline: 'Offline. Changes are saved here and will sync later.', error: c.error ?? 'Couldn’t sync' })[c.sync];
