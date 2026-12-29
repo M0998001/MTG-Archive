@@ -607,7 +607,7 @@ await step('two people become friends and share with each other', async () => {
   await btn(f, 'Send request').click(); await toast(f, 'Request sent to Alara'); await btn(f, 'Cancel request to Alara').waitFor();
   await f.getByLabel('Add a friend by username').fill('nobody_at_all'); await btn(f, 'Send request').click(); await f.getByText('Nobody can be added by that username').waitFor();
   // Nothing is visible while the request waits.
-  await p.goto(`http://localhost:${APP}/#/settings`); await p.reload(); await btn(p, /^Friends/).click(); await p.getByText('Waiting for your answer').waitFor(); await shot(p, '64-request'); await btn(p, 'Accept Bo_Dega').click(); await p.getByText('Bo_Dega isn’t sharing anything').waitFor();
+  await p.reload(); await p.getByText('Synced just now').waitFor(); await btn(p, /^Friends/).click(); await p.getByText('Waiting for your answer').waitFor(); await shot(p, '64-request'); await btn(p, 'Accept Bo_Dega').click(); await p.getByText('Bo_Dega isn’t sharing anything').waitFor();
   // A deck for Bo alone.
   await tab(p, 'Decks'); await p.getByText('Elf Parade', { exact: true }).click(); await btn(p, 'Share deck').click(); await p.getByLabel('Bo_Dega').check(); await shot(p, '65-share-friends'); await btn(p, 'Save who can see it').click(); await toast(p, 'Shared'); await btn(p, 'Close').click();
   assert.deepEqual(await kept('me@example.com'), ['deck:false']);
