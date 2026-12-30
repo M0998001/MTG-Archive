@@ -34,7 +34,7 @@ import { FrameGuard, Rail, Side, type Area } from './ui/frame.tsx';
 import { DeskKeys, SideRest } from './ui/desk.tsx';
 import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
-import { Account } from './screens/Account.tsx';
+import { Account, FriendPage } from './screens/Account.tsx';
 import { usePeople } from './store/people.ts';
 import { Wants } from './screens/Wants.tsx';
 import { Welcome } from './ui/welcome.tsx';
@@ -51,7 +51,7 @@ const TABS: Area[] = [
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['playtest', 'Playtest', 'playtest', ['playtest']],
-  ['account', 'Account', 'account', ['account', 'friends', 'add', 'with']],
+  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'add', 'with']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -114,6 +114,7 @@ function Screen() {
     case 'shared': return <SharedPage key={b} token={b} />;
     case 'with': return <FromFriendPage key={r.path.join('/')} owner={b} kind={r.path[2] ?? ''} target={r.path[3] ?? null} />;
     case 'account': case 'friends': return <Account />;
+    case 'friend': return <FriendPage key={b} name={b} />;
     case 'add': return <Account key={b} add={b} />;
     default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
   }

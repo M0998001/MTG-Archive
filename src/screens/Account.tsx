@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react';
 import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
 import { syncLine } from '../core/protection.ts';
 import { loadTray } from '../scan/tray.ts';
-import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Grant, type People } from '../store/people.ts';
+import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Grant, type Match, type People } from '../store/people.ts';
 import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { matchCount } from './Wants.tsx';
-import { useShown, VisibilitySheet } from '../ui/visibility.tsx';
+import { useDB } from '../ui/app-context.ts';
+import { CardRow } from '../ui/cards-ui.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { spotText, useShown, VisibilitySheet } from '../ui/visibility.tsx';
 import { useWide } from '../ui/wide.ts';
 import { UsernameForm } from '../ui/username.tsx';
 
@@ -149,7 +152,6 @@ function Everybody({ people, add }: { people: People; add?: string }) {
   const [name, setName] = useState(add ?? '');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
-  const [open, setOpen] = useState<string>();
   const me = people.username!;
   /** Does something, then says how it went. */
   const run = async (f: () => Promise<unknown>, done: string | ((x: any) => string)) => { setBusy(true); setBad(''); try { const x = await f(); say(typeof done === 'string' ? done : done(x)); } catch (e) { setBad((e as Error).message); } setBusy(false); };
@@ -157,30 +159,60 @@ function Everybody({ people, add }: { people: People; add?: string }) {
   const ask = () => run(async () => { const friends = await askFriend(wants); setName(''); return friends; }, (friends) => (friends ? `You and ${wants} are friends` : `Request sent to ${wants}`));
   return (
     <>
+      {people.incoming.length > 0 && <section><h2>Waiting for your answer</h2><ul className="format-list">{people.incoming.map((n) => <li key={n}><b>{n}</b><span className="action-row"><Button disabled={busy} label={`Decline ${n}`} onClick={() => void run(() => dropFriend(n), 'Request declined')}>Decline</Button><Button kind="main" disabled={busy} label={`Accept ${n}`} onClick={() => void run(() => acceptFriend(n), (ok) => (ok ? `You and ${n} are friends` : `${n} took the request back`))}>Accept</Button></span></li>)}</ul></section>}
+      {people.friends.length > 0 && <section><h2>Friends</h2><div className="friend-list">{people.friends.map((n) => { const of = (way: Match['way']) => matches.filter((m) => m.friend === n && m.way === way).length; return <FriendRow key={n} name={n} detail={friendLine(shared.filter((x) => x.owner === n), of('have'), of('want'))} />; })}</div></section>}
       <form className="add-friend" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Add a friend by username">{(id) => <input id={id} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={21} value={name} onChange={(e) => { setName(e.target.value); setBad(''); }} />}</Field>
         <Button type="submit" kind="main" disabled={busy || !name.trim()}>Send request</Button>
         <Button icon="share" onClick={() => void shareLink(`Add ${me} on MTG Archive`, inviteUrl(me))}>Send an invite link</Button>
       </form>
       {(bad || error) && <p className="problem" role="alert">{bad || error}</p>}
-      {people.incoming.length > 0 && <section><h2>Waiting for your answer</h2><ul className="format-list">{people.incoming.map((n) => <li key={n}><b>{n}</b><span className="action-row"><Button disabled={busy} label={`Decline ${n}`} onClick={() => void run(() => dropFriend(n), 'Request declined')}>Decline</Button><Button kind="main" disabled={busy} label={`Accept ${n}`} onClick={() => void run(() => acceptFriend(n), (ok) => (ok ? `You and ${n} are friends` : `${n} took the request back`))}>Accept</Button></span></li>)}</ul></section>}
       {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}
-      {people.friends.map((n) => <Friend key={n} name={n} items={shared.filter((x) => x.owner === n)} onMore={() => setOpen(n)} />)}
       {!people.friends.length && !people.incoming.length && <Empty title="No friends here yet">Send your invite link, or type a friend’s username above. Once they accept, what you share with each other shows up here.</Empty>}
       <YourShares grants={grants} />
       {people.outgoing.length > 0 && <section><h2>Requests you sent</h2><ul className="format-list">{people.outgoing.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Cancel request to ${n}`} onClick={() => void run(() => dropFriend(n), 'Request canceled')}>Cancel</Button></li>)}</ul></section>}
       {people.blocked.length > 0 && <section><h2>Blocked</h2><ul className="format-list">{people.blocked.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Unblock ${n}`} onClick={() => void run(() => blockPerson(n, false), `${n} is unblocked`)}>Unblock</Button></li>)}</ul></section>}
-      {open && <FriendMenu name={open} onClose={() => setOpen(undefined)} run={run} />}
     </>
   );
 }
 
-function Friend({ name, items, onMore }: { name: string; items: FromFriend[]; onMore: () => void }) {
+/** What a friend is doing here, in a few words. */
+function friendLine(items: FromFriend[], theirs: number, mine: number): string {
+  const n = (kind: FromFriend['kind']) => items.filter((x) => x.kind === kind).length;
+  const shows = [n('collection') > 0 && 'their collection', n('binder') > 0 && plural(n('binder'), 'binder'), n('deck') > 0 && plural(n('deck'), 'deck')].filter(Boolean).join(' and ');
+  return [shows ? `Sharing ${shows}` : 'Not sharing anything yet', theirs > 0 && `has ${plural(theirs, 'card')} you want`, mine > 0 && `wants ${plural(mine, 'card')} you have`].filter(Boolean).join(', ');
+}
+function FriendRow({ name, detail }: { name: string; detail: string }) {
   return (
-    <section>
-      <div className="friend-head"><h2>{name}</h2><IconButton icon="more" label={`Options for ${name}`} onClick={onMore} /></div>
-      {items.length ? items.map((x) => <MenuItem key={friendPath(x)} icon={x.trade ? 'swap' : ICON[x.kind]} detail={x.trade ? 'Trade binder' : x.kind === 'collection' ? undefined : KIND[x.kind]} onClick={() => go(friendPath(x))}>{x.name || KIND[x.kind]}</MenuItem>) : <p className="hint">{name} isn’t sharing anything with you yet.</p>}
-    </section>
+    <button type="button" className="friend-row" onClick={() => go(`friend/${name}`)}>
+      <i aria-hidden="true">{name[0].toUpperCase()}</i><span><b>{name}</b><small>{detail}</small></span><Icon name="chevron" size={20} />
+    </button>
+  );
+}
+
+/** One friend: what they show, and what you could trade. */
+export function FriendPage({ name }: { name: string }) {
+  const cloud = useCloud(), db = useDB(), { people, shared, matches, error } = usePeople(), [menu, setMenu] = useState(false), [bad, setBad] = useState('');
+  useEffect(() => { if (cloud.session) void loadPeople(); }, [cloud.session?.userId, name]);
+  const friend = people?.friends.find((n) => n.toLowerCase() === name.toLowerCase());
+  if (!friend) return <><Header title={name} backTo="account" /><main>{cloud.session && !people && !error ? <p className="hint" role="status">Loading.</p> : <Empty title={!cloud.session ? 'Sign in to see your friends' : people ? `${name} isn’t on your friends list` : 'This couldn’t be loaded'} action={<Button onClick={() => go('account')}>Go to your account</Button>}>{people ? 'They may have changed their username.' : error}</Empty>}</main></>;
+  const items = shared.filter((x) => x.owner === friend), theirs = matches.filter((m) => m.friend === friend && m.way === 'have'), mine = matches.filter((m) => m.friend === friend && m.way === 'want');
+  const cards = (l: Match[], says: (m: Match) => string) => l.map((m) => { const card = db.card(m.oid); return card ? <CardRow key={m.oid} card={card} print={db.defaultPrinting(card)} onClick={() => go(`card/${m.oid}`)} sub={<span>{says(m)}</span>} /> : <p key={m.oid}><b>{m.name}</b>, {says(m)}</p>; });
+  const run = async (f: () => Promise<unknown>, done: string) => { try { await f(); go('account', { replace: true }); say(done); } catch (e) { setBad((e as Error).message); } };
+  return (
+    <>
+      <Header title={friend} sub="Friend" backTo="account" actions={<IconButton icon="more" label={`Options for ${friend}`} onClick={() => setMenu(true)} />} />
+      <main className="friends">
+        {bad && <p className="problem" role="alert">{bad}</p>}
+        <section><h2>Shared with you</h2>
+          {items.length ? items.map((x) => <MenuItem key={friendPath(x)} icon={x.trade ? 'swap' : ICON[x.kind]} detail={x.trade ? 'Trade binder' : x.kind === 'collection' ? undefined : KIND[x.kind]} onClick={() => go(friendPath(x))}>{x.name || KIND[x.kind]}</MenuItem>)
+            : <p className="hint">{friend} isn’t sharing anything with you yet. On their Account page, under What friends can see, they can make their collection public to friends.</p>}
+        </section>
+        {theirs.length > 0 && <section><h2>They have, you want</h2>{cards(theirs, (m) => [...new Set(m.spots.map(spotText))].slice(0, 3).join(', '))}</section>}
+        {mine.length > 0 && <section><h2>You have, they want</h2>{cards(mine, (m) => `Wants ${m.qty}`)}</section>}
+      </main>
+      {menu && <FriendMenu name={friend} onClose={() => setMenu(false)} run={run} />}
+    </>
   );
 }
 
