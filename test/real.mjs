@@ -26,7 +26,7 @@ try {
   await p.getByRole('navigation').waitFor({ timeout: 60000 });
   if (!video && !process.argv.includes('--make-video')) {
     // These commanders and their supported singleton pools are absent from the tiny app fixture.
-    await p.getByRole('navigation').getByRole('button', { name: 'Playtest' }).click();
+    await p.getByRole('navigation').getByRole('button', { name: 'Play' }).click(); await p.getByRole('button', { name: 'Set up a playtest' }).click();
     await p.getByRole('button',{name:'2',exact:true}).click();
     for (const [left,right] of [
       ['Elf alliance','Goblin uprising'],
