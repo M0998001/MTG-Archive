@@ -170,7 +170,7 @@ const PLACES: [to: string, name: string, icon: IconName, also?: string][] = [
 interface Hit { key: string; to: string; name: string; note?: string; icon?: IconName; image?: ReactNode }
 export function JumpSheet({ onClose }: { onClose: () => void }) {
   const db = useDB(), { binders, decks, searches, owned } = useData(), [text, setText] = useState(''), [at, setAt] = useState(0), id = useId(), typed = useDeferredValue(text.trim().toLowerCase()), box = useRef<HTMLDivElement>(null);
-  const hits = useMemo((): Hit[] => {
+  const find = (typed: string): Hit[] => {
     const words = typed.split(/\s+/).filter(Boolean), fits = (s: string) => { const l = s.toLowerCase(); return words.every((w) => l.includes(w)); };
     const mine: Hit[] = [
       ...binders.map((b) => ({ key: b.id, to: `binder/${b.id}`, name: binderLabel(b, binders), note: 'Binder', icon: 'collection' as const })), ...decks.map((d) => ({ key: d.id, to: `deck/${d.id}`, name: d.name, note: 'Deck', icon: 'decks' as const })), ...searches.map((s) => ({ key: s.id, to: `search/${s.id}`, name: s.name, note: s.shelf ? 'Smart Binder' : 'Saved search', icon: 'search' as const })),
@@ -179,13 +179,15 @@ export function JumpSheet({ onClose }: { onClose: () => void }) {
     if (!words.length) return [...pages, ...mine].slice(0, 60);
     const cards = suggestCards(db, typed, 7).filter((s) => !s.guess || !(mine.length + pages.length)).map((s) => ({ key: s.print.id, to: `card/${s.card.oid}?p=${s.print.id}`, name: s.back ? s.card.faces![1].name : s.card.name, note: [s.card.type.split(' // ')[0], owned.get(s.card.oid) && `own ${owned.get(s.card.oid)}`].filter(Boolean).join(', '), image: <CardImage print={s.print} size="small" named /> }));
     return [...mine.slice(0, 8), ...pages.slice(0, 5), ...cards];
-  }, [typed, binders, decks, searches, db, owned]);
+  };
+  const hits = useMemo(() => find(typed), [typed, binders, decks, searches, db, owned]);
   const now = Math.min(at, Math.max(0, hits.length - 1));
   useEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [now, hits]);
   const take = (h: Hit) => { onClose(); go(h.to); };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (hits.length) setAt((now + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length); }
-    else if (e.key === 'Enter' && hits[now]) { e.preventDefault(); take(hits[now]); }
+    // Someone quick can press Enter before the list has caught up, and means what they typed rather than what's still showing.
+    else if (e.key === 'Enter') { e.preventDefault(); const said = text.trim().toLowerCase(), h = said === typed ? hits[now] : find(said)[0]; if (h) take(h); }
   };
   return (
     <Sheet title="Go to" onClose={onClose}>
