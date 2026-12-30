@@ -23,6 +23,7 @@ type Camera = 'starting' | 'on' | 'denied' | 'none';
 const twinsOf = (db: CardDB, s: Scanned, p: Printing) => lookalikes(db, p).filter((x) => !s.only || x.set.code === s.only);
 
 /** Each account, and the device itself, has its own unfinished scans. Switching starts the screen afresh, so nothing carries over. */
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
 export function Scan(props: { to?: string }) {
   const { ownerId } = useCloud();
   const { epoch } = useData();
@@ -289,7 +290,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
         <video ref={video} playsInline muted autoPlay />
         {camera === 'denied' || camera === 'none' ? (
           <Empty title={camera === 'denied' ? 'The camera is turned off for this app' : 'No camera found'} action={<Button kind="main" icon="photo" onClick={() => photo.current!.click()}>Use a photo</Button>}>
-            {camera === 'denied' ? 'Allow it in Settings, under Apps, Safari, Camera. Then open this screen again. You can also read cards from photos.' : owner && signedIn ? 'Scan with your phone, signed in to the same account, and the cards show up here within a few seconds. You can also read cards from photos.' : 'You can read cards from photos instead. With an account, cards you scan on your phone show up here too.'}
+            {camera === 'denied' && `${IOS ? 'Allow it in Settings, under Apps, Safari, Camera' : 'Allow it for this site in your browser’s settings'}. Then open this screen again. `}{IOS ? '' : signedIn ? 'Or scan with your phone, signed in to the same account, and the cards show up here within a few seconds. ' : 'With an account, cards you scan on your phone show up here too. '}You can also read cards from photos.
           </Empty>
         ) : (
           <>
