@@ -399,6 +399,9 @@ export async function startCloud() {
     // Send pending changes when the app is put away, and fetch new ones when it comes back.
     if (document.visibilityState === 'visible' || pendingItems().length) void sync();
   });
-  setInterval(() => { if (document.visibilityState === 'visible') void sync(); }, 60_000);
+  // Going from one window to another on a computer doesn't count as the page being hidden, so coming back is noticed here.
+  addEventListener('focus', () => { if (Date.now() - (state.lastTry ?? 0) > 4000) void sync(); });
+  // Something logged on a phone should turn up on the computer beside it without being asked for.
+  setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - (state.lastTry ?? 0) > (document.hasFocus() ? 14_000 : 55_000)) void sync(); }, 5000);
   void sync();
 }

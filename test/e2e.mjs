@@ -686,6 +686,26 @@ await step('a playgroup reports games and keeps the score', async () => {
   await btn(p, 'Playgroup options').click(); await btn(p, 'Delete playgroup').click(); await btn(p, 'Delete playgroup').last().click(); await toast(p, 'Playgroup deleted'); assert.equal(await mock.psql('select count(*) from public.playgroup_seats'), '0');
   await mock.psql('delete from public.friends'); await f.context().close(); await p.getByText('Synced just now').waitFor();
 });
+await step('work started on a phone carries on at a computer', async () => {
+  const at = (x) => `http://localhost:${APP}/#/${x}`, uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
+  const extras = (kind) => mock.psql(`select count(*) from public.extras where kind = '${kind}' and not gone`), until = async (f, want) => { let x; for (let k = 0; k < 80; k++) { x = await f(); if (x === want) return; await p.waitForTimeout(150); } assert.equal(x, want); };
+  // On the phone: two cards scanned and not added, a version of a deck named, and a choice made.
+  await p.evaluate((print) => { const who = JSON.parse(localStorage.getItem('mtg-archive-session')).userId; localStorage.setItem(`mtg-archive-scan-tray:${who}`, JSON.stringify([{ key: crypto.randomUUID(), print, name: 'Lightning Bolt', qty: 2, finish: 'nonfoil', sure: true, picked: true, binder: null }])); }, uuid('Lightning Bolt/2xm 129 f'));
+  await p.reload(); await p.goto(at('build')); await p.getByLabel(/^I always have enough basic lands/).check(); await tab(p, 'Decks'); await p.locator('.deck-tile', { hasText: 'Elf Parade' }).last().click(); await btn(p, 'Deck options').click(); await btn(p, /^History/).click(); await btn(p, 'Name this version').click(); await p.getByText('It’s kept with your account').waitFor(); await p.getByRole('textbox', { name: 'Name' }).fill('Before the shop'); await btn(p, 'Keep it').click(); await btn(p, /^Before the shop/).waitFor(); const versions = p.url();
+  await until(() => extras('scan'), '1'); await until(() => mock.psql("select count(*) from public.extras where data ->> 'name' = 'Before the shop' and not gone"), '1'); await until(() => mock.psql("select data::text from public.extras where id = 'build-basics'"), 'true');
+  // At the computer it's all there after signing in.
+  const q = await phone({ isMobile: false, hasTouch: false, deviceScaleFactor: 1, userAgent: undefined, viewport: { width: 1440, height: 900 } }); await q.goto(at('account')); await q.getByLabel('Email').fill('me@example.com'); await q.getByLabel('Password').fill('correct horse'); await q.locator('form').getByRole('button', { name: 'Sign in' }).last().click(); await q.locator('button.rail-kept', { hasText: 'Alara_B' }).waitFor(); await shot(q, '160-desk-account');
+  await q.goto(at('scan')); await q.locator('.tray .row', { hasText: 'Lightning Bolt' }).waitFor(); await q.getByText('Scan with your phone').waitFor(); await shot(q, '161-desk-scans'); await q.goto(at('build')); assert.ok(await q.getByLabel(/^I always have enough basic lands/).isChecked()); await q.goto(versions); await btn(q, /^Before the shop/).waitFor();
+  // Added at the computer, they leave the phone. Taking that back returns them to both.
+  await p.goto(at('scan')); await p.locator('.tray .row', { hasText: 'Lightning Bolt' }).waitFor(); await q.goto(at('scan')); await btn(q, 'Add 2 cards').click(); await toast(q, 'Added 2 cards'); await p.locator('.tray .row').waitFor({ state: 'detached' });
+  await q.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await q.locator('.tray .row').waitFor(); await p.locator('.tray .row', { hasText: 'Lightning Bolt' }).waitFor();
+  // One more copy read on the phone shows up at the computer, and clearing it there clears it here.
+  await p.locator('.tray .row').getByRole('button', { name: 'One more' }).click(); await btn(q, 'Add 3 cards').waitFor(); await btn(q, 'Clear').click(); await p.locator('.tray .row').waitFor({ state: 'detached' }); await until(() => extras('scan'), '0');
+  // A card added on the phone reaches the computer without anything being pressed.
+  await q.goto(at('')); const before = await q.getByRole('searchbox').first().getAttribute('placeholder'), more = before.replace(/\d+/, (n) => +n + 1); await p.goto(at('search')); await p.getByRole('searchbox').fill('sol ring'); await p.locator('.row', { hasText: 'Sol Ring' }).getByRole('button').first().click(); await btn(p, /^Add to collection/).first().click(); await btn(p, /^Add/).last().click(); await q.getByPlaceholder(more).waitFor({ timeout: 25000 });
+  await btn(p, 'Undo').click(); await q.getByPlaceholder(before).waitFor({ timeout: 25000 }); await p.goto(at('build')); await p.getByLabel(/^I always have enough basic lands/).uncheck(); await until(() => mock.psql("select data::text from public.extras where id = 'build-basics'"), 'false');
+  await q.context().close(); await p.goto(at('account')); await p.getByText('Synced just now').waitFor();
+});
 await step('an expired sign-in renews itself', async () => {
   await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('mtg-archive-session')); s.expires = 0; localStorage.setItem('mtg-archive-session', JSON.stringify(s)); });
   const n = mock.ctl.refreshes; await p.reload(); await p.getByText('Synced just now').waitFor(); await p.waitForTimeout(500);
@@ -693,7 +713,7 @@ await step('an expired sign-in renews itself', async () => {
 });
 await step('signing out clears the device but not the account', async () => {
   assert.ok(await p.evaluate(() => { localStorage.setItem(`mtg-archive-scan-tray:${JSON.parse(localStorage.getItem('mtg-archive-session')).userId}`, JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
-  await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card you haven’t added yet').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
+  await p.route(/sync_extras/, (r) => r.abort()); await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card that hasn’t reached your account').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
   await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Every card has a place.' }).waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry' and (data->>'qty')::int > 0"), '15');
 });
@@ -788,6 +808,8 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await btn(table, 'Pause').click(); const at = +await line.inputValue(); await btn(table, 'Step forward').click(); assert.equal(+await line.inputValue(), at + 1); await btn(table, 'Step back').click(); assert.equal(+await line.inputValue(), at);
   await btn(table, 'Double speed').click(); assert.equal(await btn(table, 'Double speed').getAttribute('aria-pressed'), 'true'); assert.equal(await q.evaluate(() => localStorage.getItem('table-speed')), '2');
   await btn(table, 'Next turn').click(); await btn(table, 'Next turn').click(); await btn(table, 'Next turn').click(); await table.locator('.pw-field .pw-card').first().waitFor(); await shot(q, '80-watch');
+  // With the room of a desk, what's happened stands beside the table, and pointing at a card shows it large. Nothing gives away what's next.
+  { const log = table.getByRole('complementary', { name: 'What’s happened' }); assert.equal(await log.count(), 0); await q.setViewportSize({ width: 1440, height: 900 }); await log.locator('[aria-current="step"]').waitFor(); const now = +await line.inputValue(); await log.getByText('Point at a card').waitFor(); await table.locator('.pw-field .pw-tile').first().evaluate((x) => x.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))); await log.locator('.pw-look .card-img, .pw-look .pw-token').first().waitFor(); assert.ok(await log.locator('li').last().locator('[aria-current]').count()); await log.locator('li button').first().click(); assert.ok(+await line.inputValue() < now); await line.fill(String(now)); await q.setViewportSize({ width: 390, height: 844 }); await log.waitFor({ state: 'detached' }); }
   assert.equal(await table.locator('.pw-hand.upper button').count(), 0); await btn(table, 'Show every hand').click(); await table.locator('.pw-hand.upper button').first().waitFor();
   await table.locator('.pw-hand:not(.upper) button').first().click(); await btn(table, 'Back to the table').click();
   await line.fill(await line.getAttribute('max')); await table.getByRole('heading', { name: /wins|No winner/ }).waitFor(); await shot(q, '80-watch-end'); await btn(table, 'Game report').click();
@@ -1097,7 +1119,7 @@ await step('a mouse gets a quick look, a menu and a table, and the keyboard goes
 });
 await step('if the side-by-side layout breaks, the simple one takes over with everything in it', async () => {
   const q = await deskWithCards({ colorScheme: 'dark' }); await nav(q, 'Collection'); await place(q, 'Elves').click(); await btn(q, /^Beast Whisperer/).click(); await side(q).locator('.card-page').waitFor(); await shot(q, '216-desk-dark'); const had = errors.length;
-  await q.route('**/*.js', async (r) => { const a = await r.fetch(), t = await a.text(); await r.fulfill({ response: a, body: t.replace('"rail-kept"', '(()=>{throw new Error("broken on purpose")})()') }); }); await q.reload(); await q.locator('.dock').waitFor(); await toast(q, 'The side-by-side layout ran into a problem'); assert.equal(await q.locator('.rail').count(), 0); await btn(q, 'Back').click(); await q.locator('.page .tile').first().waitFor();
+  await q.route('**/*.js', async (r) => { const a = await r.fetch(), t = await a.text(); await r.fulfill({ response: a, body: t.replaceAll('"rail-kept"', '(()=>{throw new Error("broken on purpose")})()') }); }); await q.reload(); await q.locator('.dock').waitFor(); await toast(q, 'The side-by-side layout ran into a problem'); assert.equal(await q.locator('.rail').count(), 0); await btn(q, 'Back').click(); await q.locator('.page .tile').first().waitFor();
   const odd = errors.splice(had).filter((e) => !/broken on purpose/.test(e)); assert.deepEqual(odd, []); await q.context().close();
 });
 await step('two decks can be compared, and a pick list prints in full', async () => {

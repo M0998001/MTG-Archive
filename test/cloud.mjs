@@ -196,5 +196,22 @@ try {
   await call(kai, "public.claim_username('Kai_2')"); assert.equal((await page(ivy)).games[0].seats[1].player, 'Kai_2'); await call(kai, `public.leave_group('${grp}')`); assert.equal(await page(kai), null); assert.equal((await page(ivy)).games[0].seats[1].player, 'Kai_2');
   await report(jon, g1, { ...table, seats: [table.seats[0], { player: 'Kai_2' }] }); await assert.rejects(report(jon, id(), { ...table, seats: [{ player: 'Jon' }, { player: 'Kai_2' }] }), /isn't in/); await m.as(kai, 'select public.delete_account()'); assert.deepEqual((await page(jon)).games[0].seats[1], { seat: 2, cards: [], won: false }, 'a deleted account leaves an empty seat');
   await m.as(ivy, 'select public.delete_account()'); assert.deepEqual([(await page(jon)).owner, (await page(jon)).mine, (await page(jon)).games.length], ['Jon', true, 1]); await m.as(jon, 'select public.delete_account()'); assert.equal(await m.psql('select (select count(*) from public.playgroups) + (select count(*) from public.playgroup_seats)'), '0');
+
+  // Work in progress follows its owner from one device to another, and nobody else sees it.
+  const [mia, ned, ph, pc] = [id(), id(), id(), id()]; await m.psql(`insert into auth.users values ('${mia}','m@extras'),('${ned}','n@extras')`);
+  const ex = async (who, dev, items, after = 0) => call(who, `public.sync_extras('${dev}', '${JSON.stringify(items)}'::jsonb, ${after})`), scan = (i, qty, rev = 0, more) => ({ kind: 'scan', id: i, data: { print: 'p', qty }, rev, ...more });
+  let x1 = await ex(mia, ph, [scan('a', 1), scan('b', 2), { kind: 'pref', id: 'build-basics', data: true, rev: 0 }]); assert.deepEqual(x1.echo.map((r) => [r.id, r.gone, r.here]), [['a', false, true], ['b', false, true], ['build-basics', false, true]]);
+  let x2 = await ex(mia, pc, []); assert.deepEqual([x2.rows.map((r) => r.id), x2.more], [['a', 'b', 'build-basics'], false]); assert.deepEqual((await ex(ned, pc, [])).rows, [], 'other people’s aren’t sent');
+  const revOf = (x, i) => [...x.rows, ...x.echo].find((r) => r.id === i).rev;
+  // Added on the computer. The phone, still holding an older look, can't bring it back, and is told how it went.
+  const done1 = await ex(mia, pc, [{ kind: 'scan', id: 'a', gone: true, how: 'added', rev: revOf(x2, 'a') }], x2.after); assert.ok(done1.echo[0].gone);
+  const late1 = await ex(mia, ph, [scan('a', 5, revOf(x1, 'a'))], x1.after); assert.deepEqual([late1.echo[0].gone, late1.echo[0].how, late1.echo[0].here], [true, 'added', false]);
+  const back1 = await ex(mia, ph, [scan('a', 1, late1.echo[0].rev)], late1.after); assert.equal(back1.echo[0].gone, false, 'undoing it, knowing it was gone, does');
+  // The last change wins, but a device that just arrived takes what's there.
+  assert.equal((await ex(mia, pc, [{ kind: 'pref', id: 'build-basics', data: false, rev: 0 }])).echo[0].data, true); assert.equal((await ex(mia, pc, [{ kind: 'pref', id: 'build-basics', data: false, rev: 1 }])).echo[0].data, false);
+  const same1 = await ex(mia, ph, [scan('b', 2, revOf(x1, 'b'))]); assert.equal(same1.echo[0].rev, revOf(x1, 'b'), 'sending the same again changes nothing'); assert.ok((await ex(mia, id(), [])).rows.every((r) => !r.gone));
+  const many = Array.from({ length: 500 }, (_, i) => scan(`m${i}`, 1)); await ex(mia, ph, many); await ex(mia, ph, many.map((s) => ({ ...s, id: `n${s.id}` }))); { let at = 0, n = 0, r; do { r = await ex(mia, pc, [], at); n += r.rows.length; at = r.after; } while (r.more); assert.equal(n, 1003); }
+  await assert.rejects(ex(mia, ph, [{ kind: 'secret', id: 'x', data: 1, rev: 0 }]), /check/); await denied(m.as(null, `select public.sync_extras('${ph}', '[]', 0)`), 'signed out'); for (const u of [mia, null]) await denied(m.as(u, 'select * from public.extras'), 'reading it directly');
+  await m.as(mia, 'select public.delete_account()'); assert.equal(await m.psql('select count(*) from public.extras'), '0');
   console.log('Cloud database checks passed');
 } finally { await m.close(); }

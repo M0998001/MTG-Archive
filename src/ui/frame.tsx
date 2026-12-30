@@ -1,7 +1,10 @@
 // What's around the page on a wide screen: the rail on its left and the open card on its right.
 import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { binderLabel } from '../core/binders.ts';
-import { pendingCount, useCloud } from '../store/cloud.ts';
+import { syncLine } from '../core/protection.ts';
+import { pendingCount, sync, useCloud } from '../store/cloud.ts';
+import { useAsked, useGroups } from '../store/groups.ts';
+import { usePeople } from '../store/people.ts';
 import { useData } from '../store/store.ts';
 import type { Binder } from '../store/types.ts';
 import { NO_BINDER, useDB } from './app-context.ts';
@@ -30,7 +33,7 @@ function Place({ to, at, name, count, color, drop }: { to: string; at: string; n
 
 /** Every binder, Smart Binder and deck. */
 function Places() {
-  const { binders, decks, searches, entries } = useData(), db = useDB(), at = useRoute().path.join('/'), held = useHeld(), [fresh, setFresh] = useState<'' | 'binder' | 'deck'>('');
+  const { binders, decks, searches, entries } = useData(), groups = useGroups().groups?.filter((g) => g.joined) ?? [], db = useDB(), at = useRoute().path.join('/'), held = useHeld(), [fresh, setFresh] = useState<'' | 'binder' | 'deck'>('');
   const plus = (what: 'binder' | 'deck') => <button type="button" className="place-new" aria-label={`New ${what}`} title={`New ${what}`} onClick={() => setFresh(what)}><Icon name="plus" size={18} /></button>;
   const count = useMemo(() => { const m = new Map<string | null, number>(); for (const e of entries) m.set(e.binder, (m.get(e.binder) ?? 0) + e.qty); return m; }, [entries]);
   const smart = searches.filter((s) => s.shelf), loose = count.get(null) ?? 0;
@@ -48,6 +51,7 @@ function Places() {
         {decks.map((d) => <Place key={d.id} to={`deck/${d.id}`} at={at} name={d.name} count={d.cards.reduce((n, c) => (c.board === 'maybe' ? n : n + c.qty), 0)} drop={held ? { says: 'Add to list', run: () => addToList(db, d, dropHeld()) } : undefined} />)}
         {!decks.length && <p>None yet</p>}
       </nav>
+      {groups.length > 0 && <nav aria-label="Playgroups"><h2>Playgroups</h2>{groups.map((g) => <Place key={g.id} to={`group/${g.id}`} at={at} name={g.name} count={g.games ?? 0} />)}</nav>}
       {fresh === 'binder' && <BinderSheet onClose={(id) => { setFresh(''); if (id) go(`binder/${id}`); }} />}
       {fresh === 'deck' && <NewDeckSheet onClose={() => setFresh('')} />}
     </>
@@ -55,20 +59,22 @@ function Places() {
 }
 
 function Kept() {
-  const cloud = useCloud(), { problem, entries } = useData(), n = pendingCount();
-  if (!entries.length || problem) return null;
-  return <p className="rail-kept">Saved on this device{cloud.session ? (n ? `. ${n.toLocaleString()} ${n === 1 ? 'change' : 'changes'} still to send` : '') : ' only'}</p>;
+  const cloud = useCloud(), { problem, entries } = useData(), n = pendingCount(), { people } = usePeople();
+  if (problem) return null;
+  if (cloud.session) return <button type="button" className="rail-kept" title="Sync now" onClick={() => void sync()}>{people?.username ? `${people.username}. ` : ''}{syncLine(cloud, n)}</button>;
+  if (!entries.length) return null;
+  return <p className="rail-kept">Saved on this device only</p>;
 }
 
 export function Rail({ areas }: { areas: Area[] }) {
-  const full = useWide() === 2, r = useRoute(), at = r.path[0] ?? '', [open, setOpen] = useState(false);
+  const full = useWide() === 2, r = useRoute(), at = r.path[0] ?? '', [open, setOpen] = useState(false), asking = (usePeople().people?.incoming.length ?? 0) + useAsked();
   useEffect(() => setOpen(false), [r.key, full]);
   return (
     <div className="rail">
       <nav aria-label="Main" className="rail-main">
         <img src={full ? 'brand/wordmark-on-dark.svg' : 'icons/icon-192.png'} alt="MTG Archive" />
         <button type="button" className="rail-jump" aria-haspopup="dialog" onClick={openJump}><Icon name="search" /><span>Go to</span>{full && <kbd>{JUMP_KEYS}</kbd>}</button>
-        {areas.map(([to, label, icon, has]) => <button type="button" key={label} aria-current={has.includes(at) && at !== 'settings' ? 'page' : undefined} onClick={() => go(to)}><Icon name={icon} /><span>{label}</span></button>)}
+        {areas.map(([to, label, icon, has]) => <button type="button" key={label} aria-label={to === 'account' && asking ? `Account, ${asking} waiting` : undefined} aria-current={has.includes(at) && at !== 'settings' ? 'page' : undefined} onClick={() => go(to)}><Icon name={icon} /><span>{label}</span>{to === 'account' && asking > 0 && <span className="badge" aria-hidden="true">{asking}</span>}</button>)}
         {!full && <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name="list" /><span>Binders & decks</span></button>}
       </nav>
       {full && <div className="rail-places"><Places /></div>}

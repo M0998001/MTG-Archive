@@ -31,6 +31,6 @@ export function protection(f: Facts, ago: (t: number) => string): Protection {
 }
 
 export const ago = (t?: number) => { if (!t) return 'not yet'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${many(m, 'minute')} ago` : m < 1440 ? `${many(Math.round(m / 60), 'hour')} ago` : new Date(t).toLocaleDateString(); };
-/** Where syncing stands, in a few words. */
+/** Where syncing stands, in a few words. Looking for news every few seconds isn't worth mentioning. */
 export const syncLine = (c: { sync: 'off' | 'idle' | 'syncing' | 'waiting' | 'offline' | 'error'; error?: string; lastSync?: number }, pending: number): string =>
-  ({ off: '', idle: `Synced ${ago(c.lastSync)}`, syncing: 'Syncing', waiting: `${many(pending, 'change')} still to send`, offline: 'Offline. Changes are saved here and will sync later.', error: c.error ?? 'Couldn’t sync' })[c.sync];
+  ({ off: '', idle: `Synced ${ago(c.lastSync)}`, syncing: c.lastSync && !pending ? `Synced ${ago(c.lastSync)}` : 'Syncing', waiting: `${many(pending, 'change')} still to send`, offline: 'Offline. Changes are saved here and will sync later.', error: c.error ?? 'Couldn’t sync' })[c.sync];

@@ -1,5 +1,5 @@
 // Watch a simulated game: real cards on a table, moving as they're drawn, cast, tapped, attacked with and lost.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { CARD, hasBack, imageUrl, type Card, type CardDB, type Printing } from '../core/cards.ts';
 import type { Beat, Shown, Side, Thing } from '../playtest/film.ts';
 import type { Seat } from '../playtest/decks.ts';
@@ -73,6 +73,20 @@ function Row({ things, high, wide, find, lit, open, name }: { things: Thing[]; h
   return <div className={`pw-row${step < w ? ' crowd' : ''}${step < 38 && n > 1 ? ' tight' : ''}`} role="group" aria-label={name} style={{ height: high }}>{things.map((x, i) => <div key={x.id} style={{ marginLeft: i ? step - w : 0, zIndex: step < w ? i : x.attacking || x.blocking ? 40 : i }}><Tile x={x} find={find} w={w} {...lit(x)} open={open} /></div>)}</div>;
 }
 
+/** A desk has room for what's happened so far, and a card to read, beside the table. */
+const ROOM = typeof matchMedia === 'function' ? matchMedia('(min-width: 1180px) and (min-height: 620px)') : undefined;
+const useRoom = () => useSyncExternalStore((f) => { ROOM?.addEventListener('change', f); return () => ROOM?.removeEventListener('change', f); }, () => !!ROOM?.matches);
+const ON_LOG = 70;
+/** What has happened, newest at the bottom, with whatever card is pointed at above it. It never gives away what's still to come. */
+function Log({ film, at, card, find, onGo }: { film: Beat[]; at: number; card?: Shown; find: (x: Shown) => Face | undefined; onGo: (i: number) => void }) {
+  const end = useRef<HTMLLIElement>(null), from = Math.max(0, at - ON_LOG);
+  useEffect(() => { const l = end.current?.closest('ol'); if (l) l.scrollTop = l.scrollHeight; }, [at, card]);
+  return <aside className="pw-log" aria-label="What’s happened">
+    <div className="pw-look">{card ? <Picture x={card} find={find} big /> : <p>Point at a card to read it here.</p>}</div>
+    <ol>{film.slice(from, at + 1).map((x, i) => { const n = from + i, now = n === at; return !x.text ? null : <li key={n} ref={now ? end : undefined} className={x.kind === 'turn' ? 'turn' : undefined}><button type="button" aria-current={now ? 'step' : undefined} onClick={() => onGo(n)}><Say text={x.text} /></button></li>; })}</ol>
+  </aside>;
+}
+
 const SPEEDS = [0.5, 1, 2];
 const TIME: Record<Beat['kind'], number> = { start: 900, turn: 1100, draw: 650, land: 850, cast: 2250, attack: 1300, block: 1400, damage: 1200, note: 1000, end: 0 };
 const timeOf = (b: Beat) => (b.kind === 'note' ? Math.min(2400, 800 + b.text.length * 13) : b.kind === 'block' && !b.pairs?.length ? 500 : TIME[b.kind]);
@@ -99,6 +113,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
   const [at, seek] = useState(0), [playing, play] = useState(() => !still()), [speed, setSpeed] = useState(() => { try { const n = Number(localStorage.getItem('table-speed')); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } }), [hands, setHands] = useState(false), [pin, setPin] = useState<number>();
   const [peek, setPeek] = useState<{ x?: Shown; pile?: { title: string; cards: Shown[] } }>();
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const room = useRoom(), [look, setLook] = useState<Shown>();
   const box = useRef<HTMLDialogElement>(null), table = useRef<HTMLDivElement>(null), places = useRef(new Map<string, DOMRect>()), shown = useRef({ at: -1, view: '' });
   const [loud, setLoud] = useState(() => { try { return localStorage.getItem('table-sound') === 'on'; } catch { return false; } });
   const [ghosts, setGhosts] = useState<{ x: Shown; at: number; style: CSSProperties }[]>([]);
@@ -219,9 +234,16 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
       </span>
     </div>;
   };
+  /** The card under the pointer, if it's one that can be seen from here. */
+  const point = (e: { target: EventTarget; pointerType: string }) => {
+    const el = (e.target as Element).closest?.('[data-c]'), id = e.pointerType !== 'touch' && el && !el.matches('span.pw-held') && el.getAttribute('data-c');
+    if (!id || look && String(look.id) === id) return;
+    const x = [...b.stack, ...b.sides.flatMap((s) => [...s.field, ...s.command, ...s.grave.slice(-1), ...s.exile.slice(-1), ...s.hand])].find((y) => String(y.id) === id);
+    if (x) setLook(x);
+  };
   const top = b.stack.at(-1), wideStack = Math.min(size.w * 0.44, size.h * 0.26, 250), done = at >= last;
 
-  return <dialog ref={box} className="pw" aria-label="Watch the game" onPointerDown={() => { if (loud) wakeSound(); }} onCancel={(e) => { e.preventDefault(); if (peek) setPeek(undefined); else close(); }} onKeyDown={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') return; if (e.key === 'ArrowRight') go(at + 1); else if (e.key === 'ArrowLeft') go(at - 1); else if (e.key === ' ' && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); toggle(); } }}>
+  return <dialog ref={box} className={room ? 'pw pw-roomy' : 'pw'} aria-label="Watch the game" onPointerDown={() => { if (loud) wakeSound(); }} onCancel={(e) => { e.preventDefault(); if (peek) setPeek(undefined); else close(); }} onKeyDown={(e) => { if ((e.target as HTMLElement).tagName === 'INPUT') return; if (e.key === 'ArrowRight') go(at + 1); else if (e.key === 'ArrowLeft') go(at - 1); else if (e.key === ' ' && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); toggle(); } }}>
     <header className="pw-top">
       <button className="pw-btn" aria-label="Leave the table" onClick={close}><Icon name="close" /></button>
       <p><b>Turn {b.round}</b> <span><Say text={`${letter(b.active)}’s ${b.phase.toLowerCase()}`} /></span></p>
@@ -229,7 +251,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
       <button className="pw-btn" aria-pressed={loud} aria-label="Sound" onClick={() => { wakeSound(); setLoud(!loud); try { localStorage.setItem('table-sound', loud ? 'off' : 'on'); } catch { /* It lasts until the app closes. */ } }}><Icon name={loud ? 'sound' : 'mute'} /></button>
       <button className="pw-btn" aria-pressed={hands} aria-label="Show every hand" onClick={() => setHands(!hands)}><Icon name="eye" /></button>
     </header>
-    <div className="pw-table" ref={table}>
+    <div className="pw-table" ref={table} onPointerOver={room ? point : undefined}>
       {size.h > 0 && <>
         {plate(b.sides[up], up)}{hand(b.sides[up], up, upperH, true)}{half(b.sides[up], up, true)}
         <div className="pw-mid" />
@@ -247,6 +269,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
         </div>}
       </>}
     </div>
+    {room && <Log film={film} at={at} card={b.kind === 'cast' && playing ? b.card ?? look : look} find={find} onGo={go} />}
     <footer className="pw-foot">
       <p aria-live={playing ? 'off' : 'polite'}><span><Say text={b.text} /></span></p>
       <div className="pw-time"><input type="range" min={0} max={last} value={at} aria-label="Game timeline" aria-valuetext={`Turn ${b.round}, ${b.text}`} onChange={(e) => go(+e.target.value)} />

@@ -417,8 +417,10 @@ async function trim() {
 
 const versionKey = (v: Version) => `${VERSION}${v.deck.id}:${String(v.at).padStart(14, '0')}`;
 export const listVersions = (deck: string) => idb.range<Version>('meta', `${VERSION}${deck}:`);
-export const keepVersion = (deck: Deck, name: string): Promise<unknown> => { const v: Version = { name, at: Date.now(), deck }; return idb.set('meta', versionKey(v), v); };
-export const dropVersion = (v: Version): Promise<unknown> => idb.del('meta', [versionKey(v)]);
+const versionWatchers = new Set<() => void>(), told = <T,>(x: T): T => { for (const f of versionWatchers) f(); return x; };
+export const watchVersions = (f: () => void) => { versionWatchers.add(f); };
+export const keepVersion = (deck: Deck, name: string): Promise<unknown> => { const v: Version = { name, at: Date.now(), deck }; return idb.set('meta', versionKey(v), v).then(told); };
+export const dropVersion = (v: Version): Promise<unknown> => idb.del('meta', [versionKey(v)]).then(told);
 
 /** Note that these scans are being added, so that if the app closes before they leave the tray they aren't added twice. */
 export function withReceipt(id: string, scans: Record<string, number>) { receipts.set(`${RECEIPT}${id}`, scans); }

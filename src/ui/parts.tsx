@@ -5,6 +5,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { back, closeCard } from './router.ts';
 import { Beside } from './wide.ts';
 import { getEpoch, saved } from '../store/store.ts';
+import { choosePref, onPref, readPref } from '../store/prefs.ts';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -367,9 +368,10 @@ export function keepFor(key: string, value: unknown) {
 }
 /** A small preference remembered on this device. */
 export function usePref<T extends string | boolean>(key: string, initial: T): [T, (v: T) => void] {
-  const k = `mtg-archive-pref-${key}`;
-  const [v, setV] = useState<T>(() => { try { return (JSON.parse(localStorage.getItem(k) ?? 'null') as T) ?? initial; } catch { return initial; } });
-  return [v, (n) => { setV(n); try { localStorage.setItem(k, JSON.stringify(n)); } catch { /* private mode */ } }];
+  const [v, setV] = useState<T>(() => (readPref(key) as T) ?? initial);
+  // The account may bring a choice made elsewhere while this is on screen.
+  useEffect(() => onPref((k, own) => { if (k === key && !own) setV((readPref(key) as T) ?? initial); }), [key]);
+  return [v, (n) => { setV(n); choosePref(key, n); }];
 }
 
 /** Hand a file to the iOS share sheet, or download it where there is none. @returns false if the user backed out. */

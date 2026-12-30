@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cardChanges, changeLines, changeTitle, deckAsItWas, deckVersions, deletions, type Keep } from '../core/changes.ts';
 import { ruleFor } from '../core/formats.ts';
+import { useCloud } from '../store/cloud.ts';
 import { because, countAs, dropVersion, getData, historyGap, keepVersion, listVersions, reversal, save, stillDone, takeBack, takenBack, useData } from '../store/store.ts';
 import { useOps } from '../store/ops.ts';
 import { cancelled, DAYS, type Op, type Version } from '../store/history.ts';
@@ -20,7 +21,7 @@ const when = (t: number) => `${day(t)}, ${time(t)}`;
 const whenIn = (t: number) => when(t).replace(/^(Today|Yesterday)/, (d) => d.toLowerCase());
 /** How far back it goes, which can be less than it sets out to keep. */
 function Coverage({ ops }: { ops: Op[] }) {
-  return <p className="hint">{ops.length ? `This goes back to ${whenIn(ops.at(-1)!.at)}. ` : ''}Changes are kept for {DAYS} days, or less if space runs short. They stay on this device and aren’t part of a backup, so save one of those too.{historyGap() && ' Some recent changes couldn’t be kept, because there was no room or there were too many at once.'}</p>;
+  return <p className="hint">{ops.length ? `This goes back to ${whenIn(ops.at(-1)!.at)}. ` : ''}Changes are kept for {DAYS} days, or less if space runs short. This list stays on this device and isn’t part of a backup, so save one of those too.{historyGap() && ' Some recent changes couldn’t be kept, because there was no room or there were too many at once.'}</p>;
 }
 const Lines = ({ lines }: { lines: string[] }) => <ul className="change-lines">{lines.slice(0, 200).map((l, i) => <li key={i}>{l}</li>)}{lines.length > 200 && <li>and {(lines.length - 200).toLocaleString()} more</li>}</ul>;
 
@@ -79,10 +80,10 @@ export function DeckHistory({ id }: { id: string }) {
   const deck = data.decks.find((d) => d.id === id);
   const [kept, setKept] = useState<Version[]>([]);
   const [name, setName] = useState('');
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState(false), signedIn = !!useCloud().session;
   const [open, setOpen] = useState<{ deck: Deck; title: string; version?: Version }>();
   const load = () => void listVersions(id).then((l) => setKept(l.reverse())).catch(() => {});
-  useEffect(load, [id]);
+  useEffect(() => { load(); addEventListener('versions-changed', load); return () => removeEventListener('versions-changed', load); }, [id]);
   const versions = useMemo(() => deckVersions(ops ?? [], id), [ops, id]);
   const size = (d: Deck) => plural(d.cards.reduce((n, c) => (c.board === 'maybe' ? n : n + c.qty), 0), 'card');
   /** What going back to it would do, in a few words. */
@@ -109,7 +110,7 @@ export function DeckHistory({ id }: { id: string }) {
         </section>
       </main>
       {naming && deck && <Sheet title="Name this version" onClose={() => setNaming(false)} footer={<Button kind="main" wide disabled={!name.trim()} onClick={() => { void keepVersion(deck, name.trim().slice(0, 60)).then(() => { load(); say('Version kept'); }).catch(() => say('That couldn’t be kept. This device may be out of space.')); setNaming(false); setName(''); }}>Keep it</Button>}>
-        <p>{deck.name}, {size(deck)}. It’s kept on this device only.</p>
+        <p>{deck.name}, {size(deck)}. {signedIn ? 'It’s kept with your account, on every device.' : 'It’s kept on this device only.'}</p>
         <Field label="Name">{(fid) => <input id={fid} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}</Field>
       </Sheet>}
       {open && <RestoreDeck id={id} then={open.deck} title={open.title} onClose={() => setOpen(undefined)} onRemove={open.version && (() => { void dropVersion(open.version!).then(load); setOpen(undefined); say('Version removed'); })} />}

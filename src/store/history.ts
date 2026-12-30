@@ -27,6 +27,8 @@ export const OP = 'j:', VERSION = 'v:', RECEIPT = 'r:';
 export const PICK = 'pick';
 /** Which decks' artwork is kept for use offline. */
 export const ART = 'art';
+/** What the cloud last said about whatever follows the account besides cards. */
+export const EXTRAS = 'extras';
 export const DAYS = 30;
 /** In characters, for the whole history and for any one change. */
 export const MOST = 16_000_000, MOST_OP = 8_000_000;

@@ -19,7 +19,7 @@ Open Playtest in the bottom tabs or desktop rail. Pick a saved Commander list or
 - Seat A sits at the bottom with its hand open. Opponents' hands are face down until the eye button is pressed. With three or four players the upper seat follows the action, both seats change when two opponents fight, and tapping a player's life at the top holds the view on them.
 - Pictures are the printings chosen in the deck, and matching tokens where one exists. Without a connection, cards that were never downloaded are drawn with their name and text.
 - Identical lands, and identical tokens, share one pile with a count. Rows overlap when they're crowded. Tap any card to pause and read it, or a graveyard to look through it.
-- The controls play, pause, step, jump a turn, play at ½×, 1× or 2× and scrub. The speed is remembered on the device. A device set to reduce motion opens paused and doesn't animate.
+- The controls play, pause, step, jump a turn, play at ½×, 1× or 2× and scrub. The speed is remembered on the device. On a large screen, what has happened so far stands beside the table, and pointing at a card shows it at reading size. A device set to reduce motion opens paused and doesn't animate.
 - Sound is off until the speaker button is pressed, and that choice is remembered on the device. `src/ui/sounds.ts` makes the sounds itself, so nothing is downloaded.
 - Missed land drops are in the event log but not in the film.
 - A film stops at 6,000 beats. The report still covers the whole game.

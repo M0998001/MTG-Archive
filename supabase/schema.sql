@@ -661,7 +661,58 @@ begin
   delete from public.playgroup_games where id = game;
 end $$;
 
--- 5. Let users delete their own account and everything in it ------------------------------------------------
+-- 5. What else follows an account ---------------------------------------------------------------------------
+-- Work in progress and choices: scans that haven't been added yet, the pick list in use, named versions of a deck, and a few settings.
+-- These are simpler than cards. Each is one row, the last change wins, and nobody but their owner can reach them, through one function.
+
+create table if not exists public.extras (
+  user_id uuid    not null references auth.users (id) on delete cascade,
+  kind    text    not null check (kind in ('scan', 'pick', 'version', 'pref')),
+  id      text    not null check (char_length(id) between 1 and 80),
+  data    jsonb   check (data is null or octet_length(data::text) < 400000),
+  gone    boolean not null default false,
+  how     text    check (how in ('added')),  -- a scan that's gone because it was added to the collection, not thrown away
+  device  uuid    not null,
+  rev     bigint  not null,
+  primary key (user_id, kind, id)
+);
+create index if not exists extras_rev on public.extras (user_id, rev);
+create sequence if not exists public.extras_rev_seq;
+alter table public.extras enable row level security;
+
+-- Takes what changed on a device, and answers with how each of those stands now and what changed elsewhere.
+-- `items` is a list of {kind, id, data, gone, how, rev}, where rev is the version the change was made to, or 0 if the device never saw one.
+create or replace function public.sync_extras(device uuid, items jsonb, after bigint) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid(); it jsonb; cur public.extras; r bigint; is_gone boolean; echo jsonb := '[]'::jsonb; page jsonb; top bigint; n int;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if jsonb_array_length(items) > 500 then raise exception 'Too many changes at once'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 6));
+  for it in select value from jsonb_array_elements(items) loop
+    r := coalesce((it ->> 'rev')::bigint, 0); is_gone := coalesce((it ->> 'gone')::boolean, false);
+    select * into cur from public.extras e where e.user_id = uid and e.kind = it ->> 'kind' and e.id = it ->> 'id';
+    -- A scan that was dealt with on another device stays gone, unless this device knew that and brought it back.
+    -- A device that never saw the current one, such as one that just signed in, takes it instead of replacing it.
+    if not found or cur.rev = r or (cur.gone or r > 0) and not (cur.gone and cur.kind = 'scan') then
+      if cur.id is null or cur.gone <> is_gone or cur.data is distinct from (case when is_gone then null else it -> 'data' end) then
+        insert into public.extras (user_id, kind, id, data, gone, how, device, rev)
+        values (uid, it ->> 'kind', it ->> 'id', case when is_gone then null else it -> 'data' end, is_gone, case when is_gone then it ->> 'how' end, sync_extras.device, nextval('public.extras_rev_seq'))
+        on conflict (user_id, kind, id) do update set data = excluded.data, gone = excluded.gone, how = excluded.how, device = excluded.device, rev = excluded.rev
+        returning * into cur;
+      end if;
+    end if;
+    echo := echo || jsonb_build_object('kind', cur.kind, 'id', cur.id, 'data', cur.data, 'gone', cur.gone, 'how', cur.how, 'here', cur.device = sync_extras.device, 'rev', cur.rev);
+  end loop;
+  if (select count(*) from public.extras e where e.user_id = uid and not e.gone) > 10000 then raise exception 'There''s too much waiting in this account. Add or clear some scans.'; end if;
+  -- A device that's starting fresh has no use for what's gone.
+  select jsonb_agg(jsonb_build_object('kind', x.kind, 'id', x.id, 'data', x.data, 'gone', x.gone, 'rev', x.rev) order by x.rev), max(x.rev), count(*) into page, top, n
+    from (select * from public.extras e where e.user_id = uid and e.rev > after and (after > 0 or not e.gone) order by e.rev limit 500) x;
+  return jsonb_build_object('echo', echo, 'rows', coalesce(page, '[]'::jsonb), 'after', coalesce(top, after), 'more', n = 500);
+end $$;
+
+-- 6. Let users delete their own account and everything in it ------------------------------------------------
 
 create or replace function public.delete_account() returns void
 language plpgsql security definer set search_path = '' as $$
@@ -672,10 +723,11 @@ begin
   delete from auth.users where id = auth.uid();
 end $$;
 
--- 6. Permissions --------------------------------------------------------------------------------------------
+-- 7. Permissions --------------------------------------------------------------------------------------------
 
 revoke all on public.records, public.shares, public.profiles, public.friends, public.blocks, public.grants,
-  public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats from anon, authenticated;
+  public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats, public.extras from anon, authenticated;
+revoke all on sequence public.extras_rev_seq from anon, authenticated;
 grant select on public.records to authenticated;
 grant select, insert, update, delete on public.shares to authenticated;
 revoke all on sequence public.records_rev_seq from anon, authenticated;
@@ -751,3 +803,5 @@ grant  execute on function public.peek_group(text) to anon, authenticated;
 revoke execute on function public.in_group(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.group_owner(uuid) from public, anon, authenticated;
 revoke execute on function public.new_code() from public, anon, authenticated;
+revoke execute on function public.sync_extras(uuid, jsonb, bigint) from public, anon;
+grant  execute on function public.sync_extras(uuid, jsonb, bigint) to authenticated;

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FINISH_BIT, type CardDB, type Finish, type Printing } from '../core/cards.ts';
 import { getCloud, useCloud } from '../store/cloud.ts';
+import { syncExtras } from '../store/extras.ts';
 import { realFinish } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
 import { addDeckCard, addEntries, because, dropReceipts, editDeck, getData, getEpoch, listReceipts, noReceipt, saved, useData, withReceipt, type Snapshot } from '../store/store.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Deck } from '../store/types.ts';
 import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
 import { lookalikes } from '../scan/identify.ts';
-import { addScan, effect, goesTo, loadTray, needsLook, returnScans, saveTray, sendScans, splitScan, subscribeTray, takeReceipts, takeScans, trayUnsafe, type Scanned } from '../scan/tray.ts';
+import { addScan, effect, goesTo, loadTray, needsLook, noteAdded, returnScans, saveTray, sendScans, splitScan, subscribeTray, takeReceipts, takeScans, trayUnsafe, type Scanned } from '../scan/tray.ts';
 import { DestSelect, homeFor, readDest } from '../ui/add.tsx';
 import { NO_BINDER, useDB } from '../ui/app-context.ts';
 import { SetPicker } from '../ui/browse.tsx';
@@ -50,6 +51,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     if (getEpoch() !== born || (getCloud().ownerId ?? null) !== owner) return;
     saveTray(typeof next === 'function' ? next(loadTray(owner)) : next, owner);
   }, [owner, born]);
+  const signedIn = !!useCloud().session;
   const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState<string>();
   const [details, setDetails] = useState(false);
@@ -106,6 +108,9 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
       if (!trayUnsafe(owner)) await dropReceipts();
     }).catch(() => {}).finally(() => setSettled(true));
   }, []);
+
+  // Cards read on a phone turn up here while this is open on a computer, and the other way around.
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') void syncExtras(); }, 4000); void syncExtras(); return () => clearInterval(t); }, []);
 
   // Camera -----------------------------------------------------------------------------------------------------
   useEffect(() => {
@@ -252,12 +257,13 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     });
     // Only let go of the scans once the cards are really on the device.
     try { await saved(); } catch (e) { noReceipt(receipt); undo(); void dropReceipts(receipt).catch(() => {}); setBusy(false); say((e as Error).message); return; }
+    noteAdded(before.map((s) => s.key));
     setTray((t) => takeScans(t, before));
     const cleared = trayUnsafe(owner) ? Promise.resolve() : dropReceipts(receipt).catch(() => {});
     setLast(undefined);
     setBusy(false);
     const went = [...new Set(before.map(placeName))].filter((x) => x !== NO_BINDER);
-    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); void cleared.then(() => dropReceipts(receipt)).catch(() => {}); setTray((t) => returnScans(t, before)); });
+    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); void cleared.then(() => dropReceipts(receipt)).catch(() => {}); noteAdded(before.map((s) => s.key), true); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));
@@ -283,7 +289,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
         <video ref={video} playsInline muted autoPlay />
         {camera === 'denied' || camera === 'none' ? (
           <Empty title={camera === 'denied' ? 'The camera is turned off for this app' : 'No camera found'} action={<Button kind="main" icon="photo" onClick={() => photo.current!.click()}>Use a photo</Button>}>
-            {camera === 'denied' ? 'Allow it in Settings, under Apps, Safari, Camera. Then open this screen again. You can also read cards from photos.' : 'You can read cards from photos instead.'}
+            {camera === 'denied' ? 'Allow it in Settings, under Apps, Safari, Camera. Then open this screen again. You can also read cards from photos.' : owner && signedIn ? 'Scan with your phone, signed in to the same account, and the cards show up here within a few seconds. You can also read cards from photos.' : 'You can read cards from photos instead. With an account, cards you scan on your phone show up here too.'}
           </Empty>
         ) : (
           <>

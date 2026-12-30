@@ -46,6 +46,15 @@ export function saveTray(t: Scanned[], owner?: string | null) {
   } catch { unsafe.add(key); }
   for (const f of listeners) f();
 }
+/** Scans that left because they joined the collection. If another device added them as well, the user should hear of it. */
+const ADDED = 'mtg-archive-added-scans';
+let went: Set<string> | undefined;
+export const addedScans = (): Set<string> => {
+  if (!went) { try { went = new Set(JSON.parse(localStorage.getItem(ADDED) ?? '[]')); } catch { went = new Set(); } const out = went.delete.bind(went); went.delete = (k) => { const x = out(k); keepAdded(); return x; }; }
+  return went;
+};
+const keepAdded = () => { try { if (went!.size) localStorage.setItem(ADDED, JSON.stringify([...went!].slice(-3000))); else localStorage.removeItem(ADDED); } catch { /* only a courtesy */ } };
+export const noteAdded = (keys: string[], back = false) => { const s = addedScans(); for (const k of keys) if (back) s.delete(k); else s.add(k); keepAdded(); };
 export const clearTray = (owner?: string | null) => saveTray([], owner);
 /** Cards logged without an account joined one, so their unfinished scans go along. */
 export function moveTray(from: string | null, to: string | null) {

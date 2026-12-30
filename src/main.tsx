@@ -36,6 +36,7 @@ import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
 import { Account, FriendPage } from './screens/Account.tsx';
 import { usePeople } from './store/people.ts';
+import './store/extras.ts';
 import { useAsked, useTable } from './store/groups.ts';
 import { GroupPage } from './screens/Groups.tsx';
 import { ReportPage } from './screens/Report.tsx';
@@ -241,6 +242,7 @@ loadStore().finally(() => void startCloud());
 createRoot(document.getElementById('root')!).render(<App />);
 
 watchArt();
+addEventListener('added-twice', (e) => { const n = (e as CustomEvent<number>).detail; say(`${n === 1 ? 'A scanned card was' : `${n} scanned cards were`} added on two of your devices. Check for doubles.`, 'History', () => go('history')); });
 // Fetched early anyway, so it's there with no connection and still fits this version after an update.
 setTimeout(() => void playtest().catch(() => {}), 6000);
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') {

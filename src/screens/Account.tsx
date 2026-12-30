@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
 import { syncLine } from '../core/protection.ts';
-import { loadTray } from '../scan/tray.ts';
+import { scansUnsent } from '../store/extras.ts';
 import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Grant, type Match, type People } from '../store/people.ts';
 import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
@@ -115,7 +115,7 @@ function SignedOut({ add, join }: { add?: string; join?: string }) {
 function SignedIn({ add, join }: { add?: string; join?: string }) {
   const cloud = useCloud(), { people, error } = usePeople();
   const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'name'>('');
-  const pending = pendingCount(), waiting = loadTray(cloud.ownerId).length;
+  const pending = pendingCount(), waiting = scansUnsent(cloud.ownerId);
   useEffect(() => { void loadPeople(); }, [cloud.session?.userId]);
   return (
     <>
@@ -124,13 +124,14 @@ function SignedIn({ add, join }: { add?: string; join?: string }) {
         <p>{cloud.session!.email}</p>
         <p className={cloud.sync === 'error' ? 'problem' : 'hint'} role="status">{syncLine(cloud, pending)}</p>
         <div className="action-row"><Button onClick={() => void sync()} disabled={cloud.sync === 'syncing'}>Sync now</Button>{people?.username && <Button onClick={() => setSheet('name')}>Change username</Button>}</div>
+        <p className="hint">Your cards, binders, decks, wants and goals are the same on every device you sign in on. So are tags, saved searches, named deck versions, pick lists and scans you haven’t added yet. Page layouts, recent searches and the list of past changes stay on each device.</p>
       </section>
       {!people ? (error ? <div className="notice"><p>Your friends couldn’t be loaded. {error}</p><Button onClick={() => void loadPeople()}>Try again</Button></div> : <p className="hint" role="status">Loading your friends.</p>)
         : !people.username ? <UsernameForm />
         : <>{join && <JoinCard code={join} />}<Everybody people={people} add={add} /></>}
       <section><h2>Shared links</h2><Links /></section>
       <section><MenuItem icon="close" detail="Your collection stays in your account" onClick={() => setSheet('out')}>Sign out</MenuItem><MenuItem icon="trash" danger detail="Removes your account and everything stored in it" onClick={() => setSheet('delete')}>Delete account</MenuItem></section>
-      {sheet === 'out' && <Confirm title="Sign out?" action="Sign out" danger={pending + waiting > 0} onClose={() => setSheet('')} onConfirm={() => { void signOut().then(() => say('Signed out')); }}>{pending > 0 ? `${plural(pending, 'change')} on this device ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet and will be lost. Sync first to keep ${pending === 1 ? 'it' : 'them'}.` : 'Your collection stays in your account. It’s removed from this device until you sign in again.'}{waiting > 0 && ` ${plural(waiting, 'scanned card')} you haven’t added yet will be cleared too.`}</Confirm>}
+      {sheet === 'out' && <Confirm title="Sign out?" action="Sign out" danger={pending + waiting > 0} onClose={() => setSheet('')} onConfirm={() => { void signOut().then(() => say('Signed out')); }}>{pending > 0 ? `${plural(pending, 'change')} on this device ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet and will be lost. Sync first to keep ${pending === 1 ? 'it' : 'them'}.` : 'Your collection stays in your account. It’s removed from this device until you sign in again.'}{waiting > 0 && ` ${plural(waiting, 'scanned card')} ${waiting === 1 ? 'that hasn’t' : 'that haven’t'} reached your account will be cleared too.`}</Confirm>}
       {sheet === 'delete' && <DeleteAccount onClose={() => setSheet('')} />}
       {sheet === 'name' && <Sheet title="Change username" onClose={() => setSheet('')}><p>Your friends stay your friends and see the new name. Invite links with the old name stop working.</p><UsernameForm now={people!.username!} onDone={() => setSheet('')} /></Sheet>}
     </>
@@ -171,7 +172,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
       </form>
       {(bad || error) && <p className="problem" role="alert">{bad || error}</p>}
       {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}
-      {!people.friends.length && !people.incoming.length && <Empty title="No friends here yet">Send your invite link, or type a friend’s username above. Once they accept, what you share with each other shows up here.</Empty>}
+      {!people.friends.length && !people.incoming.length && <Empty title="No friends here yet">Send your invite link, or enter a friend’s username. Once they accept, what you share with each other shows up here.</Empty>}
       <YourShares grants={grants} />
       {people.outgoing.length > 0 && <section><h2>Requests you sent</h2><ul className="format-list">{people.outgoing.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Cancel request to ${n}`} onClick={() => void run(() => dropFriend(n), 'Request canceled')}>Cancel</Button></li>)}</ul></section>}
       {people.blocked.length > 0 && <section><h2>Blocked</h2><ul className="format-list">{people.blocked.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Unblock ${n}`} onClick={() => void run(() => blockPerson(n, false), `${n} is unblocked`)}>Unblock</Button></li>)}</ul></section>}

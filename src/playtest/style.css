@@ -44,7 +44,7 @@
 .pw[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
 .pw :focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
 /* Cards and piles are as tall as they look, whatever the setup page asks of its buttons. */
-.pt-shell .pw :is(.pw-pile, .pw-card, .pw-on, .pw-held, .pw-stack > button, .pw-grid button) { min-height: 0; }
+.pt-shell .pw :is(.pw-pile, .pw-card, .pw-on, .pw-held, .pw-stack > button, .pw-grid button, .pw-log button) { min-height: 0; }
 .pw-top { display: flex; align-items: center; gap: 6px; padding: 0 calc(6px + var(--right-in)) 0 calc(6px + var(--left-in)); min-height: 48px; }
 .pw-top p { flex: 1; min-width: 0; font-size: .9375rem; } .pw-top p span { color: #b3b5bd; }
 .pw-btn { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
@@ -118,6 +118,9 @@
   /* Play in the middle, a step to each side, whole turns below. */
   .pw-controls { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; gap: 0 10px; } .pw-controls > :nth-child(1) { grid-area: 2/1; } .pw-controls > :nth-child(5) { grid-area: 2/3; } .pw-controls > :nth-child(3) { grid-area: 1/2/3/3; align-self: center; }
 }
+.pw-roomy[open] { grid-template: "top top" auto "table log" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) clamp(280px, 23vw, 380px); } .pw-roomy .pw-top { grid-area: top; } .pw-roomy .pw-table { grid-area: table; } .pw-roomy .pw-foot { grid-area: foot; grid-template-columns: auto minmax(0,1fr); } .pw-roomy .pw-foot > p { display: none; }
+.pw-log { grid-area: log; display: grid; grid-template-rows: auto minmax(0,1fr); min-height: 0; background: #1b1d23; border-left: 1px solid #ffffff1f; } .pw-look { display: grid; place-items: center; height: min(46vh, 480px); padding: 14px; } .pw-look > * { width: auto; height: 100%; aspect-ratio: 63/88; max-width: 100%; } .pw-look > p { height: auto; aspect-ratio: auto; color: #b3b5bd; font-size: .9375rem; text-align: center; }
+.pw-log ol { overflow-y: auto; border-top: 1px solid #ffffff1f; padding: 8px 0; margin: 0; list-style: none; } .pw-log li button { display: block; width: 100%; min-height: 0; padding: 5px 16px; border: 0; background: none; color: #b3b5bd; font-size: .9375rem; line-height: 1.35; text-align: left; } .pw-log li button:hover { color: #f3f1ec; background: #272a32; } .pw-log .turn button { margin-top: 8px; color: #f3f1ec; font-weight: 700; } .pw-log [aria-current] { color: #f3f1ec; background: #343842; }
 @media (prefers-reduced-motion: reduce) { .pw-ghost { display: none; } .pw-tile.paid > .pw-card::before { content: none; } .pw-plate.hit .pw-art { animation: none; } .pw-ouch, .pw-life em, .pw-turn { animation: none; } .pw-turn { opacity: 1; } .pw-card, .pw-on { transition: none; } }
 
 details > b.part { display: block; margin-top: 16px; }
