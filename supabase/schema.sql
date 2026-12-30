@@ -395,18 +395,287 @@ begin
   return public.shared_view(them, what, item, (select username from public.profiles where user_id = them), after);
 end $$;
 
--- 4. Let users delete their own account and everything in it ------------------------------------------------
+-- 4. Playgroups ---------------------------------------------------------------------------------------------
+-- People who play together, and the games they report. Only members see a group. Like friends, everything goes through functions, and
+-- nobody is ever told anybody else's account id or email.
+
+create table if not exists public.playgroups (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (char_length(name) between 1 and 60),
+  -- If the owner's account goes away, whoever has been in the group longest takes over. See group_owner.
+  owner      uuid references auth.users (id) on delete set null,
+  code       text not null unique check (length(code) between 16 and 64),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.playgroup_members (
+  group_id   uuid not null references public.playgroups (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  joined     timestamptz,  -- empty while it's only an invitation
+  invited_by uuid references auth.users (id) on delete set null,
+  sent       timestamptz not null default now(),
+  primary key (group_id, user_id)
+);
+create index if not exists playgroup_members_user on public.playgroup_members (user_id);
+create table if not exists public.playgroup_games (
+  id       uuid primary key,
+  group_id uuid not null references public.playgroups (id) on delete cascade,
+  reporter uuid references auth.users (id) on delete set null,
+  played   date not null,
+  format   text not null check (format ~ '^[a-z0-9]{1,20}$'),
+  minutes  int check (minutes between 1 and 1440),
+  turns    int check (turns between 1 and 200),
+  ending   text check (ending in ('combat', 'commander', 'combo', 'drain', 'poison', 'mill', 'concede', 'other')),
+  note     text check (char_length(note) <= 500),
+  added    timestamptz not null default now()
+);
+create index if not exists playgroup_games_group on public.playgroup_games (group_id, played desc, added desc);
+-- Who sat where. A player is a member with an account, or a guest who only has a name. An account that's deleted leaves an empty seat.
+create table if not exists public.playgroup_seats (
+  game_id uuid not null references public.playgroup_games (id) on delete cascade,
+  seat    int  not null check (seat between 1 and 8),
+  user_id uuid references auth.users (id) on delete set null,
+  guest   text check (char_length(guest) between 1 and 30),
+  deck    text check (char_length(deck) between 1 and 80),
+  cards   uuid[] not null default '{}' check (cardinality(cards) <= 2),
+  won     boolean not null default false,
+  out_by  int check (out_by between 1 and 8),
+  primary key (game_id, seat)
+);
+create index if not exists playgroup_seats_user on public.playgroup_seats (user_id);
+alter table public.playgroups        enable row level security;
+alter table public.playgroup_members enable row level security;
+alter table public.playgroup_games   enable row level security;
+alter table public.playgroup_seats   enable row level security;
+
+create or replace function public.in_group(grp uuid, who uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.playgroup_members m where m.group_id = grp and m.user_id = who and m.joined is not null)
+$$;
+create or replace function public.group_owner(grp uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select g.owner from public.playgroups g where g.id = grp and public.in_group(grp, g.owner)),
+    (select m.user_id from public.playgroup_members m where m.group_id = grp and m.joined is not null order by m.joined, m.user_id limit 1))
+$$;
+create or replace function public.new_code() returns text
+language sql volatile set search_path = '' as $$ select replace(gen_random_uuid()::text, '-', '') $$;
+
+create or replace function public.make_group(title text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); made uuid;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not exists (select 1 from public.profiles where user_id = uid) then raise exception 'Choose a username first.'; end if;
+  if coalesce(char_length(trim(title)), 0) not between 1 and 60 then raise exception 'Give the playgroup a name of up to 60 characters.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 3));
+  if (select count(*) from public.playgroup_members where user_id = uid and joined is not null) >= 50 then raise exception 'You''re in 50 playgroups already. Leave one first.'; end if;
+  insert into public.playgroups (name, owner, code) values (trim(title), uid, public.new_code()) returning id into made;
+  insert into public.playgroup_members (group_id, user_id, joined) values (made, uid, now());
+  return made;
+end $$;
+
+create or replace function public.rename_group(grp uuid, title text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if public.group_owner(grp) is distinct from auth.uid() then raise exception 'Only the playgroup''s owner can do that.'; end if;
+  if coalesce(char_length(trim(title)), 0) not between 1 and 60 then raise exception 'Give the playgroup a name of up to 60 characters.'; end if;
+  update public.playgroups set name = trim(title) where id = grp;
+end $$;
+
+-- The groups you're in, and the ones you've been asked to join.
+create or replace function public.my_groups() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'joined', m.joined is not null,
+      'by', case when m.joined is null then (select p.username from public.profiles p where p.user_id = m.invited_by) end,
+      'members', (select count(*) from public.playgroup_members x where x.group_id = g.id and x.joined is not null),
+      'games', case when m.joined is not null then (select count(*) from public.playgroup_games x where x.group_id = g.id) end,
+      'last', case when m.joined is not null then (select max(x.played) from public.playgroup_games x where x.group_id = g.id) end) order by lower(g.name), g.id)
+    from public.playgroup_members m join public.playgroups g on g.id = m.group_id where m.user_id = uid), '[]'::jsonb);
+end $$;
+
+-- One group, for the people in it: who they are, and its latest games.
+create or replace function public.open_group(grp uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); boss uuid := public.group_owner(grp);
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not public.in_group(grp, uid) then return null; end if;
+  return jsonb_build_object('id', grp, 'name', (select name from public.playgroups where id = grp), 'code', (select code from public.playgroups where id = grp),
+    'owner', (select username from public.profiles where user_id = boss), 'mine', boss = uid,
+    'members', coalesce((select jsonb_agg(p.username order by lower(p.username)) from public.playgroup_members m join public.profiles p on p.user_id = m.user_id where m.group_id = grp and m.joined is not null), '[]'::jsonb),
+    'invited', coalesce((select jsonb_agg(p.username order by lower(p.username)) from public.playgroup_members m join public.profiles p on p.user_id = m.user_id where m.group_id = grp and m.joined is null), '[]'::jsonb),
+    'games', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', g.id, 'played', g.played, 'format', g.format, 'minutes', g.minutes, 'turns', g.turns, 'ending', g.ending, 'note', g.note,
+        'by', (select username from public.profiles where user_id = g.reporter), 'mine', coalesce(g.reporter = uid, false) or boss = uid,
+        'seats', (select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('seat', s.seat, 'player', p.username, 'guest', s.guest, 'deck', s.deck, 'cards', to_jsonb(s.cards), 'won', s.won, 'outBy', s.out_by)) order by s.seat)
+          from public.playgroup_seats s left join public.profiles p on p.user_id = s.user_id where s.game_id = g.id))) order by g.played desc, g.added desc)
+      from (select * from public.playgroup_games x where x.group_id = grp order by x.played desc, x.added desc limit 3000) g), '[]'::jsonb));
+end $$;
+
+-- Asks friends to join. Each of them decides.
+create or replace function public.invite_to_group(grp uuid, names text[]) returns int
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); n int;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not public.in_group(grp, uid) then raise exception 'You''re not in this playgroup.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(grp::text, 4));
+  if (select count(*) from public.playgroup_members where group_id = grp) + cardinality(names) > 100 then raise exception 'A playgroup can have up to 100 people.'; end if;
+  insert into public.playgroup_members (group_id, user_id, invited_by)
+  select grp, p.user_id, uid from public.profiles p
+  where lower(p.username) = any (select lower(x) from unnest(names) x) and public.are_friends(uid, p.user_id)
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.answer_group(grp uuid, yes boolean) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if yes then update public.playgroup_members set joined = now() where group_id = grp and user_id = auth.uid() and joined is null;
+  else delete from public.playgroup_members where group_id = grp and user_id = auth.uid() and joined is null;
+  end if;
+  return found;
+end $$;
+
+-- What an invite link leads to. Whoever has the link may see the group's name and size, and nothing about who is in it.
+create or replace function public.peek_group(invite text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('name', g.name, 'members', (select count(*) from public.playgroup_members m where m.group_id = g.id and m.joined is not null))
+  from public.playgroups g where g.code = invite
+$$;
+create or replace function public.join_group(invite text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); grp uuid;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not exists (select 1 from public.profiles where user_id = uid) then raise exception 'Choose a username first.'; end if;
+  select id into grp from public.playgroups where code = invite;
+  if grp is null or exists (select 1 from public.blocks where user_id = public.group_owner(grp) and blocked = uid) then return null; end if;
+  if public.in_group(grp, uid) then return grp; end if;
+  perform pg_advisory_xact_lock(hashtextextended(grp::text, 4));
+  if (select count(*) from public.playgroup_members where group_id = grp and user_id <> uid) >= 100 then raise exception 'A playgroup can have up to 100 people.'; end if;
+  if (select count(*) from public.playgroup_members where user_id = uid and joined is not null) >= 50 then raise exception 'You''re in 50 playgroups already. Leave one first.'; end if;
+  insert into public.playgroup_members (group_id, user_id, joined) values (grp, uid, now()) on conflict (group_id, user_id) do update set joined = now();
+  return grp;
+end $$;
+-- A new link. The old one stops working.
+create or replace function public.renew_code(grp uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare fresh text := public.new_code();
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if public.group_owner(grp) is distinct from auth.uid() then raise exception 'Only the playgroup''s owner can do that.'; end if;
+  update public.playgroups set code = fresh where id = grp;
+  return fresh;
+end $$;
+
+-- Leaving keeps the games someone played, since those belong to everyone who was there. The last one out takes the group with them.
+create or replace function public.leave_group(grp uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(grp::text, 4));
+  delete from public.playgroup_members where group_id = grp and user_id = auth.uid();
+  if found and not exists (select 1 from public.playgroup_members where group_id = grp and joined is not null) then delete from public.playgroups where id = grp; end if;
+end $$;
+-- The owner can remove anybody. An invitation can also be taken back by whoever sent it.
+create or replace function public.remove_member(grp uuid, name text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); them uuid := public.person(name);
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if them = uid then raise exception 'To take yourself out, leave the playgroup.'; end if;
+  if public.group_owner(grp) is not distinct from uid then delete from public.playgroup_members where group_id = grp and user_id = them;
+  else delete from public.playgroup_members where group_id = grp and user_id = them and joined is null and invited_by = uid and public.in_group(grp, uid);
+  end if;
+  if not found then raise exception 'Only the playgroup''s owner can do that.'; end if;
+end $$;
+create or replace function public.hand_over_group(grp uuid, name text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare them uuid := public.person(name);
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if public.group_owner(grp) is distinct from auth.uid() then raise exception 'Only the playgroup''s owner can do that.'; end if;
+  if them is null or not public.in_group(grp, them) then raise exception 'They''re not in this playgroup.'; end if;
+  update public.playgroups set owner = them where id = grp;
+end $$;
+create or replace function public.delete_group(grp uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if public.group_owner(grp) is distinct from auth.uid() then raise exception 'Only the playgroup''s owner can do that.'; end if;
+  delete from public.playgroups where id = grp;
+end $$;
+
+-- Writes a game down, or corrects one. The id comes from the device, so a report sent twice because the first answer got lost is still one game.
+-- Only its reporter and the group's owner may change it. No winner means a draw.
+create or replace function public.report_game(grp uuid, game uuid, body jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); was public.playgroup_games; n int := 0; s jsonb; who uuid; seats jsonb := body -> 'seats'; taken uuid[] := '{}'; before uuid[] := '{}'; winners int := 0;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not public.in_group(grp, uid) then raise exception 'You''re not in this playgroup.'; end if;
+  if jsonb_typeof(seats) is distinct from 'array' or jsonb_array_length(seats) not between 2 and 8 then raise exception 'A game has two to eight players.'; end if;
+  if (body ->> 'played')::date not between date '1993-08-05' and current_date + 1 then raise exception 'That date can''t be right.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(game::text, 5));
+  select * into was from public.playgroup_games where id = game;
+  if found then
+    if was.group_id <> grp or uid is distinct from was.reporter and uid is distinct from public.group_owner(grp) then raise exception 'Only whoever reported this game, or the playgroup''s owner, can change it.'; end if;
+    before := array(select user_id from public.playgroup_seats where game_id = game and user_id is not null);
+    delete from public.playgroup_seats where game_id = game;
+    update public.playgroup_games set played = (body ->> 'played')::date, format = coalesce(body ->> 'format', 'commander'), minutes = (body ->> 'minutes')::int, turns = (body ->> 'turns')::int,
+      ending = body ->> 'ending', note = nullif(trim(body ->> 'note'), '') where id = game;
+  else
+    if (select count(*) from public.playgroup_games where group_id = grp) >= 20000 then raise exception 'This playgroup has as many games as it can hold.'; end if;
+    insert into public.playgroup_games (id, group_id, reporter, played, format, minutes, turns, ending, note) values (game, grp, uid, (body ->> 'played')::date, coalesce(body ->> 'format', 'commander'),
+      (body ->> 'minutes')::int, (body ->> 'turns')::int, body ->> 'ending', nullif(trim(body ->> 'note'), ''));
+  end if;
+  for s in select value from jsonb_array_elements(seats) loop
+    n := n + 1; who := null;
+    if s ->> 'player' is not null then
+      who := public.person(s ->> 'player');
+      if who is null or not (public.in_group(grp, who) or who = any (before)) then raise exception '% isn''t in this playgroup. Add them as a guest instead.', left(s ->> 'player', 30); end if;
+      if who = any (taken) then raise exception 'Somebody is at the table twice.'; end if;
+      taken := taken || who;
+    elsif coalesce(char_length(trim(s ->> 'guest')), 0) not between 1 and 30 and not coalesce((s ->> 'gone')::boolean, false) then raise exception 'Give each guest a name of up to 30 characters.';
+    end if;
+    if coalesce((s ->> 'won')::boolean, false) then winners := winners + 1; end if;
+    insert into public.playgroup_seats (game_id, seat, user_id, guest, deck, cards, won, out_by) values (game, n, who, case when who is null then nullif(trim(s ->> 'guest'), '') end, nullif(trim(s ->> 'deck'), ''),
+      array(select x::uuid from jsonb_array_elements_text(case when jsonb_typeof(s -> 'cards') = 'array' then s -> 'cards' else '[]'::jsonb end) x), coalesce((s ->> 'won')::boolean, false),
+      case when (s ->> 'outBy')::int between 1 and jsonb_array_length(seats) and (s ->> 'outBy')::int <> n then (s ->> 'outBy')::int end);
+  end loop;
+  if winners = n then raise exception 'Somebody has to have lost. For a draw, choose no winner.'; end if;
+end $$;
+create or replace function public.drop_game(game uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare was public.playgroup_games;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  select * into was from public.playgroup_games where id = game;
+  if not found then return; end if;
+  if not public.in_group(was.group_id, auth.uid()) or auth.uid() is distinct from was.reporter and auth.uid() is distinct from public.group_owner(was.group_id) then raise exception 'Only whoever reported this game, or the playgroup''s owner, can change it.'; end if;
+  delete from public.playgroup_games where id = game;
+end $$;
+
+-- 5. Let users delete their own account and everything in it ------------------------------------------------
 
 create or replace function public.delete_account() returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is null then raise exception 'Not signed in'; end if;
+  -- A playgroup with nobody else in it goes too.
+  delete from public.playgroups g where public.in_group(g.id, auth.uid()) and not exists (select 1 from public.playgroup_members m where m.group_id = g.id and m.joined is not null and m.user_id <> auth.uid());
   delete from auth.users where id = auth.uid();
 end $$;
 
--- 5. Permissions --------------------------------------------------------------------------------------------
+-- 6. Permissions --------------------------------------------------------------------------------------------
 
-revoke all on public.records, public.shares, public.profiles, public.friends, public.blocks, public.grants from anon, authenticated;
+revoke all on public.records, public.shares, public.profiles, public.friends, public.blocks, public.grants,
+  public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats from anon, authenticated;
 grant select on public.records to authenticated;
 grant select, insert, update, delete on public.shares to authenticated;
 revoke all on sequence public.records_rev_seq from anon, authenticated;
@@ -448,3 +717,37 @@ revoke execute on function public.open_shared(text, text, uuid, uuid) from publi
 grant  execute on function public.open_shared(text, text, uuid, uuid) to authenticated;
 revoke execute on function public.trade_matches() from public, anon;
 grant  execute on function public.trade_matches() to authenticated;
+revoke execute on function public.make_group(text) from public, anon;
+grant  execute on function public.make_group(text) to authenticated;
+revoke execute on function public.rename_group(uuid, text) from public, anon;
+grant  execute on function public.rename_group(uuid, text) to authenticated;
+revoke execute on function public.my_groups() from public, anon;
+grant  execute on function public.my_groups() to authenticated;
+revoke execute on function public.open_group(uuid) from public, anon;
+grant  execute on function public.open_group(uuid) to authenticated;
+revoke execute on function public.invite_to_group(uuid, text[]) from public, anon;
+grant  execute on function public.invite_to_group(uuid, text[]) to authenticated;
+revoke execute on function public.answer_group(uuid, boolean) from public, anon;
+grant  execute on function public.answer_group(uuid, boolean) to authenticated;
+revoke execute on function public.join_group(text) from public, anon;
+grant  execute on function public.join_group(text) to authenticated;
+revoke execute on function public.renew_code(uuid) from public, anon;
+grant  execute on function public.renew_code(uuid) to authenticated;
+revoke execute on function public.leave_group(uuid) from public, anon;
+grant  execute on function public.leave_group(uuid) to authenticated;
+revoke execute on function public.remove_member(uuid, text) from public, anon;
+grant  execute on function public.remove_member(uuid, text) to authenticated;
+revoke execute on function public.hand_over_group(uuid, text) from public, anon;
+grant  execute on function public.hand_over_group(uuid, text) to authenticated;
+revoke execute on function public.delete_group(uuid) from public, anon;
+grant  execute on function public.delete_group(uuid) to authenticated;
+revoke execute on function public.report_game(uuid, uuid, jsonb) from public, anon;
+grant  execute on function public.report_game(uuid, uuid, jsonb) to authenticated;
+revoke execute on function public.drop_game(uuid) from public, anon;
+grant  execute on function public.drop_game(uuid) to authenticated;
+revoke execute on function public.peek_group(text) from public;
+grant  execute on function public.peek_group(text) to anon, authenticated;
+-- Only used inside the functions above.
+revoke execute on function public.in_group(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.group_owner(uuid) from public, anon, authenticated;
+revoke execute on function public.new_code() from public, anon, authenticated;

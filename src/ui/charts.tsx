@@ -1,7 +1,7 @@
 // Small charts. Every bar carries its own label and value, so nothing depends on color or on tapping.
 import type { ReactNode } from 'react';
 
-export interface Bar { key: string; label: ReactNode; n: number; color?: string; note?: string }
+export interface Bar { key: string; label: ReactNode; n: number; color?: string; note?: string; /** In place of the number. */ says?: string }
 
 /** @param onOpen shows the cards behind a bar */
 export function Bars({ bars, title, total, onOpen }: { bars: Bar[]; title: string; total?: number; onOpen?: (key: string) => void }) {
@@ -12,7 +12,7 @@ export function Bars({ bars, title, total, onOpen }: { bars: Bar[]; title: strin
         const inside = <>
           <span className="bar-label">{b.label}</span>
           <span className="bar-track"><span className={`bar ${b.color ?? ''}`} style={{ width: `${(b.n / max) * 100}%` }} /></span>
-          <span className="bar-value">{b.n.toLocaleString()}{total ? <small> {Math.round((b.n / total) * 100)}%</small> : null}</span>
+          <span className="bar-value">{b.says ?? b.n.toLocaleString()}{b.note ? <small> {b.note}</small> : null}{total ? <small> {Math.round((b.n / total) * 100)}%</small> : null}</span>
         </>;
         return <li key={b.key}>{onOpen && b.n ? <button type="button" className="bar-btn" onClick={() => onOpen(b.key)}>{inside}</button> : inside}</li>;
       })}

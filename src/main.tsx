@@ -36,6 +36,10 @@ import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
 import { Account, FriendPage } from './screens/Account.tsx';
 import { usePeople } from './store/people.ts';
+import { useAsked, useTable } from './store/groups.ts';
+import { GroupPage } from './screens/Groups.tsx';
+import { ReportPage } from './screens/Report.tsx';
+import { TablePage } from './screens/Table.tsx';
 import { Wants } from './screens/Wants.tsx';
 import { Welcome } from './ui/welcome.tsx';
 import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
@@ -51,7 +55,7 @@ const TABS: Area[] = [
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['playtest', 'Playtest', 'playtest', ['playtest']],
-  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'add', 'with']],
+  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'add', 'with', 'join', 'group', 'report', 'table']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -116,13 +120,19 @@ function Screen() {
     case 'account': case 'friends': return <Account />;
     case 'friend': return <FriendPage key={b} name={b} />;
     case 'add': return <Account key={b} add={b} />;
+    case 'join': return <Account key={b} join={b} />;
+    case 'group': return <GroupPage key={b} id={b} />;
+    case 'report': return <ReportPage key={r.key} id={b} game={r.params.get('game') ?? undefined} table={r.params.has('table')} waiting={r.params.get('waiting') ?? undefined} />;
+    case 'table': return <TablePage key={b} id={b} />;
     default: return <><Header title="Not found" backTo="" /><main><Empty title="There’s nothing at this address" action={<Button onClick={() => go('', { replace: true })}>Go to your collection</Button>} /></main></>;
   }
 }
 
 /** On a phone, statistics open from the collection, so that's the place that stays marked. */
 function Dock() {
-  const at = useRoute().path[0] ?? '', here = at === 'stats' ? '' : at, asking = usePeople().people?.incoming.length ?? 0;
+  const { path } = useRoute(), at = path[0] ?? '', here = at === 'stats' ? '' : at, asking = (usePeople().people?.incoming.length ?? 0) + useAsked(), table = useTable();
+  // A game in progress has the whole screen.
+  if (at === 'table' && table?.group === path[1]) return null;
   return (
     <nav className="dock" aria-label="Main">
       {TABS.map(([to, label, icon, has]) => (

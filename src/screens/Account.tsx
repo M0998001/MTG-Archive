@@ -7,6 +7,7 @@ import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
+import { GroupList, JoinCard, useInvitedTo } from './Groups.tsx';
 import { matchCount } from './Wants.tsx';
 import { useDB } from '../ui/app-context.ts';
 import { CardRow } from '../ui/cards-ui.tsx';
@@ -82,35 +83,36 @@ function Links() {
   return <ul className="format-list">{list.map((s) => <li key={s.token}><a className="link" href={shareUrl(s.token)}>{SHARE_KIND[s.kind]}{nameOf(s) && `: ${nameOf(s)}`}</a><Button kind="quiet" onClick={() => { deleteShare(s.token).then(() => { setList(list.filter((x) => x !== s)); say('Link turned off'); }).catch((e) => setBad(e.message)); }}>Stop sharing</Button></li>)}</ul>;
 }
 
-/** The account, the friends it has, and what they show each other. `add` is the username in an invite link. */
-export function Account({ add }: { add?: string }) {
+/** The account, the friends it has, and what they show each other. `add` is the username in an invite link, and `join` the code in a playgroup's. */
+export function Account({ add, join }: { add?: string; join?: string }) {
   const cloud = useCloud(), wide = useWide() > 0;
   return (
     <>
       <Header top title="Account" actions={!wide && <IconButton icon="gear" label="Settings" onClick={() => go('settings')} />} />
       <main className="friends">
         {!cloud.ready ? <p className="hint" role="status">One moment.</p> : !cloud.configured ? <Empty title="Accounts aren’t switched on">{navigator.onLine ? 'They need the cloud setup described in this app’s README. Your cards are saved on this device.' : 'You’re offline. Your cards are saved on this device.'}</Empty>
-          : cloud.resetting ? <NewPassword email={cloud.resetting} /> : cloud.session ? <SignedIn add={add} /> : <SignedOut add={add} />}
+          : cloud.resetting ? <NewPassword email={cloud.resetting} /> : cloud.session ? <SignedIn add={add} join={join} /> : <SignedOut add={add} join={join} />}
       </main>
     </>
   );
 }
 
-function SignedOut({ add }: { add?: string }) {
+function SignedOut({ add, join }: { add?: string; join?: string }) {
+  const group = useInvitedTo(join);
   const cloud = useCloud(), pending = pendingCount();
   const [sure, setSure] = useState(false);
   return (
     <>
-      <p>{add ? `${add} invited you to MTG Archive. With a free account you can see the cards and decks they share with you, and share yours.` : 'Keep your collection safe in the cloud, use it on every device, and share cards and decks with friends.'}</p>
+      <p>{join ? `You’re invited to ${group ?? 'a playgroup'} on MTG Archive. With a free account you can report games there, and see the standings and stats.` : add ? `${add} invited you to MTG Archive. With a free account you can see the cards and decks they share with you, and share yours.` : 'Keep your collection safe in the cloud, use it on every device, and share cards and decks with friends.'}</p>
       {cloud.error && <p className="problem">{cloud.error}</p>}{cloud.notice && <p className="ok" role="status">{cloud.notice}</p>}
-      <SignIn key={cloud.owner} start={add ? 'up' : 'in'} />
+      <SignIn key={cloud.owner} start={add || join ? 'up' : 'in'} />
       {cloud.owner && <div className="notice"><p>The cards on this device belong to {cloud.owner}.{pending > 0 && ` ${plural(pending, 'change')} ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet.`} Sign in to that account to keep syncing.</p><Button onClick={() => setSure(true)}>Remove them from this device</Button></div>}
       {sure && <Confirm title="Remove these cards from this device?" danger action="Remove" onClose={() => setSure(false)} onConfirm={() => { void forget().then(() => say('Removed from this device')); }}>{pending > 0 ? `${plural(pending, 'change')} made here never reached the account and will be lost. Save a full backup first if you want ${pending === 1 ? 'it' : 'them'}.` : 'Everything is still in the account. Sign in there to get it back.'}</Confirm>}
     </>
   );
 }
 
-function SignedIn({ add }: { add?: string }) {
+function SignedIn({ add, join }: { add?: string; join?: string }) {
   const cloud = useCloud(), { people, error } = usePeople();
   const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'name'>('');
   const pending = pendingCount(), waiting = loadTray(cloud.ownerId).length;
@@ -125,7 +127,7 @@ function SignedIn({ add }: { add?: string }) {
       </section>
       {!people ? (error ? <div className="notice"><p>Your friends couldn’t be loaded. {error}</p><Button onClick={() => void loadPeople()}>Try again</Button></div> : <p className="hint" role="status">Loading your friends.</p>)
         : !people.username ? <UsernameForm />
-        : <Everybody people={people} add={add} />}
+        : <>{join && <JoinCard code={join} />}<Everybody people={people} add={add} /></>}
       <section><h2>Shared links</h2><Links /></section>
       <section><MenuItem icon="close" detail="Your collection stays in your account" onClick={() => setSheet('out')}>Sign out</MenuItem><MenuItem icon="trash" danger detail="Removes your account and everything stored in it" onClick={() => setSheet('delete')}>Delete account</MenuItem></section>
       {sheet === 'out' && <Confirm title="Sign out?" action="Sign out" danger={pending + waiting > 0} onClose={() => setSheet('')} onConfirm={() => { void signOut().then(() => say('Signed out')); }}>{pending > 0 ? `${plural(pending, 'change')} on this device ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet and will be lost. Sync first to keep ${pending === 1 ? 'it' : 'them'}.` : 'Your collection stays in your account. It’s removed from this device until you sign in again.'}{waiting > 0 && ` ${plural(waiting, 'scanned card')} you haven’t added yet will be cleared too.`}</Confirm>}
@@ -160,6 +162,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
   return (
     <>
       {people.incoming.length > 0 && <section><h2>Waiting for your answer</h2><ul className="format-list">{people.incoming.map((n) => <li key={n}><b>{n}</b><span className="action-row"><Button disabled={busy} label={`Decline ${n}`} onClick={() => void run(() => dropFriend(n), 'Request declined')}>Decline</Button><Button kind="main" disabled={busy} label={`Accept ${n}`} onClick={() => void run(() => acceptFriend(n), (ok) => (ok ? `You and ${n} are friends` : `${n} took the request back`))}>Accept</Button></span></li>)}</ul></section>}
+      <GroupList />
       {people.friends.length > 0 && <section><h2>Friends</h2><div className="friend-list">{people.friends.map((n) => { const of = (way: Match['way']) => matches.filter((m) => m.friend === n && m.way === way).length; return <FriendRow key={n} name={n} detail={friendLine(shared.filter((x) => x.owner === n), of('have'), of('want'))} />; })}</div></section>}
       <form className="add-friend" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Add a friend by username">{(id) => <input id={id} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={21} value={name} onChange={(e) => { setName(e.target.value); setBad(''); }} />}</Field>

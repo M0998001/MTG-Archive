@@ -23,6 +23,8 @@ const EMPTY: PeopleState = { shared: [], grants: [], matches: [] };
 let state = EMPTY, who: string | undefined, looked = 0, synced: number | undefined;
 const listeners = new Set<() => void>();
 const set = (s: PeopleState) => { state = s; for (const l of listeners) l(); };
+export const getPeople = () => state;
+export const onPeople = (f: () => void) => { listeners.add(f); };
 export const usePeople = () => useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, () => state);
 
 const rpc = (name: string, body: object = {}) => authed(`/rest/v1/rpc/${name}`, { method: 'POST', body });
