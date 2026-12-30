@@ -105,9 +105,9 @@ function SeatPanel({ place: p, spot, active, onLife, onAbout }: { place: Place; 
   useEffect(() => { const by = p.life - was.current; was.current = p.life; if (!by) return; setMoved((m) => m + by); clearTimeout(settle.current); settle.current = setTimeout(() => setMoved(0), 1800); }, [p.life]);
   useEffect(() => () => clearTimeout(settle.current), []);
   const hold = useHold(onLife), worst = Math.max(0, ...Object.values(p.hurt));
-  const art = card ? { '--art': `url("${imageUrl(db.defaultPrinting(card), 'art_crop')}")` } : {};
+  const art: Record<string, string> = card ? { '--art': `url("${imageUrl(db.defaultPrinting(card), 'art_crop')}")` } : {};
   return (
-    <section className={cx('seat', active && 'seat-active', why && 'seat-out', turn % 180 !== 0 && 'seat-side')} aria-label={name} style={{ gridColumn: `${spot.col} / span ${spot.across}`, gridRow: spot.row, '--turn': `${turn}deg`, ...art } as CSSProperties}>
+    <section className={cx('seat', active && 'seat-active', why && 'seat-out', turn % 180 !== 0 && 'seat-side')} aria-label={name} style={{ gridColumn: `${spot.col} / span ${spot.across}`, gridRow: spot.row, '--turn': `${turn}deg`, ...art } as unknown as CSSProperties}>
       <div className="seat-in">
         <div className="seat-art" aria-hidden="true" />
         <button type="button" className="seat-half" aria-label={`${name} loses 1 life`} {...hold(-1)}><Icon name="minus" size={26} /></button>
