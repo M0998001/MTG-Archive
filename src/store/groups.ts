@@ -32,14 +32,16 @@ const SEEN = 'mtg-archive-groups', boxOf = (id: string) => `mtg-archive-reports:
 const remember = () => { if (who) write(SEEN, { who, me: state.me, groups: state.groups, open: Object.fromEntries(Object.entries(state.open).map(([k, g]) => [k, g && { ...g, games: g.games.slice(0, 200) }])) }); };
 const box = (waiting: Waiting[]) => { set({ waiting }); if (who) write(boxOf(who), waiting.length ? waiting : null); };
 
-/** Runs for one account only. An answer for an account that has since signed out is dropped. */
-async function mine<T>(f: () => Promise<T>, then: (x: T) => void): Promise<void> {
-  const id = who;
-  try { const x = await f(); if (id && id === who) { then(x); if (state.error) set({ error: undefined }); } }
+const asks = new Map<string, number>();
+/** Runs for one account only. An answer for an account that has since signed out is dropped, and so is one that a newer request overtook. */
+async function mine<T>(what: string, f: () => Promise<T>, then: (x: T) => void): Promise<void> {
+  const id = who, turn = (asks.get(what) ?? 0) + 1;
+  asks.set(what, turn);
+  try { const x = await f(); if (id && id === who && asks.get(what) === turn) { then(x); if (state.error) set({ error: undefined }); } }
   catch (e) { if (!(e instanceof Stale) && id === who) set({ error: (e as Error).message }); }
 }
-export const loadGroups = () => (who ? mine<Group[]>(() => rpc('my_groups'), (groups) => { set({ groups }); remember(); }) : Promise.resolve());
-export const loadGroup = (id: string) => (who ? mine<OpenGroup | null>(async () => { await sendReports(); return rpc('open_group', { grp: id }); }, (g) => { set({ open: { ...state.open, [id]: g } }); remember(); }) : Promise.resolve());
+export const loadGroups = () => (who ? mine<Group[]>('all', () => rpc('my_groups'), (groups) => { set({ groups }); remember(); }) : Promise.resolve());
+export const loadGroup = (id: string) => (who ? mine<OpenGroup | null>(id, async () => { await sendReports(); return rpc('open_group', { grp: id }); }, (g) => { set({ open: { ...state.open, [id]: g } }); remember(); }) : Promise.resolve());
 
 const after = async <T,>(f: Promise<T>, id?: string): Promise<T> => { const x = await f; await Promise.all([loadGroups(), id && loadGroup(id)]); return x; };
 export const makeGroup = async (title: string, names: string[]): Promise<string> => { const id: string = await rpc('make_group', { title }); if (names.length) await rpc('invite_to_group', { grp: id, names }); return after(Promise.resolve(id), id); };

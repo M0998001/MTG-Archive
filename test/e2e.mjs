@@ -1023,7 +1023,7 @@ await step('the app opens as a gallery, and everything in it still leads somewhe
   const start = btn(q, 'Start playtest'), reach = () => start.evaluate((x) => { const r = x.getBoundingClientRect(), dock = document.querySelector('.dock').getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top > 0 && r.bottom <= dock.top && x.contains(hit); });
   assert.ok(await reach(), 'the start button is in reach'); await q.evaluate(() => scrollTo(0, document.body.scrollHeight)); await q.waitForTimeout(200); assert.ok(await reach(), 'and still is at the bottom of the page');
   // A deck that breaks the rules says so beside the button, and its own page still leads here.
-  await nav(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Woods' }).click(); await btn(q, 'Show the cards another way').click(); await btn(q, /^List/).click(); await q.locator('.deck-group .row', { hasText: 'Swamp' }).getByRole('button', { name: 'One fewer' }).click();
+  await nav(q, 'Decks'); await q.locator('.deck-tile', { hasText: 'Woods' }).click(); await btn(q, 'Show the cards another way').click(); await btn(q, /^List/).click(); await q.locator('.deck-group .row', { hasText: 'Swamp' }).getByRole('button', { name: 'One fewer' }).click(); await q.getByText('99 of 100 cards').first().waitFor();
   await btn(q, 'Playtest this deck').click(); await q.locator('.pt-stop', { hasText: 'Player A can’t play yet.' }).waitFor(); assert.ok(await start.isDisabled()); await q.context().close();
 });
 await step('a computer shows binders and decks, the list and the open card side by side', async () => {

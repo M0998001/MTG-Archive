@@ -50,8 +50,17 @@ const num = (x: unknown) => Math.max(1, Math.round(Number(x)) || 1);
 /** What decides who sees which of this person's cards, and which cards they're looking for. */
 const offer = () => { const d = getData(); return JSON.stringify([d.wants.map((w) => [w.id, w.qty]), d.binders.map((b) => [b.id, b.show])]); };
 let asOf = '';
-/** Fetch everything about friends again. An answer for an account that has since signed out is dropped. */
-export async function loadPeople(): Promise<void> {
+let loading: Promise<void> | null = null, next: Promise<void> | null = null;
+/**
+ * Fetch everything about friends again. One at a time, so an older answer never replaces a newer one: a new account's username is claimed by
+ * the first look, and a second that began alongside it wouldn't know. Asking during one runs another after it.
+ */
+export function loadPeople(): Promise<void> {
+  if (loading) return next ??= loading.then(() => { next = null; return loadPeople(); });
+  return loading = fetchPeople().finally(() => { loading = null; });
+}
+/** An answer for an account that has since signed out is dropped. */
+async function fetchPeople(): Promise<void> {
   const s = getCloud().session;
   if (!s) return;
   looked = Date.now();
