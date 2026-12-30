@@ -14,7 +14,7 @@ test('waiting messages are signed, sent once, tried again if they fail, and dead
   const phone = await crypto.subtle.generateKey(EC, true, ['deriveBits']) as CryptoKeyPair, p256dh = b64(await crypto.subtle.exportKey('raw', phone.publicKey)), auth = b64(crypto.getRandomValues(new Uint8Array(16)));
   let keys: any = null, jobs = ['good', 'dead', 'busy'].map((n, i) => ({ id: i + 1, endpoint: `https://web.push.apple.com/${n}`, p256dh, auth, message: { title: 'Hello', body: 'é' } })), done: any; const asked: any[] = [];
   const rpc = async (name: string, b: any) => { if (name === 'push_setup') { keys ??= { publicKey: b.public_key, privateKey: b.private_key }; return; } if (name === 'push_done') { done = b; jobs = []; return; } return { keys, jobs }; };
-  const get = async (url: string, o: any) => { asked.push([url, o]); return new Response(null, { status: url.endsWith('good') ? 201 : url.endsWith('dead') ? 410 : 500 }); };
+  const get: any = async (url: string, o: any) => { asked.push([url, o]); return new Response(null, { status: url.endsWith('good') ? 201 : url.endsWith('dead') ? 410 : 500 }); };
   assert.equal(await deliver(rpc, 'https://example.org/', get), 1); assert.deepEqual(done, { sent: [1, 2], gone: ['https://web.push.apple.com/dead'] });
   const [, t, k] = /^vapid t=([^,]+), k=(.+)$/.exec(asked[0][1].headers.Authorization)!, [h, c, s] = t.split('.'); assert.equal(k, keys.publicKey);
   const claims = JSON.parse(new TextDecoder().decode(unb64(c))); assert.equal(claims.aud, 'https://web.push.apple.com'); assert.ok(claims.exp * 1000 < Date.now() + 24 * 36e5);
