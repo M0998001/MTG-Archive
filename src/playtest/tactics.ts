@@ -42,7 +42,7 @@ export function blocks(c: Clash, sent: number[]): Map<number, number[]> {
   return out;
 }
 
-export interface Stakes { /** What each point of damage to this player is worth. */ worth: number; /** The attacking player's life, and how hard everyone could hit back if these creatures stayed home or were tapped. */ backlash: (home: Set<number>, dead: Set<number>, felled: Set<number>) => number; mine: number }
+export interface Stakes { /** What each point of damage to this player is worth. */ worth: number; /** The attacking player's life, and how hard everyone could hit back if these creatures stayed home or were tapped. */ backlash: (home: Set<number>, dead: Set<number>, felled: Set<number>) => number; mine: number; /** How much being hit back matters, over the usual 1. */ fear?: number }
 /** What an attack would come to, once it's been blocked as well as it can be. */
 export function weigh(c: Clash, sent: number[], s: Stakes): number {
   const met = blocks(c, sent), dead = new Set<number>(), felled = new Set<number>(); let through = 0, v = 0, over = false;
@@ -56,7 +56,7 @@ export function weigh(c: Clash, sent: number[], s: Stakes): number {
   if (!c.aside && (over || through >= c.life)) return 1000;
   v += through * s.worth * (c.aside ? 1 : 1 + 2 * (through / Math.max(1, c.life)));
   const home = new Set<number>(); c.attackers.forEach((a, i) => { if (!dead.has(i) && (a.stays || !sent.includes(i))) home.add(i); });
-  const back = s.backlash(home, dead, felled), left = s.mine - back; v -= (left <= 0 ? 45 : 14 * (back / s.mine) ** 2 + back * dread(left) * 0.25); return v;
+  const back = s.backlash(home, dead, felled), left = s.mine - back; v -= (s.fear ?? 1) * (left <= 0 ? 45 : 14 * (back / s.mine) ** 2 + back * dread(left) * 0.25); return v;
 }
 /** The best of the attacks worth thinking about. Creatures can be added or held back one at a time, or in groups when there are many alike. */
 export function plan(c: Clash, s: Stakes, must: number[] = []): { sent: number[]; v: number } {

@@ -4307,6 +4307,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   // Value each permanent once even when several selected modes affect it.
   /** Whether everybody else would lose clearly more than this player if every creature went. */
   function clears(p:Player) {
+    if(cornered(p)) return true;
     const worth=(q:Player)=>q.board.reduce((n,u)=>n+(has(u,'indestructible')?0:bodyValue(q,u)),0), theirs=rivals(p).map(worth), most=Math.max(0,...theirs);
     return p.plain || theirs.length<2 || theirs.reduce((n,x)=>n+x,0)*0.5+most*0.5>worth(p)*1.25+4 || rivals(p).some(q=>strength(q)>=p.life && worth(q)>worth(p));
   }
@@ -4519,6 +4520,27 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     return w;
   }
   // Save real, unspent sources. Floating mana cannot pay for a later response.
+  /** How much of this player's life could go before their next turn if everything they have stays home to block. 1 is all of it. */
+  function peril(p:Player) {
+    const guards=p.board.filter(u=>!u.tapped && !has(u,"can't block")), high=guards.filter(u=>has(u,'flying') || has(u,'reach')).length; let worst=0, sum=0;
+    for(const e of rivals(p)) {
+      let up=high, down=guards.length-high, n=0;
+      for(const h of e.board.filter(u=>!has(u,'defender') && !has(u,"can't attack")).map(u=>({n:Math.max(0,power(e,u))*(has(u,'double strike')?2:1),air:has(u,'flying') || has(u,'unblockable')})).sort((a,b)=>b.n-a.n)) {
+        if(!h.air && down>0) down--; else if(up>0) up--; else n+=h.n;
+      }
+      worst=Math.max(worst,n); sum+=n;
+    }
+    return (worst+(sum-worst)*0.35)/Math.max(1,p.life);
+  }
+  const cornered=(p:Player)=>!p.plain && rivals(p).length>1 && peril(p)>=1;
+  /** When somebody could soon win the race, the mana for a card that would stop it is set aside before anything else is cast. */
+  function lifeline(p:Player,pool:ReturnType<typeof available>) {
+    if(p.plain || rivals(p).length<2) return;
+    const kept=p.hand.filter(c=>c.instant && !c.proxy && (c.name===protection || c.kind==='fog' || c.kind==='aetherize' || (c.kind==='rift' && c.name!==stupor) || (c.kind==='text' && c.prog?.spell.some(e=>e.do==='fog'))));
+    if(!kept.length || peril(p)<0.8) return;
+    const usable=pool.map(s=>p.floating.includes(s)?{...s,spent:true}:s), rank=(c:Piece)=>c.name===protection?0:c.kind==='rift'?2:1;
+    for(const c of kept.sort((a,b)=>rank(a)-rank(b))) { const plan=payment(usable,c.needs,discounted(p,c,c.kind==='rift'?7:c.cost)); if(plan) return pool.map((s,i)=>plan.used.includes(i)?{...s,spent:true}:s); }
+  }
   function reserve(p:Player,pool:ReturnType<typeof available>) {
     if(!p.hand.some(c=>c.instant && (reactions.includes(c.kind) || counterKinds.includes(c.kind) || c.kind==='answer' || removal.includes(c.kind)))) return;
     const threatened=rivals(p).some(q=>strength(q)>=5);
@@ -4886,7 +4908,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
   }
   function castNow(p: Player,forced?:Piece,bonus=false,offer?:Permission,swordDamage?:number):boolean {
     const trini=!!p.scripted && all.some(q=>!q.out && ruled(q,'trini')); const common=available(p), gifts=new Map<Piece,NonNullable<ReturnType<typeof freed>>>();
-    const reserved=reserve(p,common);
+    const dire=lifeline(p,common), reserved=dire ?? reserve(p,common);
     const gisa=p.board.find(u=>u.card.name==='Gisa and Geralf' && !u.usedZombieCast);
     // Permission to cast a permanent card from the graveyard: once for each type, for a land, or for this one card.
     const eachType=p.turn && !!ruled(p,'graveOfEach'), forLand=p.turn && !!ruled(p,'graveForLand') && p.hand.some(x=>x.kind==='land');
@@ -5021,7 +5043,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       if(paidDraw.has(c.kind)) value=p.library.length>=2 || count(p,maniac)?6:-1;
       if(c.kind==='sacDraw') value=fodder(p) && p.library.length>=2?6:-1;
       if(c.kind==='ultimatum') value=objects(p,false).some(t=>!indestructible(t))?20:-1;
-      if (c.kind==='wipe' || c.kind==='act' || c.kind==='chain') value=rivals(p).some(q=>strength(q)>strength(p)+6) && clears(p)?20:-1;
+      if (c.kind==='wipe' || c.kind==='act' || c.kind==='chain') value=(rivals(p).some(q=>strength(q)>strength(p)+6) || cornered(p)) && clears(p)?20:-1;
       if (reactions.includes(c.kind) || counterKinds.includes(c.kind) || ['idle','land','swat'].includes(c.kind) || (c.kind==='blood' && p.life<=2)) value=-1;
       if(recovery.has(c.kind)) {
         const n=c.kind==='restorePermanent'?Number(!!permanentTargetInGrave(p,c.name)):targetsFor(c).length;
@@ -5120,7 +5142,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       }
       if(bonus && value>=0) value+=c.cost*10;
       if(forced) value=30;
-      let budget=reserved && !dash && !c.cmd && value<7 && c.kind!=='aura'?reserved:pool;
+      let budget=reserved && (dire?value<28:!dash && !c.cmd && value<7 && c.kind!=='aura')?reserved:pool;
       if(c.name===oracle && p.hand.some(x=>x.kind==='consult') && p.library.length>devotion(p)+2) {
         // Preserve one distinct black source, even with dual lands.
         const black=pool.findIndex((s,i)=>!s.spent && (s.colors&4) &&
@@ -6165,11 +6187,14 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
         for(const h of hits) { if(e===q && felled.size) { const j=walls.indexOf(h.u); if(j>=0 && felled.has(j)) continue; } if(h.air) { if(high>0) { high--; continue; } } else if(low>0) { low--; continue; } else if(high>0) { high--; continue; } n+=h.n; }
         worst=Math.max(worst,n); sum+=n;
       }
-      return foes.length>1?worst*0.75+(sum-worst)*0.25:worst;
+      // At a full table more than one of them may come before the next turn.
+      return worst+(sum-worst)*0.4;
     };
     const lead=foes.length>1?0.6+0.8*standingOf(q)/Math.max(1,...foes.map(standingOf)):1;
-    const best=plan(c,{worth:0.55*lead,backlash,mine:p.life},must);
-    return {sent:best.sent.sort((a,b)=>a-b).map(i=>units[i]),v:best.v-weigh(c,[],{worth:0,backlash,mine:p.life})};
+    // With several opponents, a creature sent away leaves a door open to all of them, and whoever is ahead is everybody's target.
+    const crowd=foes.length>1, fear=crowd?1.6*Math.min(1.8,Math.max(0.7,standingOf(p)/Math.max(1,foes.reduce((n,x)=>n+standingOf(x),0)/foes.length))):1;
+    const best=plan(c,{worth:(crowd?0.35:0.55)*lead,backlash,mine:p.life,fear},must);
+    return {sent:best.sent.sort((a,b)=>a-b).map(i=>units[i]),v:best.v-weigh(c,[],{worth:0,backlash,mine:p.life,fear})};
   }
   function beginCombat(p:Player) {
     if(p.watching) { text.newWave(); text.fire('combat',{p}); if(p.out || alive().length<2) return false; }
@@ -6431,7 +6456,7 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     p.did.combats++;
     charging=attack; scattered.length=0;
     // Only as many as it takes go for a planeswalker. The rest find another one, or its owner.
-    const wings=attack.length<2 || p.plain?[]:attackingWalker?splitUp(p,q,attack,attackingWalker):bold?[]:spareSome(p,q,attack);
+    const wings=attack.length<2 || p.plain?[]:attackingWalker?splitUp(p,q,attack,attackingWalker):bold?[]:sharp && !forced?spread(p,q,attack,units):spareSome(p,q,attack);
     if(wings.length) {
       const away=new Set(wings.flatMap(w=>w.units)), main=attack.filter(u=>!away.has(u));
       film?.attack(p,main,q,attackingWalker?.card);
@@ -6536,12 +6561,33 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(!sure()) return [];
     const kept=new Set(core), left=attack.filter(u=>!kept.has(u)); if(!left.length) return [];
     for(const enemy of others.sort((a,b)=>standingOf(b)-standingOf(a))) {
-      const tax=attackTax(enemy,false); if(tax.price || tax.charges.length || protectedPlayers.has(enemy) || steady(enemy) || enemy.artifacts.some(c=>c.name==='Crawlspace') || enemy.enchantments.some(c=>['Hissing Miasma','Blood Reckoning',ravens].includes(c.name))) continue;
+      if(!welcoming(enemy)) continue;
       const able=left.filter(u=>!keptOff(p,enemy,u)); if(!able.length || able.length*enemy.board.length>900) continue;
       const idea=scheme(p,enemy,able); if(idea.sent.length && idea.v>0) return [{units:idea.sent,enemy}];
     }
     return [];
   }
+  /** Creatures with nothing to do against the first player, but a good attack on somebody else. */
+  function spread(p:Player,q:Player,attack:Unit[],able:Unit[]):Wing[] {
+    const wings=spareSome(p,q,attack);
+    if(rivals(p).length<2 || attack.some(u=>has(u,'attacks alone')) || alive().some(o=>count(o,arbiter)>0)) return wings;
+    let left=able.filter(u=>!attack.includes(u) && p.board.includes(u) && !u.tapped && !has(u,'needs company') && !has(u,'attacks alone') && !has(u,"can't attack"));
+    const been=new Set<Player|undefined>([q,...wings.map(w=>w.enemy)]);
+    while(left.length) {
+      let best:{enemy:Player;sent:Unit[];v:number}|undefined;
+      for(const enemy of rivals(p)) {
+        if(been.has(enemy) || !welcoming(enemy)) continue;
+        const free=left.filter(u=>!keptOff(p,enemy,u)); if(!free.length || free.length*enemy.board.length>900) continue;
+        const idea=scheme(p,enemy,free); if(idea.sent.length && idea.v>1 && (!best || idea.v>best.v)) best={enemy,...idea};
+      }
+      if(!best) break;
+      const {enemy,sent}=best; been.add(enemy); wings.push({units:sent,enemy}); attack.push(...sent); left=left.filter(u=>!sent.includes(u));
+      for(const u of sent) if(!has(u,'vigilance') && !(u.token && controls(p,'Intangible Virtue'))) u.tapped=true;
+    }
+    return wings;
+  }
+  /** Nothing makes attacking this player cost anything, or do nothing. */
+  const welcoming=(q:Player)=>{ const tax=attackTax(q,false); return !tax.price && !tax.charges.length && !protectedPlayers.has(q) && !steady(q) && !q.artifacts.some(c=>c.name==='Crawlspace') && !q.enchantments.some(c=>['Hissing Miasma','Blood Reckoning',ravens].includes(c.name)); };
   /** Creatures that aren't needed against the first planeswalker, and where they go instead. */
   function splitUp(p:Player,q:Player,attack:Unit[],first:Walker):Wing[] {
     const wings:Wing[]=[], tax=attackTax(q,false);

@@ -55,6 +55,17 @@ test('At the table, pilots keep burn for creatures until somebody is low, and pi
   assert.equal(g.frames.filter((f) => /^Zap deals/.test(f.event)).length, 0);
   const old = simulate([{ ...seat('A', [bolt]), plain: true }, seat('B', [blank])], 7, 0, true, 4, true); assert.ok(old.frames.some((f) => /Zap deals/.test(f.event)));
 });
+test('With more at stake at home, the same attack is no longer worth it', () => {
+  const c = clash([{ p: 3, t: 3 }], [], 40), stakes = { ...calm, backlash: (home: Set<number>) => (home.size ? 0 : 5), mine: 20 };
+  assert.deepEqual(plan(c, stakes).sent, [0]); assert.deepEqual(plan(c, { ...stakes, fear: 3 }).sent, []);
+});
+test('At a full table, creatures one player could stop go for another who can’t', () => {
+  // B is strong on the ground and C in the air, so what one of them stops may still get past the other.
+  const ox = card('Ox', '{2}', 'Creature — Ox', '', '3/3'), bat = card('Bat', '{1}', 'Creature — Bat', 'Flying', '2/2'), wall = card('Rampart', '{2}', 'Creature — Giant', '', '4/5'), hawk = card('Hawk', '{2}', 'Creature — Bird', 'Flying', '3/2');
+  let split = 0; const games = Array.from({ length: 30 }, (_, i) => simulate([seat('A', [ox, bat]), seat('B', [wall, bat]), seat('C', [hawk, ox])], i + 1, 0, true, 20, true));
+  for (const g of games) for (const f of g.frames) if (/ also sends /.test(f.event) && f.table.every((t) => t.life > 20)) split++;
+  assert.ok(split > 0, 'and not only when somebody is nearly dead');
+});
 test('A table of new pilots plays whole games, the same way every time', () => {
   const ox = card('Ox', '{2}', 'Creature — Ox', '', '3/3'), bat = card('Bat', '{1}', 'Creature — Bat', 'Flying', '1/1'), wolf = card('Wolf', '{3}', 'Creature — Wolf', 'Trample', '5/4'), all = () => ['A', 'B', 'C'].map((n) => seat(n, [ox, bat, wolf]));
   const a = simulate(all(), 11, 0, true), b = simulate(all(), 11, 0, true); assert.notEqual(a.winner, null); assert.deepEqual(a.frames.map((f) => f.event), b.frames.map((f) => f.event));
