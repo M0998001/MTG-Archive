@@ -25,7 +25,7 @@ self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data.json(); } catch { /* shown plainly below, since something has to be shown */ }
   e.waitUntil(Promise.all([
-    self.registration.showNotification(String(m.title || 'MTG Archive'), { body: String(m.body || ''), tag: String(m.tag || 'news'), renotify: true, icon: 'icons/icon-192.png', data: { url: String(m.url || '') } }),
+    self.registration.showNotification(String(m.title || 'Deckhold'), { body: String(m.body || ''), tag: String(m.tag || 'news'), renotify: true, icon: 'icons/icon-192.png', data: { url: String(m.url || '') } }),
     pages().then((l) => { for (const c of l) c.postMessage({ news: true }); }),
   ]));
 });

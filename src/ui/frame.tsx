@@ -73,7 +73,7 @@ export function Rail({ areas }: { areas: Area[] }) {
   return (
     <div className="rail">
       <nav aria-label="Main" className="rail-main">
-        <img src={full ? 'brand/wordmark-on-dark.svg' : 'icons/icon-192.png'} alt="MTG Archive" />
+        <img src={full ? 'brand/wordmark-on-dark.svg' : 'icons/icon-192.png'} alt="Deckhold" />
         <button type="button" className="rail-jump" aria-haspopup="dialog" onClick={openJump}><Icon name="search" /><span>Go to</span>{full && <kbd>{JUMP_KEYS}</kbd>}</button>
         {areas.map(([to, label, icon, has]) => <button type="button" key={label} aria-label={waits[to] ? `${label}, ${waits[to]} waiting` : undefined} aria-current={has.includes(at) && at !== 'settings' ? 'page' : undefined} onClick={() => go(to)}><Icon name={icon} /><span>{label}</span>{waits[to] > 0 && <span className="badge" aria-hidden="true">{waits[to]}</span>}</button>)}
         {!full && <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name="list" /><span>Binders & decks</span></button>}

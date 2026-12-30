@@ -72,7 +72,7 @@ export function Settings() {
         </section>
         <section className="about">
           <h2>About</h2>
-          <p>MTG Archive is unofficial Fan Content permitted under the Fan Content Policy. Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+          <p>Formerly MTG Archive. Deckhold is unofficial Fan Content permitted under the Fan Content Policy. Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
           <p>Card data, images and community tags come from <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>, which is not connected with this app. Card photos are read on your device and never uploaded.</p>
           <p>Version {__VERSION__}</p>
         </section>

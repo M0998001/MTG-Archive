@@ -16,7 +16,7 @@ export function Welcome() {
   if (done || !cloud.configured || cloud.session || cloud.resetting || QUIET.includes(at) || !navigator.onLine) return null;
   const later = () => { try { localStorage.setItem(ASKED, String(Date.now())); } catch { /* private mode */ } setDone(true); };
   return (
-    <Sheet title={cloud.owner ? 'Sign in again' : 'Welcome to MTG Archive'} onClose={later}>
+    <Sheet title={cloud.owner ? 'Sign in again' : 'Welcome to Deckhold'} onClose={later}>
       <p>{cloud.owner ? `You were signed out of ${cloud.owner}. Sign in to keep syncing and sharing.` : 'Make a free account to keep your collection safe, use it on every device, and share with friends.'}</p>
       <SignIn start={cloud.owner ? 'in' : 'up'} />
       <Button kind="quiet" wide onClick={later}>Continue without an account</Button>

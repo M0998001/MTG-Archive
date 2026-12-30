@@ -24,7 +24,7 @@ export function Header({ title, sub, backTo, actions, children, top, over, brand
   if (useContext(Beside)) return <div className="side-head"><h2 tabIndex={-1}>{title}</h2><IconButton icon="close" label="Close this card" onClick={closeCard} /></div>;
   return (
     <header className={cx('header', top && 'header-top', over && 'header-over', past && 'header-past')}>
-      {brand && <img className="header-brand" src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" />}
+      {brand && <img className="header-brand" src="brand/wordmark-on-dark.svg" width={495} height={100} alt="Deckhold" />}
       <div className="header-row">
         {backTo !== undefined && <IconButton icon="back" label="Back" onClick={() => back(backTo)} />}
         <div className="header-text">

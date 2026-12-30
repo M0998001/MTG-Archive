@@ -41,6 +41,6 @@ function fold(line: string): string {
 /** The evening as a calendar file, four hours long. Adding it again after a change replaces it. */
 export function calendarFile(n: { id: string; starts: string; place?: string; note?: string }, group: string, now = new Date()): string {
   const at = new Date(n.starts);
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MTG Archive//EN', 'BEGIN:VEVENT', `UID:${n.id}@mtg-archive`, `DTSTAMP:${stamp(now)}`, `SEQUENCE:${Math.floor(now.getTime() / 1000)}`, `DTSTART:${stamp(at)}`, `DTEND:${stamp(new Date(at.getTime() + 4 * 36e5))}`,
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Deckhold//EN', 'BEGIN:VEVENT', `UID:${n.id}@mtg-archive`, `DTSTAMP:${stamp(now)}`, `SEQUENCE:${Math.floor(now.getTime() / 1000)}`, `DTSTART:${stamp(at)}`, `DTEND:${stamp(new Date(at.getTime() + 4 * 36e5))}`,
     `SUMMARY:${esc(`Magic with ${group}`)}`, ...(n.place ? [`LOCATION:${esc(n.place)}`] : []), ...(n.note ? [`DESCRIPTION:${esc(n.note)}`] : []), 'END:VEVENT', 'END:VCALENDAR', ''].map(fold).join('\r\n');
 }

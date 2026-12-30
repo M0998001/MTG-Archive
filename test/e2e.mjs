@@ -530,10 +530,10 @@ await step('collection statistics', async () => { await tab(p, 'Stats'); await p
 await step('the scanner explains itself when there is no camera', async () => { await tab(p, 'Scan'); await p.getByText(/No camera found|camera is turned off/).waitFor(); await shot(p, '16-scan-none'); });
 
 await step('opening the app offers an account once a day, and it can be put off', async () => {
-  const o = await phone({ offered: true }), offer = o.locator('.sheet', { hasText: 'Welcome to MTG Archive' }); await offer.waitFor(); await shot(o, '16b-welcome');
+  const o = await phone({ offered: true }), offer = o.locator('.sheet', { hasText: 'Welcome to Deckhold' }); await offer.waitFor(); await shot(o, '16b-welcome');
   await btn(o, 'Continue without an account').click(); await offer.waitFor({ state: 'detached' }); await o.reload(); await o.getByRole('navigation').first().waitFor(); await o.waitForTimeout(900); assert.equal(await offer.count(), 0, 'not twice in a day');
   await o.evaluate(() => localStorage.setItem('mtg-archive-asked', String(Date.now() - 2 * 864e5))); await o.goto(`http://localhost:${APP}/?n=1#/shared/nothing-here-at-all`); await o.getByText('This link no longer works').waitFor(); assert.equal(await offer.count(), 0, 'a shared page comes first');
-  await btn(o, 'Open MTG Archive').click(); await offer.waitFor(); await btn(o, 'Close').click(); await offer.waitFor({ state: 'detached' });
+  await btn(o, 'Open Deckhold').click(); await offer.waitFor(); await btn(o, 'Close').click(); await offer.waitFor({ state: 'detached' });
   await nav(o, 'Account'); await btn(o, 'Create account').first().waitFor(); await shot(o, '16c-account-tab'); await o.context().close();
 });
 let link;
@@ -1094,7 +1094,7 @@ await step('the app opens as a gallery, and everything in it still leads somewhe
   assert.equal(await q.locator('.tile', { has: q.locator('.pill-n', { hasText: /^30$/ }) }).getAttribute('aria-label'), 'Forest, Foundations 280, 30 copies'); await shot(q, '300-wall', true);
   await btn(q, /^Newest first\. Sort and layout/).click(); await btn(q, 'Name', { exact: true }).click(); await btn(q, 'High to low, Z to A').waitFor(); await btn(q, 'Low to high, A to Z').click(); await btn(q, 'Close').click(); await btn(q, /^Name\. Sort/).waitFor();
   // The app says what it's called.
-  await q.locator('.header').getByRole('img', { name: 'MTG Archive' }).waitFor();
+  await q.locator('.header').getByRole('img', { name: 'Deckhold' }).waitFor();
   // Names instead of pictures. A name opens its card's picture, and the choice is kept.
   await btn(q, 'Show names').click(); await btn(q, /^Forest, Foundations 280, 30 copies/).click(); await q.locator('.sheet .peek .card-img').waitFor(); await shot(q, '304-peek'); await q.locator('.sheet').getByRole('link', { name: /^Rulings/ }).waitFor(); await btn(q, 'Card options').click(); await q.locator('.sheet .peek').waitFor({ state: 'detached' }); await q.locator('.sheet').waitFor(); await btn(q, 'Close').click(); assert.equal(await q.locator('.cell .tile').count(), 0); await shot(q, '305-names', true);
   await q.reload(); await q.locator('.name-row').first().waitFor(); await btn(q, 'Show pictures').click(); await wall.first().waitFor();

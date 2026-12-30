@@ -93,7 +93,7 @@ function SignedOut({ add, join }: { add?: string; join?: string }) {
   const [sure, setSure] = useState(false);
   return (
     <>
-      <p>{join ? `You’re invited to ${group ?? 'a playgroup'} on MTG Archive. With a free account you can report games there, and see the standings and stats.` : add ? `${add} invited you to MTG Archive. With a free account you can see the cards and decks they share with you, and share yours.` : 'Keep your collection safe in the cloud, use it on every device, and share cards and decks with friends.'}</p>
+      <p>{join ? `You’re invited to ${group ?? 'a playgroup'} on Deckhold. With a free account you can report games there, and see the standings and stats.` : add ? `${add} invited you to Deckhold. With a free account you can see the cards and decks they share with you, and share yours.` : 'Keep your collection safe in the cloud, use it on every device, and share cards and decks with friends.'}</p>
       {cloud.error && <p className="problem">{cloud.error}</p>}{cloud.notice && <p className="ok" role="status">{cloud.notice}</p>}
       <SignIn key={cloud.owner} start={add || join ? 'up' : 'in'} />
       {cloud.owner && <div className="notice"><p>The cards on this device belong to {cloud.owner}.{pending > 0 && ` ${plural(pending, 'change')} ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet.`} Sign in to that account to keep syncing.</p><Button onClick={() => setSure(true)}>Remove them from this device</Button></div>}
@@ -166,7 +166,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
       <form className="add-friend" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Add a friend by username">{(id) => <input id={id} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={21} value={name} onChange={(e) => { setName(e.target.value); setBad(''); }} />}</Field>
         <Button type="submit" kind="main" disabled={busy || !name.trim()}>Send request</Button>
-        <Button icon="share" onClick={() => void shareLink(`Add ${me} on MTG Archive`, inviteUrl(me))}>Send an invite link</Button>
+        <Button icon="share" onClick={() => void shareLink(`Add ${me} on Deckhold`, inviteUrl(me))}>Send an invite link</Button>
       </form>
       {(bad || error) && <p className="problem" role="alert">{bad || error}</p>}
       {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="swap" detail={offers ? `${plural(offers, 'offer')} waiting for your answer` : 'Offer cards, and see how your trades went'} onClick={() => go('trades')}>Offers</MenuItem><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}

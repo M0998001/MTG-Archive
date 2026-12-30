@@ -204,7 +204,7 @@ function App() {
 
   if (problem === 'load') {
     return (
-      <div className="loading"><h1><img src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></h1>
+      <div className="loading"><h1><img src="brand/wordmark-on-dark.svg" width={495} height={100} alt="Deckhold" /></h1>
         <p role="alert">Your saved cards couldn’t be opened, so editing is off to keep them safe. Close any other tabs with the app and try again. Private Browsing also blocks saving.</p>
         <Button kind="main" onClick={() => location.reload()}>Try again</Button>
       </div>
@@ -213,7 +213,7 @@ function App() {
   if (!db || !ready) {
     return (
       <div className="loading">
-        <h1><img src="brand/wordmark-on-dark.svg" width={601} height={100} alt="MTG Archive" /></h1>
+        <h1><img src="brand/wordmark-on-dark.svg" width={495} height={100} alt="Deckhold" /></h1>
         {bad ? <><p>{navigator.onLine ? bad : 'You’re offline. Connect once to download the card database, and after that it works anywhere.'}</p><Button kind="main" onClick={load}>Try again</Button></>
           : <p role="status">{progress > 0 && progress < 1 ? `Downloading every paper card, ${Math.round(progress * 100)}%` : progress >= 1 ? 'Sorting the cards' : 'Opening your archive'}</p>}
         {progress > 0 && !bad && <progress value={progress} max={1} aria-label="Download" />}

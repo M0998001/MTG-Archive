@@ -1,6 +1,6 @@
 {
-  "name": "MTG Archive",
-  "short_name": "MTG Archive",
+  "name": "Deckhold",
+  "short_name": "Deckhold",
   "description": "Log, search and share a collection of paper Magic: The Gathering cards.",
   "start_url": "./",
   "scope": "./",

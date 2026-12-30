@@ -397,7 +397,7 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .loading img { width: min(290px, 78vw); height: auto; display: block; } .loading progress { width: min(260px, 80%); height: 6px; accent-color: var(--brass); }
 
 /* The name of the app, and the title of the first screen */
-.wordmark { display: block; width: 11.8rem; max-width: 62vw; height: auto; }
+.wordmark { display: block; width: 9.8rem; max-width: 62vw; height: auto; }
 .shared-brand { background: var(--felt); padding: calc(var(--top) + var(--haze) + 14px) var(--right) 0 var(--left); } .shared-brand + .header { padding-top: 6px; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
 .section-head .btn-quiet { margin-right: -10px; }
@@ -595,7 +595,7 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 .rail-main button, .rail-foot button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; padding: 8px 2px; font-size: .75rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .rail-foot { margin-top: auto; padding-top: 8px; }
 .rail-kept { font-size: .8125rem; color: var(--on-felt-2); padding: 4px 12px 0; }
-.wider .rail-main img { width: 100%; max-width: 12.4rem; margin: 4px 0 14px; padding: 0 8px; border-radius: 0; }
+.wider .rail-main img { width: 100%; max-width: 10.4rem; margin: 4px 0 14px; padding: 0 8px; border-radius: 0; }
 .wider .rail-main button, .wider .rail-foot button { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 8px 12px; font-size: 1rem; text-align: left; }
 .rail-places { flex: 1; min-height: 0; overflow-y: auto; margin: 10px -10px 0; padding: 0 10px 10px; border-top: 1px solid rgb(255 255 255 / .14); scrollbar-width: thin; scrollbar-color: var(--on-felt-2) transparent; }
 .rail-places nav { display: grid; gap: 2px; }

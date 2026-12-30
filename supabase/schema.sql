@@ -1,4 +1,4 @@
--- MTG Archive cloud setup.
+-- Deckhold cloud setup.
 -- Paste this whole file into Supabase > SQL Editor and press Run. It is safe to run again after an update.
 
 -- 1. Everything a user logs: collection entries, binders and decks -----------------------------------------
@@ -208,7 +208,7 @@ language sql stable security definer set search_path = '' as $$
 $$;
 create or replace function public.reserved_name(name text) returns boolean
 language sql immutable set search_path = '' as $$
-  select lower(replace(name, '_', '')) in ('admin', 'administrator', 'moderator', 'mod', 'support', 'help', 'official', 'staff', 'system', 'mtgarchive', 'wizards', 'wotc', 'scryfall', 'everyone', 'nobody', 'anonymous', 'deleted')
+  select lower(replace(name, '_', '')) in ('admin', 'administrator', 'moderator', 'mod', 'support', 'help', 'official', 'staff', 'system', 'mtgarchive', 'deckhold', 'wizards', 'wotc', 'scryfall', 'everyone', 'nobody', 'anonymous', 'deleted')
 $$;
 
 -- For the sign-up form, which has nobody signed in yet.

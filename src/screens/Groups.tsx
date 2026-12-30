@@ -226,7 +226,7 @@ function InviteSheet({ group, onClose }: { group: OpenGroup; onClose: () => void
   return (
     <Sheet title="Invite people" onClose={onClose} footer={friends.length ? <Button kind="main" wide disabled={busy || !who.length} onClick={() => void send()}>{who.length ? `Invite ${plural(who.length, 'friend')}` : 'Invite friends'}</Button> : undefined}>
       {friends.length > 0 ? <PickFriends from={friends} picked={who} onChange={setWho} /> : <p className="hint">Everyone on your friends list is already here or invited.</p>}
-      <section className="share-part"><h3>Invite link</h3><p className="hint">Anyone with this link can join and see the group’s games, so send it only to people you play with.</p><Button icon="share" onClick={() => void shareLink(`Join ${group.name} on MTG Archive`, groupUrl(group.code))}>Send the link</Button></section>
+      <section className="share-part"><h3>Invite link</h3><p className="hint">Anyone with this link can join and see the group’s games, so send it only to people you play with.</p><Button icon="share" onClick={() => void shareLink(`Join ${group.name} on Deckhold`, groupUrl(group.code))}>Send the link</Button></section>
       {bad && <p className="problem" role="alert">{bad}</p>}
     </Sheet>
   );
