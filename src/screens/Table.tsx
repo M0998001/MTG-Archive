@@ -2,8 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { imageUrl } from '../core/cards.ts';
 import { lifeFor, outWhy, passTurn, seating, seatName, strike, type Place, type Spot, type Table } from '../core/pod.ts';
-import { loadGroup, setTable, useGroups, useTable, type OpenGroup } from '../store/groups.ts';
-import { usePeople } from '../store/people.ts';
+import { loadGroup, setTable, useGroups, useMe, useTable, type OpenGroup } from '../store/groups.ts';
 import { useDB } from '../ui/app-context.ts';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Chip, cx, Empty, Field, Header, MenuItem, plural, say, Select, Sheet, Stepper } from '../ui/parts.tsx';
@@ -15,16 +14,17 @@ const TOUCH = matchMedia('(pointer: coarse)'), SIDEWAYS = matchMedia('(orientati
 const useSideways = () => useSyncExternalStore((f) => { SIDEWAYS.addEventListener('change', f); return () => SIDEWAYS.removeEventListener('change', f); }, () => SIDEWAYS.matches);
 
 export function TablePage({ id }: { id: string }) {
-  const { open, error } = useGroups(), group = open[id], table = useTable();
+  const { open, error } = useGroups(), group = open[id], table = useTable(), { sure } = useMe();
   useEffect(() => { void loadGroup(id); }, [id]);
   if (table?.group === id) return <Counter table={table} />;
+  if (group && !sure) return <><Header title="Start a game" backTo={`group/${id}`} /><main><p className="hint" role="status">Loading.</p></main></>;
   if (!group) return <><Header title="Start a game" backTo={`group/${id}`} /><main>{group === undefined && !error ? <p className="hint" role="status">Loading.</p> : <Empty title="This playgroup couldn’t be opened" action={<Button onClick={() => go('account')}>Go to your account</Button>}>{error}</Empty>}</main></>;
   return <Setup group={group} busy={!!table} />;
 }
 
 function Setup({ group, busy }: { group: OpenGroup; busy: boolean }) {
-  const { people } = usePeople(), last = group.games[0];
-  const [seats, setSeats] = useState<Sat[]>(() => (people?.username && group.members.includes(people.username) ? [sit({ player: people.username })] : []));
+  const { me } = useMe(), last = group.games[0];
+  const [seats, setSeats] = useState<Sat[]>(() => (me && group.members.includes(me) ? [sit({ player: me })] : []));
   const [format, setFormat] = useState(last?.format ?? 'commander'), [life, setLife] = useState(lifeFor(format));
   const start = () => {
     setTable({ group: group.id, format, start: life, began: Date.now(), round: 1, active: 0, places: seats.map((s) => ({ player: s.player, guest: s.guest, deck: s.deck, cards: s.cards, life, poison: 0, hurt: {} })) });

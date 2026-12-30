@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Game, Seat, Table } from '../core/pod.ts';
 import { CloudError, authed, call, getCloud, onCloud } from './cloud.ts';
-import { getPeople, onPeople } from './people.ts';
+import { getPeople, onPeople, usePeople } from './people.ts';
 import { Stale } from './store.ts';
 
 export interface Group { id: string; name: string; joined: boolean; /** Who sent the invitation. */ by: string | null; members: number; games: number | null; last: string | null }
@@ -11,7 +11,7 @@ export interface OpenGroup { id: string; name: string; code: string; owner: stri
 export interface Report { id: string; played: string; format: string; minutes?: number; turns?: number; ending?: string; note?: string; seats: (Partial<Seat> & { gone?: boolean })[] }
 /** A report that hasn't reached the group yet. It's kept on this device until it has. */
 interface Waiting { group: string; report: Report; /** Why the group turned it down, if it did. */ bad?: string }
-export interface GroupsState { groups?: Group[]; open: Record<string, OpenGroup | null>; waiting: Waiting[]; error?: string }
+export interface GroupsState { groups?: Group[]; open: Record<string, OpenGroup | null>; waiting: Waiting[]; error?: string; /** This person's username, known even where there's no connection. */ me?: string }
 
 const EMPTY: GroupsState = { open: {}, waiting: [] };
 let state = EMPTY, who: string | undefined;
@@ -19,6 +19,8 @@ const listeners = new Set<() => void>();
 const set = (s: Partial<GroupsState>) => { state = { ...state, ...s }; for (const l of listeners) l(); };
 export const getGroups = () => state;
 export const useGroups = () => useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, getGroups);
+/** Their username, or undefined until it's known. `sure` once there's no point waiting for it. */
+export function useMe(): { me?: string; sure: boolean } { const { me } = useGroups(), { people, error } = usePeople(), name = people?.username ?? me; return { me: name, sure: !!name || !!people || !!error }; }
 /** Invitations to answer. */
 export const useAsked = () => useGroups().groups?.filter((g) => !g.joined).length ?? 0;
 
@@ -27,7 +29,7 @@ const read = <T,>(key: string): T | null => { try { return JSON.parse(localStora
 const write = (key: string, v: unknown) => { try { if (v == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v)); } catch { /* full, or private mode */ } };
 // What was last seen, so a game can be played and reported where there's no signal. Signing out clears it.
 const SEEN = 'mtg-archive-groups', boxOf = (id: string) => `mtg-archive-reports:${id}`;
-const remember = () => { if (who) write(SEEN, { who, groups: state.groups, open: Object.fromEntries(Object.entries(state.open).map(([k, g]) => [k, g && { ...g, games: g.games.slice(0, 200) }])) }); };
+const remember = () => { if (who) write(SEEN, { who, me: state.me, groups: state.groups, open: Object.fromEntries(Object.entries(state.open).map(([k, g]) => [k, g && { ...g, games: g.games.slice(0, 200) }])) }); };
 const box = (waiting: Waiting[]) => { set({ waiting }); if (who) write(boxOf(who), waiting.length ? waiting : null); };
 
 /** Runs for one account only. An answer for an account that has since signed out is dropped. */
@@ -110,12 +112,12 @@ onCloud(() => {
   if (!id) { table = null; state = EMPTY; set({}); return; }
   const seen = read<{ who: string } & GroupsState>(SEEN), t = read<{ who: string; table: Table }>(TABLE);
   table = t?.who === id ? t.table : null;
-  state = { ...EMPTY, ...(seen?.who === id ? { groups: seen.groups, open: seen.open ?? {} } : {}), waiting: read<Waiting[]>(boxOf(id)) ?? [] };
+  state = { ...EMPTY, ...(seen?.who === id ? { me: seen.me, groups: seen.groups, open: seen.open ?? {} } : {}), waiting: read<Waiting[]>(boxOf(id)) ?? [] };
   set({});
   look();
 });
 // A new username shows up in every group.
 let name: string | null | undefined;
-onPeople(() => { const now = getPeople().people?.username; if (now && name && now !== name) { void loadGroups(); for (const id of Object.keys(state.open)) void loadGroup(id); } name = now; });
+onPeople(() => { const now = getPeople().people?.username; if (now && now !== state.me) { set({ me: now }); remember(); } if (now && name && now !== name) { void loadGroups(); for (const id of Object.keys(state.open)) void loadGroup(id); } name = now; });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - asked > 60_000) look(); });
 addEventListener('online', look);

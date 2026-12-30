@@ -2,8 +2,7 @@
 import { useEffect, useState } from 'react';
 import { RULES } from '../core/formats.ts';
 import { ENDINGS, outcome, seatName, type Ending, type Game } from '../core/pod.ts';
-import { dropWaiting, getTable, loadGroup, reportGame, setTable, useGroups, type OpenGroup } from '../store/groups.ts';
-import { usePeople } from '../store/people.ts';
+import { dropWaiting, getTable, loadGroup, reportGame, setTable, useGroups, useMe, type OpenGroup } from '../store/groups.ts';
 import { newId } from '../store/store.ts';
 import { Button, Chip, Empty, Field, Header, say, Select, useKept } from '../ui/parts.tsx';
 import { back, go } from '../ui/router.ts';
@@ -27,11 +26,12 @@ function fromTable(g: OpenGroup, me: string | null | undefined): Draft {
 }
 
 export function ReportPage({ id, game, table, waiting }: { id: string; /** A game to correct. */ game?: string; /** Fill it in from the game on this device. */ table?: boolean; /** A report that hasn't been sent, or was turned down. */ waiting?: string }) {
-  const { open, waiting: box, error } = useGroups(), group = open[id], { people } = usePeople();
+  const { open, waiting: box, error } = useGroups(), group = open[id], { me, sure } = useMe();
   useEffect(() => { void loadGroup(id); }, [id]);
   const old = game ? group?.games.find((g) => g.id === game) : undefined, kept = waiting ? box.find((w) => w.report.id === waiting)?.report : undefined;
+  if (group && !sure) return <><Header title="Report a game" backTo={`group/${id}`} /><main><p className="hint" role="status">Loading.</p></main></>;
   if (!group || (game && !old)) return <><Header title="Report a game" backTo={`group/${id}`} /><main>{group === undefined && !error ? <p className="hint" role="status">Loading.</p> : <Empty title={group ? 'That game isn’t here anymore' : 'This playgroup couldn’t be opened'} action={<Button onClick={() => go('account')}>Go to your account</Button>}>{error}</Empty>}</main></>;
-  return <Form key={game ?? waiting ?? ''} group={group} edit={!!old} from={() => (old ? fromGame(old) : kept ? fromGame({ ...kept, mine: true, seats: kept.seats.map((s, i) => ({ cards: [], won: false, ...s, seat: i + 1 })) } as Game) : table ? fromTable(group, people?.username) : fresh(group, people?.username))} table={table} keep={`report-${id}-${game ?? waiting ?? (table ? `table-${getTable()?.began}` : 'new')}`} />;
+  return <Form key={game ?? waiting ?? ''} group={group} edit={!!old} from={() => (old ? fromGame(old) : kept ? fromGame({ ...kept, mine: true, seats: kept.seats.map((s, i) => ({ cards: [], won: false, ...s, seat: i + 1 })) } as Game) : table ? fromTable(group, me) : fresh(group, me))} table={table} keep={`report-${id}-${game ?? waiting ?? (table ? `table-${getTable()?.began}` : 'new')}`} />;
 }
 
 function Form({ group, edit, from, table, keep }: { group: OpenGroup; edit: boolean; from: () => Draft; table?: boolean; keep: string }) {

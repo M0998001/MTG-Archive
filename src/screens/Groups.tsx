@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addUp, ALL, ENDINGS, isDraw, losses, narrowed, nemesis, rate, record, seatName, whoIs, type DeckTally, type Game, type Narrow, type Player, type Pod, type Seat } from '../core/pod.ts';
 import { useCloud } from '../store/cloud.ts';
-import { answerGroup, deleteGroup, dropGame, dropWaiting, groupUrl, handOver, inviteTo, joinGroup, leaveGroup, loadGroup, loadGroups, makeGroup, peekGroup, removeMember, renameGroup, renewCode, useGroups, useTable, type OpenGroup } from '../store/groups.ts';
+import { answerGroup, deleteGroup, dropGame, dropWaiting, groupUrl, handOver, inviteTo, joinGroup, leaveGroup, loadGroup, loadGroups, makeGroup, peekGroup, removeMember, renameGroup, renewCode, useGroups, useMe, useTable, type OpenGroup } from '../store/groups.ts';
 import { usePeople } from '../store/people.ts';
 import { useDB } from '../ui/app-context.ts';
 import { Bars } from '../ui/charts.tsx';
@@ -75,7 +75,7 @@ type Tab = 'standings' | 'games' | 'stats' | 'people';
 const WHEN: [string, string][] = [['', 'All time'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['year', 'This year']];
 
 export function GroupPage({ id }: { id: string }) {
-  const cloud = useCloud(), { open, waiting, error } = useGroups(), group = open[id], table = useTable(), { people } = usePeople();
+  const cloud = useCloud(), { open, waiting, error } = useGroups(), group = open[id], table = useTable(), { me } = useMe();
   const [tab, setTab] = useKept<Tab>(`group-tab-${id}`, 'standings'), [by, setBy] = useKept<Narrow>(`group-by-${id}`, ALL), [sheet, setSheet] = useState<'' | 'menu' | 'filter' | 'invite'>('');
   useEffect(() => { if (cloud.session) void loadGroup(id); }, [cloud.session?.userId, id]);
   useEffect(() => { const look = () => { if (document.visibilityState === 'visible') void loadGroup(id); }; document.addEventListener('visibilitychange', look); return () => document.removeEventListener('visibilitychange', look); }, [id]);
@@ -92,10 +92,10 @@ export function GroupPage({ id }: { id: string }) {
         {held.map((w) => <div key={w.report.id} className={cx('notice', w.bad && 'notice-bad')}><p>{w.bad ? `The game of ${day(w.report.played)} was turned down. ${w.bad}` : `The game of ${day(w.report.played)} is saved here, and will be sent when you’re online.`}</p>{w.bad && <div className="action-row"><Button onClick={() => dropWaiting(w.report.id)}>Discard</Button><Button kind="main" onClick={() => go(`report/${id}?waiting=${w.report.id}`)}>Fix it</Button></div>}</div>)}
         {error && <p className="hint">Showing what was here last time. {error}</p>}
         {narrow > 0 && tab !== 'people' && <div className="notice"><p>{plural(games.length, 'game')}: {[by.format && playedName(by.format), by.size && plural(Number(by.size), 'player'), WHEN.find(([k]) => k === by.since && k)?.[1]].filter(Boolean).join(', ')}.</p><Button kind="quiet" onClick={() => setBy(ALL)}>Show all games</Button></div>}
-        {tab === 'people' ? <People group={group} me={people?.username} onInvite={() => setSheet('invite')} />
+        {tab === 'people' ? <People group={group} me={me} onInvite={() => setSheet('invite')} />
           : none ? <Empty title="No games yet">Start one here and count life as you play, or report one that’s already over. Anyone in the group can.</Empty>
           : !games.length ? <Empty title="No games match" action={<Button onClick={() => setBy(ALL)}>Show all games</Button>} />
-          : tab === 'standings' ? <Standings pod={pod} me={people?.username} /> : tab === 'games' ? <Games games={games} group={group} /> : <Stats pod={pod} me={people?.username} />}
+          : tab === 'standings' ? <Standings pod={pod} me={me} /> : tab === 'games' ? <Games games={games} group={group} /> : <Stats pod={pod} me={me} />}
       </main>
       {sheet === 'filter' && <Sheet aside title="Which games count" onClose={() => setSheet('')} footer={<Button kind="main" wide onClick={() => setSheet('')}>Show {plural(games.length, 'game')}</Button>}>
         <Select label="When" value={by.since} options={WHEN} onChange={(since) => setBy({ ...by, since })} />

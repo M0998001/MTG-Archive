@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import type { Card } from '../core/cards.ts';
 import { broughtBefore, seatName, whoIs, type Seat } from '../core/pod.ts';
-import type { OpenGroup } from '../store/groups.ts';
+import { useMe, type OpenGroup } from '../store/groups.ts';
 import { usePeople } from '../store/people.ts';
 import { useData } from '../store/store.ts';
 import type { Deck } from '../store/types.ts';
@@ -28,7 +28,7 @@ export function Face({ cards, name }: { cards: string[]; name: string }) {
 export const commandersOf = (d: Deck) => [...new Set(d.cards.filter((c) => c.board === 'command' && c.qty > 0).map((c) => c.oid))].slice(0, 2);
 
 export function SeatPicker({ group, seats, onChange }: { group: OpenGroup; seats: Sat[]; onChange: (s: Sat[]) => void }) {
-  const me = usePeople().people?.username, deckName = useDeckName();
+  const { me } = useMe(), deckName = useDeckName();
   const [adding, setAdding] = useState(false), [name, setName] = useState(''), [deckFor, setDeckFor] = useState<string>();
   const here = new Set(seats.map(whoIs)), full = seats.length >= 8;
   // Guests from earlier games are one tap away too.
