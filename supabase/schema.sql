@@ -661,7 +661,225 @@ begin
   delete from public.playgroup_games where id = game;
 end $$;
 
--- 5. What else follows an account ---------------------------------------------------------------------------
+-- 5. Game nights --------------------------------------------------------------------------------------------
+
+create table if not exists public.playgroup_nights (
+  id       uuid primary key,
+  group_id uuid not null references public.playgroups (id) on delete cascade,
+  host     uuid references auth.users (id) on delete set null,
+  starts   timestamptz not null,
+  place    text check (char_length(place) <= 120),
+  note     text check (char_length(note) <= 500),
+  added    timestamptz not null default now()
+);
+create index if not exists playgroup_nights_group on public.playgroup_nights (group_id, starts);
+create table if not exists public.playgroup_answers (
+  night_id uuid not null references public.playgroup_nights (id) on delete cascade,
+  user_id  uuid not null references auth.users (id) on delete cascade,
+  answer   text not null check (answer in ('yes', 'maybe', 'no')),
+  primary key (night_id, user_id)
+);
+create index if not exists playgroup_answers_user on public.playgroup_answers (user_id);
+alter table public.playgroup_nights  enable row level security;
+alter table public.playgroup_answers enable row level security;
+
+-- Plans a night, or changes one. Whoever plans it is coming. A new time asks everybody else again.
+create or replace function public.plan_night(grp uuid, night uuid, body jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); was public.playgroup_nights; at timestamptz := (body ->> 'starts')::timestamptz;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not public.in_group(grp, uid) then raise exception 'You''re not in this playgroup.'; end if;
+  if at is null or at < now() - interval '1 hour' or at > now() + interval '1 year' then raise exception 'Choose a time in the coming year.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(grp::text, 8));
+  select * into was from public.playgroup_nights where id = night;
+  if found then
+    if was.group_id <> grp or uid is distinct from was.host and uid is distinct from public.group_owner(grp) then raise exception 'Only whoever planned this, or the playgroup''s owner, can change it.'; end if;
+    update public.playgroup_nights set starts = at, place = nullif(trim(body ->> 'place'), ''), note = nullif(trim(body ->> 'note'), '') where id = night;
+    if was.starts <> at then delete from public.playgroup_answers where night_id = night and user_id <> uid; end if;
+  else
+    if (select count(*) from public.playgroup_nights where group_id = grp and starts > now()) >= 30 then raise exception 'This playgroup has 30 nights planned already.'; end if;
+    insert into public.playgroup_nights (id, group_id, host, starts, place, note) values (night, grp, uid, at, nullif(trim(body ->> 'place'), ''), nullif(trim(body ->> 'note'), ''));
+    insert into public.playgroup_answers (night_id, user_id, answer) values (night, uid, 'yes');
+  end if;
+end $$;
+create or replace function public.answer_night(night uuid, reply text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  if not exists (select 1 from public.playgroup_nights n where n.id = night and public.in_group(n.group_id, auth.uid())) then return false; end if;
+  insert into public.playgroup_answers (night_id, user_id, answer) values (night, auth.uid(), reply) on conflict (night_id, user_id) do update set answer = excluded.answer;
+  return true;
+end $$;
+create or replace function public.drop_night(night uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare was public.playgroup_nights;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  select * into was from public.playgroup_nights where id = night;
+  if not found then return; end if;
+  if not public.in_group(was.group_id, auth.uid()) or auth.uid() is distinct from was.host and auth.uid() is distinct from public.group_owner(was.group_id) then raise exception 'Only whoever planned this, or the playgroup''s owner, can change it.'; end if;
+  delete from public.playgroup_nights where id = night;
+end $$;
+-- What's coming up, for the people in the group. A night stays until twelve hours after it starts.
+create or replace function public.group_nights(grp uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if not public.in_group(grp, uid) then return '[]'::jsonb; end if;
+  return coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', n.id, 'starts', n.starts, 'place', n.place, 'note', n.note,
+      'host', (select username from public.profiles where user_id = n.host), 'mine', coalesce(n.host = uid, false) or public.group_owner(grp) = uid,
+      'my', (select a.answer from public.playgroup_answers a where a.night_id = n.id and a.user_id = uid),
+      'answers', coalesce((select jsonb_object_agg(p.username, a.answer) from public.playgroup_answers a join public.profiles p on p.user_id = a.user_id where a.night_id = n.id and public.in_group(grp, a.user_id)), '{}'::jsonb))) order by n.starts, n.id)
+    from public.playgroup_nights n where n.group_id = grp and n.starts > now() - interval '12 hours'), '[]'::jsonb);
+end $$;
+-- The next night in each group, for the list of groups.
+create or replace function public.my_nights() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  return coalesce((select jsonb_agg(x.n) from (select distinct on (n.group_id) jsonb_strip_nulls(jsonb_build_object('id', n.id, 'group', n.group_id, 'starts', n.starts, 'place', n.place,
+      'my', (select a.answer from public.playgroup_answers a where a.night_id = n.id and a.user_id = auth.uid()))) as n
+    from public.playgroup_nights n join public.playgroup_members m on m.group_id = n.group_id and m.user_id = auth.uid() and m.joined is not null
+    where n.starts > now() - interval '12 hours' order by n.group_id, n.starts, n.id) x), '[]'::jsonb);
+end $$;
+
+-- 6. Trades between friends ---------------------------------------------------------------------------------
+-- One friend offers, the other accepts, and both collections change in the same moment or not at all.
+
+create table if not exists public.trades (
+  id      uuid primary key,
+  asker   uuid not null references auth.users (id) on delete cascade,
+  asked   uuid not null references auth.users (id) on delete cascade,
+  gives   jsonb not null,  -- what the asker hands over: cards, never where they're kept
+  gets    jsonb not null,
+  picks   jsonb not null,  -- which of the asker's own stacks those come from. Only ever used here.
+  note    text check (char_length(note) <= 500),
+  state   text not null default 'open' check (state in ('open', 'done', 'declined', 'withdrawn')),
+  sent    timestamptz not null default now(),
+  settled timestamptz
+);
+create index if not exists trades_asker on public.trades (asker, sent desc);
+create index if not exists trades_asked on public.trades (asked, sent desc);
+alter table public.trades enable row level security;
+
+-- Only what's needed to say which card it is, whatever else was sent.
+create or replace function public.trade_lines(l jsonb) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare x jsonb; res jsonb := '[]'::jsonb;
+begin
+  if jsonb_typeof(l) is distinct from 'array' or jsonb_array_length(l) > 200 then raise exception 'A trade can have up to 200 different cards on each side.'; end if;
+  for x in select value from jsonb_array_elements(l) loop
+    if (x ->> 'qty')::int not between 1 and 999 or x ->> 'finish' not in ('nonfoil', 'foil', 'etched') or x ->> 'condition' not in ('NM', 'LP', 'MP', 'HP', 'DMG') or coalesce(char_length(x ->> 'lang'), 0) not between 2 and 5 or coalesce(char_length(x ->> 'name'), 0) not between 1 and 300 then raise exception 'That trade couldn''t be read.'; end if;
+    res := res || jsonb_strip_nulls(jsonb_build_object('oid', (x ->> 'oid')::uuid, 'print', (x ->> 'print')::uuid, 'name', x ->> 'name', 'set', left(x ->> 'set', 10), 'num', left(x ->> 'num', 12), 'finish', x ->> 'finish', 'condition', x ->> 'condition', 'lang', x ->> 'lang', 'qty', (x ->> 'qty')::int));
+  end loop;
+  return res;
+end $$;
+
+-- Checks that somebody has what they'd hand over, in the stacks they named, and takes it out if asked to.
+create or replace function public.trade_take(who uuid, lines jsonb, picks jsonb, apply boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare p record; e public.records; q int; short text;
+begin
+  -- The stacks have to add up to exactly what's in the trade.
+  select coalesce(a.name, 'A card') into short from
+    (select x ->> 'print' as print, x ->> 'finish' as finish, x ->> 'condition' as cond, x ->> 'lang' as lang, min(x ->> 'name') as name, sum((x ->> 'qty')::int) as n from jsonb_array_elements(lines) x group by 1, 2, 3, 4) a
+    full join (select r.data ->> 'print' as print, r.data ->> 'finish' as finish, r.data ->> 'condition' as cond, r.data ->> 'lang' as lang, sum((x ->> 'qty')::int) as n from jsonb_array_elements(picks) x
+      join public.records r on r.user_id = who and r.id = (x ->> 'id')::uuid and r.kind = 'entry' and not r.deleted and (x ->> 'qty')::int > 0 group by 1, 2, 3, 4) b
+      on a.print = b.print and a.finish = b.finish and a.cond = b.cond and a.lang = b.lang
+    where a.n is distinct from b.n limit 1;
+  if found then raise exception '% isn''t there to trade anymore.', short; end if;
+  for p in select (x ->> 'id')::uuid as id, sum((x ->> 'qty')::int)::int as n from jsonb_array_elements(picks) x group by 1 loop
+    select * into e from public.records where user_id = who and id = p.id for update;
+    q := (e.data ->> 'qty')::int - p.n;
+    if q < 0 then raise exception '% isn''t there to trade anymore.', coalesce(e.data ->> 'name', 'A card'); end if;
+    if apply then
+      -- Counted as copies taken out, so a change made on a phone at the same moment adds up with this one.
+      update public.records set data = case when q = 0 and coalesce((e.data ->> 'out')::int, 0) = 0 then null else e.data || jsonb_build_object('qty', q, 'cut', coalesce((e.data ->> 'cut')::int, 0) + p.n) end,
+        deleted = q = 0 and coalesce((e.data ->> 'out')::int, 0) = 0, modified = greatest(e.modified + 1, (extract(epoch from now()) * 1000)::bigint), rev = nextval('public.records_rev_seq'), received = clock_timestamp()
+      where user_id = who and id = p.id;
+    end if;
+  end loop;
+end $$;
+
+-- Puts cards into somebody's collection, with others just like them if they aren't in a binder, and takes them off their wants.
+create or replace function public.trade_give(who uuid, lines jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare x jsonb; e public.records; ms bigint := (extract(epoch from now()) * 1000)::bigint; left_over int;
+begin
+  for x in select value from jsonb_array_elements(lines) loop
+    select * into e from public.records r where r.user_id = who and r.kind = 'entry' and not r.deleted and r.data ->> 'oid' = x ->> 'oid' and r.data ->> 'print' = x ->> 'print' and r.data ->> 'finish' = x ->> 'finish'
+      and r.data ->> 'condition' = x ->> 'condition' and r.data ->> 'lang' = x ->> 'lang' and r.data ->> 'binder' is null and not (r.data ?| array['note', 'place', 'tags', 'clash']) and (r.data ->> 'qty')::int > 0 order by r.id limit 1 for update;
+    if found then
+      update public.records set data = e.data || jsonb_build_object('qty', (e.data ->> 'qty')::int + (x ->> 'qty')::int, 'added', ms), modified = greatest(e.modified + 1, ms), rev = nextval('public.records_rev_seq'), received = clock_timestamp() where user_id = who and id = e.id;
+    else
+      insert into public.records (user_id, id, kind, data, modified, rev) select who, i, 'entry', x || jsonb_build_object('id', i, 'kind', 'entry', 'binder', null, 'added', ms), ms, nextval('public.records_rev_seq') from gen_random_uuid() i;
+    end if;
+    select * into e from public.records r where r.user_id = who and r.id = (x ->> 'oid')::uuid and r.kind = 'want' and not r.deleted for update;
+    if found then
+      left_over := (e.data ->> 'qty')::int - (x ->> 'qty')::int;
+      update public.records set data = case when left_over > 0 then e.data || jsonb_build_object('qty', left_over) end, deleted = left_over <= 0, modified = greatest(e.modified + 1, ms), rev = nextval('public.records_rev_seq'), received = clock_timestamp() where user_id = who and id = e.id;
+    end if;
+  end loop;
+end $$;
+
+create or replace function public.offer_trade(trade uuid, friend text, gives jsonb, gets jsonb, picks jsonb, note text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); them uuid := public.person(friend); g jsonb := public.trade_lines(offer_trade.gives); t jsonb := public.trade_lines(offer_trade.gets);
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  if them is null or not public.are_friends(uid, them) then raise exception 'You can only trade with friends.'; end if;
+  if jsonb_array_length(g) + jsonb_array_length(t) = 0 then raise exception 'Choose at least one card.'; end if;
+  if exists (select 1 from public.trades x where x.id = trade and x.asker = uid) then return; end if;  -- sent twice because the first answer got lost
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 9));
+  if (select count(*) from public.trades x where x.asker = uid and x.state = 'open') >= 50 then raise exception 'You have 50 offers waiting already. Take some back first.'; end if;
+  perform public.trade_take(uid, g, offer_trade.picks, false);
+  insert into public.trades (id, asker, asked, gives, gets, picks, note) values (trade, uid, them, g, t, offer_trade.picks, nullif(trim(offer_trade.note), ''));
+end $$;
+
+create or replace function public.answer_trade(trade uuid, yes boolean, picks jsonb default '[]') returns text
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid(); t public.trades;
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  select * into t from public.trades where id = trade and asked = uid for update;
+  if not found then return 'gone'; end if;
+  if t.state <> 'open' then return t.state; end if;
+  if not yes then update public.trades set state = 'declined', settled = now() where id = trade; return 'declined'; end if;
+  if not public.are_friends(t.asker, uid) then raise exception 'You can only trade with friends.'; end if;
+  -- One writer for each collection at a time, always in the same order, so two trades at once can't wait on each other.
+  perform pg_advisory_xact_lock(hashtextextended(least(t.asker, uid)::text, 0)); perform pg_advisory_xact_lock(hashtextextended(greatest(t.asker, uid)::text, 0));
+  perform public.trade_take(t.asker, t.gives, t.picks, true);
+  perform public.trade_take(uid, t.gets, answer_trade.picks, true);
+  perform public.trade_give(uid, t.gives);
+  perform public.trade_give(t.asker, t.gets);
+  update public.trades set state = 'done', settled = now() where id = trade;
+  return 'done';
+end $$;
+create or replace function public.withdraw_trade(trade uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare s text;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  update public.trades set state = 'withdrawn', settled = now() where id = trade and asker = auth.uid() and state = 'open';
+  select state into s from public.trades where id = trade and asker = auth.uid();
+  return coalesce(s, 'gone');
+end $$;
+-- Offers that are open, and the latest ones that aren't, each told from this person's side.
+create or replace function public.my_trades() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  return coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', t.id, 'friend', p.username, 'sentByMe', t.asker = uid, 'gives', case when t.asker = uid then t.gives else t.gets end, 'gets', case when t.asker = uid then t.gets else t.gives end,
+      'note', t.note, 'state', t.state, 'sent', t.sent, 'settled', t.settled)) order by t.state = 'open' desc, coalesce(t.settled, t.sent) desc)
+    from (select * from public.trades x where uid in (x.asker, x.asked) and (x.asker = uid or x.state <> 'withdrawn') order by x.state = 'open' desc, coalesce(x.settled, x.sent) desc limit 150) t
+    join public.profiles p on p.user_id = case when t.asker = uid then t.asked else t.asker end
+    where t.state <> 'open' or public.are_friends(t.asker, t.asked)), '[]'::jsonb);
+end $$;
+
+-- 7. What else follows an account ---------------------------------------------------------------------------
 -- Work in progress and choices: scans that haven't been added yet, the pick list in use, named versions of a deck, and a few settings.
 -- These are simpler than cards. Each is one row, the last change wins, and nobody but their owner can reach them, through one function.
 
@@ -712,7 +930,7 @@ begin
   return jsonb_build_object('echo', echo, 'rows', coalesce(page, '[]'::jsonb), 'after', coalesce(top, after), 'more', n = 500);
 end $$;
 
--- 6. A copy of everything, once a week ---------------------------------------------------------------------
+-- 8. A copy of everything, once a week ---------------------------------------------------------------------
 -- Kept inside the database, for when something is deleted or damaged by mistake. A person's copies go with their account.
 -- A playgroup's stay up to five weeks after it's deleted, so it can be brought back. Nobody can reach any of this through the app.
 -- To bring something back, run one of these in the SQL Editor:
@@ -754,7 +972,8 @@ language sql stable set search_path = '' as $$
     'group', (select to_jsonb(g) from public.playgroups g where g.id = grp),
     'members', coalesce((select jsonb_agg(to_jsonb(m) order by m.user_id) from public.playgroup_members m where m.group_id = grp), '[]'),
     'games', coalesce((select jsonb_agg(to_jsonb(g) order by g.id) from public.playgroup_games g where g.group_id = grp), '[]'),
-    'seats', coalesce((select jsonb_agg(to_jsonb(s) order by s.game_id, s.seat) from public.playgroup_seats s join public.playgroup_games g on g.id = s.game_id where g.group_id = grp), '[]'))
+    'seats', coalesce((select jsonb_agg(to_jsonb(s) order by s.game_id, s.seat) from public.playgroup_seats s join public.playgroup_games g on g.id = s.game_id where g.group_id = grp), '[]'),
+    'nights', coalesce((select jsonb_agg(to_jsonb(n) order by n.id) from public.playgroup_nights n where n.group_id = grp and n.starts > now()), '[]'))
 $$;
 
 -- Something that hasn't changed isn't copied again. Five copies of each are kept.
@@ -801,6 +1020,7 @@ begin
     get diagnostics n = row_count;
     insert into public.playgroup_seats select (x).* from (select jsonb_populate_record(null::public.playgroup_seats, v || jsonb_build_object('user_id', (select u.id from auth.users u where u.id = (v ->> 'user_id')::uuid))) as x from jsonb_array_elements(c.data -> 'seats') v) q
       where not exists (select 1 from public.playgroup_seats s where s.game_id = (x).game_id) on conflict do nothing;
+    if m > 0 then insert into public.playgroup_nights select (x).* from (select jsonb_populate_record(null::public.playgroup_nights, v || jsonb_build_object('host', (select u.id from auth.users u where u.id = (v ->> 'host')::uuid))) as x from jsonb_array_elements(coalesce(c.data -> 'nights', '[]')) v) q where (x).starts > now() on conflict do nothing; end if;
     return format('Brought back %s games%s.', n, case when m > 0 then ' and the playgroup itself' else '' end);
   end if;
   perform pg_advisory_xact_lock(hashtextextended(c.user_id::text, 0));
@@ -824,7 +1044,7 @@ do $$ begin
   end if;
 end $$;
 
--- 7. Let users delete their own account and everything in it ------------------------------------------------
+-- 9. Let users delete their own account and everything in it ------------------------------------------------
 
 create or replace function public.delete_account() returns void
 language plpgsql security definer set search_path = '' as $$
@@ -835,10 +1055,11 @@ begin
   delete from auth.users where id = auth.uid();
 end $$;
 
--- 8. Permissions --------------------------------------------------------------------------------------------
+-- 10. Permissions --------------------------------------------------------------------------------------------
 
 revoke all on public.records, public.shares, public.profiles, public.friends, public.blocks, public.grants,
-  public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats, public.extras from anon, authenticated;
+  public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats, public.extras,
+  public.playgroup_nights, public.playgroup_answers, public.trades from anon, authenticated;
 revoke all on sequence public.extras_rev_seq from anon, authenticated;
 grant select on public.records to authenticated;
 grant select, insert, update, delete on public.shares to authenticated;
@@ -917,3 +1138,24 @@ revoke execute on function public.group_owner(uuid) from public, anon, authentic
 revoke execute on function public.new_code() from public, anon, authenticated;
 revoke execute on function public.sync_extras(uuid, jsonb, bigint) from public, anon;
 grant  execute on function public.sync_extras(uuid, jsonb, bigint) to authenticated;
+revoke execute on function public.plan_night(uuid, uuid, jsonb) from public, anon;
+grant  execute on function public.plan_night(uuid, uuid, jsonb) to authenticated;
+revoke execute on function public.answer_night(uuid, text) from public, anon;
+grant  execute on function public.answer_night(uuid, text) to authenticated;
+revoke execute on function public.drop_night(uuid) from public, anon;
+grant  execute on function public.drop_night(uuid) to authenticated;
+revoke execute on function public.group_nights(uuid) from public, anon;
+grant  execute on function public.group_nights(uuid) to authenticated;
+revoke execute on function public.my_nights() from public, anon;
+grant  execute on function public.my_nights() to authenticated;
+revoke execute on function public.offer_trade(uuid, text, jsonb, jsonb, jsonb, text) from public, anon;
+grant  execute on function public.offer_trade(uuid, text, jsonb, jsonb, jsonb, text) to authenticated;
+revoke execute on function public.answer_trade(uuid, boolean, jsonb) from public, anon;
+grant  execute on function public.answer_trade(uuid, boolean, jsonb) to authenticated;
+revoke execute on function public.withdraw_trade(uuid) from public, anon;
+grant  execute on function public.withdraw_trade(uuid) to authenticated;
+revoke execute on function public.my_trades() from public, anon;
+grant  execute on function public.my_trades() to authenticated;
+revoke execute on function public.trade_lines(jsonb) from public, anon, authenticated;
+revoke execute on function public.trade_take(uuid, jsonb, jsonb, boolean) from public, anon, authenticated;
+revoke execute on function public.trade_give(uuid, jsonb) from public, anon, authenticated;

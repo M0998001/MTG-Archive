@@ -3,6 +3,7 @@ import { deleteAccount, forget, pendingCount, sendReset, setPassword, signIn, si
 import { syncLine } from '../core/protection.ts';
 import { scansUnsent } from '../store/extras.ts';
 import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Match, type People } from '../store/people.ts';
+import { useOffered } from '../store/trades.ts';
 import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
@@ -147,6 +148,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
 
 function Everybody({ people, add }: { people: People; add?: string }) {
   const { shared, matches, error } = usePeople(), theirs = matchCount(matches, 'have'), mine = matchCount(matches, 'want');
+  const offers = useOffered();
   const [name, setName] = useState(add ?? '');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -165,7 +167,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
         <Button icon="share" onClick={() => void shareLink(`Add ${me} on MTG Archive`, inviteUrl(me))}>Send an invite link</Button>
       </form>
       {(bad || error) && <p className="problem" role="alert">{bad || error}</p>}
-      {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}
+      {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="swap" detail={offers ? `${plural(offers, 'offer')} waiting for your answer` : 'Offer cards, and see how your trades went'} onClick={() => go('trades')}>Offers</MenuItem><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}
       {!people.friends.length && !people.incoming.length && <Empty title="No friends here yet">Send your invite link, or enter a friend’s username. Once they accept, what you share with each other shows up here.</Empty>}
       <SharingLink />
       {people.outgoing.length > 0 && <section><h2>Requests you sent</h2><ul className="format-list">{people.outgoing.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Cancel request to ${n}`} onClick={() => void run(() => dropFriend(n), 'Request canceled')}>Cancel</Button></li>)}</ul></section>}
@@ -202,6 +204,7 @@ export function FriendPage({ name }: { name: string }) {
       <Header title={friend} sub="Friend" backTo="account" actions={<IconButton icon="more" label={`Options for ${friend}`} onClick={() => setMenu(true)} />} />
       <main className="friends">
         {bad && <p className="problem" role="alert">{bad}</p>}
+        <Button kind="main" icon="swap" wide onClick={() => go(`trade/${friend}`)}>Trade with {friend}</Button>
         <section><h2>Shared with you</h2>
           {items.length ? items.map((x) => <MenuItem key={friendPath(x)} icon={x.trade ? 'swap' : ICON[x.kind]} detail={x.trade ? 'Trade binder' : x.kind === 'collection' ? undefined : KIND[x.kind]} onClick={() => go(friendPath(x))}>{x.name || KIND[x.kind]}</MenuItem>)
             : <p className="hint">{friend} isn’t sharing anything with you yet. On their Account page, under Sharing, they can make their collection public to friends.</p>}

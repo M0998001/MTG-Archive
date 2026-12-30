@@ -3,7 +3,7 @@ import type { Card, Printing } from '../core/cards.ts';
 import { canBeCommander, ruleFor } from '../core/formats.ts';
 import { realFinish } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
-import { addDeckCard, addEntries, editDeck, useData } from '../store/store.ts';
+import { addDeckCard, addEntries, editDeck, useData, wantsText } from '../store/store.ts';
 import type { Binder, Board, Deck, Entry } from '../store/types.ts';
 import { binderLabels } from '../core/binders.ts';
 import { MenuItem, Select, Sheet } from './parts.tsx';
@@ -29,11 +29,12 @@ export function homeFor(deck: Deck, card: Card): Board {
 }
 
 /** Add one copy. Does nothing for a place that was deleted. @param named the user chose this very printing, rather than only the card */
-export function addOne(d: Dest, print: Printing, named: boolean): () => void {
+export function addOne(d: Dest, print: Printing, named: boolean): { undo: () => void; /** What it did to the wants list, to finish a message with. */ wants: string } {
   const { card } = print;
-  if (d.in !== 'collection' && d.gone) return () => {};
-  if (d.in === 'deck') return editDeck(d.id, (x) => ({ ...x, cards: addDeckCard(x.cards, { oid: card.oid, name: card.name, board: homeFor(x, card), qty: 1, ...(named ? { print: print.id } : {}) }) }));
-  return addEntries([{ ...refOf(print), qty: 1, finish: realFinish(print, 'nonfoil'), condition: 'NM', lang: print.lang, binder: d.in === 'binder' ? d.id : null }]);
+  if (d.in !== 'collection' && d.gone) return { undo: () => {}, wants: '' };
+  if (d.in === 'deck') return { undo: editDeck(d.id, (x) => ({ ...x, cards: addDeckCard(x.cards, { oid: card.oid, name: card.name, board: homeFor(x, card), qty: 1, ...(named ? { print: print.id } : {}) }) })), wants: '' };
+  const list = [{ ...refOf(print), qty: 1, finish: realFinish(print, 'nonfoil'), condition: 'NM' as const, lang: print.lang, binder: d.in === 'binder' ? d.id : null }], wants = wantsText(list);
+  return { undo: addEntries(list), wants };
 }
 /** Copies already there. */
 export function countIn(d: Dest, print: Printing, named: boolean, { entries, decks }: { entries: Entry[]; decks: Deck[] }): number {

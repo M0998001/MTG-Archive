@@ -3,7 +3,8 @@ import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type R
 import { binderLabel } from '../core/binders.ts';
 import { syncLine } from '../core/protection.ts';
 import { pendingCount, sync, useCloud } from '../store/cloud.ts';
-import { useAsked, useGroups } from '../store/groups.ts';
+import { useGroups } from '../store/groups.ts';
+import { useWaits } from './waits.ts';
 import { usePeople } from '../store/people.ts';
 import { useData } from '../store/store.ts';
 import type { Binder } from '../store/types.ts';
@@ -67,7 +68,7 @@ function Kept() {
 }
 
 export function Rail({ areas }: { areas: Area[] }) {
-  const full = useWide() === 2, r = useRoute(), at = r.path[0] ?? '', [open, setOpen] = useState(false), waits: Record<string, number> = { account: usePeople().people?.incoming.length ?? 0, play: useAsked() };
+  const full = useWide() === 2, r = useRoute(), at = r.path[0] ?? '', [open, setOpen] = useState(false), waits = useWaits();
   useEffect(() => setOpen(false), [r.key, full]);
   return (
     <div className="rail">

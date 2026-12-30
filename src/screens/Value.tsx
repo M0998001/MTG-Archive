@@ -1,12 +1,12 @@
 // A part of the app all its own. Nothing here is loaded or shown anywhere else, and every price says how old it is.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { allocate } from '../core/allocate.ts';
 import { FINISH_BIT, FINISHES, type Card, type Finish } from '../core/cards.ts';
-import { loadExtra } from '../core/extras.ts';
 import { updateCards } from '../core/loader.ts';
-import { ageText, deckPrice, hoursOld, money, Prices, STALE_HOURS, valueOf, type Price, type RawPrices } from '../core/prices.ts';
+import { ageText, deckPrice, hoursOld, money, STALE_HOURS, valueOf, type Price, type Prices } from '../core/prices.ts';
 import { printOf } from '../core/resolve.ts';
 import { useData } from '../store/store.ts';
+import { usePrices } from '../ui/prices.ts';
 import { NO_BINDER, useApp, useDB, useEnv } from '../ui/app-context.ts';
 import { CardRow, FINISH_NAME, PrintLine } from '../ui/cards-ui.tsx';
 import { SearchField } from '../ui/find.tsx';
@@ -14,24 +14,6 @@ import { StatsHeader } from './Stats.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Empty, plural, remScale, say, Segmented, useKept, Virtual } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
-
-let held: Prices | undefined, heldFor = '';
-type State = { prices?: Prices; problem?: 'offline' | 'cards'; busy: boolean };
-function usePrices(): State & { refresh: (tell?: boolean) => void } {
-  const { meta } = useApp(), file = meta.files.prints.file;
-  const [s, setS] = useState<State>({ prices: heldFor === file ? held : undefined, busy: true });
-  const refresh = useCallback((tell?: boolean) => {
-    setS((x) => ({ ...x, busy: true }));
-    const was = held?.taken.getTime();
-    void loadExtra<RawPrices>('prices', meta).then(({ data, problem }) => {
-      if (data) { held = new Prices(data); heldFor = file; }
-      setS({ prices: data ? held : heldFor === file ? held : undefined, problem, busy: false });
-      if (tell) say(problem === 'offline' ? 'Couldn’t check for newer prices. Are you online?' : data && held!.taken.getTime() !== was ? 'Prices updated' : 'These are the newest there are');
-    });
-  }, [meta, file]);
-  useEffect(() => { refresh(); }, [refresh]);
-  return { ...s, refresh };
-}
 
 const when = (d: Date) => d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const dayOf = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });

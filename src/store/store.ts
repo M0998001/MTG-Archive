@@ -436,8 +436,24 @@ const sameStack = (a: Omit<Entry, 'id' | 'kind' | 'added' | 'qty'>, b: Entry) =>
 
 export type NewEntry = Omit<Entry, 'id' | 'kind' | 'added'>;
 
-/** Add copies to the collection, joining identical stacks. Returns an undo function. */
-export function addEntries(list: NewEntry[]): () => void {
+/** What adding these copies takes off the wants list: each wanted card among them, and how many of it would still be wanted. */
+function wantsMet(list: NewEntry[]): { want: Want; left: number }[] {
+  const n = new Map<string, number>();
+  for (const e of list) n.set(e.oid, (n.get(e.oid) ?? 0) + e.qty);
+  return snapshot.wants.flatMap((want) => { const got = n.get(want.id) ?? 0; return got > 0 ? [{ want, left: Math.max(0, want.qty - got) }] : []; });
+}
+/** The same in words, to finish a message about adding them. Ask before adding. */
+export function wantsText(list: NewEntry[]): string {
+  const met = wantsMet(list), off = met.filter((m) => !m.left).length;
+  if (!met.length) return '';
+  if (list.length === 1) return off ? ', and took it off your wants' : `. You still want ${met[0].left} more`;
+  return off ? `, and took ${off} off your wants` : '';
+}
+/**
+ * Add copies to the collection, joining identical stacks. Wanted cards come off the wants list in the same change, so undoing puts both back.
+ * @param back they were here before and are only being put back, which says nothing about what's wanted
+ */
+export function addEntries(list: NewEntry[], back = false): () => void {
   const byPrint = new Map<string, Entry[]>();
   for (const e of snapshot.entries) { const l = byPrint.get(e.print); if (l) l.push(e); else byPrint.set(e.print, [e]); }
   const out = new Map<string, Entry>();
@@ -449,7 +465,8 @@ export function addEntries(list: NewEntry[]): () => void {
     if (i >= 0) stack[i] = next; else { stack.push(next); byPrint.set(n.print, stack); }
     out.set(next.id, next);
   }
-  return save([...out.values()]);
+  const met = back ? [] : wantsMet(list);
+  return save([...out.values(), ...met.flatMap(({ want, left }) => (left ? [{ ...want, qty: left }] : []))], met.flatMap(({ want, left }) => (left ? [] : [want.id])));
 }
 
 /** Say how many copies there are, as opposed to adding or removing some. Someone else saying the same number at the same time means the same thing. */

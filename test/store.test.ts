@@ -1160,6 +1160,12 @@ test('tags and shelf labels come back from a backup, and an older app turns that
   assert.deepEqual(compareBackup({ ...d, tags: [...d.tags] }, { ...b, entries: b.entries.map((e) => ({ ...e, tags: undefined })) }).different, ['2 Lightning Bolt: tags'].map((x) => x.replace('Lightning Bolt', 'card')));
   const bad = JSON.parse(text); bad.entries[0].tags = ['x', t.id]; bad.tags.push({ id: 'no', name: 'Bad' }, {}); const r = readBackup(JSON.stringify(bad))!; assert.equal(r.skipped.length, 3); assert.deepEqual(r.entries[0].tags, [t.id]);
 });
+test('adding a wanted card takes it off the wants in the same change', () => {
+  S.wantMore([{ oid: bolt.card.oid, name: 'Bolt', by: 3 }]); assert.equal(S.wantsText([E(1)]), '. You still want 2 more');
+  const undo = S.addEntries([E(1), E(1, { finish: 'foil' })]); assert.equal(S.getData().wants[0].qty, 1); undo(); assert.equal(S.getData().wants[0].qty, 3); assert.equal(S.getData().entries.length, 0);
+  S.addEntries([E(1)], true); assert.equal(S.getData().wants[0].qty, 3, 'putting back what was here changes nothing');
+  assert.equal(S.wantsText([E(4)]), ', and took it off your wants'); const back = S.addEntries([E(4)]); assert.deepEqual(S.getData().wants, []); assert.equal(S.wantsText([E(1)]), ''); back(); assert.equal(S.getData().wants[0].qty, 3); assert.equal(S.getData().entries[0].qty, 1);
+});
 test('wants add up, come off at none, and are one line per card on every phone', async () => {
   const X = uuid('w1'), Y = uuid('w2'); S.wantMore([{ oid: X, name: 'Bolt', by: 1 }, { oid: X, name: 'Bolt', by: 2 }]); assert.deepEqual(S.getData().wants.map((w) => [w.id, w.name, w.qty]), [[X, 'Bolt', 3]]);
   const undo = S.wantMore([{ oid: X, name: 'Bolt', by: -3 }]); assert.deepEqual(S.getData().wants, []); undo(); assert.equal(S.getData().wants[0].qty, 3);

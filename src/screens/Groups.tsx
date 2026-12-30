@@ -10,6 +10,8 @@ import { Icon } from '../ui/icons.tsx';
 import { Button, Confirm, cx, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, Select, shareLink, Sheet, useKept } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { Face, useDeckName } from '../ui/seats.tsx';
+import { whenOf } from '../core/nights.ts';
+import { Nights } from './Nights.tsx';
 import { playedName, today } from './Report.tsx';
 
 const day = (d: string, year = d.slice(0, 4) !== today().slice(0, 4)) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
@@ -19,7 +21,7 @@ const list = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).joi
 // On the Play page ----------------------------------------------------------------------------------------
 
 export function GroupList() {
-  const { groups, error } = useGroups(), [making, setMaking] = useState(false), [busy, setBusy] = useState(false), [bad, setBad] = useState('');
+  const { groups, next, error } = useGroups(), [making, setMaking] = useState(false), [busy, setBusy] = useState(false), [bad, setBad] = useState('');
   useEffect(() => { void loadGroups(); }, []);
   const asked = groups?.filter((g) => !g.joined) ?? [], mine = groups?.filter((g) => g.joined) ?? [];
   const answer = async (id: string, name: string, yes: boolean) => { setBusy(true); setBad(''); try { const ok = await answerGroup(id, yes); say(!ok ? 'That invitation was taken back' : yes ? `You’re in ${name}` : 'Invitation declined'); if (ok && yes) go(`group/${id}`); } catch (e) { setBad((e as Error).message); } setBusy(false); };
@@ -28,7 +30,7 @@ export function GroupList() {
       <h2>Playgroups</h2>
       {asked.map((g) => <div key={g.id} className="panel asked"><p><b>{g.by ?? 'Someone'}</b> invited you to <b>{g.name}</b>, a playgroup with {plural(g.members, 'person', 'people')} so far.</p><div className="action-row"><Button disabled={busy} label={`Decline ${g.name}`} onClick={() => void answer(g.id, g.name, false)}>Decline</Button><Button kind="main" disabled={busy} label={`Join ${g.name}`} onClick={() => void answer(g.id, g.name, true)}>Join</Button></div></div>)}
       {mine.length > 0 && <div className="friend-list">{mine.map((g) => (
-        <button key={g.id} type="button" className="friend-row group-row" onClick={() => go(`group/${g.id}`)}><i aria-hidden="true"><Icon name="friends" size={22} /></i><span><b>{g.name}</b><small>{[plural(g.members, 'person', 'people'), g.games ? plural(g.games, 'game') : 'no games yet', g.last && `last played ${day(g.last)}`].filter(Boolean).join(', ')}</small></span><Icon name="chevron" size={20} /></button>
+        <button key={g.id} type="button" className="friend-row group-row" onClick={() => go(`group/${g.id}`)}><i aria-hidden="true"><Icon name="friends" size={22} /></i><span><b>{g.name}</b><small>{[plural(g.members, 'person', 'people'), g.games ? plural(g.games, 'game') : 'no games yet', g.last && `last played ${day(g.last)}`].filter(Boolean).join(', ')}</small>{next.filter((n) => n.group === g.id).map((n) => <small key={n.id} className="next-night"><Icon name="calendar" size={15} /> {whenOf(n.starts)}{n.my ? n.my === 'no' ? ', you’re not coming' : '' : ', are you coming?'}</small>)}</span><Icon name="chevron" size={20} /></button>
       ))}</div>}
       {!mine.length && !asked.length && <p className="hint">{groups || error ? 'Put the people you play with in a group. Everyone can report games, and it keeps the standings, win rates and stats for each deck.' : 'Loading your playgroups.'}</p>}
       {(bad || (!groups && error)) && <p className="problem" role="alert">{bad || error}</p>}
@@ -75,7 +77,7 @@ type Tab = 'standings' | 'games' | 'stats' | 'people';
 const WHEN: [string, string][] = [['', 'All time'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['year', 'This year']];
 
 export function GroupPage({ id }: { id: string }) {
-  const cloud = useCloud(), { open, waiting, error } = useGroups(), group = open[id], table = useTable(), { me } = useMe();
+  const cloud = useCloud(), { open, nights, waiting, error } = useGroups(), group = open[id], table = useTable(), { me } = useMe();
   const [tab, setTab] = useKept<Tab>(`group-tab-${id}`, 'standings'), [by, setBy] = useKept<Narrow>(`group-by-${id}`, ALL), [sheet, setSheet] = useState<'' | 'menu' | 'filter' | 'invite'>('');
   useEffect(() => { if (cloud.session) void loadGroup(id); }, [cloud.session?.userId, id]);
   useEffect(() => { const look = () => { if (document.visibilityState === 'visible') void loadGroup(id); }; document.addEventListener('visibilitychange', look); return () => document.removeEventListener('visibilitychange', look); }, [id]);
@@ -89,6 +91,7 @@ export function GroupPage({ id }: { id: string }) {
       </Header>
       <main className="group">
         {tab !== 'people' && <div className="action-row"><Button kind="main" icon={playing ? 'play' : 'heart'} onClick={() => go(`table/${id}`)}>{playing ? 'Back to the game' : 'Start a game'}</Button><Button icon="edit" onClick={() => go(`report/${id}`)}>Report a game</Button></div>}
+        {tab !== 'people' && <Nights group={group} me={me} nights={nights[id] ?? []} />}
         {held.map((w) => <div key={w.report.id} className={cx('notice', w.bad && 'notice-bad')}><p>{w.bad ? `The game of ${day(w.report.played)} was turned down. ${w.bad}` : `The game of ${day(w.report.played)} is saved here, and will be sent when you’re online.`}</p>{w.bad && <div className="action-row"><Button onClick={() => dropWaiting(w.report.id)}>Discard</Button><Button kind="main" onClick={() => go(`report/${id}?waiting=${w.report.id}`)}>Fix it</Button></div>}</div>)}
         {error && <p className="hint">Showing what was here last time. {error}</p>}
         {narrow > 0 && tab !== 'people' && <div className="notice"><p>{plural(games.length, 'game')}: {[by.format && playedName(by.format), by.size && plural(Number(by.size), 'player'), WHEN.find(([k]) => k === by.since && k)?.[1]].filter(Boolean).join(', ')}.</p><Button kind="quiet" onClick={() => setBy(ALL)}>Show all games</Button></div>}

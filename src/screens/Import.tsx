@@ -5,7 +5,7 @@ import { refOf } from '../core/resolve.ts';
 import { planMissing, planReplace, readBackup, type ReadBackup } from '../core/restore.ts';
 import { getCloud } from '../store/cloud.ts';
 import { keepSafety } from '../store/safety.ts';
-import { addDeckCard, addEntries, because, editDeck, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
+import { addDeckCard, addEntries, wantsText, because, editDeck, newId, save, saved, useData, type NewEntry } from '../store/store.ts';
 import { compareRows, toAdd, type Compared } from '../core/compare.ts';
 import type { Finish } from '../core/cards.ts';
 import { BOARD_NAME, BOARDS, CONDITION_NAME, LANGS, type Condition, type Binder, type DeckCard, type Goal } from '../store/types.ts';
@@ -201,11 +201,11 @@ export function Import({ to: asked }: { to?: string }) {
     }
     const undoBinders = because('import', () => save(fresh)), made = new Map(fresh.map((b) => [b.id, b]));
     const placeOf = (r: ImportResult['rows'][number], id: string | undefined) => (r.place && id && !placing.drop.has(r) && !(placing.taken.has(r) && !share) && !(made.get(id) && wrongPlace(made.get(id)!, r.place)) ? { place: r.place } : {});
-    const undo = because('import', () => addEntries(good.map((r): NewEntry => { const id = useFileBinders && r.binder ? ids.get(routeKey(r)) : undefined; return {
+    const list = good.map((r): NewEntry => { const id = useFileBinders && r.binder ? ids.get(routeKey(r)) : undefined; return {
       ...refOf(r.print!), qty: r.qty, finish: r.finish, condition: r.condition, lang: r.lang,
       binder: id ?? binder, ...placeOf(r, id), ...(r.note ? { note: r.note.slice(0, 200) } : {}),
-    }; })));
-    void finish(() => { undo(); undoBinders(); }, '', `Imported ${plural(copies, 'card')}`);
+    }; }), wants = wantsText(list), undo = because('import', () => addEntries(list));
+    void finish(() => { undo(); undoBinders(); }, '', `Imported ${plural(copies, 'card')}${wants}`);
   };
   const toDeck = () => {
     let cards: DeckCard[] = [];

@@ -339,7 +339,7 @@ function Results({ width, dest, rows, layout, perPrint, scope, env, why, onOpen,
             sub={<>{line}{kept && <span className="row-where">{kept}</span>}{why && <span className="row-why">{why(r.card)}</span>}</>}
             end={dest ? (() => {
                 const have = countIn(dest, r.print, perPrint, data), name = r.card.name.split(' // ')[0], where = destName(dest, data);
-                return <Button icon="plus" disabled={dest.in !== 'collection' && dest.gone} label={`Add ${name}${perPrint ? `, ${r.print.set.name} ${r.print.number},` : ''} to ${where}${have ? `, ${have} there` : ''}`} onClick={() => { const undo = addOne(dest, r.print, perPrint); say(`Added ${name}`, 'Undo', undo); }}>{have ? `${have} in` : 'Add'}</Button>;
+                return <Button icon="plus" disabled={dest.in !== 'collection' && dest.gone} label={`Add ${name}${perPrint ? `, ${r.print.set.name} ${r.print.number},` : ''} to ${where}${have ? `, ${have} there` : ''}`} onClick={() => { const { undo, wants } = addOne(dest, r.print, perPrint); say(`Added ${name}${wants}`, 'Undo', undo); }}>{have ? `${have} in` : 'Add'}</Button>;
               })() : at.length > 1 ? <button type="button" className="where-btn" aria-label={`${plural(n, 'copy', 'copies')} of ${r.card.name} in ${at.length} locations. Show them.`} onClick={() => onWhere(r)}><span className="qty">{n}×</span><Icon name="pin" size={18} /></button>
               : scope === 'decks' ? <span className={n ? 'own-note' : 'own-note muted'}>{n ? `Own ${n}` : 'Not owned'}</span>
               : n ? <span className="qty"><span aria-hidden="true">{n}×</span><span className="sr">{plural(n, 'copy', 'copies')} owned</span></span> : null} />

@@ -37,7 +37,7 @@ import { Tags } from './screens/Tags.tsx';
 import { Account, FriendPage } from './screens/Account.tsx';
 import { usePeople } from './store/people.ts';
 import './store/extras.ts';
-import { tableAt, useAsked, useTable } from './store/groups.ts';
+import { tableAt, useTable } from './store/groups.ts';
 import { PlayPage } from './screens/Play.tsx';
 import { SharingPage } from './screens/Sharing.tsx';
 import { GroupPage } from './screens/Groups.tsx';
@@ -45,6 +45,8 @@ import { ReportPage } from './screens/Report.tsx';
 import { TablePage } from './screens/Table.tsx';
 import { Wants } from './screens/Wants.tsx';
 import { Welcome } from './ui/welcome.tsx';
+import { TradePage, TradesPage } from './screens/Trade.tsx';
+import { useWaits } from './ui/waits.ts';
 import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
 
 /** The playtest pilots know thousands of cards, which is more than the rest of the app together. They arrive once everything else is up. */
@@ -58,7 +60,7 @@ const TABS: Area[] = [
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['play', 'Play', 'playtest', ['play', 'playtest', 'group', 'report', 'table']],
-  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'add', 'with', 'join', 'sharing']],
+  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'trade', 'trades', 'add', 'with', 'join', 'sharing']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -123,6 +125,8 @@ function Screen() {
     case 'shared': return <SharedPage key={b} token={b} />;
     case 'with': return <FromFriendPage key={r.path.join('/')} owner={b} kind={r.path[2] ?? ''} target={r.path[3] ?? null} />;
     case 'account': case 'friends': return <Account />;
+    case 'trades': return <TradesPage />;
+    case 'trade': return <TradePage key={b} name={b} />;
     case 'friend': return <FriendPage key={b} name={b} />;
     case 'add': return <Account key={b} add={b} />;
     case 'join': return <Account key={b} join={b} />;
@@ -135,7 +139,7 @@ function Screen() {
 
 /** On a phone, statistics open from the collection, so that's the place that stays marked. */
 function Dock() {
-  const { path } = useRoute(), at = path[0] ?? '', here = STATS[3].includes(at) ? '' : at, waits: Record<string, number> = { account: usePeople().people?.incoming.length ?? 0, play: useAsked() }, table = useTable();
+  const { path } = useRoute(), at = path[0] ?? '', here = STATS[3].includes(at) ? '' : at, waits = useWaits(), table = useTable();
   // A game in progress has the whole screen.
   if (table && path.join('/') === tableAt(table)) return null;
   return (

@@ -4,7 +4,7 @@ import { getCloud, useCloud } from '../store/cloud.ts';
 import { syncExtras } from '../store/extras.ts';
 import { realFinish } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
-import { addDeckCard, addEntries, because, dropReceipts, editDeck, getData, getEpoch, listReceipts, noReceipt, saved, useData, withReceipt, type Snapshot } from '../store/store.ts';
+import { addDeckCard, addEntries, because, dropReceipts, editDeck, getData, getEpoch, listReceipts, noReceipt, saved, useData, wantsText, withReceipt, type Snapshot } from '../store/store.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Deck } from '../store/types.ts';
 import { CARD_RATIO, centeredBox, glance, impression, keepReader, read, releaseReader, similarity, startReader, type Box } from '../scan/reader.ts';
 import { lookalikes } from '../scan/identify.ts';
@@ -251,9 +251,10 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     setBusy(true);
     const receipt = crypto.randomUUID();
     withReceipt(receipt, Object.fromEntries(before.map((s) => [s.key, s.qty])));
+    const owned = before.filter((s) => s.log || !deckOf(s)).flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: s.condition ?? copy.condition, lang: p.lang !== 'en' ? p.lang : s.lang ?? copy.lang, binder: binderOf(s) }] : []; }), wants = wantsText(owned);
     const undo = because('scan', () => {
     const undos = [...new Set(before.flatMap((s) => deckOf(s)?.id ?? []))].map((id) => editDeck(id, (d) => ({ ...d, cards: before.filter((s) => s.deck === id).reduce((l, s) => { const p = db.printById(s.print)!; return addDeckCard(l, { oid: p.card.oid, name: p.card.name, board: homeFor({ ...d, cards: l }, p.card), qty: s.qty, print: p.id }); }, d.cards) })));
-    undos.push(addEntries(before.filter((s) => s.log || !deckOf(s)).flatMap((s) => { const p = db.printById(s.print); return p ? [{ ...refOf(p), qty: s.qty, finish: s.finish, condition: s.condition ?? copy.condition, lang: p.lang !== 'en' ? p.lang : s.lang ?? copy.lang, binder: binderOf(s) }] : []; })));
+    undos.push(addEntries(owned));
     return () => { for (const u of undos) u(); };
     });
     // Only let go of the scans once the cards are really on the device.
@@ -264,7 +265,7 @@ function Scanner({ to, owner, born }: { to?: string; owner: string | null; born:
     setLast(undefined);
     setBusy(false);
     const went = [...new Set(before.map(placeName))].filter((x) => x !== NO_BINDER);
-    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}`, 'Undo', () => { undo(); void cleared.then(() => dropReceipts(receipt)).catch(() => {}); noteAdded(before.map((s) => s.key), true); setTray((t) => returnScans(t, before)); });
+    say(`Added ${plural(n, 'card')}${went.length > 2 ? ` to ${went.length} places` : went.length ? ` to ${went.join(' and ')}` : ''}${wants}`, 'Undo', () => { undo(); void cleared.then(() => dropReceipts(receipt)).catch(() => {}); noteAdded(before.map((s) => s.key), true); setTray((t) => returnScans(t, before)); });
   };
   const edit = tray.find((s) => s.key === editing);
   const change = (p: Partial<Scanned>) => setTray((t) => t.map((s) => (s.key === editing ? { ...s, ...p } : s)));

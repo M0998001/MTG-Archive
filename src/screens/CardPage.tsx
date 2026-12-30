@@ -94,7 +94,7 @@ export function CardPage({ oid, printId, side, to, entry, line }: { /** The stac
         )}
         {line && <DeckLinePanel deckId={line.deck} at={line.at} />}
         <div className="action-row">
-          {dest && dest.in === 'deck' && !dest.gone && <Button kind="main" wide icon="plus" onClick={() => { const undo = addOne(dest, print, true); say(`Added to ${destName(dest, data)}`, 'Undo', undo); }}>Add this printing to {destName(dest, data)}</Button>}
+          {dest && dest.in === 'deck' && !dest.gone && <Button kind="main" wide icon="plus" onClick={() => { const { undo } = addOne(dest, print, true); say(`Added to ${destName(dest, data)}`, 'Undo', undo); }}>Add this printing to {destName(dest, data)}</Button>}
           <Button kind={dest?.in === 'deck' ? 'plain' : 'main'} icon="plus" onClick={() => setSheet('add')}>Add to collection</Button>
           <Button icon="decks" onClick={() => setSheet('deck')}>Add to deck</Button>
           <Button icon="heart" onClick={() => { if (want) { go('wants'); return; } const undo = wantMore([{ oid, name: card.name, by: 1 }]); say('On your wants', 'Undo', undo); }}>{want ? `Wanted: ${want.qty}` : 'Add to wants'}</Button>

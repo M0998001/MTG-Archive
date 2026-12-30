@@ -5,7 +5,7 @@ import { FINISH_BIT, FINISHES, frontType, type Card, type Finish, type Printing 
 import type { Row } from '../core/query.ts';
 import { realFinish } from '../core/importers.ts';
 import { printOf, refOf } from '../core/resolve.ts';
-import { addDeckCard, addEntries, editEntry, fateOf, saveEdited, getData, newId, save, useData, editDeck } from '../store/store.ts';
+import { addDeckCard, addEntries, wantsText, editEntry, fateOf, saveEdited, getData, newId, save, useData, editDeck } from '../store/store.ts';
 import { same } from '../store/merge.ts';
 import { CONDITION_NAME, CONDITIONS, LANGS, type Binder, type Board, type Condition, type Entry } from '../store/types.ts';
 import { canBeCommander, ruleFor, formatName } from '../core/formats.ts';
@@ -119,9 +119,9 @@ export function AddSheet({ print: first, onClose, binder = null }: { print: Prin
     binder: binder ?? (getData().binders.some((b) => b.id === lastBinder) ? lastBinder : null),
   }));
   const add = () => {
-    const undo = addEntries([{ ...refOf(print), qty, ...d, ...(note.trim() ? { note: note.trim() } : {}) }]);
+    const list = [{ ...refOf(print), qty, ...d, ...(note.trim() ? { note: note.trim() } : {}) }], wants = wantsText(list), undo = addEntries(list);
     setLastBinder(d.binder ?? '');
-    say(`Added ${qty} ${print.card.name.split(' // ')[0]}`, 'Undo', undo);
+    say(`Added ${qty} ${print.card.name.split(' // ')[0]}${wants}`, 'Undo', undo);
     onClose();
   };
   return (
@@ -143,7 +143,7 @@ export function GoneSheet({ entry, change, onClose }: { entry: Entry; change?: P
   const moved = fateOf(entry.id) === 'moved', next = { ...entry, ...change }, p = printOf(db, next);
   const bring = () => {
     const { id: _i, kind: _k, added: _a, counted: _c, out: _o, clash: _q, place, note, ...rest } = next;
-    const undo = addEntries([{ ...rest, ...(place && next.binder === entry.binder ? { place } : {}), ...(note ? { note } : {}) }]);
+    const undo = addEntries([{ ...rest, ...(place && next.binder === entry.binder ? { place } : {}), ...(note ? { note } : {}) }], true);
     say(`Put back ${plural(next.qty, 'copy', 'copies')}`, 'Undo', undo); onClose();
   };
   return (

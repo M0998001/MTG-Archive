@@ -771,6 +771,12 @@ kbd { font: 600 .8125rem/1 var(--body); padding: 4px 7px; border-radius: 6px; ba
 
 .wide .report > .btn-quiet { justify-self: start; }
 
+/* Game nights and trades */
+.nights { display: grid; gap: 12px; } .night h2 { margin: 0; } .night p { overflow-wrap: anywhere; } .night .hint { white-space: pre-wrap; }
+.answers { display: grid; gap: 6px; } .answers > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 10px; } .answers dt { color: var(--ink-2); font-size: .9375rem; } .answers dd { overflow-wrap: anywhere; font-weight: 650; }
+.next-night { display: flex; align-items: center; gap: 6px; } .next-night .icon { flex: none; }
+.trade { display: grid; gap: 22px; align-content: start; } .trade section { display: grid; gap: 10px; align-content: start; } .trade-sides { display: grid; gap: 22px; } .wide .trade-sides { grid-template-columns: 1fr 1fr; gap: 28px; } .trade-sides > * { min-width: 0; } .pick-cards { display: grid; }
+
 /* The life counter: the whole screen, each part facing the person sitting there */
 .tabletop { position: fixed; z-index: 8; inset: 0; max-width: none; margin: 0; background: #0e0f12; padding: calc(var(--top) + 4px) max(4px, env(safe-area-inset-right, 0px)) max(6px, calc(var(--bottom) - 10px)) max(4px, env(safe-area-inset-left, 0px)); gap: 4px; grid-template-rows: minmax(0, 1fr) auto; user-select: none; -webkit-user-select: none; }
 .wide .tabletop { position: sticky; top: 0; height: 100dvh; padding: 8px; }
