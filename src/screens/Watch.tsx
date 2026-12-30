@@ -87,6 +87,8 @@ function Log({ film, at, card, find, onGo }: { film: Beat[]; at: number; card?: 
   </aside>;
 }
 
+/** How much room one player's side has. */
+interface Room { field: number; wide: number; /** The height of the strip with their name and life. */ bar: number; /** Only what matters most fits on that strip. */ narrow?: boolean }
 const SPEEDS = [0.5, 1, 2];
 const TIME: Record<Beat['kind'], number> = { start: 900, turn: 1100, draw: 650, land: 850, cast: 2250, attack: 1300, block: 1400, damage: 1200, note: 1000, end: 0 };
 const timeOf = (b: Beat) => (b.kind === 'note' ? Math.min(2400, 800 + b.text.length * 13) : b.kind === 'block' && !b.pairs?.length ? 500 : TIME[b.kind]);
@@ -110,7 +112,7 @@ const Say = ({ text }: { text: string }) => <>{text.split(/(^[A-D](?=[ ’])| [A
 export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close: () => void }) {
   const db = useDB(), film = game.film, last = film.length - 1;
   const find = useMemo(() => gallery(db, seats), [db, seats]), views = useMemo(() => follow(film, seats.length), [film, seats]);
-  const [at, seek] = useState(0), [playing, play] = useState(() => !still()), [speed, setSpeed] = useState(() => { try { const n = Number(localStorage.getItem('table-speed')); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } }), [hands, setHands] = useState(false), [pin, setPin] = useState<number>();
+  const [at, seek] = useState(0), [playing, play] = useState(() => !still()), [speed, setSpeed] = useState(() => { try { const n = Number(localStorage.getItem('table-speed')); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } }), [hands, setHands] = useState(false), [all, setAll] = useState(() => { try { return localStorage.getItem('table-view') !== 'pair'; } catch { return true; } }), [pin, setPin] = useState<number>();
   const [peek, setPeek] = useState<{ x?: Shown; pile?: { title: string; cards: Shown[] }; /** The pile a card was picked from, to go back to. */ from?: { title: string; cards: Shown[] } }>();
   const [size, setSize] = useState({ w: 0, h: 0 });
   const room = useRoom(), [look, setLook] = useState<Shown>();
@@ -118,6 +120,8 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
   const [loud, setLoud] = useState(() => { try { return localStorage.getItem('table-sound') === 'on'; } catch { return false; } });
   const [ghosts, setGhosts] = useState<{ x: Shown; at: number; style: CSSProperties }[]>([]);
   const [lines, setLines] = useState<{ x1: number; y1: number; x2: number; y2: number; kind: string }[]>([]);
+  /** Everybody's side at once. With two players that's what there is anyway. */
+  const whole = seats.length > 2 && all;
   const b = film[at], before = film[at - 1], [up, low] = pin && views[at][1] === 0 && !b.sides[pin].out ? [pin, 0] : views[at];
 
   useEffect(() => {
@@ -145,13 +149,13 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
   }, [at, film, find, hands]);
   // Every card slides from where it was to where it is. Then the arrows can be drawn.
   useLayoutEffect(() => {
-    const root = table.current!, old = places.current, now = new Map<string, DOMRect>(), view = `${up}/${low}`, next = shown.current.at === at - 1 && !still(), stay = shown.current.view === view, ms = Math.max(120, Math.min(460, timeOf(b) * 0.4) / speed);
+    const root = table.current!, old = places.current, now = new Map<string, DOMRect>(), view = whole ? 'all' : `${up}/${low}`, next = shown.current.at === at - 1 && !still(), stay = shown.current.view === view, ms = Math.max(120, Math.min(460, timeOf(b) * 0.4) / speed);
     const base = root.getBoundingClientRect();
     // The lands tap first. Then the spell comes out.
     const wait = (el: HTMLElement): KeyframeAnimationOptions => (b.kind === 'cast' && el.closest('.pw-stack') ? { delay: 380 / speed, fill: 'backwards' } : {});
     // Whatever left the battlefield flares where it stood, then goes to its pile.
     const gone: typeof ghosts = [];
-    if (next && stay && before) for (const i of [up, low]) {
+    if (next && stay && before) for (const i of whole ? seats.keys() : [up, low]) {
       const here = new Map(b.sides[i].field.map((x) => [x.id, x])), pile = (title: string) => root.querySelector(`[data-pile="${i}${title}"]`)?.getBoundingClientRect();
       for (const x of before.sides[i].field) {
         const r = old.get(String(x.id)); if (here.has(x.id) || !r || x.row === 'land' && !b.sides[i].grave.some((y) => y.id === x.id) || b.sides.some((s) => s.field.some((y) => y.id === x.id) || s.hand.some((y) => y.id === x.id)) || x.token && b.sides[i].field.some((y) => y.name === x.name && y.token)) continue;
@@ -184,7 +188,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     if (b.kind === 'cast' && b.card) for (const t of b.targets ?? []) add(String(b.card.id), String(t), 'aim');
     if (b.kind === 'attack') for (const x of b.sides[b.by].field) if (x.attacking && (!b.who || b.who.includes(x.id))) add(String(x.id), b.targets?.length ? String(b.targets[0]) : `seat${b.to}`, 'hit');
     setLines(out);
-  }, [at, up, low, size, hands]);
+  }, [at, up, low, size, hands, whole]);
 
   useEffect(() => {
     if (!loud || (!playing && shown.current.at !== at)) return;
@@ -209,24 +213,27 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
   const fullest = useMemo(() => { const m = new Map<number, number[]>(); for (const x of film) { const l = m.get(x.round) ?? []; x.sides.forEach((s, i) => { l[i] = Math.max(l[i] ?? 0, s.hand.length); }); m.set(x.round, l); } return m; }, [film]);
   const spread = (i: number) => { const n = fullest.get(b.round)?.[i] ?? 7; return n === 0 ? 0.12 : n < 3 ? 0.7 : 1; };
   const short = size.h < 420, handH = (short ? 50 : Math.max(64, Math.min(150, size.h * 0.15))) * spread(low), upperH = short ? 22 : hands ? handH * 0.75 : 30, bar = short ? 34 : 46;
-  const field = Math.max(80, (size.h - handH - upperH - bar * 2 - (short ? 12 : 26)) / 2), bodies = field * 0.54, rest = field * 0.42, wide = Math.max(200, size.w - 20);
-  const half = (s: Side, i: number, flipped: boolean) => {
+  const field = Math.max(80, (size.h - handH - upperH - bar * 2 - (short ? 12 : 26)) / 2), wide = Math.max(200, size.w - 20), pair: Room = { field, wide, bar };
+  // The whole table: two sides across and two down. With three players, the first has the bottom to themselves.
+  const cell = (i: number): Room & { hand: number } => { const w = seats.length === 3 && !i ? size.w : size.w / 2, h = size.h / 2, narrow = w < 330, bar = short || narrow ? 32 : Math.min(46, h * 0.13), hand = hands || !i ? Math.max(short ? 26 : 34, Math.min(110, h * 0.17)) : 0; return { field: Math.max(60, h - bar - hand - 10), wide: Math.max(120, w - (narrow ? 12 : 24)), bar, narrow, hand }; };
+  const half = (s: Side, i: number, flipped: boolean, { field, wide }: Room) => {
+    const bodies = field * 0.54, rest = field * 0.42;
     const lands = piles(s.field.filter((x) => x.row === 'land')), others = piles(s.field.filter((x) => x.row === 'other')), all = lands.length + others.length;
     const share = !others.length ? 1 : !lands.length ? 0 : Math.min(0.62, Math.max(0.34, lands.length / all)), lane = wide - 10;
     const back = <div className="pw-back-row">{!!lands.length && <Row name="Lands" things={lands} high={rest} wide={lane * share} find={find} lit={lit(i)} open={open} />}{!!others.length && <Row name="Other permanents" things={others} high={rest} wide={lane * (1 - share)} find={find} lit={lit(i)} open={open} />}</div>;
     const front = <Row name="Creatures" things={together(s.field.filter((x) => x.row === 'body'))} high={bodies} wide={wide} find={find} lit={lit(i)} open={open} />;
     return <div className={`pw-field${flipped ? ' upper' : ''}`} style={{ height: field }} key={`f${i}`}>{flipped ? <>{back}{front}</> : <>{front}{back}</>}</div>;
   };
-  const hand = (s: Side, i: number, high: number, upper: boolean) => {
+  const hand = (s: Side, i: number, high: number, upper: boolean, { wide }: Room) => {
     const face = hands || (!upper && i === 0), w = high * 63 / 88, n = s.hand.length, step = n > 1 ? Math.min(w * (face ? 0.86 : 0.5), (wide * (upper ? 0.9 : 0.95) - w) / (n - 1)) : 0;
     return <div className={`pw-hand${upper ? ' upper' : ''}`} style={{ height: high }} role="group" aria-label={`${letter(i)}’s hand, ${n} ${n === 1 ? 'card' : 'cards'}`}>{s.hand.map((x, j) => { const style: CSSProperties = { width: w, marginLeft: j ? step - w : 0, rotate: face && !upper ? `${(j - (n - 1) / 2) * Math.min(2.5, 16 / n)}deg` : undefined }; return face ? <button key={x.id} className="pw-held" data-c={x.id} style={style} aria-label={x.name} onClick={() => open(x)}><Picture x={x} find={find} /></button> : <span key={x.id} className="pw-held" data-c={x.id} style={style}><Back /></span>; })}</div>;
   };
-  const plate = (s: Side, i: number) => {
+  const plate = (s: Side, i: number, { bar, narrow }: Room) => {
     const chief = seats[i].command[0], art = chief && find({ id: 0, name: chief.name }), delta = before ? s.life - before.sides[i].life : 0;
-    return <div className={`pw-plate${delta < 0 ? ' hit' : ''}${b.active === i ? ' active' : ''}${s.out ? ' out' : ''}`} style={{ height: bar, '--bar': `${bar}px` } as CSSProperties} data-seat={i}>
+    return <div className={`pw-plate${delta < 0 ? ' hit' : ''}${b.active === i ? ' active' : ''}${s.out ? ' out' : ''}${narrow ? ' slim' : ''}`} style={{ height: bar, '--bar': `${bar}px` } as CSSProperties} data-seat={i}>
       <span className="pw-who" data-c={`seat${i}`}><span className={`pw-art s${i}`} style={art ? { backgroundImage: `url("${imageUrl(art.print, 'art_crop')}")` } : undefined}><i>{letter(i)}</i></span></span>
       <strong className="pw-life" aria-label={`${s.life} life`}>{s.out ? 'Out' : s.life}{!!delta && <em key={at} className={delta < 0 ? 'down' : 'up'}>{delta > 0 ? `+${delta}` : `−${-delta}`}</em>}</strong>
-      <span className="pw-name">{seats[i].name}<small>{[`${s.hand.length} in hand`, s.poison ? `${s.poison} poison` : '', s.treasures ? `${s.treasures} Treasure` : ''].filter(Boolean).join(' · ')}</small></span>
+      <span className="pw-name">{!narrow && seats[i].name}<small>{[narrow ? `${s.hand.length} held` : `${s.hand.length} in hand`, s.poison ? `${s.poison} poison` : '', s.treasures ? `${s.treasures} Treasure` : ''].filter(Boolean).join(' · ')}</small></span>
       <span className="pw-piles">
         {s.command.map((x) => <button key={x.id} className="pw-pile" data-c={x.id} aria-label={`${x.name}, in the command zone`} onClick={() => open(x)}><Picture x={x} find={find} /></button>)}
         <span className="pw-pile" role="img" aria-label={`${s.left} cards in the library`}><Back /><i>{s.left}</i></span>
@@ -247,15 +254,22 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     <header className="pw-top">
       <button className="pw-btn" aria-label="Leave the table" onClick={close}><Icon name="close" /></button>
       <p><b>Turn {b.round}</b> <span><Say text={`${letter(b.active)}’s ${b.phase.toLowerCase()}`} /></span></p>
-      {seats.length > 2 && <span className="pw-others">{seats.map((s, i) => i !== up && i !== low && <button key={i} className={`pw-chip${b.sides[i].out ? ' out' : ''}`} aria-label={`Look at ${letter(i)}, ${s.name}, ${b.sides[i].life} life`} onClick={() => setPin(pin === i ? undefined : i || undefined)}><b className={`pw-seat s${i}`}>{letter(i)}</b>{b.sides[i].out ? 'Out' : b.sides[i].life}</button>)}{pin !== undefined && <button className="pw-chip" onClick={() => setPin(undefined)}>Follow</button>}</span>}
+      {seats.length > 2 && !whole && <span className="pw-others">{seats.map((s, i) => i !== up && i !== low && <button key={i} className={`pw-chip${b.sides[i].out ? ' out' : ''}`} aria-label={`Look at ${letter(i)}, ${s.name}, ${b.sides[i].life} life`} onClick={() => setPin(pin === i ? undefined : i || undefined)}><b className={`pw-seat s${i}`}>{letter(i)}</b>{b.sides[i].out ? 'Out' : b.sides[i].life}</button>)}{pin !== undefined && <button className="pw-chip" onClick={() => setPin(undefined)}>Follow</button>}</span>}
+      {seats.length > 2 && <button className="pw-btn" aria-pressed={whole} aria-label="Show the whole table" onClick={() => { setPin(undefined); setAll(!all); try { localStorage.setItem('table-view', all ? 'pair' : 'all'); } catch { /* It lasts until the app closes. */ } }}><Icon name="grid" /></button>}
       <button className="pw-btn" aria-pressed={loud} aria-label="Sound" onClick={() => { wakeSound(); setLoud(!loud); try { localStorage.setItem('table-sound', loud ? 'off' : 'on'); } catch { /* It lasts until the app closes. */ } }}><Icon name={loud ? 'sound' : 'mute'} /></button>
       <button className="pw-btn" aria-pressed={hands} aria-label="Show every hand" onClick={() => setHands(!hands)}><Icon name="eye" /></button>
     </header>
     <div className="pw-table" ref={table} onPointerOver={room ? point : undefined}>
       {size.h > 0 && <>
-        {plate(b.sides[up], up)}{hand(b.sides[up], up, upperH, true)}{half(b.sides[up], up, true)}
-        <div className="pw-mid" />
-        {half(b.sides[low], low, false)}{hand(b.sides[low], low, handH, false)}{plate(b.sides[low], low)}
+        {whole ? <div className={`pw-whole n${seats.length}`}>{seats.map((_, i) => {
+          // Turns go around the table: the first player sits at the bottom left, and the next is across from them.
+          const room = cell(i), s = b.sides[i], far = i === 1 || i === 2;
+          return <div key={i} role="group" className={`pw-cell c${i}${b.active === i ? ' active' : ''}`} aria-label={`${letter(i)}, ${seats[i].name}`}>{far ? <>{plate(s, i, room)}{room.hand > 0 && hand(s, i, room.hand, true, room)}{half(s, i, true, room)}</> : <>{half(s, i, false, room)}{room.hand > 0 && hand(s, i, room.hand, false, room)}{plate(s, i, room)}</>}</div>;
+        })}</div> : <>
+          {plate(b.sides[up], up, pair)}{hand(b.sides[up], up, upperH, true, pair)}{half(b.sides[up], up, true, pair)}
+          <div className="pw-mid" />
+          {half(b.sides[low], low, false, pair)}{hand(b.sides[low], low, handH, false, pair)}{plate(b.sides[low], low, pair)}
+        </>}
         {top && <div className="pw-stack" style={{ width: wideStack }}>{b.stack.slice(-3, -1).map((x, i, l) => <span key={x.id} data-c={x.id} className="pw-under" style={{ left: -(l.length - i) * 22, top: -(l.length - i) * 14 }}><Picture x={x} find={find} big /></span>)}<button data-c={top.id} aria-label={top.name} onClick={() => open(top)}><Picture x={top} find={find} big /></button></div>}
         {ghosts.map((g) => g.at === at && <span key={`${g.at}/${g.x.id}`} className="pw-ghost" aria-hidden="true" style={g.style}><Picture x={g.x} find={find} /></span>)}
         {b.kind === 'turn' && <div className="pw-turn" key={at}><Say text={b.text} /></div>}

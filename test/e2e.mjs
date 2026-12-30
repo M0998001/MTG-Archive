@@ -888,6 +888,13 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await line.fill(await line.getAttribute('max')); await table.getByRole('heading', { name: /wins|No winner/ }).waitFor(); await shot(q, '80-watch-end'); await btn(table, 'Game report').click();
   await q.getByRole('heading', { name: 'Game report' }).waitFor();
   await btn(q, 'New game').click();
+  // With four at the table, all four sides are on screen, whole, and a close-up of two is one tap away.
+  await btn(q, '4', { exact: true }).click(); for (const x of 'BCD') await q.getByLabel(`${x} · Opponent`).selectOption({ label: 'Test elves' });
+  await btn(q, 'Start playtest').click(); await table.waitFor(); assert.equal(await table.locator('.pw-cell').count(), 4); await btn(table, 'Pause').click();
+  await line.fill(String(Math.floor(+await line.getAttribute('max') / 2))); await q.waitForTimeout(600); await shot(q, '80-watch-four');
+  assert.deepEqual(await table.evaluate((t) => [...t.querySelectorAll('.pw-cell')].filter((c) => { const a = c.getBoundingClientRect(), l = c.querySelector('.pw-life').getBoundingClientRect(), w = c.querySelector('.pw-who').getBoundingClientRect(); return l.right > a.right || w.left < a.left || l.bottom > a.bottom + 1 || l.top < a.top - 1; }).length), 0, 'nobody’s life or name is cut off');
+  await btn(table, 'Show the whole table').click(); await table.locator('.pw-mid').waitFor(); assert.equal(await table.locator('.pw-cell').count(), 0); assert.equal(await table.locator('.pw-chip').count(), 2);
+  await btn(table, 'Show the whole table').click(); assert.equal(await table.locator('.pw-cell').count(), 4); await btn(table, 'Leave the table').click(); await btn(q, 'New game').click(); await btn(q, '2', { exact: true }).click();
   await more(q); await q.getByLabel('Games', { exact: true }).selectOption('10');
   await q.getByLabel('Compare seat A with').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);

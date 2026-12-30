@@ -118,7 +118,7 @@ export function Playtest({ deck }: { deck?: string }) {
         <h3>{multi ? 'Decks' : 'Players'}</h3>
         <div className="segmented" role="group" aria-label="Players">{[2,3,4].map(i =>
           <button key={i} aria-pressed={size === i} onClick={() => { setSize(i); setFirst(-1); setSimple(false); }}>{i}</button>)}</div>
-        <p className="hint">{multi ? 'Head-to-head Commander · 10 games per pairing. Each deck goes first five times in each matchup.' : '40 life each. Both sides play themselves, card by card, and you watch. More than two players works too.'}</p>
+        <p className="hint">{multi ? 'Head-to-head Commander · 10 games per pairing. Each deck goes first five times in each matchup.' : '40 life each. Every player plays by themselves, card by card, and you watch the whole table.'}</p>
       </section>
       <details className="pt-box pt-more" open={multi || games > 1 || first >= 0 || undefined}><summary>More options</summary>
         <div>
