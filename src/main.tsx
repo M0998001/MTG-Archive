@@ -12,7 +12,7 @@ import { saveBackup } from './ui/backup.ts';
 import { AppContext } from './ui/app-context.ts';
 import { Icon, type IconName } from './ui/icons.tsx';
 import { Button, cx, Empty, Header, say, Toasts } from './ui/parts.tsx';
-import { go, useRoute } from './ui/router.ts';
+import { go, useRoute, closeCard } from './ui/router.ts';
 import { BinderPage, Collection } from './screens/Collection.tsx';
 import { Search, Searches } from './screens/Search.tsx';
 import { CardPage } from './screens/CardPage.tsx';
@@ -46,6 +46,7 @@ import { TablePage } from './screens/Table.tsx';
 import { Wants } from './screens/Wants.tsx';
 import { Welcome } from './ui/welcome.tsx';
 import { TradePage, TradesPage } from './screens/Trade.tsx';
+import { listenForNotices } from './store/notices.ts';
 import { useWaits } from './ui/waits.ts';
 import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
 
@@ -250,6 +251,7 @@ loadStore().finally(() => void startCloud());
 createRoot(document.getElementById('root')!).render(<App />);
 
 watchArt();
+listenForNotices((url) => { closeCard(); go(url); });
 addEventListener('added-twice', (e) => { const n = (e as CustomEvent<number>).detail; say(`${n === 1 ? 'A scanned card was' : `${n} scanned cards were`} added on two of your devices. Check for doubles.`, 'History', () => go('history')); });
 // Fetched early anyway, so it's there with no connection and still fits this version after an update.
 setTimeout(() => void playtest().catch(() => {}), 6000);

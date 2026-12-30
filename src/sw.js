@@ -19,6 +19,27 @@ self.addEventListener('activate', (e) => {
   })());
 });
 
+// Notifications. Anything already open is told as well, so what it shows is up to date.
+const pages = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch { /* shown plainly below, since something has to be shown */ }
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(String(m.title || 'MTG Archive'), { body: String(m.body || ''), tag: String(m.tag || 'news'), renotify: true, icon: 'icons/icon-192.png', data: { url: String(m.url || '') } }),
+    pages().then((l) => { for (const c of l) c.postMessage({ news: true }); }),
+  ]));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = String(e.notification.data?.url ?? '');
+  e.waitUntil((async () => {
+    const page = (await pages())[0];
+    if (!page) { await self.clients.openWindow(`${self.registration.scope}#/${url}`); return; }
+    page.postMessage({ open: url });
+    await page.focus();
+  })());
+});
+
 let saved = 0;
 async function image(req) {
   const cache = await caches.open(IMAGES), kept = await caches.open(KEPT);

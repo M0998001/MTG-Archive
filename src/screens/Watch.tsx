@@ -111,7 +111,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
   const db = useDB(), film = game.film, last = film.length - 1;
   const find = useMemo(() => gallery(db, seats), [db, seats]), views = useMemo(() => follow(film, seats.length), [film, seats]);
   const [at, seek] = useState(0), [playing, play] = useState(() => !still()), [speed, setSpeed] = useState(() => { try { const n = Number(localStorage.getItem('table-speed')); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } }), [hands, setHands] = useState(false), [pin, setPin] = useState<number>();
-  const [peek, setPeek] = useState<{ x?: Shown; pile?: { title: string; cards: Shown[] } }>();
+  const [peek, setPeek] = useState<{ x?: Shown; pile?: { title: string; cards: Shown[] }; /** The pile a card was picked from, to go back to. */ from?: { title: string; cards: Shown[] } }>();
   const [size, setSize] = useState({ w: 0, h: 0 });
   const room = useRoom(), [look, setLook] = useState<Shown>();
   const box = useRef<HTMLDialogElement>(null), table = useRef<HTMLDivElement>(null), places = useRef(new Map<string, DOMRect>()), shown = useRef({ at: -1, view: '' });
@@ -264,8 +264,8 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
         {done && !peek && <div className="pw-done"><h2>{game.winner === null ? 'No winner' : `${letter(game.winner)} wins`}</h2><p>{game.winner === null ? game.reason : `${seats[game.winner].name} · ${game.reason}`}</p><button className="btn btn-main" onClick={close}>Game report</button><button className="btn pw-again" onClick={() => { seek(0); play(true); }}>Watch again</button></div>}
         {peek && <div className="pw-peek" role="group" aria-label={peek.x?.name ?? peek.pile?.title}>
           <button className="pw-btn" autoFocus aria-label="Back to the table" onClick={() => setPeek(undefined)}><Icon name="close" /></button>
-          {peek.x && <div className="pw-one"><Picture x={peek.x} find={find} big /></div>}
-          {peek.pile && <><h2>{peek.pile.title}</h2><div className="pw-grid">{peek.pile.cards.map((x) => <button key={x.id} aria-label={x.name} onClick={() => setPeek({ x })}><Picture x={x} find={find} /></button>)}</div></>}
+          {peek.x && <button className="pw-one" aria-label={`${peek.x.name}. Tap to put it back`} onClick={() => setPeek(peek.from && { pile: peek.from })}><Picture x={peek.x} find={find} big /></button>}
+          {peek.pile && <><h2>{peek.pile.title}</h2><div className="pw-grid">{peek.pile.cards.map((x) => <button key={x.id} aria-label={x.name} onClick={() => setPeek({ x, from: peek.pile })}><Picture x={x} find={find} /></button>)}</div></>}
         </div>}
       </>}
     </div>

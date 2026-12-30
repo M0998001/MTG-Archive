@@ -19,7 +19,7 @@ import { Button, CardImage, Empty, Header, Main, Mana, plural, RulesText, say } 
 import { whereText } from '../core/places.ts';
 import { LocateSheet } from '../ui/locate.tsx';
 import { Decisions } from '../ui/decisions.tsx';
-import { go } from '../ui/router.ts';
+import { back as goBack, closeCard, go } from '../ui/router.ts';
 import { NewDeckSheet } from './Decks.tsx';
 
 const STATE = { legal: 'Legal', not_legal: 'Not legal', banned: 'Banned', restricted: 'Restricted' } as const;
@@ -79,7 +79,7 @@ export function CardPage({ oid, printId, side, to, entry, line }: { /** The stac
       <Header title={card.name.split(' // ')[0]} backTo="search" />
       <Main className="card-page">
         <div className="card-hero">
-          <CardImage print={print} size="large" face={back ? 'back' : 'front'} eager />
+          <button type="button" className="card-close" aria-label={`Close ${card.name.split(' // ')[0]}`} title="Close" onClick={() => (beside ? closeCard() : goBack('search'))}><CardImage print={print} size="large" face={back ? 'back' : 'front'} eager /></button>
           {hasBack(print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}
         </div>
         {stack && (

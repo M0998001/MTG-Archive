@@ -40,10 +40,12 @@ export function setRoomy(v: boolean) {
   if (current.seen) restore();
 }
 /** Where the keyboard was when a card was opened beside the page. */
-let opener: Element | null = null;
+let opener: Element | null = null, shownAt = 0;
 function look(to: string, quiet?: boolean) {
   const url = `#/${current.key}${current.key.includes('?') ? '&' : '?'}i=${encodeURIComponent(to)}`;
-  if (url === location.hash) return;
+  // Choosing the open card again puts it away. Two quick clicks are only a double click.
+  if (url === location.hash) { if (!quiet && Date.now() - shownAt > 450) closeCard(); return; }
+  shownAt = Date.now();
   // One step back closes the card, however many were looked at.
   if (current.seen) history.replaceState(history.state, '', url);
   else { opener = document.activeElement; history.pushState({ beside: true }, '', url); depth++; }

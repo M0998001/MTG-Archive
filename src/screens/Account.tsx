@@ -3,6 +3,7 @@ import { deleteAccount, forget, pendingCount, sendReset, setPassword, signIn, si
 import { syncLine } from '../core/protection.ts';
 import { scansUnsent } from '../store/extras.ts';
 import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Match, type People } from '../store/people.ts';
+import { NoticeOffer } from '../ui/notices.tsx';
 import { useOffered } from '../store/trades.ts';
 import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
@@ -161,6 +162,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
     <>
       {people.incoming.length > 0 && <section><h2>Waiting for your answer</h2><ul className="format-list">{people.incoming.map((n) => <li key={n}><b>{n}</b><span className="action-row"><Button disabled={busy} label={`Decline ${n}`} onClick={() => void run(() => dropFriend(n), 'Request declined')}>Decline</Button><Button kind="main" disabled={busy} label={`Accept ${n}`} onClick={() => void run(() => acceptFriend(n), (ok) => (ok ? `You and ${n} are friends` : `${n} took the request back`))}>Accept</Button></span></li>)}</ul></section>}
       {people.friends.length > 0 && <section><h2>Friends</h2><div className="friend-list">{people.friends.map((n) => { const of = (way: Match['way']) => matches.filter((m) => m.friend === n && m.way === way).length; return <FriendRow key={n} name={n} detail={friendLine(shared.filter((x) => x.owner === n), of('have'), of('want'))} />; })}</div></section>}
+      {people.friends.length > 0 && <NoticeOffer />}
       <form className="add-friend" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Add a friend by username">{(id) => <input id={id} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={21} value={name} onChange={(e) => { setName(e.target.value); setBad(''); }} />}</Field>
         <Button type="submit" kind="main" disabled={busy || !name.trim()}>Send request</Button>

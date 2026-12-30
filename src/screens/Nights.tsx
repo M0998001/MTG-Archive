@@ -45,7 +45,7 @@ function Planner({ group, old, onClose }: { group: OpenGroup; old?: Night; onClo
     setBusy(true); setBad('');
     try { await planNight(group.id, id, { starts, place: d.place, note: d.note }); onClose(); say(old ? 'Game night changed' : `Planned for ${whenOf(starts)}`); } catch (e) { setBad((e as Error).message); setBusy(false); }
   };
-  if (sure) return <Confirm title="Call off this game night?" danger action="Call it off" onClose={onClose} onConfirm={() => { dropNight(group.id, id).then(() => say('Game night called off')).catch((e) => say((e as Error).message)); }}>It disappears for everyone in {group.name}. Nobody gets a message about it, so tell them yourself. Anyone who added it to their calendar has to take it out there.</Confirm>;
+  if (sure) return <Confirm title="Call off this game night?" danger action="Call it off" onClose={onClose} onConfirm={() => { dropNight(group.id, id).then(() => say('Game night called off')).catch((e) => say((e as Error).message)); }}>It disappears for everyone in {group.name}. Only people with notifications turned on are told, so let the others know. Anyone who added it to their calendar has to take it out there.</Confirm>;
   return (
     <Sheet title={old ? 'Change game night' : 'Plan a game night'} onClose={onClose} footer={<Button kind="main" wide disabled={busy} onClick={() => void save()}>{busy ? 'One moment' : old ? 'Save changes' : 'Plan it'}</Button>}>
       <div className="two">
@@ -54,7 +54,7 @@ function Planner({ group, old, onClose }: { group: OpenGroup; old?: Night; onClo
       </div>
       <Field label="Where">{(f) => <input id={f} autoComplete="off" maxLength={120} placeholder="Optional" value={d.place} onChange={(e) => setD({ ...d, place: e.target.value })} />}</Field>
       <Field label="Note">{(f) => <textarea id={f} rows={2} maxLength={500} placeholder="Optional, such as what to bring" value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} />}</Field>
-      <p className="hint">{moved ? 'At a new time, everyone else is asked again.' : 'Everyone in the playgroup sees it and can say if they’re coming. The app doesn’t send messages, so let them know.'}</p>
+      <p className="hint">{moved ? 'At a new time, everyone else is asked again.' : 'Everyone in the playgroup sees it and can say if they’re coming. People with notifications turned on are told right away.'}</p>
       {bad && <p className="problem" role="alert">{bad}</p>}
       {old && <Button kind="danger" onClick={() => setSure(true)}>Call it off</Button>}
     </Sheet>

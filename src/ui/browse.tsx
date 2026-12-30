@@ -180,7 +180,7 @@ function PeekSheet({ row, onClose, onMore }: { row: Row; onClose: () => void; on
   const [back, setBack] = useState(false), e = row.entry, special = e && e.finish !== 'nonfoil' ? `, ${FINISH_NAME[e.finish].toLowerCase()}` : '';
   return (
     <Sheet title={row.card.name} onClose={onClose} footer={<>{hasBack(row.print) && <Button icon="flip" onClick={() => setBack(!back)}>{back ? 'Show front' : 'Show back'}</Button>}<Button wide onClick={onMore}>Card options</Button></>}>
-      <div className="peek"><CardImage print={row.print} size="large" face={back ? 'back' : 'front'} eager /></div>
+      <div className="peek"><button type="button" className="card-close" aria-label={`Close ${row.card.name.split(' // ')[0]}`} onClick={onClose}><CardImage print={row.print} size="large" face={back ? 'back' : 'front'} eager /></button></div>
       <p className="hint center-text">{row.print.set.name} #{row.print.number}{special}{e && `, ${plural(e.qty, 'copy', 'copies')}`}</p>
       <CardLinks print={row.print} />
     </Sheet>

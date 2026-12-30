@@ -18,6 +18,7 @@ import { backupRecord, checkBackup, saveBackup, type Checked } from '../ui/backu
 import { checkOffline, type Offline } from '../ui/offline.ts';
 import { keepReader, releaseReader, startReader } from '../scan/reader.ts';
 import { RestorePanel } from './Import.tsx';
+import { NoticeSettings } from '../ui/notices.tsx';
 import { AccountSettings } from './Account.tsx';
 
 declare const __VERSION__: string;
@@ -47,6 +48,7 @@ export function Settings() {
       <main className="settings">
         {!installed && ios && <section className="panel"><h2>Put it on your Home Screen</h2><p>In Safari, tap the Share button, then Add to Home Screen. It opens full screen, works offline, and iOS is less likely to clear your cards.</p></section>}
         {cloud.session ? <AccountSettings /> : <section><h2>Account</h2><MenuItem icon="account" detail={cloud.configured ? 'Sign in or create an account' : 'Not set up for this copy of the app'} onClick={() => go('account')}>Your account</MenuItem></section>}
+        <NoticeSettings />
         <section>
           <h2>Keeping your cards safe</h2>
           <dl className="safety">{([['On this device', safe.here], ['In your account', safe.account], ['In a backup file', safe.file]] as const).map(([name, l]) => l && <div key={name}><dt><Icon name={l.ok ? 'check' : l.fine ? 'download' : 'warn'} size={18} />{name}</dt><dd>{l.text}</dd></div>)}</dl>

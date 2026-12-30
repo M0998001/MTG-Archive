@@ -879,7 +879,208 @@ begin
     where t.state <> 'open' or public.are_friends(t.asker, t.asked)), '[]'::jsonb);
 end $$;
 
--- 7. What else follows an account ---------------------------------------------------------------------------
+-- 7. Notifications ------------------------------------------------------------------------------------------
+-- What happens above is written down here for the devices that asked to hear about it. supabase/functions/notify sends it.
+-- None of this is reachable from outside except through the functions at the end of this part.
+
+create schema if not exists push;
+revoke all on schema push from public, anon, authenticated;
+create table if not exists push.config (
+  one         boolean primary key default true check (one),
+  hook        text not null default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),  -- how the sender proves it was called by this database
+  url         text,   -- where the sender is
+  api_key     text,   -- the publishable key, which the sender needs to call back
+  public_key  text,   -- made by the sender the first time it runs
+  private_key jsonb
+);
+insert into push.config default values on conflict do nothing;
+create table if not exists push.devices (
+  endpoint text primary key,
+  user_id  uuid not null references auth.users (id) on delete cascade,
+  p256dh   text not null,
+  auth     text not null,
+  seen     timestamptz not null default now()
+);
+create index if not exists devices_user on push.devices (user_id);
+create table if not exists push.prefs (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  muted   text[] not null default '{}',
+  zone    text not null default 'America/New_York'
+);
+create table if not exists push.queue (
+  id      bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  kind    text not null check (kind in ('friends', 'trades', 'groups', 'nights', 'test')),
+  title   text not null,
+  body    text not null default '',
+  url     text not null default '',
+  tag     text not null,
+  made    timestamptz not null default now(),
+  taken   timestamptz,
+  tries   int not null default 0,
+  sent    timestamptz
+);
+create index if not exists queue_waiting on push.queue (made) where sent is null;
+create index if not exists queue_user on push.queue (user_id, made);
+alter table public.playgroup_nights add column if not exists reminded timestamptz;
+
+create or replace function push.name(who uuid) returns text language sql stable set search_path = '' as $$ select coalesce((select username from public.profiles where user_id = who), 'Someone') $$;
+-- "2 Sol Ring, Opt and 3 more"
+create or replace function push.cards(l jsonb) returns text language sql immutable set search_path = '' as $$
+  select coalesce((select string_agg(case when (v ->> 'qty')::int > 1 then (v ->> 'qty') || ' ' else '' end || split_part(v ->> 'name', ' // ', 1), ', ' order by n) from jsonb_array_elements(l) with ordinality x(v, n) where n <= 3), 'nothing')
+    || coalesce((select ' and ' || sum((v ->> 'qty')::int) || ' more' from jsonb_array_elements(l) with ordinality x(v, n) where n > 3 having count(*) > 0), '')
+$$;
+-- Calls the sender. If it can't be called, the message waits for the next look, every quarter of an hour.
+create or replace function push.wake() returns void language plpgsql security definer set search_path = '' as $$
+declare c push.config;
+begin
+  select * into c from push.config;
+  if c.url is null or not exists (select 1 from pg_extension where extname = 'pg_net') then return; end if;
+  execute 'select net.http_post(url := $1, body := $2, timeout_milliseconds := 30000)' using c.url, jsonb_build_object('hook', c.hook, 'key', c.api_key);
+exception when others then raise warning 'Notifications: %', sqlerrm;
+end $$;
+-- Writes a message to everyone named who has a device and wants this kind. {when} becomes the time where they are.
+-- The same thing twice in ten minutes is said once, and nobody gets more than 30 an hour.
+create or replace function push.tell(who uuid[], what text, title text, body text, url text, tag text, at timestamptz default null) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  insert into push.queue (user_id, kind, title, body, url, tag)
+  select m.u, what, m.t, m.b, tell.url, tell.tag from (
+    select u, left(tell.title, 120) as t, left(replace(tell.body, '{when}', coalesce(to_char(tell.at at time zone coalesce(p.zone, 'America/New_York'), 'FMDay, FMMon FMDD at FMHH12:MI AM'), '')), 300) as b
+    from (select distinct unnest(who) as u) w left join push.prefs p on p.user_id = w.u
+    where exists (select 1 from push.devices d where d.user_id = w.u) and not (what = any (coalesce(p.muted, '{}')))) m
+  where not exists (select 1 from push.queue q where q.user_id = m.u and q.tag = tell.tag and q.title = m.t and q.body = m.b and q.made > now() - interval '10 minutes')
+    and (select count(*) from push.queue q where q.user_id = m.u and q.made > now() - interval '1 hour') < 30;
+  if found then perform push.wake(); end if;
+end $$;
+
+-- A message is never worth failing the thing it's about, so whatever goes wrong here is only noted.
+create or replace function push.on_friend() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then return null; end if;
+  if new.accepted is null and tg_op = 'INSERT' then perform push.tell(array[new.asked], 'friends', push.name(new.asker) || ' wants to be friends', 'Open the app to answer.', 'account', 'friend-' || new.asker);
+  elsif new.accepted is not null and tg_op = 'UPDATE' and old.accepted is null then perform push.tell(array[new.asker], 'friends', push.name(new.asked) || ' accepted your friend request', '', 'friend/' || push.name(new.asked), 'friend-' || new.asked); end if;
+  return null;
+exception when others then raise warning 'Notifications: %', sqlerrm; return null;
+end $$;
+create or replace function push.on_member() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or new.joined is not null then return null; end if;
+  perform push.tell(array[new.user_id], 'groups', push.name(new.invited_by) || ' invited you to a playgroup', (select g.name from public.playgroups g where g.id = new.group_id), 'play', 'group-' || new.group_id);
+  return null;
+exception when others then raise warning 'Notifications: %', sqlerrm; return null;
+end $$;
+create or replace function push.on_night() returns trigger language plpgsql security definer set search_path = '' as $$
+declare n public.playgroup_nights := case when tg_op = 'DELETE' then old else new end; uid uuid := auth.uid(); grp text; them uuid[]; spot text := coalesce(', ' || n.place, '');
+begin
+  if uid is null or n.starts < now() then return null; end if;
+  select g.name into grp from public.playgroups g where g.id = n.group_id;
+  if not found then return null; end if;  -- the whole group is going away
+  select array_agg(m.user_id) into them from public.playgroup_members m where m.group_id = n.group_id and m.joined is not null and m.user_id <> uid;
+  if tg_op = 'INSERT' then perform push.tell(them, 'nights', 'Game night: ' || grp, '{when}' || spot || '. ' || push.name(uid) || ' asks if you''re coming.', 'group/' || n.group_id, 'night-' || n.id, n.starts);
+  elsif tg_op = 'DELETE' then perform push.tell(them, 'nights', 'Called off: ' || grp, 'The game night on {when} isn''t happening.', 'group/' || n.group_id, 'night-' || n.id, n.starts);
+  elsif old.starts <> new.starts then perform push.tell(them, 'nights', 'New time: ' || grp, 'Game night is now {when}' || spot || '. Are you coming?', 'group/' || n.group_id, 'night-' || n.id, n.starts); end if;
+  return null;
+exception when others then raise warning 'Notifications: %', sqlerrm; return null;
+end $$;
+create or replace function push.on_trade() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then return null; end if;
+  if tg_op = 'INSERT' then perform push.tell(array[new.asked], 'trades', push.name(new.asker) || ' offers you a trade', 'You get ' || push.cards(new.gives) || '. You give ' || push.cards(new.gets) || '.', 'trades', 'trade-' || new.id);
+  elsif new.state = 'done' and old.state = 'open' then perform push.tell(array[new.asker], 'trades', push.name(new.asked) || ' accepted your trade', 'You got ' || push.cards(new.gets) || '. You gave ' || push.cards(new.gives) || '.', 'trades', 'trade-' || new.id);
+  -- Someone who suggests something else declines the first offer as well. Their suggestion says enough.
+  elsif new.state = 'declined' and old.state = 'open' and not exists (select 1 from public.trades t where t.asker = new.asked and t.asked = new.asker and t.state = 'open' and t.sent > now() - interval '2 minutes') then
+    perform push.tell(array[new.asker], 'trades', push.name(new.asked) || ' declined your trade', 'You offered ' || push.cards(new.gives) || ' for ' || push.cards(new.gets) || '.', 'trades', 'trade-' || new.id);
+  end if;
+  return null;
+exception when others then raise warning 'Notifications: %', sqlerrm; return null;
+end $$;
+create or replace trigger push_friend after insert or update on public.friends for each row execute function push.on_friend();
+create or replace trigger push_member after insert on public.playgroup_members for each row execute function push.on_member();
+create or replace trigger push_night after insert or update or delete on public.playgroup_nights for each row execute function push.on_night();
+create or replace trigger push_trade after insert or update on public.trades for each row execute function push.on_trade();
+
+-- Every quarter of an hour: reminds people the day before, tries again what couldn't be sent, and forgets what's old.
+create or replace function push.tick() returns void language plpgsql set search_path = '' as $$
+declare n record;
+begin
+  -- A night planned at the last minute was just announced, so it needs no reminder.
+  for n in update public.playgroup_nights set reminded = now() where reminded is null and starts between now() + interval '1 hour' and now() + interval '24 hours' and added < now() - interval '12 hours' returning * loop
+    perform push.tell((select array_agg(m.user_id) from public.playgroup_members m where m.group_id = n.group_id and m.joined is not null and not exists (select 1 from public.playgroup_answers a where a.night_id = n.id and a.user_id = m.user_id and a.answer = 'no')),
+      'nights', 'Reminder: ' || (select g.name from public.playgroups g where g.id = n.group_id), 'Game night is {when}' || coalesce(', ' || n.place, '') || '.', 'group/' || n.group_id, 'night-' || n.id, n.starts);
+  end loop;
+  delete from push.queue where made < now() - interval '2 days';
+  delete from push.devices where seen < now() - interval '180 days';
+  if exists (select 1 from push.queue where sent is null and tries < 4 and made > now() - interval '6 hours') then perform push.wake(); end if;
+end $$;
+create or replace function push.on_moved() returns trigger language plpgsql set search_path = '' as $$ begin new.reminded := null; return new; end $$;
+create or replace trigger push_moved before update of starts on public.playgroup_nights for each row when (old.starts is distinct from new.starts) execute function push.on_moved();
+
+-- For the app: this device, and what its owner wants to hear about.
+create or replace function public.notice_settings() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  return jsonb_build_object('key', (select public_key from push.config), 'muted', coalesce((select to_jsonb(muted) from push.prefs where user_id = auth.uid()), '[]'), 'devices', (select count(*) from push.devices where user_id = auth.uid()));
+end $$;
+create or replace function public.save_device(endpoint text, p256dh text, auth text, zone text) returns void language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Not signed in'; end if;
+  -- Only the services phones and browsers really use, so this can't be pointed at anything else.
+  if length(endpoint) > 1000 or endpoint !~ '^https://([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)/' or p256dh !~ '^[A-Za-z0-9_-]{87}$' or save_device.auth !~ '^[A-Za-z0-9_-]{22}$' then raise exception 'This browser''s notifications aren''t supported.'; end if;
+  insert into push.devices as d (endpoint, user_id, p256dh, auth) values (save_device.endpoint, uid, save_device.p256dh, save_device.auth) on conflict on constraint devices_pkey do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, seen = now();
+  delete from push.devices d where d.user_id = uid and d.endpoint not in (select x.endpoint from push.devices x where x.user_id = uid order by x.seen desc limit 10);
+  insert into push.prefs (user_id, zone) values (uid, case when exists (select 1 from pg_timezone_names z where z.name = save_device.zone) then save_device.zone else 'America/New_York' end) on conflict (user_id) do update set zone = excluded.zone;
+end $$;
+create or replace function public.drop_device(endpoint text) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  delete from push.devices d where d.endpoint = drop_device.endpoint and d.user_id = auth.uid();
+end $$;
+create or replace function public.mute_notices(kinds text[]) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  insert into push.prefs (user_id, muted) select auth.uid(), array(select distinct k from unnest(kinds) k where k in ('friends', 'trades', 'groups', 'nights') order by k) on conflict (user_id) do update set muted = excluded.muted;
+end $$;
+create or replace function public.test_notice() returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  perform push.tell(array[auth.uid()], 'test', 'Notifications are working', 'Sent ' || to_char(now() at time zone coalesce((select zone from push.prefs where user_id = auth.uid()), 'America/New_York'), 'FMHH12:MI:SS AM') || '.', 'settings', 'test');
+end $$;
+
+-- For the sender, which has no account. Each checks the secret first.
+create or replace function public.push_take(hook text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare c push.config; res jsonb;
+begin
+  select * into c from push.config;
+  if push_take.hook is distinct from c.hook then raise exception 'Not for visitors'; end if;
+  with mine as (update push.queue set taken = now(), tries = tries + 1 where id in (
+      select id from push.queue where sent is null and tries < 4 and made > now() - interval '6 hours' and (taken is null or taken < now() - interval '2 minutes') order by id limit 100 for update skip locked) returning *)
+  select jsonb_agg(jsonb_build_object('id', q.id, 'endpoint', d.endpoint, 'p256dh', d.p256dh, 'auth', d.auth, 'message', jsonb_build_object('title', q.title, 'body', q.body, 'url', q.url, 'tag', q.tag)) order by q.id) into res from mine q join push.devices d on d.user_id = q.user_id;
+  return jsonb_build_object('keys', case when c.private_key is not null then jsonb_build_object('publicKey', c.public_key, 'privateKey', c.private_key) end, 'jobs', coalesce(res, '[]'::jsonb));
+end $$;
+create or replace function public.push_setup(hook text, public_key text, private_key jsonb) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if push_setup.hook is distinct from (select c.hook from push.config c) then raise exception 'Not for visitors'; end if;
+  update push.config c set public_key = push_setup.public_key, private_key = push_setup.private_key where c.private_key is null;
+end $$;
+create or replace function public.push_done(hook text, sent bigint[], gone text[]) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if push_done.hook is distinct from (select c.hook from push.config c) then raise exception 'Not for visitors'; end if;
+  update push.queue q set sent = now() where q.id = any (push_done.sent);
+  delete from push.devices d where d.endpoint = any (push_done.gone);
+end $$;
+revoke all on all tables    in schema push from public, anon, authenticated;
+revoke all on all functions in schema push from public, anon, authenticated;
+
+do $$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_net') then create extension if not exists pg_net; end if;
+  if exists (select 1 from pg_extension where extname = 'pg_cron') or exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('notifications', '*/15 * * * *', 'select push.tick()');
+  end if;
+end $$;
+
+-- 8. What else follows an account ---------------------------------------------------------------------------
 -- Work in progress and choices: scans that haven't been added yet, the pick list in use, named versions of a deck, and a few settings.
 -- These are simpler than cards. Each is one row, the last change wins, and nobody but their owner can reach them, through one function.
 
@@ -930,7 +1131,7 @@ begin
   return jsonb_build_object('echo', echo, 'rows', coalesce(page, '[]'::jsonb), 'after', coalesce(top, after), 'more', n = 500);
 end $$;
 
--- 8. A copy of everything, once a week ---------------------------------------------------------------------
+-- 9. A copy of everything, once a week ---------------------------------------------------------------------
 -- Kept inside the database, for when something is deleted or damaged by mistake. A person's copies go with their account.
 -- A playgroup's stay up to five weeks after it's deleted, so it can be brought back. Nobody can reach any of this through the app.
 -- To bring something back, run one of these in the SQL Editor:
@@ -1044,7 +1245,7 @@ do $$ begin
   end if;
 end $$;
 
--- 9. Let users delete their own account and everything in it ------------------------------------------------
+-- 10. Let users delete their own account and everything in it ------------------------------------------------
 
 create or replace function public.delete_account() returns void
 language plpgsql security definer set search_path = '' as $$
@@ -1055,7 +1256,7 @@ begin
   delete from auth.users where id = auth.uid();
 end $$;
 
--- 10. Permissions --------------------------------------------------------------------------------------------
+-- 11. Permissions --------------------------------------------------------------------------------------------
 
 revoke all on public.records, public.shares, public.profiles, public.friends, public.blocks, public.grants,
   public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats, public.extras,
@@ -1159,3 +1360,20 @@ grant  execute on function public.my_trades() to authenticated;
 revoke execute on function public.trade_lines(jsonb) from public, anon, authenticated;
 revoke execute on function public.trade_take(uuid, jsonb, jsonb, boolean) from public, anon, authenticated;
 revoke execute on function public.trade_give(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.notice_settings() from public, anon;
+grant  execute on function public.notice_settings() to authenticated;
+revoke execute on function public.save_device(text, text, text, text) from public, anon;
+grant  execute on function public.save_device(text, text, text, text) to authenticated;
+revoke execute on function public.drop_device(text) from public, anon;
+grant  execute on function public.drop_device(text) to authenticated;
+revoke execute on function public.mute_notices(text[]) from public, anon;
+grant  execute on function public.mute_notices(text[]) to authenticated;
+revoke execute on function public.test_notice() from public, anon;
+grant  execute on function public.test_notice() to authenticated;
+-- The sender has no account. The secret is what lets it in.
+revoke execute on function public.push_take(text) from public, authenticated;
+grant  execute on function public.push_take(text) to anon;
+revoke execute on function public.push_setup(text, text, jsonb) from public, authenticated;
+grant  execute on function public.push_setup(text, text, jsonb) to anon;
+revoke execute on function public.push_done(text, bigint[], text[]) from public, authenticated;
+grant  execute on function public.push_done(text, bigint[], text[]) to anon;
