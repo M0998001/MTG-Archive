@@ -37,7 +37,9 @@ import { Tags } from './screens/Tags.tsx';
 import { Account, FriendPage } from './screens/Account.tsx';
 import { usePeople } from './store/people.ts';
 import './store/extras.ts';
-import { useAsked, useTable } from './store/groups.ts';
+import { tableAt, useAsked, useTable } from './store/groups.ts';
+import { PlayPage } from './screens/Play.tsx';
+import { SharingPage } from './screens/Sharing.tsx';
 import { GroupPage } from './screens/Groups.tsx';
 import { ReportPage } from './screens/Report.tsx';
 import { TablePage } from './screens/Table.tsx';
@@ -49,14 +51,14 @@ import { FromFriendPage, SharedPage } from './screens/SharedPage.tsx';
 const playtest = () => import('./screens/Playtest.tsx');
 const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 
-const STATS: Area = ['stats', 'Stats', 'stats', ['stats']];
+const STATS: Area = ['stats', 'Stats', 'stats', ['stats', 'value']];
 const TABS: Area[] = [
-  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'value', 'tags', 'pick', 'artwork', 'import', 'wants']],
+  ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'tags', 'pick', 'artwork', 'import', 'wants']],
   ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
-  ['playtest', 'Playtest', 'playtest', ['playtest']],
-  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'add', 'with', 'join', 'group', 'report', 'table']],
+  ['play', 'Play', 'playtest', ['play', 'playtest', 'group', 'report', 'table']],
+  ['account', 'Account', 'account', ['account', 'friends', 'friend', 'add', 'with', 'join', 'sharing']],
 ];
 
 /** A card from its address, which is either the page's own or the one open beside the page. */
@@ -111,7 +113,9 @@ function Screen() {
     case 'decks': return <Decks />;
     case 'deck': return <DeckPage key={b} id={b} />;
     case 'scan': return <Scan to={r.params.get('to') ?? (r.params.has('b') ? `binder:${r.params.get('b')}` : undefined)} />;
-    case 'playtest': return <Suspense fallback={<><Header top title="Playtest" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest key={r.params.get('deck') ?? ''} deck={r.params.get('deck') ?? undefined} /></Suspense>;
+    case 'playtest': return <Suspense fallback={<><Header title="Playtest" backTo="play" /><main><p className="hint" role="status">Getting the pilots ready…</p></main></>}><Playtest key={r.params.get('deck') ?? ''} deck={r.params.get('deck') ?? undefined} /></Suspense>;
+    case 'play': return <PlayPage />;
+    case 'sharing': return <SharingPage />;
     case 'stats': return <Stats />;
     case 'settings': return <Settings />;
     case 'history': return r.params.has('deck') ? <DeckHistory key={r.params.get('deck')} id={r.params.get('deck')!} /> : <History />;
@@ -131,14 +135,14 @@ function Screen() {
 
 /** On a phone, statistics open from the collection, so that's the place that stays marked. */
 function Dock() {
-  const { path } = useRoute(), at = path[0] ?? '', here = at === 'stats' ? '' : at, asking = (usePeople().people?.incoming.length ?? 0) + useAsked(), table = useTable();
+  const { path } = useRoute(), at = path[0] ?? '', here = STATS[3].includes(at) ? '' : at, waits: Record<string, number> = { account: usePeople().people?.incoming.length ?? 0, play: useAsked() }, table = useTable();
   // A game in progress has the whole screen.
-  if (at === 'table' && table?.group === path[1]) return null;
+  if (table && path.join('/') === tableAt(table)) return null;
   return (
     <nav className="dock" aria-label="Main">
       {TABS.map(([to, label, icon, has]) => (
-        <button type="button" key={label} className={to === 'scan' ? 'dock-scan' : undefined} aria-label={to === 'scan' ? 'Scan cards' : to === 'account' && asking ? `Account, ${asking} waiting` : undefined} aria-current={has.includes(here) ? 'page' : undefined} onClick={() => go(to)}>
-          <Icon name={icon} size={to === 'scan' ? 26 : 23} />{to !== 'scan' && <span>{label}</span>}{to === 'account' && asking > 0 && <span className="badge" aria-hidden="true">{asking}</span>}
+        <button type="button" key={label} className={to === 'scan' ? 'dock-scan' : undefined} aria-label={to === 'scan' ? 'Scan cards' : waits[to] ? `${label}, ${waits[to]} waiting` : undefined} aria-current={has.includes(here) ? 'page' : undefined} onClick={() => go(to)}>
+          <Icon name={icon} size={to === 'scan' ? 26 : 23} />{to !== 'scan' && <span>{label}</span>}{waits[to] > 0 && <span className="badge" aria-hidden="true">{waits[to]}</span>}
         </button>
       ))}
     </nav>

@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
-import { deleteAccount, deleteShare, forget, listShares, pendingCount, sendReset, setPassword, shareUrl, signIn, signOut, signUp, sync, useCloud, type Share } from '../store/cloud.ts';
+import { deleteAccount, forget, pendingCount, sendReset, setPassword, signIn, signOut, signUp, sync, useCloud } from '../store/cloud.ts';
 import { syncLine } from '../core/protection.ts';
 import { scansUnsent } from '../store/extras.ts';
-import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Grant, type Match, type People } from '../store/people.ts';
+import { acceptFriend, askFriend, blockPerson, dropFriend, friendPath, inviteUrl, loadPeople, NAME_HINT, usePeople, wantUsername, type FromFriend, type Match, type People } from '../store/people.ts';
 import { useData } from '../store/store.ts';
 import { Button, Confirm, Empty, Field, Header, IconButton, MenuItem, plural, say, Segmented, shareLink, Sheet } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
-import { ShareSheet } from '../ui/share-sheet.tsx';
-import { GroupList, JoinCard, useInvitedTo } from './Groups.tsx';
+import { SharingLink } from './Sharing.tsx';
+import { JoinCard, useInvitedTo } from './Groups.tsx';
 import { matchCount } from './Wants.tsx';
 import { useDB } from '../ui/app-context.ts';
 import { CardRow } from '../ui/cards-ui.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { spotText, useShown, VisibilitySheet } from '../ui/visibility.tsx';
+import { spotText } from '../ui/visibility.tsx';
 import { useWide } from '../ui/wide.ts';
 import { UsernameForm } from '../ui/username.tsx';
 
@@ -71,18 +71,6 @@ function NewPassword({ email }: { email: string }) {
   );
 }
 
-const SHARE_KIND = { collection: 'Whole collection', binder: 'Binder', deck: 'Deck' } as const;
-function Links() {
-  const data = useData();
-  const [list, setList] = useState<Share[]>();
-  const [bad, setBad] = useState('');
-  useEffect(() => { listShares().then(setList).catch((e) => setBad(e.message)); }, []);
-  if (bad) return <p className="problem">{bad}</p>;
-  if (!list?.length) return <p className="hint">{list ? 'Nothing is shared right now.' : 'Loading your links.'}</p>;
-  const nameOf = (s: Share) => (s.kind === 'binder' ? data.binders : data.decks as { id: string; name: string }[]).find((x) => x.id === s.target)?.name ?? (s.kind === 'collection' ? '' : 'deleted');
-  return <ul className="format-list">{list.map((s) => <li key={s.token}><a className="link" href={shareUrl(s.token)}>{SHARE_KIND[s.kind]}{nameOf(s) && `: ${nameOf(s)}`}</a><Button kind="quiet" onClick={() => { deleteShare(s.token).then(() => { setList(list.filter((x) => x !== s)); say('Link turned off'); }).catch((e) => setBad(e.message)); }}>Stop sharing</Button></li>)}</ul>;
-}
-
 /** The account, the friends it has, and what they show each other. `add` is the username in an invite link, and `join` the code in a playgroup's. */
 export function Account({ add, join }: { add?: string; join?: string }) {
   const cloud = useCloud(), wide = useWide() > 0;
@@ -112,29 +100,36 @@ function SignedOut({ add, join }: { add?: string; join?: string }) {
   );
 }
 
+/** The people: friends, what they have to trade, and what they may see. The account itself is looked after in Settings. */
 function SignedIn({ add, join }: { add?: string; join?: string }) {
   const cloud = useCloud(), { people, error } = usePeople();
-  const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'name'>('');
-  const pending = pendingCount(), waiting = scansUnsent(cloud.ownerId);
   useEffect(() => { void loadPeople(); }, [cloud.session?.userId]);
   return (
     <>
-      <section className="me">
-        {people?.username && <h2>{people.username}</h2>}
-        <p>{cloud.session!.email}</p>
-        <p className={cloud.sync === 'error' ? 'problem' : 'hint'} role="status">{syncLine(cloud, pending)}</p>
-        <div className="action-row"><Button onClick={() => void sync()} disabled={cloud.sync === 'syncing'}>Sync now</Button>{people?.username && <Button onClick={() => setSheet('name')}>Change username</Button>}</div>
-        <p className="hint">Your cards, binders, decks, wants and goals are the same on every device you sign in on. So are tags, saved searches, named deck versions, pick lists and scans you haven’t added yet. Page layouts, recent searches and the list of past changes stay on each device.</p>
-      </section>
+      {people?.username && <button type="button" className="friend-row me" onClick={() => go('settings')}><i aria-hidden="true">{people.username[0].toUpperCase()}</i><span><b>{people.username}</b><small>{syncLine(cloud, pendingCount())}. Account settings</small></span><Icon name="chevron" size={20} /></button>}
       {!people ? (error ? <div className="notice"><p>Your friends couldn’t be loaded. {error}</p><Button onClick={() => void loadPeople()}>Try again</Button></div> : <p className="hint" role="status">Loading your friends.</p>)
         : !people.username ? <UsernameForm />
         : <>{join && <JoinCard code={join} />}<Everybody people={people} add={add} /></>}
-      <section><h2>Shared links</h2><Links /></section>
-      <section><MenuItem icon="close" detail="Your collection stays in your account" onClick={() => setSheet('out')}>Sign out</MenuItem><MenuItem icon="trash" danger detail="Removes your account and everything stored in it" onClick={() => setSheet('delete')}>Delete account</MenuItem></section>
+    </>
+  );
+}
+
+/** In Settings: who's signed in, and everything that can be done about that. */
+export function AccountSettings() {
+  const cloud = useCloud(), { people } = usePeople(), pending = pendingCount(), waiting = scansUnsent(cloud.ownerId);
+  const [sheet, setSheet] = useState<'' | 'out' | 'delete' | 'name'>('');
+  return (
+    <section className="account-settings">
+      <h2>Account</h2>
+      <div><p><b>{people?.username ?? 'No username yet'}</b></p><p>{cloud.session!.email}</p><p className={cloud.sync === 'error' ? 'problem' : 'hint'} role="status">{syncLine(cloud, pending)}</p></div>
+      <div className="action-row"><Button onClick={() => void sync()} disabled={cloud.sync === 'syncing' && pending > 0}>Sync now</Button>{people && <Button onClick={() => setSheet('name')}>{people.username ? 'Change username' : 'Choose a username'}</Button>}</div>
+      <MenuItem icon="close" detail="Your collection stays in your account" onClick={() => setSheet('out')}>Sign out</MenuItem>
+      <MenuItem icon="trash" danger detail="Removes your account and everything stored in it" onClick={() => setSheet('delete')}>Delete account</MenuItem>
+      <details><summary>What’s the same on every device</summary><p className="hint">Your cards, binders, decks, wants and goals are the same on every device you sign in on. So are tags, saved searches, named deck versions, pick lists and scans you haven’t added yet. Page layouts, recent searches and the list of past changes stay on each device.</p></details>
       {sheet === 'out' && <Confirm title="Sign out?" action="Sign out" danger={pending + waiting > 0} onClose={() => setSheet('')} onConfirm={() => { void signOut().then(() => say('Signed out')); }}>{pending > 0 ? `${plural(pending, 'change')} on this device ${pending === 1 ? 'hasn’t' : 'haven’t'} synced yet and will be lost. Sync first to keep ${pending === 1 ? 'it' : 'them'}.` : 'Your collection stays in your account. It’s removed from this device until you sign in again.'}{waiting > 0 && ` ${plural(waiting, 'scanned card')} ${waiting === 1 ? 'that hasn’t' : 'that haven’t'} reached your account will be cleared too.`}</Confirm>}
       {sheet === 'delete' && <DeleteAccount onClose={() => setSheet('')} />}
-      {sheet === 'name' && <Sheet title="Change username" onClose={() => setSheet('')}><p>Your friends stay your friends and see the new name. Invite links with the old name stop working.</p><UsernameForm now={people!.username!} onDone={() => setSheet('')} /></Sheet>}
-    </>
+      {sheet === 'name' && <Sheet title={people?.username ? 'Change username' : 'Choose a username'} onClose={() => setSheet('')}>{people?.username && <p>Your friends stay your friends and see the new name. Invite links with the old name stop working.</p>}<UsernameForm now={people?.username ?? ''} onDone={() => setSheet('')} /></Sheet>}
+    </section>
   );
 }
 
@@ -151,7 +146,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
 }
 
 function Everybody({ people, add }: { people: People; add?: string }) {
-  const { shared, grants, matches, error } = usePeople(), theirs = matchCount(matches, 'have'), mine = matchCount(matches, 'want');
+  const { shared, matches, error } = usePeople(), theirs = matchCount(matches, 'have'), mine = matchCount(matches, 'want');
   const [name, setName] = useState(add ?? '');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -163,7 +158,6 @@ function Everybody({ people, add }: { people: People; add?: string }) {
   return (
     <>
       {people.incoming.length > 0 && <section><h2>Waiting for your answer</h2><ul className="format-list">{people.incoming.map((n) => <li key={n}><b>{n}</b><span className="action-row"><Button disabled={busy} label={`Decline ${n}`} onClick={() => void run(() => dropFriend(n), 'Request declined')}>Decline</Button><Button kind="main" disabled={busy} label={`Accept ${n}`} onClick={() => void run(() => acceptFriend(n), (ok) => (ok ? `You and ${n} are friends` : `${n} took the request back`))}>Accept</Button></span></li>)}</ul></section>}
-      <GroupList />
       {people.friends.length > 0 && <section><h2>Friends</h2><div className="friend-list">{people.friends.map((n) => { const of = (way: Match['way']) => matches.filter((m) => m.friend === n && m.way === way).length; return <FriendRow key={n} name={n} detail={friendLine(shared.filter((x) => x.owner === n), of('have'), of('want'))} />; })}</div></section>}
       <form className="add-friend" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Add a friend by username">{(id) => <input id={id} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={21} value={name} onChange={(e) => { setName(e.target.value); setBad(''); }} />}</Field>
@@ -173,7 +167,7 @@ function Everybody({ people, add }: { people: People; add?: string }) {
       {(bad || error) && <p className="problem" role="alert">{bad || error}</p>}
       {people.friends.length > 0 && <section><h2>Trades</h2><MenuItem icon="heart" detail={theirs + mine ? [theirs > 0 && `Friends have ${plural(theirs, 'card')} you want`, mine > 0 && `They want ${plural(mine, 'card')} you have`].filter(Boolean).join('. ') : 'List what you want, and see which friends have it'} onClick={() => go('wants')}>Wants</MenuItem></section>}
       {!people.friends.length && !people.incoming.length && <Empty title="No friends here yet">Send your invite link, or enter a friend’s username. Once they accept, what you share with each other shows up here.</Empty>}
-      <YourShares grants={grants} />
+      <SharingLink />
       {people.outgoing.length > 0 && <section><h2>Requests you sent</h2><ul className="format-list">{people.outgoing.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Cancel request to ${n}`} onClick={() => void run(() => dropFriend(n), 'Request canceled')}>Cancel</Button></li>)}</ul></section>}
       {people.blocked.length > 0 && <section><h2>Blocked</h2><ul className="format-list">{people.blocked.map((n) => <li key={n}><span>{n}</span><Button kind="quiet" disabled={busy} label={`Unblock ${n}`} onClick={() => void run(() => blockPerson(n, false), `${n} is unblocked`)}>Unblock</Button></li>)}</ul></section>}
     </>
@@ -210,7 +204,7 @@ export function FriendPage({ name }: { name: string }) {
         {bad && <p className="problem" role="alert">{bad}</p>}
         <section><h2>Shared with you</h2>
           {items.length ? items.map((x) => <MenuItem key={friendPath(x)} icon={x.trade ? 'swap' : ICON[x.kind]} detail={x.trade ? 'Trade binder' : x.kind === 'collection' ? undefined : KIND[x.kind]} onClick={() => go(friendPath(x))}>{x.name || KIND[x.kind]}</MenuItem>)
-            : <p className="hint">{friend} isn’t sharing anything with you yet. On their Account page, under What friends can see, they can make their collection public to friends.</p>}
+            : <p className="hint">{friend} isn’t sharing anything with you yet. On their Account page, under Sharing, they can make their collection public to friends.</p>}
         </section>
         {theirs.length > 0 && <section><h2>They have, you want</h2>{cards(theirs, (m) => [...new Set(m.spots.map(spotText))].slice(0, 3).join(', '))}</section>}
         {mine.length > 0 && <section><h2>You have, they want</h2>{cards(mine, (m) => `Wants ${m.qty}`)}</section>}
@@ -228,21 +222,4 @@ function FriendMenu({ name, onClose, run }: { name: string; onClose: () => void;
     </Confirm>
   );
   return <Sheet title={name} onClose={onClose}><MenuItem icon="close" onClick={() => setSure('drop')}>Remove friend</MenuItem><MenuItem icon="warn" danger onClick={() => setSure('block')}>Block</MenuItem></Sheet>;
-}
-
-function YourShares({ grants }: { grants: Grant[] }) {
-  const { binders, decks } = useData();
-  const [open, setOpen] = useState<Grant>();
-  const nameOf = (g: Grant) => (g.kind === 'collection' ? KIND.collection : (g.kind === 'binder' ? binders : decks as { id: string; name: string }[]).find((x) => x.id === g.target)?.name);
-  const live = grants.filter((g) => g.kind !== 'collection' && nameOf(g)), shown = useShown(), some = grants.find((g) => g.kind === 'collection')?.names ?? [], up = binders.filter((b) => b.show);
-  const [who, setWho] = useState(false);
-  return (
-    <section>
-      <h2>What friends can see</h2>
-      <MenuItem icon="eye" detail={`${shown === 'public' ? 'Public to friends' : shown === 'some' ? some.join(', ') : 'Private'}${up.length ? `. ${up.map((b) => `${b.name}: ${b.show === 'trade' ? 'trade binder' : b.show}`).join(', ')}` : ''}`} onClick={() => setWho(true)}>Your collection</MenuItem>
-      {who && <VisibilitySheet onClose={() => setWho(false)} />}
-      {live.length ? live.map((g) => <MenuItem key={`${g.kind}${g.target}`} icon={ICON[g.kind]} detail={g.everyone ? 'All friends' : g.names.join(', ')} onClick={() => setOpen(g)}>{nameOf(g)}</MenuItem>) : <p className="hint">To show a deck, open it and choose Share.</p>}
-      {open && <ShareSheet kind={open.kind} target={open.target} name={open.kind === 'collection' ? 'your collection' : nameOf(open) ?? 'this'} onClose={() => setOpen(undefined)} />}
-    </section>
-  );
 }

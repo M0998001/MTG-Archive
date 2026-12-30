@@ -1,11 +1,12 @@
 // The life counter: lay the phone in the middle of the table. When the game is over, it fills in the report.
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { imageUrl } from '../core/cards.ts';
 import { lifeFor, outWhy, passTurn, seating, seatName, strike, type Place, type Spot, type Table } from '../core/pod.ts';
-import { loadGroup, setTable, useGroups, useMe, useTable, type OpenGroup } from '../store/groups.ts';
+import { getGroups, loadGroup, setTable, useGroups, useMe, useTable, type OpenGroup } from '../store/groups.ts';
+import { usePeople } from '../store/people.ts';
 import { useDB } from '../ui/app-context.ts';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Chip, cx, Empty, Field, Header, MenuItem, plural, say, Select, Sheet, Stepper } from '../ui/parts.tsx';
+import { Button, Chip, cx, Empty, Field, Header, MenuItem, plural, say, Segmented, Select, Sheet, Stepper } from '../ui/parts.tsx';
 import { back, go } from '../ui/router.ts';
 import { sit, SeatPicker, useDeckName, type Sat } from '../ui/seats.tsx';
 import { PLAYED, playedName } from './Report.tsx';
@@ -15,8 +16,9 @@ const useSideways = () => useSyncExternalStore((f) => { SIDEWAYS.addEventListene
 
 export function TablePage({ id }: { id: string }) {
   const { open, error } = useGroups(), group = open[id], table = useTable(), { sure } = useMe();
-  useEffect(() => { void loadGroup(id); }, [id]);
-  if (table?.group === id) return <Counter table={table} />;
+  useEffect(() => { if (id !== 'quick') void loadGroup(id); }, [id]);
+  if (table && (table.group || 'quick') === id) return <Counter table={table} />;
+  if (id === 'quick') return <Quick busy={!!table} />;
   if (group && !sure) return <><Header title="Start a game" backTo={`group/${id}`} /><main><p className="hint" role="status">Loading.</p></main></>;
   if (!group) return <><Header title="Start a game" backTo={`group/${id}`} /><main>{group === undefined && !error ? <p className="hint" role="status">Loading.</p> : <Empty title="This playgroup couldn’t be opened" action={<Button onClick={() => go('account')}>Go to your account</Button>}>{error}</Empty>}</main></>;
   return <Setup group={group} busy={!!table} />;
@@ -52,6 +54,34 @@ function Setup({ group, busy }: { group: OpenGroup; busy: boolean }) {
   );
 }
 
+/** A table for whoever is there: how many, and off you go. Names are optional, and so is an account. */
+function Quick({ busy }: { busy: boolean }) {
+  const { me } = useMe(), friends = usePeople().people?.friends ?? [], names = useId();
+  const [n, setN] = useState(4), [who, setWho] = useState<string[]>([]), [format, setFormat] = useState('commander'), [life, setLife] = useState(lifeFor(format));
+  const nameOf = (i: number) => (who[i] ?? (i ? '' : me ?? '')).trim() || `Player ${i + 1}`;
+  const start = () => { setTable({ group: '', format, start: life, began: Date.now(), round: 1, active: 0, places: Array.from({ length: n }, (_, i) => ({ guest: nameOf(i), cards: [], life, poison: 0, hurt: {} })) }); scrollTo(0, 0); };
+  return (
+    <>
+      <Header title="Life counter" backTo="play" />
+      <main className="report">
+        {busy && <p className="notice">There’s a playgroup game open on this device. Starting this one clears it.</p>}
+        <section><h2>Players</h2><Segmented label="How many players" value={`${n}`} onChange={(v) => setN(Number(v))} options={['2', '3', '4', '5', '6', '7', '8'].map((v) => [v, v] as const)} /></section>
+        <section className="two">
+          <Select label="Format" value={format} options={PLAYED} onChange={(f) => { setFormat(f); setLife(lifeFor(f)); }} />
+          <Field label="Starting life">{(id) => <input id={id} type="number" inputMode="numeric" min={1} max={999} value={life || ''} onChange={(e) => setLife(Math.min(999, Math.max(0, Math.round(Number(e.target.value)) || 0)))} />}</Field>
+        </section>
+        <Button kind="main" wide disabled={!life} onClick={start}>Start</Button>
+        <details><summary>Names</summary>
+          <p className="hint">In turn order. {friends.length > 0 ? 'Use a friend’s username to count the game for them, if you report it to a playgroup later.' : 'Leave them empty to go by Player 1, Player 2 and so on.'}</p>
+          <div className="two">{Array.from({ length: n }, (_, i) => <Field key={i} label={`Player ${i + 1}`}>{(id) => <input id={id} autoComplete="off" maxLength={30} list={names} value={who[i] ?? (i ? '' : me ?? '')} onChange={(e) => { const l = [...who]; l[i] = e.target.value; setWho(l); }} />}</Field>)}</div>
+          <datalist id={names}>{friends.map((f) => <option key={f} value={f} />)}</datalist>
+        </details>
+        <p className="hint">Lay your phone in the middle of the table. It counts life, commander damage and poison, and works without a connection. Afterward you can report the game to a playgroup.</p>
+      </main>
+    </>
+  );
+}
+
 /** Keeps the screen lit, where the browser can. */
 function useAwake() {
   useEffect(() => {
@@ -67,7 +97,7 @@ function Counter({ table }: { table: Table }) {
   const [menu, setMenu] = useState(false), [about, setAbout] = useState<number>();
   useAwake();
   const change = (i: number, f: (p: Place) => Place) => setTable({ ...table, places: places.map((p, k) => (k === i ? f(p) : p)) });
-  const left = places.filter((p) => !outWhy(p)), report = () => go(`report/${table.group}?table=1`);
+  const [over, setOver] = useState(false), left = places.filter((p) => !outWhy(p)), report = () => (table.group ? go(`report/${table.group}?table=1`) : setOver(true));
   return (
     <main className="tabletop" aria-label="Life counter">
       <h1 className="sr">Life counter</h1>
@@ -77,10 +107,11 @@ function Counter({ table }: { table: Table }) {
       <div className="table-bar">
         <button type="button" className="icon-btn" aria-label="Game menu" onClick={() => setMenu(true)}><Icon name="more" /></button>
         <p role="status">{left.length === 1 ? <><b>{seatName(left[0])}</b> is the last one standing</> : left.length === 0 ? 'Nobody is left standing' : <>Round {table.round}, <b>{seatName(places[table.active])}</b>’s turn</>}</p>
-        {left.length > 1 ? <Button onClick={() => setTable(passTurn(table))}>Pass turn</Button> : <Button kind="main" onClick={report}>Report</Button>}
+        {left.length > 1 ? <Button onClick={() => setTable(passTurn(table))}>Pass turn</Button> : <Button kind="main" onClick={report}>{table.group ? 'Report' : 'Finish'}</Button>}
       </div>
       {about !== undefined && <SeatSheet table={table} at={about} onChange={(f) => change(about, f)} onClose={() => setAbout(undefined)} />}
-      {menu && <GameMenu table={table} report={report} onClose={() => setMenu(false)} />}
+      {over && <Finish table={table} onClose={() => setOver(false)} />}
+      {menu && <GameMenu table={table} report={() => { setMenu(false); report(); }} onClose={() => setMenu(false)} />}
     </main>
   );
 }
@@ -134,13 +165,32 @@ function SeatSheet({ table, at, onChange, onClose }: { table: Table; at: number;
   );
 }
 
+/** A game that wasn't started from a playgroup is over. It can still be reported to one. */
+function Finish({ table, onClose }: { table: Table; onClose: () => void }) {
+  const mine = useGroups().groups?.filter((g) => g.joined) ?? [], [busy, setBusy] = useState(''), [bad, setBad] = useState('');
+  const send = async (id: string) => {
+    setBusy(id); setBad(''); await loadGroup(id);
+    const g = getGroups().open[id];
+    if (!g) { setBad(getGroups().error ?? 'That playgroup couldn’t be opened.'); setBusy(''); return; }
+    // Anyone who goes by a member's username is that member.
+    setTable({ ...table, group: id, places: table.places.map((p) => { const m = g.members.find((x) => x.toLowerCase() === p.guest?.toLowerCase()); return m ? { ...p, player: m, guest: undefined } : p; }) });
+    go(`report/${id}?table=1`, { replace: true });
+  };
+  return (
+    <Sheet title="Finish this game" onClose={onClose} footer={<Button kind={mine.length ? 'plain' : 'main'} wide onClick={() => { setTable(null); go('play', { replace: true }); say('Good game'); }}>Finish without reporting</Button>}>
+      {mine.length > 0 ? <><p>Report it to a playgroup and it counts in the standings.</p>{mine.map((g) => <MenuItem key={g.id} icon="friends" detail={busy === g.id ? 'Opening' : undefined} onClick={() => void send(g.id)}>{g.name}</MenuItem>)}</> : <p>With a playgroup you can report games like this one, and see standings and stats for everyone in it.</p>}
+      {bad && <p className="problem" role="alert">{bad}</p>}
+    </Sheet>
+  );
+}
+
 function GameMenu({ table, report, onClose }: { table: Table; report: () => void; onClose: () => void }) {
   const [sure, setSure] = useState<'' | 'again' | 'end'>(''), [roll, setRoll] = useState(''), minutes = Math.max(0, Math.round((Date.now() - table.began) / 60_000));
   const again = () => { setTable({ ...table, began: Date.now(), round: 1, active: 0, places: table.places.map((p) => ({ player: p.player, guest: p.guest, deck: p.deck, cards: p.cards, life: table.start, poison: 0, hurt: {} })) }); onClose(); };
   const dice = (n: number) => setRoll(n === 2 ? (Math.random() < .5 ? 'Heads' : 'Tails') : `${n}-sided die: ${1 + Math.floor(Math.random() * n)}`);
   if (sure) return (
-    <Sheet title={sure === 'again' ? 'Start over?' : 'End without reporting?'} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" onClick={() => { if (sure === 'again') again(); else { const g = table.group; setTable(null); go(`group/${g}`, { replace: true }); } }}>{sure === 'again' ? 'Start over' : 'End game'}</Button></>}>
-      <p>{sure === 'again' ? `Everyone goes back to ${table.start} life, with the same players and decks.` : 'This game won’t count in the playgroup’s stats.'}</p>
+    <Sheet title={sure === 'again' ? 'Start over?' : table.group ? 'End without reporting?' : 'Clear this game?'} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" onClick={() => { if (sure === 'again') again(); else { const g = table.group; setTable(null); go(g ? `group/${g}` : 'play', { replace: true }); } }}>{sure === 'again' ? 'Start over' : 'End game'}</Button></>}>
+      <p>{sure === 'again' ? `Everyone goes back to ${table.start} life, with the same players and decks.` : table.group ? 'This game won’t count in the playgroup’s stats.' : 'The life totals are cleared.'}</p>
     </Sheet>
   );
   return (
@@ -148,10 +198,10 @@ function GameMenu({ table, report, onClose }: { table: Table; report: () => void
       <p className="hint">Round {table.round}, {plural(minutes, 'minute')} so far.</p>
       <div className="chips" role="group" aria-label="Dice"><Chip onClick={() => dice(2)}>Flip a coin</Chip><Chip onClick={() => dice(6)}>Roll 6</Chip><Chip onClick={() => dice(20)}>Roll 20</Chip></div>
       <p className="rolled" role="status">{roll}</p>
-      <MenuItem icon="check" onClick={report}>End and report this game</MenuItem>
-      <MenuItem icon="back" detail="The game stays open on this device" onClick={() => { onClose(); back(`group/${table.group}`); }}>Go to the playgroup</MenuItem>
+      <MenuItem icon="check" onClick={report}>{table.group ? 'End and report this game' : 'Finish this game'}</MenuItem>
+      <MenuItem icon="back" detail="The game stays open on this device" onClick={() => { onClose(); back(table.group ? `group/${table.group}` : 'play'); }}>{table.group ? 'Go to the playgroup' : 'Leave the table'}</MenuItem>
       <MenuItem icon="history" onClick={() => setSure('again')}>Start over</MenuItem>
-      <MenuItem icon="trash" danger onClick={() => setSure('end')}>End without reporting</MenuItem>
+      <MenuItem icon="trash" danger onClick={() => setSure('end')}>{table.group ? 'End without reporting' : 'Clear this game'}</MenuItem>
     </Sheet>
   );
 }

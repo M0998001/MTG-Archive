@@ -204,8 +204,8 @@ input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .peek { display: grid; justify-items: center; } .peek .card-img { width: min(340px, 100%, 56vh); } .center-text { text-align: center; }
 .wall-head { min-height: 44px; flex-wrap: wrap; margin-bottom: -8px; } .wall-head h2 { min-width: 0; } .wall-head h2 small { font-size: .9375rem; font-weight: 400; letter-spacing: 0; color: var(--ink-2); }
 .wall-tools { display: flex; flex-wrap: wrap; align-items: center; margin-right: -8px; } .wall-tools .btn.btn-quiet { margin-right: 0; min-width: max-content; color: var(--ink-2); font-weight: 500; gap: 4px; padding-inline: 9px; } .wall-tools .btn span .icon { rotate: 90deg; margin-left: 3px; } .wall-tools .btn > span { display: flex; align-items: center; }
-.links { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--right) * -1) 0 calc(var(--left) * -1); padding: 4px var(--right) 4px var(--left); } .links::-webkit-scrollbar { display: none; }
-.links button { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; max-width: 86vw; padding: 6px 15px; border: 0; border-radius: 22px; background: var(--surface); font-size: .9375rem; font-weight: 600; } .links small { font-size: .875rem; font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.links button { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; max-width: 86vw; padding: 6px 13px; border: 0; border-radius: 22px; background: var(--surface); font-size: .9375rem; font-weight: 600; } .links small { font-size: .875rem; font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .tile-cap { display: flex; gap: 5px; font-size: 0.875rem; line-height: 1.25rem; padding-top: 6px; }
 .tile-cap span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 .tile-on .card-img { box-shadow: 0 0 0 4px var(--brass); }
@@ -351,7 +351,7 @@ code { font: 0.875rem/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywher
 .col-value { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .col-label { font-size: 0.8125rem; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 4px; }
 .set-progress li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-.set-progress .bar-track { grid-column: 1 / -1; grid-row: 2; height: 8px; background: var(--sunk); border-radius: 0 4px 4px 0; }
+.set-do { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 18px; font-size: .9375rem; } .set-progress .bar-track { grid-column: 1 / -1; grid-row: 2; height: 8px; background: var(--sunk); border-radius: 0 4px 4px 0; }
 .set-name { display: flex; gap: 8px; align-items: center; min-width: 0; } .set-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .color-table { width: 100%; border-collapse: collapse; } .color-table th, .color-table td { text-align: right; padding: 8px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; } .color-table th:first-child { text-align: left; font-weight: 500; } .color-table thead th { font-size: 0.875rem; font-weight: 500; color: var(--ink-2); }
 .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: -2px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .2); }
@@ -742,7 +742,7 @@ kbd { font: 600 .8125rem/1 var(--body); padding: 4px 7px; border-radius: 6px; ba
 .friend-row { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 64px; padding: 9px 14px; border: 0; background: none; text-align: left; } .friend-row + .friend-row { box-shadow: inset 0 1px 0 var(--line); } .friend-row:active { background: var(--sunk); }
 .friend-row i { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--u); color: var(--pip-ink); font: 700 1.125rem/1 var(--display); } .friend-row > span { flex: 1; min-width: 0; display: grid; gap: 1px; } .friend-row b { color: var(--u); font-size: 1.0625rem; font-weight: 700; overflow-wrap: anywhere; } .friend-row small { color: var(--ink-2); font-size: .875rem; line-height: 1.3; } .friend-row > .icon { flex: none; color: var(--ink-2); }
 @media (hover: hover) { .friend-row:hover { background: var(--sunk); } .friend-row:hover b { text-decoration: underline; text-underline-offset: 3px; } }
-.me { display: grid; gap: 10px; } .me :is(h2, p) { overflow-wrap: anywhere; }
+.friend-row.me { border-radius: 18px; background: var(--surface); }
 .add-friend { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 .add-friend > .btn:last-child { grid-column: 1 / -1; }
 .share-part { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -790,3 +790,8 @@ kbd { font: 600 .8125rem/1 var(--body); padding: 4px 7px; border-radius: 6px; ba
 button.rail-kept { width: 100%; border: 0; background: none; text-align: left; line-height: 1.3; padding-bottom: 2px; overflow-wrap: anywhere; } button.rail-kept:hover { color: var(--ink); }
 .rail-main button { position: relative; } .rail-main .badge { top: 4px; right: 12px; } .wider .rail-main .badge { position: static; margin-left: auto; text-align: center; }
 .wide .scan:has(.stage:not(.stage-off)) { display: grid; grid-template-columns: minmax(0, 27rem) minmax(0, 1fr); align-items: start; max-width: 76rem; margin: 0 auto; } .wide .scan:has(.stage:not(.stage-off)) > .header { grid-column: 1 / -1; } .wide .scan .stage:not(.stage-off) { border-radius: 18px; margin-left: 24px; height: min(76dvh, 640px); position: sticky; top: 84px; } .wide .scan:has(.stage:not(.stage-off)) .tray { padding-top: 0; }
+
+/* Play, Sharing, and the account in Settings */
+.play, .sharing { gap: 26px; } .unpriced summary { padding: 10px 0; font-weight: 600; } .account-settings p { overflow-wrap: anywhere; }
+.wide :is(.play, .sharing) { display: block; columns: 2 24rem; column-gap: 44px; } .wide :is(.play, .sharing) > * { break-inside: avoid; margin: 0 0 30px; } .wide :is(.play, .sharing):has(> .empty) { columns: auto; }
+.wide .page:has(.stats, .price-date) .header > .text-tabs { max-width: 1192px; width: 100%; padding-inline: 0; margin-inline: auto; } .wide .page:has(.price-date) .header > .text-tabs { max-width: 912px; }

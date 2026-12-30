@@ -4,7 +4,7 @@ import { listVersions, useData } from '../store/store.ts';
 import type { Version } from '../store/history.ts';
 import { useDB } from '../ui/app-context.ts';
 import { useCombos } from '../ui/use-combos.ts';
-import { copyText, Header, say } from '../ui/parts.tsx';
+import { Header } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { Watch } from './Watch.tsx';
 import { deckArt, leadOf } from './Decks.tsx';
@@ -14,7 +14,6 @@ import { generate, plans, prepare, type Seat, type Setup } from '../playtest/dec
 import { letter, type Game } from '../playtest/game.ts';
 import { lineup, schedule, summary, trial, type Panel, type Run, type Trial } from '../playtest/lab.ts';
 
-declare const __PLAYTEST__: string;
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 type Choice = { id: string; plan: number; bracket: number; seed: number };
 const pct = (v: number) => (100 * v).toFixed(1).replace(/\.0$/, '') + '%';
@@ -82,12 +81,6 @@ export function Playtest({ deck }: { deck?: string }) {
   const gaps = checks.reduce((n,s) => n + (s.seat?.gaps.length ?? 0), 0);
   const blocked = checks.findIndex(s => !s.seat);
   const ready = checks.every(s => s.seat) && (!gaps || simple);
-  /** Every saved Commander deck's simplified cards as text, to paste to whoever is adding cards. */
-  function copyGaps() {
-    const lists = saved.map(d => { const s = prepare(db, d, combos); return { name: d.name, error: s.error, near: (s.seat?.near?.length ?? 0) + (s.seat?.loose?.length ?? 0), gaps: [...new Set(s.seat?.gaps ?? [])] }; }), near = lists.reduce((k,l) => k + l.near, 0), n = lists.reduce((k,l) => k + l.gaps.length, 0), bad = lists.filter(l => l.error);
-    if (!n && !bad.length) { say(near ? `Every card in your Commander decks is played. ${near} ${near === 1 ? 'takes' : 'take'} a shortcut or a stand-in, listed under each deck` : 'Every card in your Commander decks is fully played'); return; }
-    void copyText(lists.filter(l => l.error || l.gaps.length).map(l => `${l.name}\n${l.error ? `Not checked: ${l.error}` : l.gaps.map(g => `- ${g}`).join('\n')}`).join('\n\n'), `Copied ${n} ${n === 1 ? 'card' : 'cards'} from ${lists.length} ${lists.length === 1 ? 'deck' : 'decks'}${bad.length ? `. ${bad.length} couldn’t be checked` : ''}`);
-  }
   function start() {
     if (!ready) return;
     const pairs = schedule(size, mode, 10);
@@ -95,20 +88,9 @@ export function Playtest({ deck }: { deck?: string }) {
       first: first < 0 ? seed() % size : first });
     window.scrollTo(0,0);
   }
-  return <><Header top title="Playtest" sub="Commander matches that play themselves" />
+  return <><Header title="Playtest" sub="Commander matches that play themselves" backTo="play" />
     <main className="pt-shell">{run ? <Session run={run} close={() => { setRun(undefined); window.scrollTo(0,0); }} /> : <>
       <div className="pt-versus">{checks.map((c, i) => <Side key={i} mark={i < size ? letter(i) : '↔'} setup={c} deck={i < size ? saved.find(d => d.id === choices[i].id) : version?.deck ?? other} />)}</div>
-      <section className="pt-box">
-        <label>Test type<select value={mode} onChange={e => { setMode(e.target.value as Panel); setSimple(false); }}>
-          <option value="table">One table · 2–4 players</option>
-          <option value="gauntlet">Gauntlet · A against each rival</option>
-          <option value="league">Tournament · Every pairing</option>
-        </select></label>
-        <h3>{multi ? 'Decks' : 'Players'}</h3>
-        <div className="segmented" role="group" aria-label="Players">{[2,3,4].map(i =>
-          <button key={i} aria-pressed={size === i} onClick={() => { setSize(i); setFirst(-1); setSimple(false); }}>{i}</button>)}</div>
-        <p className="hint">{multi ? 'Head-to-head Commander · 10 games per pairing. Each deck goes first five times in each matchup.' : '40 life each. Both sides play themselves, card by card, and you watch. More than two players works too.'}</p>
-      </section>
       <div className="pt-grid">{setup.map((s,i) => {
         const x = choices[i], label = letter(i) + (i ? ' · Opponent' : ' · Your deck');
         return <section className="pt-box" key={i}>
@@ -132,11 +114,20 @@ export function Playtest({ deck }: { deck?: string }) {
           {!!s.seat?.gaps.length && <b>{s.seat.gaps.length} {s.seat.gaps.length === 1 ? 'simplification' : 'simplifications'} required</b>}
         </section>;
       })}</div>
-      {failed && !combos && <p className="hint">The list of known combos couldn’t be downloaded, so pilots won’t look for them. <button className="link" onClick={retry}>Try again</button></p>}
-      {!!saved.length && !multi && <button className="btn" onClick={copyGaps}>Copy simplified cards from all my decks</button>}
-      {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
-      {!multi && <section className="pt-box">
-        <h3>More games</h3>
+      <section className="pt-box">
+        <h3>{multi ? 'Decks' : 'Players'}</h3>
+        <div className="segmented" role="group" aria-label="Players">{[2,3,4].map(i =>
+          <button key={i} aria-pressed={size === i} onClick={() => { setSize(i); setFirst(-1); setSimple(false); }}>{i}</button>)}</div>
+        <p className="hint">{multi ? 'Head-to-head Commander · 10 games per pairing. Each deck goes first five times in each matchup.' : '40 life each. Both sides play themselves, card by card, and you watch. More than two players works too.'}</p>
+      </section>
+      <details className="pt-box pt-more" open={multi || games > 1 || first >= 0 || undefined}><summary>More options</summary>
+        <div>
+        <label>Test type<select value={mode} onChange={e => { setMode(e.target.value as Panel); setSimple(false); }}>
+          <option value="table">One table · 2–4 players</option>
+          <option value="gauntlet">Gauntlet · A against each rival</option>
+          <option value="league">Tournament · Every pairing</option>
+        </select></label>
+        {!multi && <>
         <label>Games<select aria-label="Games" value={games} onChange={e => { setGames(+e.target.value); setSimple(false); }}>
           {[1,10,50,100].map(n => <option key={n} value={n}>{n === 1 ? '1 · Watch a game' : n + ' · Test this table'}</option>)}
         </select></label>
@@ -150,13 +141,15 @@ export function Playtest({ deck }: { deck?: string }) {
         </select></label>
         {variant?.error && <p role="alert">{variant.error}</p>}
         {variant?.seat && <><Contents seat={variant.seat}/><p>{games} matched pairs · {games * 2} games. Same opponents, seeds and starting seats.</p></>}</>}
-      </section>}
-      <section className="pt-box">
-        <h3>About these matches</h3>
+        </>}
+        </div>
+      </details>
+      {failed && !combos && <p className="hint">The list of known combos couldn’t be downloaded, so pilots won’t look for them. <button className="link" onClick={retry}>Try again</button></p>}
+      {!saved.length && <button className="btn" onClick={() => go('decks')}>Create a Commander deck</button>}
+      <details className="pt-box pt-more"><summary>How these games work</summary><div>
         <p>{plans.length} experimental strategies. Brackets guide deck construction. Their strength hasn’t been verified, especially at 4 and 5.</p>
-        <details><summary>How the pilots play</summary><p>They prioritize mana, answers and creatures. Before attacking they work out how you’d block and what could hit back, and send the creatures that come out ahead. They block when it’s a good trade, gang up on big attackers, and give up creatures only to stay alive. They send back hands they couldn’t play. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots of your decks look for combos that win on the spot and need nothing but their own cards, as listed by Commander Spellbook. The game takes that list’s word that the combo works. Pilots don’t negotiate or bluff, and don’t find other combos, so fast creature decks still win more here than they would at a table, and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></details>
-        {!!gaps && <p>Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>}
-      </section>
+        <p>The pilots prioritize mana, answers and creatures. Before attacking they work out how you’d block and what could hit back, and send the creatures that come out ahead. They block when it’s a good trade, gang up on big attackers, and give up creatures only to stay alive. They send back hands they couldn’t play. Cards without rules of their own are played from their printed text, but only the lines the app fully understands. Pilots of your decks look for combos that win on the spot and need nothing but their own cards, as listed by Commander Spellbook. The game takes that list’s word that the combo works. Pilots don’t negotiate or bluff, and don’t find other combos, so fast creature decks still win more here than they would at a table, and control decks win less. A game stops after 60 rounds, or if a player would have more than 250 creatures.</p></div></details>
+      {!!gaps && <p className="hint">Open each deck above to see which cards aren’t fully played and what happens instead. Most still enter play and do the parts the app understands. Others only have their size, make estimated mana or do nothing. Check your commander first.</p>}
       {/* Last on the page, and held above the dock however far down the options are. */}
       <div className="pt-go">
         {blocked >= 0 && <p className="pt-stop" role="status"><b>{blocked < size ? `Player ${letter(blocked)} can’t play yet.` : 'The other list can’t play yet.'}</b> <button type="button" className="link" onClick={() => document.querySelector('.pt-shell [role=alert]')?.closest('.pt-box')?.scrollIntoView({ block: 'center' })}>See why</button></p>}
@@ -175,7 +168,7 @@ function Session({ run, close }: { run: Run; close: () => void }) {
     let worker: Worker | undefined, stopped = false;
     function fail() { if (!stopped) { setError('Simulation interrupted. Retry or return to setup.'); setPaused(true); } }
     try {
-      worker = new Worker(new URL(__PLAYTEST__, document.baseURI));
+      worker = new Worker(new URL(document.querySelector<HTMLMetaElement>('meta[name=playtest-worker]')!.content, document.baseURI), { type: 'module' });
       worker.onerror = fail;
       worker.onmessageerror = fail;
       worker.onmessage = (event: MessageEvent<Trial>) => {

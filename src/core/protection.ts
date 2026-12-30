@@ -11,7 +11,7 @@ export interface Facts {
   /** Things changed since that check. */
   since: number;
 }
-export interface Line { ok: boolean; text: string }
+export interface Line { ok: boolean; text: string; /** Not there, or behind, but nothing to worry about, because the account has everything. */ fine?: boolean }
 export interface Protection { /** For a small space. */ short: string; here: Line; account: Line | null; file: Line }
 
 const many = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
@@ -27,6 +27,7 @@ export function protection(f: Facts, ago: (t: number) => string): Protection {
     : f.lastSync ? { ok: true, text: `Everything here is in your account. ${was}` } : { ok: false, text: `${was}${tried}` };
   const file: Line = f.checked ? { ok: f.since === 0, text: `A backup file matched exactly ${ago(f.checked)}. ${f.since ? `${many(f.since, 'thing')} ${f.since === 1 ? 'has' : 'have'} changed since.` : 'Nothing has changed since.'}${f.made && f.made > f.checked ? ` A newer file was made ${ago(f.made)}, and hasn’t been checked.` : ''}` }
     : f.made ? { ok: false, text: `A backup file was made ${ago(f.made)}, but hasn’t been checked.` } : { ok: false, text: 'No backup file yet.' };
+  if (!file.ok && account?.ok) { file.fine = true; if (!f.made) file.text = 'No backup file. Your account already keeps a copy, so this is only an extra.'; }
   return { here, account, file, short: `${here.ok ? 'Saved here' : 'Not saved here yet'}${!account ? '' : account.ok ? ', and in your account' : f.pending || f.sync !== 'idle' ? ', sync pending' : ''}` };
 }
 

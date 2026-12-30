@@ -10,8 +10,9 @@ import { useData } from '../store/store.ts';
 import { NO_BINDER, useApp, useDB, useEnv } from '../ui/app-context.ts';
 import { CardRow, FINISH_NAME, PrintLine } from '../ui/cards-ui.tsx';
 import { SearchField } from '../ui/find.tsx';
+import { StatsHeader } from './Stats.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { Button, Empty, Header, plural, remScale, say, Segmented, useKept, Virtual } from '../ui/parts.tsx';
+import { Button, Empty, plural, remScale, say, Segmented, useKept, Virtual } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 
 let held: Prices | undefined, heldFor = '';
@@ -46,7 +47,7 @@ export function Value({ card }: { card?: string }) {
   const old = prices && hoursOld(prices.taken) > STALE_HOURS;
   return (
     <>
-      <Header title="Value" backTo="" />
+      <StatsHeader at="value" />
       <main>
         {prices ? (
           <section className={old ? 'notice' : 'price-date'}>
@@ -76,20 +77,22 @@ function Mine({ prices }: { prices: Prices }) {
   const { entries, binders } = useData();
   const v = useMemo(() => valueOf(prices, entries, (e) => printOf(db, e)), [prices, entries, db]);
   const by = useMemo(() => { const m = new Map<string | null, number>(); for (const r of v.rows) m.set(r.entry.binder, (m.get(r.entry.binder) ?? 0) + r.total); return [...m].sort((a, b) => b[1] - a[1]); }, [v]);
+  const priced = v.rows.filter((r) => r.price.market), rest = v.rows.filter((r) => !r.price.market), some = rest.length > 300 ? rest.slice(0, 300) : rest;
   if (!entries.length) return <Empty title="Nothing logged yet" action={<Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button>}>Once you’ve logged some cards, what they sell for shows here.</Empty>;
   return (
     <>
       <section className="value-total"><h2>{money(v.total)}</h2><p>{plural(v.priced, 'card')} at market price{v.unpriced > 0 && `. ${plural(v.unpriced, 'card')} ${v.unpriced === 1 ? 'has' : 'have'} none and ${v.unpriced === 1 ? 'isn’t' : 'aren’t'} counted`}.</p></section>
       {binders.length > 0 && <section><h2>By binder</h2><ul className="format-list binder-values">{by.map(([id, n]) => <li key={id ?? ''}><span>{id ? binders.find((b) => b.id === id)?.name ?? NO_BINDER : NO_BINDER}</span><b>{money(n)}</b></li>)}</ul></section>}
-      <section className="tall-rows"><h2>Most valuable first</h2>
-        <Virtual items={v.rows} rowHeight={92 * remScale()} keyOf={(r) => r.entry.id} render={(r) => {
+      {priced.length > 0 && <section className="tall-rows"><h2>Most valuable first</h2>
+        <Virtual items={priced} rowHeight={92 * remScale()} keyOf={(r) => r.entry.id} render={(r) => {
           const { entry: e, price: p } = r, c = r.print?.card ?? db.card(e.oid);
           if (!c) return <div className="row"><span>{e.name ?? 'Unknown card'}</span></div>;
           return <CardRow card={c} print={r.print ?? db.defaultPrinting(c)} onClick={() => go(`card/${c.oid}?p=${r.print?.id ?? ''}`)}
             sub={<>{r.print ? <PrintLine print={r.print} /> : <span className="check-me">Printing unknown</span>}<span>{p.market ? `${[e.qty > 1 && `${e.qty} at ${money(p.market)}`, e.finish !== 'nonfoil' && FINISH_NAME[e.finish], moved(p)].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase())}` : none(p)}</span></>}
             end={<b className="price">{p.market ? money(r.total) : '–'}</b>} />;
         }} />
-      </section>
+      </section>}
+      {rest.length > 0 && <details className="unpriced"><summary>{plural(rest.reduce((n, r) => n + r.entry.qty, 0), 'card')} with no market price</summary><ul className="format-list">{some.map((r) => { const c = r.print?.card ?? db.card(r.entry.oid); return <li key={r.entry.id}>{c ? <button type="button" className="link" onClick={() => go(`card/${c.oid}?p=${r.print?.id ?? ''}`)}>{r.entry.qty > 1 && `${r.entry.qty} `}{c.name}</button> : <span>{r.entry.name ?? 'Unknown card'}</span>}<span>{r.print ? `${r.print.set.code.toUpperCase()} ${r.print.number}` : ''}{r.price.low ? `, listed from ${money(r.price.low)}` : ''}</span></li>; })}</ul>{rest.length > some.length && <p className="hint">And {rest.length - some.length} more.</p>}</details>}
     </>
   );
 }

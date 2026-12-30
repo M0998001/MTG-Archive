@@ -47,8 +47,11 @@ const nav = (p, n) => p.getByRole('navigation', { name: 'Main' }).getByRole('but
 const stored = async (p, name) => { for (let i = 0; i < 60; i++) { if (await p.evaluate((name) => new Promise((ok) => { const r = indexedDB.open('mtg-archive'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((x) => !x.deleted && x.data?.kind === 'deck' && x.data.name === name)); }; }; }), name)) return; await p.waitForTimeout(50); } throw new Error(`${name} was never saved`); };
 /** Go to a part of the app. On a phone, statistics open from the collection. */
 const tab = async (p, n) => { if (n !== 'Stats') return nav(p, n); await nav(p, 'Collection'); await p.locator('.header').getByRole('button', { name: 'Stats' }).click(); };
+/** Playtest is part of Play. */
+const lab = async (p) => { await nav(p, 'Play'); await btn(p, 'Set up a playtest').click(); };
+const more = async (p) => { const m = p.locator('.pt-more').first(); if (await m.getAttribute('open') === null) await m.locator('summary').click(); };
 /** Open the sheet that puts binders in order. */
-const arrange = async () => { await btn(p, 'Import, export and share').click(); await btn(p, /^Arrange binders/).click(); };
+const arrange = async () => { await btn(p, 'More for your collection').click(); await btn(p, /^Arrange binders/).click(); };
 const btn = (p, n, o = {}) => p.getByRole('button', { name: n, ...o });
 const toast = (p, t) => p.locator('.toast', { hasText: t }).waitFor();
 const steps = [], skipped = [];
@@ -291,9 +294,9 @@ await step('the power check gives a score, the bracket rules and the combos behi
   await btn(p, 'Deck options').click(); await btn(p, 'Delete deck').click(); await btn(p, 'Delete deck').last().click(); await toast(p, 'Deleted Test of strength');
 });
 await step('prices live in their own part, each with its date', async () => {
-  await tab(p, 'Collection'); assert.equal(await p.getByText('$').count(), 0, 'no prices outside Value'); await btn(p, /^Value/).click();
+  await tab(p, 'Collection'); assert.equal(await p.getByText('$').count(), 0, 'no prices outside Value'); await btn(p, 'Stats').first().click(); await btn(p, 'Value', { exact: true }).click();
   await p.getByText(/^TCGplayer market prices, copied/).getByText(/3 hours ago/).waitFor(); await p.getByText('7 cards at market price').or(p.getByText(/cards at market price/)).first().waitFor(); await shot(p, '55-value', true);
-  const top = p.locator('.tall-rows .row').first(); assert.match(await top.innerText(), /Black Lotus[\s\S]*\$25,000\.00/); await p.locator('.row', { hasText: 'Serra Angel' }).getByText('No recent sales. Cheapest listing $799.00, not counted').waitFor();
+  const top = p.locator('.tall-rows .row').first(); assert.match(await top.innerText(), /Black Lotus[\s\S]*\$25,000\.00/); assert.equal(await p.locator('.tall-rows .row', { hasText: 'Serra Angel' }).count(), 0); await p.locator('summary', { hasText: 'with no market price' }).click(); await p.locator('.unpriced li', { hasText: 'Serra Angel' }).getByText('listed from $799.00').waitFor();
   await btn(p, 'My decks').click(); await p.locator('.deck-price', { hasText: 'Elf Party' }).waitFor(); await shot(p, '55-value-decks', true); await btn(p, 'Look up').click(); await p.getByRole('searchbox').fill('sol ring'); await p.locator('.suggest-row').first().click();
   await p.locator('.price-list li', { hasText: 'Commander Legends #472' }).getByText('$1.50').waitFor(); await shot(p, '56-lookup'); await btn(p, 'Check for newer').click(); await toast(p, 'These are the newest there are');
   // Kept for later, with the same date, when there's no connection.
@@ -335,7 +338,7 @@ await step('a half-sorted binder can be filled page by page', async () => {
   await btn(p, /Show$/).click().catch(() => {}); await btn(p, 'Cards', { exact: true }).click();
 });
 await step('a goal fills in from owned cards and lists what is missing', async () => {
-  await tab(p, 'Collection'); await btn(p, 'New goal').click(); await p.getByLabel('Set', { exact: true }).fill('2xm'); await btn(p, /^Double Masters/).click(); await btn(p, 'One of each printing').click();
+  await tab(p, 'Collection'); await btn(p, 'Goals', { exact: true }).click(); await btn(p, 'New goal').first().click(); await p.getByLabel('Set', { exact: true }).fill('2xm'); await btn(p, /^Double Masters/).click(); await btn(p, 'One of each printing').click();
   await p.getByText(/^2 of \d+$/).waitFor(); await shot(p, '37-new-goal', true); await btn(p, 'Create goal').click(); await p.getByRole('heading', { name: 'Double Masters' }).waitFor();
   const need = Number(/of (\d+)/.exec(await p.locator('.goal-sum').innerText())[1]); await p.getByText('One of each printing in Double Masters.').waitFor(); assert.equal(await p.locator('.goal-sum ~ .virtual .row').count(), Math.min(need - 2, await p.locator('.goal-sum ~ .virtual .row').count()));
   assert.equal(await p.locator('.row', { hasText: 'Lightning Bolt' }).count(), 0, 'what is owned is not listed as missing'); await shot(p, '38-goal');
@@ -546,8 +549,7 @@ await step('create an account and upload what was logged before', async () => {
 });
 await step('share a collection with a live link', async () => {
   await tab(p, 'Collection');
-  await btn(p, 'Import, export and share').click();
-  await btn(p, /Share collection/).click();
+  await btn(p, 'More for your collection').click(); await btn(p, /^Sharing/).click(); await btn(p, /^Certain friends, or a link/).click();
   await p.getByLabel('Your name on the page').fill('Al');
   await btn(p, 'Create link').click();
   link = await p.locator('.share-url').innerText();
@@ -581,7 +583,7 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await tab(q, 'Decks'); await q.getByText('Elf Party').click(); await btn(q, 'Deck options').click(); await btn(q, /Name, format/).click();
   await q.getByRole('textbox', { name: 'Name' }).fill('Elf Parade'); await btn(q, 'Save deck').click();
   await q.waitForTimeout(2500);
-  await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600);
   await tab(p, 'Decks'); await p.getByText('Elf Parade').waitFor();
   // The same card regraded differently on both phones: both answers are kept, and the user picks.
   const regrade = async (x, grade) => { await tab(x, 'Collection'); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); await x.getByLabel('Condition').selectOption(grade); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
@@ -589,7 +591,7 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await shot(q, '28-choose');
   await btn(q, 'Heavily played').click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200);
   assert.equal(await mock.psql("select string_agg(data->>'condition' || coalesce(data->>'clash',''), ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), 'HP');
-  await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Counted differently on both phones: neither number is dropped, and the two are never added together.
   const recount = async (x, by) => { await tab(x, 'Collection'); await x.getByRole('searchbox').fill('Counterspell'); await btn(x, /^Counterspell/).first().click(); await btn(x, 'Edit copies').click(); for (let i = 0; i < by; i++) await x.locator('.sheet').getByRole('button', { name: 'One more' }).click(); await btn(x, 'Save', { exact: true }).click(); await toast(x, 'Saved'); };
   const held = () => mock.psql("select string_agg(data->>'qty', ',') from public.records where data->>'name' = 'Counterspell' and not deleted"), had = Number(await held());
@@ -597,12 +599,12 @@ await step('a second phone gets the same collection, and edits travel both ways'
   await q.context().setOffline(false); await q.getByText('1 detail was changed differently').waitFor({ timeout: 15000 }); await btn(q, 'Choose').click(); await q.getByRole('heading', { name: 'Counterspell: copies' }).waitFor(); await shot(q, '28-choose-count');
   await btn(q, new RegExp(`^${had + 1} cop`)).click(); await q.getByText('changed differently').waitFor({ state: 'detached' }); await q.waitForTimeout(2200); assert.equal(Number(await held()), had + 1);
   await btn(q, /^Counterspell/).first().click(); await btn(q, 'Remove one copy').click(); await toast(q, 'Now').catch(() => {}); await q.waitForTimeout(2200); assert.equal(Number(await held()), had);
-  await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(600); await tab(p, 'Collection'); await p.getByRole('searchbox').fill(''); await tab(p, 'Decks');
   // Offline edits wait, then go out.
   mock.ctl.down = true;
   await p.getByText('Elf Parade').click(); await btn(p, 'Deck options').click(); await btn(p, 'Duplicate').click(); await toast(p, 'duplicated'); await p.waitForTimeout(2000);
   await p.goto(`http://localhost:${APP}/#/account`); await p.getByText('having trouble').waitFor();
-  mock.ctl.down = false; await btn(p, 'Sync now').click(); await p.getByText('Synced just now').waitFor();
+  mock.ctl.down = false; await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.getByText('Synced just now').waitFor(); await p.goto(`http://localhost:${APP}/#/account`);
   assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted"), '2');
   await q.context().close();
 });
@@ -612,7 +614,7 @@ await step('two people become friends and share with each other', async () => {
   await f.goto(`http://localhost:${APP}/#/add/Alara`); await f.getByText('Alara invited you').waitFor(); await f.getByLabel('Email').fill('bo@example.com'); await f.getByLabel('Password').fill('correct horse');
   const join = f.locator('form').getByRole('button', { name: 'Create account' }).last(); await f.getByLabel('Username').fill('ALARA'); await join.click(); await f.getByText('That username is taken').waitFor(); assert.equal(mock.users.size, 1);
   await f.getByLabel('Username').fill('Bo_Dega'); await shot(f, '63-invited', true); await join.click();
-  await f.getByRole('heading', { name: 'Bo_Dega' }).waitFor(); assert.equal(await f.getByLabel('Add a friend by username').inputValue(), 'Alara');
+  await f.locator('.me b', { hasText: 'Bo_Dega' }).waitFor(); assert.equal(await f.getByLabel('Add a friend by username').inputValue(), 'Alara');
   await btn(f, 'Send request').click(); await toast(f, 'Request sent to Alara'); await btn(f, 'Cancel request to Alara').waitFor();
   await f.getByLabel('Add a friend by username').fill('nobody_at_all'); await btn(f, 'Send request').click(); await f.getByText('Nobody can be added by that username').waitFor();
   // Nothing is visible while the request waits.
@@ -623,38 +625,42 @@ await step('two people become friends and share with each other', async () => {
   await f.goto(`http://localhost:${APP}/#/friends`); await btn(f, /^Alara Sharing 1 deck/).waitFor(); await shot(f, '66-friend-list'); await btn(f, /^Alara/).click(); await btn(f, /^Elf Parade/).waitFor(); assert.equal(await btn(f, /^Whole collection/).count(), 0); await shot(f, '66-friends', true);
   await btn(f, /^Elf Parade/).click(); await f.getByText('Shared by Alara').waitFor(); await shot(f, '67-friend-deck'); await btn(f, 'Save a copy to my decks').click(); await toast(f, 'Saved to your decks');
   // The whole collection for every friend, seen without notes or places, then taken back while Bo is looking.
-  await tab(p, 'Collection'); await btn(p, 'Import, export and share').click(); await btn(p, /Share collection/).click(); await p.getByLabel(/^All friends/).check(); await btn(p, 'Save who can see it').click(); await toast(p, 'Shared'); await btn(p, 'Close').click();
+  await tab(p, 'Collection'); await btn(p, 'More for your collection').click(); await btn(p, /^Sharing/).click(); await btn(p, /^Certain friends, or a link/).click(); await p.getByLabel(/^All friends/).check(); await btn(p, 'Save who can see it').click(); await toast(p, 'Shared'); await btn(p, 'Close').click();
   await f.goto(`http://localhost:${APP}/#/friends`); await f.reload(); await btn(f, /^Alara Sharing their collection/).click(); await btn(f, /^Whole collection/).click(); await f.getByRole('heading', { name: 'Alara’s collection' }).waitFor(); await f.getByText(/7\d cards/).first().waitFor(); assert.ok(!/Grandpa|Pocket|me@example/.test(await f.content())); const there = f.url();
-  await p.goto(`http://localhost:${APP}/#/friends`); await p.reload(); await p.getByRole('heading', { name: 'What friends can see' }).waitFor(); await btn(p, /^Your collection/).click(); await p.locator('.sheet').getByRole('button', { name: 'Private', exact: true }).click(); await toast(p, 'Your collection is private'); await btn(p, 'Close').click();
+  await p.goto(`http://localhost:${APP}/#/friends`); await p.reload(); await btn(p, /^Who can see your cards Your collection is public/).click(); await p.getByRole('heading', { name: 'Links' }).waitFor(); await shot(p, '72-sharing', true); await btn(p, 'Private', { exact: true }).click(); await toast(p, 'Your collection is private');
   await f.reload(); await f.getByText('This isn’t shared with you now').waitFor(); assert.equal(f.url(), there);
   // Private, public and trade. Bo wants three cards Alara has: one in a private binder, one loose, one she puts up for trade.
   await f.goto(`http://localhost:${APP}/#/wants`); await f.getByText('What are you looking for?').waitFor(); await f.getByPlaceholder('Add a card you want').fill('lightning bol'); await f.locator('.suggest-row', { hasText: 'Lightning Bolt' }).first().click(); await toast(f, 'Lightning Bolt is on your wants');
   await btn(f, 'Paste a list').click(); await f.getByLabel('Cards you want').fill('2 Counterspell\nImperious Perfect\nNot A Real Card'); await f.getByText('Not recognized, so not added: Not A Real Card').waitFor(); await btn(f, 'Add 3 cards').click(); await f.getByText('3 cards wanted. No friend is showing any of them yet.').waitFor(); await shot(f, '68-wants', true);
   const theirs = async (n) => { await f.waitForTimeout(400); await f.reload(); await f.getByText(n ? `Friends have ${n} of them` : 'No friend is showing any').waitFor(); };
   await p.goto(`http://localhost:${APP}/#/`); await btn(p, /^Private.*Who can see/).click(); await btn(p, 'New trade binder').click(); await p.getByRole('heading', { name: 'Trade binder' }).waitFor(); const box = p.url().split('binder/')[1];
-  await p.goto(`http://localhost:${APP}/#/import?to=binder:${box}`); await p.getByLabel('Or paste a list').fill('2 Lightning Bolt'); await btn(p, /^Add 2 cards|^Import 2 cards/).click(); await toast(p, 'Imported 2 cards'); await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(900);
+  await p.goto(`http://localhost:${APP}/#/import?to=binder:${box}`); await p.getByLabel('Or paste a list').fill('2 Lightning Bolt'); await btn(p, /^Add 2 cards|^Import 2 cards/).click(); await toast(p, 'Imported 2 cards'); await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(900);
   await theirs(1); await f.getByText(/Alara has .*up for trade in Trade binder/).waitFor(); await shot(f, '69-match', true);
   // Both of them see it, on the wants page and on the card.
-  await p.reload(); await btn(p, /^Wants.*They want 1 card you have/).click(); await btn(p, 'Friends want (1)').click(); await p.getByText('Bo_Dega wants 1').waitFor(); await shot(p, '70-friends-want', true); await btn(p, /^Lightning Bolt/).click(); await p.getByText('Bo_Dega wants 1.').waitFor(); await shot(p, '71-card-wanted', true);
-  await p.goto(`http://localhost:${APP}/#/`); await btn(p, /^Private.*Who can see/).click(); await p.locator('.sheet').getByRole('button', { name: 'Public to friends', exact: true }).click(); await toast(p, 'Your friends can see your collection'); await shot(p, '72-who-can-see'); await btn(p, 'Close').click(); await btn(p, /^Public.*Who can see/).waitFor();
-  await theirs(3); await p.goto(`http://localhost:${APP}/#/binder/${box}`); await btn(p, 'Binder options').click(); await btn(p, /^Who can see it/).click(); await p.getByLabel('Who can see it').selectOption('private'); await toast(p, 'Trade binder: private'); await btn(p, 'Close').click(); await p.goto(`http://localhost:${APP}/#/account`); await btn(p, 'Sync now').click(); await p.waitForTimeout(900);
+  await p.goto(`http://localhost:${APP}/#/account`); await p.reload(); await btn(p, /^Wants.*They want 1 card you have/).click(); await btn(p, 'Friends want (1)').click(); await p.getByText('Bo_Dega wants 1').waitFor(); await shot(p, '70-friends-want', true); await btn(p, /^Lightning Bolt/).click(); await p.getByText('Bo_Dega wants 1.').waitFor(); await shot(p, '71-card-wanted', true);
+  await p.goto(`http://localhost:${APP}/#/`); await btn(p, /^Private.*Who can see/).click(); await btn(p, 'Public to friends', { exact: true }).click(); await toast(p, 'Your friends can see your collection'); await p.goto(`http://localhost:${APP}/#/`); await btn(p, /^Public.*Who can see/).waitFor();
+  await theirs(3); await p.goto(`http://localhost:${APP}/#/binder/${box}`); await btn(p, 'Binder options').click(); await btn(p, /^Who can see it/).click(); await p.getByLabel('Who can see it').selectOption('private'); await toast(p, 'Trade binder: private'); await btn(p, 'Close').click(); await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Sync now').click(); await p.waitForTimeout(900);
   await f.goto(`http://localhost:${APP}/#/friends`); await f.reload(); await btn(f, /^Alara Sharing their collection/).click(); await btn(f, /^Whole collection/).click(); await f.getByRole('heading', { name: 'Alara’s collection' }).waitFor(); await f.getByLabel('Binder').waitFor(); assert.ok(!/Trade binder/.test(await f.content()), 'a private binder stays out of a public collection');
-  await btn(p, /^Your collection/).click(); await p.locator('.sheet').getByRole('button', { name: 'Private', exact: true }).click(); await toast(p, 'Your collection is private'); await btn(p, 'Close').click();
-  await p.goto(`http://localhost:${APP}/#/binder/${box}`); await btn(p, 'Binder options').click(); await btn(p, 'Delete binder').click(); await btn(p, 'Delete the binder and its cards').click(); await btn(p, /^Delete 2 cards/).click(); await p.goto(`http://localhost:${APP}/#/account`); await p.getByRole('heading', { name: 'What friends can see' }).waitFor();
+  await p.goto(`http://localhost:${APP}/#/sharing`); await btn(p, 'Private', { exact: true }).click(); await toast(p, 'Your collection is private');
+  await p.goto(`http://localhost:${APP}/#/binder/${box}`); await btn(p, 'Binder options').click(); await btn(p, 'Delete binder').click(); await btn(p, 'Delete the binder and its cards').click(); await btn(p, /^Delete 2 cards/).click(); await p.goto(`http://localhost:${APP}/#/account`); await p.getByRole('heading', { name: 'Sharing' }).waitFor();
   // Renaming, then parting ways.
-  await btn(p, 'Change username').click(); await p.getByLabel('New username').fill('Alara_B'); await btn(p, 'Save username').click(); await p.getByRole('heading', { name: 'Alara_B' }).waitFor();
+  await p.goto(`http://localhost:${APP}/#/settings`); await btn(p, 'Change username').click(); await p.getByLabel('New username').fill('Alara_B'); await btn(p, 'Save username').click(); await p.locator('.account-settings b', { hasText: 'Alara_B' }).waitFor();
   await f.goto(`http://localhost:${APP}/#/friends`); await f.reload(); await btn(f, /^Alara_B/).click(); await f.getByRole('heading', { name: 'Alara_B' }).waitFor(); await btn(f, 'Options for Alara_B').click(); await btn(f, 'Remove friend').click(); await btn(f, 'Remove friend').last().click(); await toast(f, 'was removed'); await f.getByText('No friends here yet').waitFor();
   assert.deepEqual(await kept('me@example.com'), []); assert.equal(await mock.psql("select count(*) from public.records where kind='deck' and not deleted and user_id <> (select id from auth.users where email = 'me@example.com')"), '1', 'the copy Bo saved is Bo’s to keep');
   await f.context().close(); await p.goto(`http://localhost:${APP}/#/account`); await p.getByText('Synced just now').waitFor();
 });
+await step('a life counter needs no account', async () => {
+  const q = await phone(); await nav(q, 'Play'); await q.getByText('Sign in to use playgroups').waitFor(); await shot(q, '138-play-guest', true); await btn(q, 'Start a life counter').click(); await btn(q.getByRole('group', { name: 'How many players' }), '3').click(); await q.locator('summary', { hasText: 'Names' }).click(); await q.getByLabel('Player 2').fill('Zoe'); await shot(q, '138-quick', true); await btn(q, 'Start', { exact: true }).click();
+  await btn(q, 'Zoe loses 1 life').click(); await q.reload(); assert.equal(await q.getByLabel('Zoe’s life').innerText(), '39', 'it survives a reload'); await btn(q, 'Game menu').click(); await btn(q, /^Leave the table/).click(); await q.getByText('Player 1 at 40, Zoe at 39, Player 3 at 40').waitFor(); await btn(q, 'Back to the game').click(); await btn(q, 'Game menu').click(); await btn(q, 'Finish this game').click(); await btn(q, 'Finish without reporting').click(); await btn(q, 'Start a life counter').waitFor(); await q.context().close();
+});
 await step('a playgroup reports games and keeps the score', async () => {
-  const at = (x) => `http://localhost:${APP}/#/${x}`, joinUp = async (f, name) => { await btn(f, 'Create account').first().click(); await f.getByLabel('Email').fill(`${name}@example.com`); await f.getByLabel('Username').fill(name); await f.getByLabel('Password').fill('correct horse'); await f.locator('form').getByRole('button', { name: 'Create account' }).last().click(); await f.getByRole('heading', { name, exact: true }).waitFor(); };
+  const at = (x) => `http://localhost:${APP}/#/${x}`, joinUp = async (f, name) => { await btn(f, 'Create account').first().click(); await f.getByLabel('Email').fill(`${name}@example.com`); await f.getByLabel('Username').fill(name); await f.getByLabel('Password').fill('correct horse'); await f.locator('form').getByRole('button', { name: 'Create account' }).last().click(); await f.locator('.me b', { hasText: name }).waitFor(); };
   const f = await phone(); await f.goto(at('account')); await joinUp(f, 'Cyrus'); const id = (e) => mock.users.get(e).id;
   await mock.psql(`insert into public.friends (asker, asked, accepted) values ('${id('me@example.com')}', '${id('Cyrus@example.com')}', now())`);
   // Made by one person, with a friend invited.
-  await p.waitForTimeout(500); await p.reload(); await p.getByRole('heading', { name: 'Playgroups' }).waitFor(); await btn(p, /^Cyrus/).waitFor(); await btn(p, 'New playgroup').click(); await p.getByLabel('Name', { exact: true }).fill('Friday night'); await p.getByLabel('Cyrus').check(); await shot(p, '140-new-group'); await btn(p, 'Create playgroup').click();
+  await p.goto(at('play')); await p.waitForTimeout(500); await p.reload(); await p.getByRole('heading', { name: 'Playgroups' }).waitFor(); await shot(p, '139-play', true); await btn(p, 'New playgroup').click(); await p.getByLabel('Name', { exact: true }).fill('Friday night'); await p.getByLabel('Cyrus').check(); await shot(p, '140-new-group'); await btn(p, 'Create playgroup').click();
   await p.getByRole('heading', { name: 'Friday night' }).waitFor(); await p.getByText('No games yet').waitFor(); await shot(p, '141-empty-group'); const group = p.url().split('/').pop();
-  await f.reload(); await btn(f, 'Account, 1 waiting').waitFor(); await shot(f, '142-invited-group'); await btn(f, 'Join Friday night').click(); await f.getByRole('heading', { name: 'Friday night' }).waitFor(); await f.getByText('2 people, 0 games').waitFor();
+  await f.reload(); await btn(f, 'Play, 1 waiting').click(); await shot(f, '142-invited-group'); await btn(f, 'Join Friday night').click(); await f.getByRole('heading', { name: 'Friday night' }).waitFor(); await f.getByText('2 people, 0 games').waitFor();
   // Someone with only the link makes an account and joins.
   const code = await mock.psql('select code from public.playgroups'), g = await phone(); await g.goto(at(`join/${code}`)); await g.getByText('You’re invited to Friday night').waitFor(); await joinUp(g, 'Dee_Dee'); await btn(g, 'Join Friday night').click(); await g.getByText('3 people, 0 games').waitFor();
   await btn(g, 'People').click(); await g.getByText('Owner').waitFor(); assert.ok(!(await g.content()).includes('@example.com')); await shot(g, '143-people'); await g.context().close();
@@ -681,10 +687,12 @@ await step('a playgroup reports games and keeps the score', async () => {
   await btn(p, 'Stats', { exact: true }).click(); await p.getByRole('heading', { name: 'How games are won' }).waitFor(); await p.getByText('80 minutes').waitFor(); await shot(p, '154-group-stats', true); await btn(p, 'Games', { exact: true }).click(); await shot(p, '155-games');
   await p.locator('.games li').first().getByRole('button').click(); await btn(p, 'Correct it').click(); await btn(p.getByRole('group', { name: 'Who won' }), 'Draw').click(); await btn(p, 'Save correction').click(); await toast(p, 'Game corrected'); await p.getByText('A draw').waitFor();
   await btn(p, 'Choose which games count').click(); await p.getByLabel('Players at the table').selectOption('4'); await btn(p, 'Show 1 game').click(); assert.equal(await p.locator('.games li').count(), 1); await btn(p, 'Show all games').click(); await p.locator('.games li').first().getByRole('button').click(); await btn(p, 'Delete', { exact: true }).click(); await btn(p, 'Delete game').click(); await toast(p, 'Game deleted'); await p.getByText('3 people, 1 game').waitFor();
+  // A quick game that wasn't started from the group can still be reported to it, and a member's username counts as them.
+  await p.goto(at('table/quick')); await btn(p.getByRole('group', { name: 'How many players' }), '2').click(); await p.locator('summary', { hasText: 'Names' }).click(); await p.getByLabel('Player 2').fill('dee_dee'); await btn(p, 'Start', { exact: true }).click(); await btn(p, 'Game menu').click(); await btn(p, 'Finish this game').click(); await btn(p, /^Friday night/).click(); await btn(p, /^Deck for Alara_B/).waitFor(); await btn(p, /^Deck for Dee_Dee/).waitFor(); await btn(p.getByRole('group', { name: 'Who won' }), 'Dee_Dee').click(); await btn(p, 'Report game').click(); await toast(p, 'Game reported'); await p.getByText('3 people, 2 games').waitFor(); await btn(p, 'Games', { exact: true }).click(); await p.locator('.games li').first().getByRole('button').click(); await btn(p, 'Delete', { exact: true }).click(); await btn(p, 'Delete game').click(); await p.getByText('3 people, 1 game').waitFor();
   // Leaving keeps the games. Deleting the group takes it away from everyone.
   await btn(f, 'Playgroup options').click(); await btn(f, 'Leave').click(); await btn(f, 'Leave').last().click(); await toast(f, 'You left Friday night'); await f.goto(at(`group/${group}`)); await f.getByText('You’re not in this playgroup').waitFor(); await p.reload(); await p.getByText('2 people, 1 game').waitFor();
   await btn(p, 'Playgroup options').click(); await btn(p, 'Delete playgroup').click(); await btn(p, 'Delete playgroup').last().click(); await toast(p, 'Playgroup deleted'); assert.equal(await mock.psql('select count(*) from public.playgroup_seats'), '0');
-  await mock.psql('delete from public.friends'); await f.context().close(); await p.getByText('Synced just now').waitFor();
+  await mock.psql('delete from public.friends'); await f.context().close(); await p.goto(at('account')); await p.getByText('Synced just now').waitFor();
 });
 await step('work started on a phone carries on at a computer', async () => {
   const at = (x) => `http://localhost:${APP}/#/${x}`, uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
@@ -713,7 +721,7 @@ await step('an expired sign-in renews itself', async () => {
 });
 await step('signing out clears the device but not the account', async () => {
   assert.ok(await p.evaluate(() => { localStorage.setItem(`mtg-archive-scan-tray:${JSON.parse(localStorage.getItem('mtg-archive-session')).userId}`, JSON.stringify([{ key: 'k', print: 'x', qty: 1, finish: 'nonfoil', sure: true }])); return true; }));
-  await p.route(/sync_extras/, (r) => r.abort()); await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card that hasn’t reached your account').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
+  await p.route(/sync_extras/, (r) => r.abort()); await p.goto(`http://localhost:${APP}/#/settings`); await p.reload(); await btn(p, 'Sign out').click(); await p.getByText('1 scanned card that hasn’t reached your account').waitFor(); await p.locator('.sheet').getByRole('button', { name: 'Sign out' }).click(); await toast(p, 'Signed out');
   await tab(p, 'Collection'); await p.getByRole('heading', { name: 'Every card has a place.' }).waitFor();
   assert.equal(await mock.psql("select count(*) from public.records where not deleted and kind='entry' and (data->>'qty')::int > 0"), '15');
 });
@@ -795,12 +803,11 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await btn(q, 'Save deck').click();
   await q.locator('.hero p', { hasText: 'Commander' }).waitFor();
   await stored(q, 'Test elves');
-  await nav(q, 'Playtest');
+  await lab(q);
   await btn(q, '2', { exact: true }).click();
   await q.getByLabel('B · Opponent').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByText('100/100 cards supported · No substitutions').count(), 2);
   assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
-  await btn(q, 'Copy simplified cards from all my decks').click(); await toast(q, 'Every card in your Commander decks is fully played');
   await btn(q, 'Start playtest').click();
   // The game opens as a table that plays itself. Every step says what happened, and the cards are on it.
   const table = q.getByRole('dialog', { name: 'Watch the game' }), line = table.getByLabel('Game timeline'); await table.waitFor();
@@ -815,7 +822,7 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await line.fill(await line.getAttribute('max')); await table.getByRole('heading', { name: /wins|No winner/ }).waitFor(); await shot(q, '80-watch-end'); await btn(table, 'Game report').click();
   await q.getByRole('heading', { name: 'Game report' }).waitFor();
   await btn(q, 'New game').click();
-  await q.getByLabel('Games', { exact: true }).selectOption('10');
+  await more(q); await q.getByLabel('Games', { exact: true }).selectOption('10');
   await q.getByLabel('Compare seat A with').selectOption({ label: 'Test elves' });
   assert.equal(await q.getByLabel(/Use simplified mode/).count(), 0);
   await btn(q, 'Compare lists').click();
@@ -835,7 +842,7 @@ await step('Playtest tells a pilot about the winning combos in a saved deck', as
   await btn(q, 'Save deck').click();
   await q.locator('.hero p', { hasText: 'Commander' }).waitFor();
   await stored(q, 'Test combo');
-  await nav(q, 'Playtest');
+  await lab(q);
   await q.getByText('1 winning combo known').waitFor();
   await q.getByText(/Tymna the Weaver.*100 cards/).click();
   await q.getByText(/Kitchen Finks \+ Elvish Archdruid|Elvish Archdruid \+ Kitchen Finks/).waitFor(); await shot(q, '81-playtest-combo', true);
@@ -843,7 +850,7 @@ await step('Playtest tells a pilot about the winning combos in a saved deck', as
 });
 await step('cards can be added by name, by camera or from a list, from the collection, a binder or a deck', async () => {
   const q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.getByLabel('Or paste a list').fill('Name,Quantity,Binder\nForest,1,Trades'); await btn(q, 'Import 1 card').click(); await q.locator('.album', { hasText: 'Trades' }).waitFor();
-  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Playtest', 'Account']); await shot(q, '80-collection', true);
+  assert.deepEqual(await q.getByRole('navigation').getByRole('button').allInnerTexts(), ['Collection', 'Decks', '', 'Search', 'Play', 'Account']); await shot(q, '80-collection', true);
   // From a binder, by name. The search stays put, and each tap adds one copy that Undo takes back.
   await q.locator('.album', { hasText: 'Trades' }).click(); await btn(q, 'Add cards').click(); await shot(q, '81-add-sheet'); await btn(q, /^Search by name/).click();
   assert.equal(await q.getByLabel('Adding to').locator('option:checked').textContent(), 'Binder: Trades'); await shot(q, '82-adding', true);
@@ -937,7 +944,7 @@ await step('one copy of three can be tagged, and a Smart Binder finds it after n
   const still = async (w) => { await w.goto(smart); await w.locator('.results .row', { hasText: 'Sol Ring' }).waitFor(); await w.locator('.scope small', { hasText: '1 copy' }).waitFor(); };
   await q.goto(`http://localhost:${APP}/#/tags`); await btn(q, /^Available for trade/).click(); await btn(q, 'Rename').click(); await q.getByLabel('Name', { exact: true }).fill('signed'); await q.getByText('You already have a tag called Signed.').waitFor(); assert.ok(await btn(q, 'Save name').isDisabled()); await q.getByLabel('Name', { exact: true }).fill('Swaps'); await btn(q, 'Save name').click(); await btn(q, /^Swaps/).waitFor();
   await nav(q, 'Collection'); await q.locator('.album', { hasText: 'Commander' }).click(); await btn(q, 'Binder options').click(); await btn(q, /^Edit binder/).click(); await q.getByLabel('Name', { exact: true }).fill('Good cards'); await q.getByLabel('Where it’s kept').fill('Office, top shelf'); await shot(q, '105-binder-shelf', true); await btn(q, 'Save binder').click(); await q.getByText('4 cards, Office, top shelf').waitFor(); await still(q);
-  await nav(q, 'Collection'); await btn(q, 'Import, export and share').click(); await btn(q, /^Export/).click(); await q.getByText('go only into a full backup').waitFor(); const [file] = await Promise.all([q.waitForEvent('download'), btn(q, /^Full backup/).click()]); const text = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8'); await q.context().close();
+  await nav(q, 'Collection'); await btn(q, 'More for your collection').click(); await btn(q, /^Export/).click(); await q.getByText('go only into a full backup').waitFor(); const [file] = await Promise.all([q.waitForEvent('download'), btn(q, /^Full backup/).click()]); const text = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8'); await q.context().close();
   q = await phone(); await q.goto(`http://localhost:${APP}/#/import`); await q.locator('input[type=file]').first().setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) }); await q.getByText('Tags to bring back: Signed, Swaps.').waitFor(); await btn(q, 'Restore', { exact: true }).click(); await toast(q, 'Backup restored'); await still(q); await q.getByText('Good cards · Page 14 · Pocket 6').waitFor(); await shot(q, '106-smart-restored', true);
   // Without its tag the search stops, rather than finding every card, and can be mended.
   await q.goto(`http://localhost:${APP}/#/tags`); await btn(q, /^Swaps/).click(); await btn(q, 'Delete tag').click(); await q.getByText('It comes off 1 card').waitFor(); await q.getByText('Trades will be paused').waitFor(); await shot(q, '107-delete-tag'); await btn(q, 'Delete tag').last().click(); await q.goto(smart); await q.getByText('This search is paused.').waitFor(); assert.equal(await q.locator('.results').count(), 0); await shot(q, '108-tag-gone', true);

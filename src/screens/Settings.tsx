@@ -18,6 +18,7 @@ import { backupRecord, checkBackup, saveBackup, type Checked } from '../ui/backu
 import { checkOffline, type Offline } from '../ui/offline.ts';
 import { keepReader, releaseReader, startReader } from '../scan/reader.ts';
 import { RestorePanel } from './Import.tsx';
+import { AccountSettings } from './Account.tsx';
 
 declare const __VERSION__: string;
 
@@ -45,9 +46,10 @@ export function Settings() {
       <Header title="Settings" backTo="" />
       <main className="settings">
         {!installed && ios && <section className="panel"><h2>Put it on your Home Screen</h2><p>In Safari, tap the Share button, then Add to Home Screen. It opens full screen, works offline, and iOS is less likely to clear your cards.</p></section>}
+        {cloud.session ? <AccountSettings /> : <section><h2>Account</h2><MenuItem icon="account" detail={cloud.configured ? 'Sign in or create an account' : 'Not set up for this copy of the app'} onClick={() => go('account')}>Your account</MenuItem></section>}
         <section>
           <h2>Keeping your cards safe</h2>
-          <dl className="safety">{([['On this device', safe.here], ['In your account', safe.account], ['In a backup file', safe.file]] as const).map(([name, l]) => l && <div key={name}><dt><Icon name={l.ok ? 'check' : 'warn'} size={18} />{name}</dt><dd>{l.text}</dd></div>)}</dl>
+          <dl className="safety">{([['On this device', safe.here], ['In your account', safe.account], ['In a backup file', safe.file]] as const).map(([name, l]) => l && <div key={name}><dt><Icon name={l.ok ? 'check' : l.fine ? 'download' : 'warn'} size={18} />{name}</dt><dd>{l.text}</dd></div>)}</dl>
           {data.problem === 'save' && artSize(art) > 0 && <Button onClick={() => void keepArt([], new Set())}>Remove saved artwork to free {megabytes(artSize(art))}</Button>}
           {kept === false && !cloud.session && <p className="hint">{/iP(hone|ad|od)/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform) ? 'iOS' : 'Your browser'} may clear this device’s copy if space runs low or the app goes unused, so keep a backup file somewhere else.</p>}
           <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
@@ -59,7 +61,6 @@ export function Settings() {
           <MenuItem icon="history" detail="Take back a change, or bring back something you deleted" onClick={() => go('history')}>History</MenuItem>
           {safety.map((c) => <MenuItem key={c.made} icon="collection" detail={`${plural(c.cards, 'card')}, ${new Date(c.made).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`} onClick={() => setRestoring(readBackup(c.text) ?? undefined)}>{c.why}</MenuItem>)}
         </section>
-        <section><h2>Account</h2><MenuItem icon="account" detail={cloud.session ? `${status}. ${cloud.session.email}` : cloud.configured ? 'Sign in or create an account' : 'Not set up for this copy of the app'} onClick={() => go('account')}>{people?.username ?? 'Your account'}</MenuItem></section>
         <OfflineReady />
         {fits && <section><h2>Layout</h2><label className="check"><input type="checkbox" checked={side} onChange={(e) => { setWide(e.target.checked); setSide(e.target.checked); }} /><span>Side by side<small>Binders and decks on the left, and the open card on the right. Turn it off for the same layout as a phone.</small></span></label></section>}
         <section>

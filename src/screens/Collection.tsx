@@ -13,7 +13,7 @@ import { Dividers } from '../ui/dividers.tsx';
 import { Album, ArrangeSheet, artUrl, Shelf, useCover, type ShelfView } from '../ui/shelf.tsx';
 import { BinderPages } from '../ui/locate.tsx';
 import { AddCardsSheet } from '../ui/add.tsx';
-import { GoalLink, GoalSheet } from './Goals.tsx';
+import { GoalLink } from './Goals.tsx';
 import { useSmartCount } from './Search.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { Button, Confirm, copyText, Empty, giveFile, Header, IconButton, MenuItem, plural, say, Segmented, Sheet, useKept, usePref } from '../ui/parts.tsx';
@@ -21,7 +21,7 @@ import { go } from '../ui/router.ts';
 import { backupRecord, saveBackup } from '../ui/backup.ts';
 import { usePeople } from '../store/people.ts';
 import { matchCount } from './Wants.tsx';
-import { SHOW_NAME, ShowSelect, useShown, VisibilitySheet, withShow } from '../ui/visibility.tsx';
+import { SHOW_NAME, ShowSelect, useShown, withShow } from '../ui/visibility.tsx';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { usePick } from '../store/pick.ts';
 import { PickSheet, progress } from '../ui/pick.tsx';
@@ -55,7 +55,7 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
 export function Collection() {
   const data = useData(), wide = useWide() > 0, cloud = useCloud(), env = useEnv(), pick = usePick(), shown = useShown(), { matches } = usePeople(), found = matchCount(matches, 'have') + matchCount(matches, 'want');
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
-  const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal' | 'add' | 'who'>('');
+  const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'arrange' | 'add'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
   const smart = data.searches.filter((s) => s.shelf);
   const used = total > 0 || smart.length > 0 || data.binders.length > 0 || data.goals.length > 0 || data.decks.length > 0;
@@ -76,18 +76,17 @@ export function Collection() {
         : <Shelf all={view === 'all'} binders={data.binders} entries={data.entries} onOpen={open}>{smart.map((s) => <SmartAlbum key={s.id} saved={s} />)}{fresh}</Shelf>}
       <div className="links" role="group" aria-label="More of your collection">
         <button type="button" onClick={() => go('wants')}><Icon name="heart" size={18} />Wants{found > 0 && `, ${plural(found, 'match', 'matches')}`}</button>
-        {cloud.configured && <button type="button" onClick={() => setSheet('who')}><Icon name="eye" size={18} />{shown === 'public' ? 'Public' : shown === 'some' ? 'Some friends' : 'Private'}<span className="sr">. Who can see your cards</span></button>}
+        {cloud.configured && <button type="button" onClick={() => go('sharing')}><Icon name="eye" size={18} />{shown === 'public' ? 'Public' : shown === 'some' ? 'Some friends' : 'Private'}<span className="sr">. Who can see your cards</span></button>}
         {data.goals.filter((g) => g.pinned).map((g) => <GoalLink key={g.id} goal={g} />)}
-        {data.goals.length > 0 ? <button type="button" onClick={() => go('goals')}><Icon name="star" size={18} />Goals</button> : <button type="button" onClick={() => setSheet('goal')}><Icon name="star" size={18} />New goal</button>}
-        <button type="button" onClick={() => go('value')}><Icon name="value" size={18} />Value</button>
+        <button type="button" onClick={() => go('goals')}><Icon name="star" size={18} />Goals</button>
         <button type="button" onClick={() => go('tags')}><Icon name="tag" size={18} />Tags</button>
-        <button type="button" onClick={() => go('history')}><Icon name="history" size={18} />History</button>
+        {wide && <button type="button" onClick={() => go('history')}><Icon name="history" size={18} />History</button>}
       </div>
     </>
   );
   return (
     <>
-      <Header brand top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} />{!wide && <><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>}</>} />
+      <Header brand top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="More for your collection" onClick={() => setSheet('menu')} />{!wide && <><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>}</>} />
       <main>
         {used && urgent}
         {!used ? <><div className="welcome-art" style={{ backgroundImage: artUrl('meridian') }} />{urgent}{welcome}</>
@@ -99,18 +98,16 @@ export function Collection() {
           <MenuItem icon="plus" detail="Scan, search by name or import a list" onClick={() => setSheet('add')}>Add cards</MenuItem>
           <MenuItem icon="upload" detail="From ManaBox, Moxfield, a spreadsheet or a list" onClick={() => go('import')}>Import cards</MenuItem>
           <MenuItem icon="download" detail="Spreadsheet, text, or a full backup" onClick={() => setSheet('export')}>Export</MenuItem>
-          <MenuItem icon="eye" detail="Private or public to friends, for everything or one binder at a time" onClick={() => setSheet('who')}>Who can see your cards</MenuItem>
-          <MenuItem icon="share" detail="With certain friends, or anyone with a link" onClick={() => setSheet('share')}>Share collection</MenuItem>
+          {cloud.configured && <MenuItem icon="eye" detail="Who can see your cards, and links for anyone" onClick={() => go('sharing')}>Sharing</MenuItem>}
+          <MenuItem icon="stats" detail="What your collection is made of, and what it sells for" onClick={() => go('stats')}>Stats and value</MenuItem>
+          <MenuItem icon="history" detail="Take back a change, or bring back something you deleted" onClick={() => go('history')}>History</MenuItem>
           {data.binders.length > 0 && <MenuItem icon="arrange" detail="Their order, and whether they show as covers or a list" onClick={() => setSheet('arrange')}>Arrange binders</MenuItem>}
         </Sheet>
       )}
-      {sheet === 'who' && <VisibilitySheet onClose={() => setSheet('')} />}
       {sheet === 'add' && <AddCardsSheet to={{ in: 'collection' }} onClose={() => setSheet('')} />}
       {sheet === 'arrange' && <ArrangeSheet view={view} onView={setView} onClose={() => setSheet('')} />}
-      {sheet === 'goal' && <GoalSheet onClose={(id) => { setSheet(''); if (id) go(`goal/${id}`); }} />}
       {sheet === 'binder' && <BinderSheet onClose={(id) => { setSheet(''); if (id) go(`binder/${id}`); }} />}
       {sheet === 'export' && <ExportSheet entries={data.entries} name="your collection" all onClose={() => setSheet('')} />}
-      {sheet === 'share' && <ShareSheet kind="collection" target={null} name="your collection" onClose={() => setSheet('')} />}
     </>
   );
 }

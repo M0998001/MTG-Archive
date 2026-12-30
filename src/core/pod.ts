@@ -104,7 +104,7 @@ export function broughtBefore(games: Game[], who: string | undefined): { deck?: 
 // The life counter -------------------------------------------------------------------------------------------
 
 export interface Place { player?: string; guest?: string; deck?: string; cards: string[]; life: number; poison: number; /** Commander damage taken, by seat and which of that seat's commanders. */ hurt: Record<string, number>; gone?: boolean; outBy?: number }
-export interface Table { group: string; format: string; start: number; began: number; round: number; active: number; places: Place[] }
+export interface Table { /** Empty for a game that isn't for a playgroup, or not yet. */ group: string; format: string; start: number; began: number; round: number; active: number; places: Place[] }
 export const lifeFor = (format: string) => ({ commander: 40, predh: 40, oathbreaker: 20, paupercommander: 30, standardbrawl: 25, duel: 20 } as Record<string, number>)[format] ?? 20;
 /** Why someone is out of the game, or nothing if they're still in it. */
 export function outWhy(p: Place): 'life' | 'poison' | 'commander' | 'conceded' | undefined {

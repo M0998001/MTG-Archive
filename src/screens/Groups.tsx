@@ -16,7 +16,7 @@ const day = (d: string, year = d.slice(0, 4) !== today().slice(0, 4)) => new Dat
 /** Names in a sentence: Ann, Ben and Cat. */
 const list = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`);
 
-// On the Account page ----------------------------------------------------------------------------------------
+// On the Play page ----------------------------------------------------------------------------------------
 
 export function GroupList() {
   const { groups, error } = useGroups(), [making, setMaking] = useState(false), [busy, setBusy] = useState(false), [bad, setBad] = useState('');
@@ -80,11 +80,11 @@ export function GroupPage({ id }: { id: string }) {
   useEffect(() => { if (cloud.session) void loadGroup(id); }, [cloud.session?.userId, id]);
   useEffect(() => { const look = () => { if (document.visibilityState === 'visible') void loadGroup(id); }; document.addEventListener('visibilitychange', look); return () => document.removeEventListener('visibilitychange', look); }, [id]);
   const games = useMemo(() => narrowed(group?.games ?? [], by, today()), [group?.games, by]), pod = useMemo(() => addUp(games), [games]);
-  if (!group) return <><Header title="Playgroup" backTo="account" /><main>{cloud.session && group === undefined && !error ? <p className="hint" role="status">Loading.</p> : <Empty title={!cloud.session ? 'Sign in to see your playgroups' : group === null ? 'You’re not in this playgroup' : 'This couldn’t be loaded'} action={<Button onClick={() => go('account')}>Go to your account</Button>}>{group === null ? 'It may have been deleted, or someone may have taken you out of it.' : error}</Empty>}</main></>;
+  if (!group) return <><Header title="Playgroup" backTo="play" /><main>{cloud.session && group === undefined && !error ? <p className="hint" role="status">Loading.</p> : <Empty title={!cloud.session ? 'Sign in to see your playgroups' : group === null ? 'You’re not in this playgroup' : 'This couldn’t be loaded'} action={<Button onClick={() => go('account')}>Go to your account</Button>}>{group === null ? 'It may have been deleted, or someone may have taken you out of it.' : error}</Empty>}</main></>;
   const held = waiting.filter((w) => w.group === id), narrow = [by.format, by.size, by.since].filter(Boolean).length, playing = table?.group === id, none = !group.games.length;
   return (
     <>
-      <Header title={group.name} sub={`${plural(group.members.length, 'person', 'people')}, ${plural(group.games.length, 'game')}`} backTo="account" actions={<>{group.games.length > 0 && <IconButton icon="filter" label="Choose which games count" badge={narrow || undefined} active={narrow > 0} onClick={() => setSheet('filter')} />}<IconButton icon="more" label="Playgroup options" onClick={() => setSheet('menu')} /></>}>
+      <Header title={group.name} sub={`${plural(group.members.length, 'person', 'people')}, ${plural(group.games.length, 'game')}`} backTo="play" actions={<>{group.games.length > 0 && <IconButton icon="filter" label="Choose which games count" badge={narrow || undefined} active={narrow > 0} onClick={() => setSheet('filter')} />}<IconButton icon="more" label="Playgroup options" onClick={() => setSheet('menu')} /></>}>
         <Segmented text label="Playgroup" value={tab} onChange={setTab} options={[['standings', 'Standings'], ['games', 'Games'], ['stats', 'Stats'], ['people', 'People']]} />
       </Header>
       <main className="group">
@@ -231,11 +231,11 @@ function InviteSheet({ group, onClose }: { group: OpenGroup; onClose: () => void
 
 function GroupMenu({ group, onInvite, onClose }: { group: OpenGroup; onInvite: () => void; onClose: () => void }) {
   const [part, setPart] = useState<'' | 'name' | 'leave' | 'delete' | 'link'>(''), [name, setName] = useState(group.name), [bad, setBad] = useState(''), alone = group.members.length === 1;
-  const run = (f: () => Promise<unknown>, done: string, away?: boolean) => f().then(() => { onClose(); if (away) go('account', { replace: true }); say(done); }).catch((e) => setBad((e as Error).message));
+  const run = (f: () => Promise<unknown>, done: string, away?: boolean) => f().then(() => { onClose(); if (away) go('play', { replace: true }); say(done); }).catch((e) => setBad((e as Error).message));
   if (part === 'name') return <Sheet title="Rename playgroup" onClose={onClose} footer={<Button kind="main" wide disabled={!name.trim() || name.trim() === group.name} onClick={() => void run(() => renameGroup(group.id, name.trim()), 'Renamed')}>Save name</Button>}><Field label="Name">{(id) => <input id={id} autoComplete="off" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field>{bad && <p className="problem" role="alert">{bad}</p>}</Sheet>;
   if (part) return (
     <Sheet title={part === 'link' ? 'Make a new invite link?' : part === 'delete' || alone ? `Delete ${group.name}?` : `Leave ${group.name}?`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind={part === 'link' ? 'main' : 'danger'} onClick={() => void (part === 'link' ? run(() => renewCode(group.id), 'The old link no longer works') : part === 'delete' ? run(() => deleteGroup(group.id), 'Playgroup deleted', true) : run(() => leaveGroup(group.id), alone ? 'Playgroup deleted' : `You left ${group.name}`, true))}>{part === 'link' ? 'Make a new link' : part === 'delete' || alone ? 'Delete playgroup' : 'Leave'}</Button></>}>
-      <p>{part === 'link' ? 'The link you’ve sent so far stops working. People already in the group stay in it.' : part === 'delete' || alone ? `Its ${plural(group.games.length, 'game')} and all the stats are deleted${alone ? '' : ' for everyone'}. This can’t be undone.` : `The games you played stay, with your username. ${group.mine ? 'Whoever has been here longest becomes the owner. ' : ''}You’ll need a new invitation to come back.`}</p>
+      <p>{part === 'link' ? 'The link you’ve sent so far stops working. People already in the group stay in it.' : part === 'delete' || alone ? `Its ${plural(group.games.length, 'game')} and all the stats are deleted${alone ? '' : ' for everyone'}. You can’t undo this. A backup copy may be kept for up to five weeks.` : `The games you played stay, with your username. ${group.mine ? 'Whoever has been here longest becomes the owner. ' : ''}You’ll need a new invitation to come back.`}</p>
       {bad && <p className="problem" role="alert">{bad}</p>}
     </Sheet>
   );

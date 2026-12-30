@@ -164,8 +164,8 @@ function PointMenu({ at, title, items, onClose }: { at: { x: number; y: number }
 // Going anywhere ---------------------------------------------------------------------------------------------
 
 const PLACES: [to: string, name: string, icon: IconName, also?: string][] = [
-  ['', 'Collection', 'grid', 'home cards'], ['decks', 'Decks', 'decks'], ['search', 'Search all cards', 'search', 'find'], ['playtest', 'Playtest', 'playtest', 'simulate watch'], ['stats', 'Stats', 'stats', 'numbers charts'], ['value', 'Value', 'value', 'prices worth money'], ['wants', 'Wants', 'heart', 'wishlist trade'],
-  ['build', 'What can I build?', 'decks'], ['goals', 'Goals', 'star', 'sets'], ['tags', 'Tags', 'tag'], ['history', 'History', 'history', 'undo deleted changes'], ['import', 'Import', 'upload', 'file list backup restore'], ['compare', 'Compare decks', 'arrange'], ['scan', 'Scan cards', 'scan', 'camera'], ['account', 'Account and friends', 'account', 'sign in'], ['settings', 'Settings', 'gear', 'backup layout'],
+  ['', 'Collection', 'grid', 'home cards'], ['decks', 'Decks', 'decks'], ['search', 'Search all cards', 'search', 'find'], ['play', 'Play', 'playtest', 'playgroups games'], ['table/quick', 'Life counter', 'heart', 'commander damage poison'], ['playtest', 'Playtest', 'playtest', 'simulate watch'], ['stats', 'Stats', 'stats', 'numbers charts'], ['value', 'Value', 'value', 'prices worth money'], ['wants', 'Wants', 'heart', 'wishlist trade'],
+  ['build', 'What can I build?', 'decks'], ['goals', 'Goals', 'star', 'sets'], ['tags', 'Tags', 'tag'], ['history', 'History', 'history', 'undo deleted changes'], ['import', 'Import', 'upload', 'file list backup restore'], ['compare', 'Compare decks', 'arrange'], ['scan', 'Scan cards', 'scan', 'camera'], ['account', 'Account and friends', 'account', 'sign in'], ['sharing', 'Sharing', 'eye', 'private public links who can see'], ['settings', 'Settings', 'gear', 'backup layout'],
 ];
 interface Hit { key: string; to: string; name: string; note?: string; icon?: IconName; image?: ReactNode }
 export function JumpSheet({ onClose }: { onClose: () => void }) {

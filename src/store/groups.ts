@@ -101,7 +101,12 @@ const TABLE = 'mtg-archive-table';
 let table: Table | null = null;
 export const getTable = () => table;
 export const useTable = () => useSyncExternalStore((f) => { listeners.add(f); return () => { listeners.delete(f); }; }, getTable);
-export function setTable(t: Table | null) { table = t; write(TABLE, t && who ? { who, table: t } : null); for (const l of listeners) l(); }
+export function setTable(t: Table | null) { table = t; write(TABLE, t ? { who: who ?? 'device', table: t } : null); for (const l of listeners) l(); }
+
+// A life counter needs no account.
+{ const t = read<{ who: string; table: Table }>(TABLE); if (t?.who === 'device') table = t.table; }
+/** The address of the table in use. */
+export const tableAt = (t: Table) => `table/${t.group || 'quick'}`;
 
 let asked = 0;
 const look = () => { asked = Date.now(); void loadGroups(); void sendReports(); };
@@ -113,7 +118,7 @@ onCloud(() => {
   if (before) { write(SEEN, null); write(TABLE, null); }
   if (!id) { table = null; state = EMPTY; set({}); return; }
   const seen = read<{ who: string } & GroupsState>(SEEN), t = read<{ who: string; table: Table }>(TABLE);
-  table = t?.who === id ? t.table : null;
+  table = t?.who === id || t?.who === 'device' ? t.table : null;
   state = { ...EMPTY, ...(seen?.who === id ? { me: seen.me, groups: seen.groups, open: seen.open ?? {} } : {}), waiting: read<Waiting[]>(boxOf(id)) ?? [] };
   set({});
   look();

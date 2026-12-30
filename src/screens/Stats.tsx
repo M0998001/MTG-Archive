@@ -8,7 +8,7 @@ import { CONDITION_NAME, type Condition, type Entry } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
 import { FINISH_NAME } from '../ui/cards-ui.tsx';
 import { Bars, Columns } from '../ui/charts.tsx';
-import { Button, Empty, Header, keepFor, plural, SetIcon } from '../ui/parts.tsx';
+import { Button, Empty, Header, keepFor, plural, Segmented, SetIcon } from '../ui/parts.tsx';
 import { go } from '../ui/router.ts';
 import { NEW_RULE } from '../core/rule.ts';
 import { GoalSheet } from './Goals.tsx';
@@ -49,7 +49,7 @@ export function CollectionStatsView({ entries, mine }: { entries: Entry[]; /** T
       <section><h2>Set progress</h2><p className="hint">Different printings you own out of every paper printing in the set</p>
         <ul className="set-progress">{sets.map((x) => (
           <li key={x.code}><span className="set-name"><SetIcon set={db.set(x.code)!} /><span>{x.name}</span></span>
-            <span className="bar-track"><span className="bar" style={{ width: `${(x.owned / x.total) * 100}%` }} /></span><span className="bar-value">{x.owned} of {x.total}{mine && x.owned < x.total && <button type="button" className="link" aria-label={`Show what’s missing from ${x.name}`} onClick={() => missing(x.code)}>See missing</button>}{mine && !goals.some((g) => g.set === x.code) && <button type="button" className="link" aria-label={`Set a goal for ${x.name}`} onClick={() => setGoal(x.code)}>Set goal</button>}</span></li>
+            <span className="bar-track"><span className="bar" style={{ width: `${(x.owned / x.total) * 100}%` }} /></span><span className="bar-value">{x.owned} of {x.total}</span>{mine && <span className="set-do">{x.owned < x.total && <button type="button" className="link" aria-label={`Show what’s missing from ${x.name}`} onClick={() => missing(x.code)}>See missing</button>}{!goals.some((g) => g.set === x.code) && <button type="button" className="link" aria-label={`Set a goal for ${x.name}`} onClick={() => setGoal(x.code)}>Set goal</button>}</span>}</li>
         ))}</ul>
         {goal && <GoalSheet start={{ set: goal, count: 'prints', variants: true }} onClose={(id) => { setGoal(''); if (id) go(`goal/${id}`); }} />}
         {s.sets.length > 8 && <Button kind="quiet" onClick={() => setAllSets(!allSets)}>{allSets ? 'Show fewer' : `Show all ${s.sets.length} sets`}</Button>}
@@ -61,12 +61,17 @@ export function CollectionStatsView({ entries, mine }: { entries: Entry[]; /** T
   );
 }
 
+/** Two sides of one page: what the collection is made of, and what it sells for. */
+export function StatsHeader({ at }: { at: 'stats' | 'value' }) {
+  return <Header title="Stats" backTo=""><Segmented text label="Stats" value={at} onChange={(to) => go(to, { replace: true })} options={[['stats', 'Overview'], ['value', 'Value']]} /></Header>;
+}
+
 export function Stats() {
   const db = useDB();
   const data = useData();
   return (
     <>
-      <Header title="Stats" backTo="" />
+      <StatsHeader at="stats" />
       <main className="stats">
         {data.entries.length ? <CollectionStatsView mine entries={data.entries} /> : <Empty title="No numbers yet" action={<Button kind="main" icon="scan" onClick={() => go('scan')}>Scan cards</Button>}>Log some cards and this page shows what your collection is made of.</Empty>}
         {data.decks.length > 0 && (

@@ -712,7 +712,119 @@ begin
   return jsonb_build_object('echo', echo, 'rows', coalesce(page, '[]'::jsonb), 'after', coalesce(top, after), 'more', n = 500);
 end $$;
 
--- 6. Let users delete their own account and everything in it ------------------------------------------------
+-- 6. A copy of everything, once a week ---------------------------------------------------------------------
+-- Kept inside the database, for when something is deleted or damaged by mistake. A person's copies go with their account.
+-- A playgroup's stay up to five weeks after it's deleted, so it can be brought back. Nobody can reach any of this through the app.
+-- To bring something back, run one of these in the SQL Editor:
+--   select id, taken, what, name from backup.copies order by taken desc;
+--   select backup.bring_back(<id>);
+
+create schema if not exists backup;
+revoke all on schema backup from public, anon, authenticated;
+create table if not exists backup.copies (
+  id       bigint generated always as identity primary key,
+  taken    timestamptz not null default now(),
+  -- The last week it was looked at and found unchanged.
+  still    timestamptz not null default now(),
+  what     text not null check (what in ('person', 'group')),
+  user_id  uuid references auth.users (id) on delete cascade,
+  group_id uuid,
+  name     text,
+  mark     text not null,
+  data     jsonb not null
+);
+create index if not exists copies_user  on backup.copies (user_id, taken desc);
+create index if not exists copies_group on backup.copies (group_id, taken desc);
+alter table backup.copies enable row level security;
+create table if not exists backup.runs (at timestamptz primary key default now(), people int not null, groups int not null, saved int not null);
+alter table backup.runs enable row level security;
+
+create or replace function backup.person(uid uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'profile', (select to_jsonb(p) from public.profiles p where p.user_id = uid),
+    'records', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'kind', r.kind, 'data', r.data, 'modified', r.modified) order by r.id) from public.records r where r.user_id = uid and not r.deleted), '[]'),
+    'extras', coalesce((select jsonb_agg(jsonb_build_object('kind', e.kind, 'id', e.id, 'data', e.data) order by e.kind, e.id) from public.extras e where e.user_id = uid and not e.gone and e.kind in ('version', 'pref')), '[]'),
+    'grants', coalesce((select jsonb_agg(to_jsonb(g) order by g.kind, g.target, g.friend) from public.grants g where g.user_id = uid), '[]'),
+    'friends', coalesce((select jsonb_agg(to_jsonb(f) order by f.asker, f.asked) from public.friends f where uid in (f.asker, f.asked) and f.accepted is not null), '[]'))
+$$;
+create or replace function backup.playgroup(grp uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'group', (select to_jsonb(g) from public.playgroups g where g.id = grp),
+    'members', coalesce((select jsonb_agg(to_jsonb(m) order by m.user_id) from public.playgroup_members m where m.group_id = grp), '[]'),
+    'games', coalesce((select jsonb_agg(to_jsonb(g) order by g.id) from public.playgroup_games g where g.group_id = grp), '[]'),
+    'seats', coalesce((select jsonb_agg(to_jsonb(s) order by s.game_id, s.seat) from public.playgroup_seats s join public.playgroup_games g on g.id = s.game_id where g.group_id = grp), '[]'))
+$$;
+
+-- Something that hasn't changed isn't copied again. Five copies of each are kept.
+create or replace function backup.take() returns int
+language plpgsql set search_path = '' as $$
+declare who uuid; it jsonb; m text; n_people int := 0; n_groups int := 0; n int := 0; last backup.copies; keep int := case when pg_database_size(current_database()) > 350000000 then 2 else 5 end;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('backup', 7));
+  for who in select id from auth.users loop
+    it := backup.person(who); m := md5(it::text); n_people := n_people + 1; last := null;
+    select * into last from backup.copies c where c.user_id = who order by c.taken desc, c.id desc limit 1;
+    if last.mark = m then update backup.copies set still = now() where id = last.id;
+    elsif last.id is not null or it ->> 'profile' is not null or it -> 'records' <> '[]' then
+      insert into backup.copies (what, user_id, name, mark, data) values ('person', who, it -> 'profile' ->> 'username', m, it); n := n + 1;
+    end if;
+  end loop;
+  for who in select id from public.playgroups loop
+    it := backup.playgroup(who); m := md5(it::text); n_groups := n_groups + 1; last := null;
+    select * into last from backup.copies c where c.group_id = who order by c.taken desc, c.id desc limit 1;
+    if last.mark = m then update backup.copies set still = now() where id = last.id;
+    else insert into backup.copies (what, group_id, name, mark, data) values ('group', who, it -> 'group' ->> 'name', m, it); n := n + 1;
+    end if;
+  end loop;
+  delete from backup.copies c where c.id in (select x.id from (select y.id, row_number() over (partition by y.user_id, y.group_id order by y.taken desc, y.id desc) as k from backup.copies y) x where x.k > keep)
+    or c.what = 'group' and c.still < now() - interval '35 days' and not exists (select 1 from public.playgroups g where g.id = c.group_id);
+  insert into backup.runs (people, groups, saved) values (n_people, n_groups, n) on conflict (at) do nothing;
+  delete from backup.runs where at < now() - interval '1 year';
+  return n;
+end $$;
+
+-- Puts back what's missing. Whatever is there now stays as it is, so this can't undo anything newer.
+create or replace function backup.bring_back(copy_id bigint) returns text
+language plpgsql set search_path = '' as $$
+declare c backup.copies; n int := 0; m int := 0;
+begin
+  select * into c from backup.copies where id = copy_id;
+  if not found then return 'There''s no copy with that number.'; end if;
+  if c.what = 'group' then
+    insert into public.playgroups select (x).* from (select jsonb_populate_record(null::public.playgroups, c.data -> 'group' || jsonb_build_object('owner', (select u.id from auth.users u where u.id = (c.data -> 'group' ->> 'owner')::uuid))) as x) q on conflict do nothing;
+    get diagnostics m = row_count;
+    -- Someone who left on purpose isn't put back into a group that's still there.
+    if m > 0 then insert into public.playgroup_members select (x).* from (select jsonb_populate_record(null::public.playgroup_members, v || jsonb_build_object('invited_by', null)) as x from jsonb_array_elements(c.data -> 'members') v) q where exists (select 1 from auth.users u where u.id = (x).user_id) on conflict do nothing; end if;
+    insert into public.playgroup_games select (x).* from (select jsonb_populate_record(null::public.playgroup_games, v || jsonb_build_object('reporter', (select u.id from auth.users u where u.id = (v ->> 'reporter')::uuid))) as x from jsonb_array_elements(c.data -> 'games') v) q on conflict do nothing;
+    get diagnostics n = row_count;
+    insert into public.playgroup_seats select (x).* from (select jsonb_populate_record(null::public.playgroup_seats, v || jsonb_build_object('user_id', (select u.id from auth.users u where u.id = (v ->> 'user_id')::uuid))) as x from jsonb_array_elements(c.data -> 'seats') v) q
+      where not exists (select 1 from public.playgroup_seats s where s.game_id = (x).game_id) on conflict do nothing;
+    return format('Brought back %s games%s.', n, case when m > 0 then ' and the playgroup itself' else '' end);
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(c.user_id::text, 0));
+  -- Each gets a new number, so every device hears about it.
+  insert into public.records (user_id, id, kind, data, modified, rev)
+  select c.user_id, (v ->> 'id')::uuid, v ->> 'kind', v -> 'data', (v ->> 'modified')::bigint, nextval('public.records_rev_seq') from jsonb_array_elements(c.data -> 'records') v
+  on conflict (user_id, id) do update set data = excluded.data, kind = excluded.kind, deleted = false, modified = (extract(epoch from now()) * 1000)::bigint, rev = excluded.rev, received = now() where public.records.deleted;
+  get diagnostics n = row_count;
+  insert into public.extras (user_id, kind, id, data, device, rev) select c.user_id, v ->> 'kind', v ->> 'id', v -> 'data', gen_random_uuid(), nextval('public.extras_rev_seq') from jsonb_array_elements(c.data -> 'extras') v where v ->> 'kind' = 'version'
+  on conflict (user_id, kind, id) do update set data = excluded.data, gone = false, how = null, device = excluded.device, rev = excluded.rev where public.extras.gone;
+  return format('Brought back %s things.', n);
+end $$;
+revoke all on all tables    in schema backup from public, anon, authenticated;
+revoke all on all functions in schema backup from public, anon, authenticated;
+
+-- Sundays at 8:17 in the morning, UTC. Where the scheduler isn't available, take a copy by hand with: select backup.take();
+do $$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('weekly-backup', '17 8 * * 0', 'select backup.take()');
+  end if;
+end $$;
+
+-- 7. Let users delete their own account and everything in it ------------------------------------------------
 
 create or replace function public.delete_account() returns void
 language plpgsql security definer set search_path = '' as $$
@@ -723,7 +835,7 @@ begin
   delete from auth.users where id = auth.uid();
 end $$;
 
--- 7. Permissions --------------------------------------------------------------------------------------------
+-- 8. Permissions --------------------------------------------------------------------------------------------
 
 revoke all on public.records, public.shares, public.profiles, public.friends, public.blocks, public.grants,
   public.playgroups, public.playgroup_members, public.playgroup_games, public.playgroup_seats, public.extras from anon, authenticated;

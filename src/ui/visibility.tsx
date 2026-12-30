@@ -1,12 +1,11 @@
 // Who may see the collection and each binder.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useCloud } from '../store/cloud.ts';
-import { loadPeople, shareWith, usePeople } from '../store/people.ts';
+import { shareWith, usePeople } from '../store/people.ts';
 import { newId, save, useData } from '../store/store.ts';
 import type { Binder, Show } from '../store/types.ts';
 import { ART } from './shelf.tsx';
-import { Button, say, Segmented, Select, Sheet } from './parts.tsx';
-import { go } from './router.ts';
+import { say, Segmented, Select } from './parts.tsx';
 
 export const SHOW_NAME: Record<Show, string> = { private: 'Private', public: 'Public to friends', trade: 'Trade binder' };
 const HINT: Record<Show | '', string> = {
@@ -46,12 +45,11 @@ export function newTradeBinder(binders: Binder[]): string {
   return b.id;
 }
 
-/** Private or public, for the collection as a whole and for each binder. */
-export function VisibilitySheet({ onClose }: { onClose: () => void }) {
-  const { binders } = useData(), cloud = useCloud(), { people, grants, error } = usePeople(), shown = useShown();
+/** Private or public, for the collection as a whole. */
+export function CollectionVisibility() {
+  const { grants } = usePeople(), shown = useShown();
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
-  useEffect(() => { void loadPeople(); }, []);
   const named = grants.find((g) => g.kind === 'collection')?.names ?? [];
   const set = async (v: 'private' | 'public') => {
     if (busy || v === shown) return;
@@ -60,20 +58,19 @@ export function VisibilitySheet({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
   return (
-    <Sheet title="Who can see your cards" onClose={onClose}>
-      {!cloud.session ? <><p>Nobody but you can see your cards yet. With an account you can open your collection to friends, or keep it private and only show a trade binder.</p>{cloud.configured && <Button kind="main" wide onClick={() => go('account')}>Sign in or create an account</Button>}</>
-        : !people ? <p className={error ? 'problem' : 'hint'}>{error ?? 'One moment.'}</p>
-        : <>
-          <Segmented label="Your collection" value={shown === 'public' ? 'public' : shown === 'some' ? '' : 'private'} onChange={(v) => void set(v as 'private' | 'public')} options={[['private', 'Private'], ['public', 'Public to friends']]} />
-          <p className="hint">{shown === 'public' ? 'Friends you’ve accepted can look through your collection, apart from private binders. Nobody else can.' : shown === 'some' ? `Only ${named.join(', ')} can see it. Choose Private to stop that, or Public to open it to every friend.` : 'Only you can see it, apart from binders you open up below. Links you’ve made keep working until you turn them off.'}</p>
-          {busy && <p className="hint" role="status">Saving.</p>}
-          {bad && <p className="problem" role="alert">{bad}</p>}
-        </>}
-      {binders.length > 0 && <><h3>Binders</h3>{binders.map((b) => <ShowSelect key={b.id} label={b.name} value={b.show} onChange={(show) => save([withShow(b, show)])} />)}</>}
-      <Button icon="swap" onClick={() => { const id = newTradeBinder(binders); onClose(); go(`binder/${id}`); }}>New trade binder</Button>
-      <p className="hint">Notes, tags and where cards are kept are never shown to anyone.</p>
-    </Sheet>
+    <>
+      <Segmented label="Your collection" value={shown === 'public' ? 'public' : shown === 'some' ? '' : 'private'} onChange={(v) => void set(v as 'private' | 'public')} options={[['private', 'Private'], ['public', 'Public to friends']]} />
+      <p className="hint">{shown === 'public' ? 'Friends you’ve accepted can look through your collection, apart from private binders. Nobody else can.' : shown === 'some' ? `Only ${named.join(', ')} can see it. Choose Private to stop that, or Public to open it to every friend.` : 'Only you can see it, apart from binders you open up. Links you’ve made keep working until you turn them off.'}</p>
+      {busy && <p className="hint" role="status">Saving.</p>}
+      {bad && <p className="problem" role="alert">{bad}</p>}
+    </>
   );
+}
+
+/** The same choice for each binder. */
+export function BinderVisibility() {
+  const { binders } = useData();
+  return <>{binders.map((b) => <ShowSelect key={b.id} label={b.name} value={b.show} onChange={(show) => save([withShow(b, show)])} />)}</>;
 }
 
 /** Name a card's place in a friend's collection. */
