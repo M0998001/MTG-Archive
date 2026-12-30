@@ -35,7 +35,8 @@ const phone = async ({ gallery, offered, ...opts } = {}) => {
   if (!offered) await ctx.addInitScript(() => { if (location.protocol === 'http:') localStorage.setItem('mtg-archive-asked', String(Date.now())); });
   const p = await ctx.newPage();
   p.setDefaultTimeout(9000);
-  p.on('pageerror', (e) => errors.push(`${p.url()} ${e.message}`));
+  // When a page is left while it's still loading, WebKit reports each download it cut off, and the engine it stopped, as an error.
+  p.on('pageerror', (e) => { if (!safari || !/due to access control checks|^Context is stopped/.test(e.message)) errors.push(`${p.url()} ${e.message}`); });
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED|blocked by|due to access control|Blocked by/.test(m.text())) errors.push(m.text()); });
   await p.goto(`http://localhost:${APP}/`);
   await p.getByRole('navigation').first().waitFor();
