@@ -1,11 +1,11 @@
 // The search bar, filter sheet and result list, shared by Search, the collection, binders and shared collections.
 import { useDeferredValue, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
-import { COLOR_NAME, hasBack, RARITIES } from '../core/cards.ts';
+import { COLOR_NAME, frontType, hasBack, RARITIES } from '../core/cards.ts';
 import { closestFirst, comparator, filterParts, filtersToQuery, NO_FILTERS, searchStacks, SORTS, TRAITS, type Filters, type QueryEnv, type Row, type SortKey } from '../core/query.ts';
 import { parentOf, PURPOSES } from '../core/purposes.ts';
 import { describe, NEW_RULE, openRule, splitQuery, type Rule } from '../core/rule.ts';
 import { commandersOf, compileQuery } from '../core/query.ts';
-import { whereText } from '../core/places.ts';
+import { placeText, whereText } from '../core/places.ts';
 import { nameIndex } from '../core/names.ts';
 import { tagLabel, tagNames } from '../core/tags.ts';
 import { printOf } from '../core/resolve.ts';
@@ -14,9 +14,9 @@ import { CONDITION_NAME, CONDITIONS, LANGS, type Condition, type Entry } from '.
 import { useDB } from './app-context.ts';
 import { Icon } from './icons.tsx';
 import { Conditions, conditionsOf, SearchField, UnknownWords } from './find.tsx';
-import { Button, CardImage, Chip, cx, Empty, Field, IconButton, plural, remScale, Segmented, Select, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
+import { Button, CardImage, Chip, cx, Empty, Field, IconButton, Mana, plural, remScale, Segmented, Select, SetIcon, Sheet, useDebounced, useKept, usePref, Virtual } from './parts.tsx';
 import { startDrag } from './move.tsx';
-import { useRoute } from './router.ts';
+import { go, useRoute } from './router.ts';
 import { useWide } from './wide.ts';
 import { CardLinks, CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
 
@@ -103,7 +103,7 @@ export function FilterSheet({ value, onChange, onClose, count, mine, perPrint, e
   const text = filtersToQuery(f), parts = filterParts(f).length;
   const many = (name: string, n: number) => (n ? `${name} (${n})` : name);
   return (
-    <Sheet title="Filters" onClose={onClose} footer={<><Button onClick={() => (onClear ? onClear() : onChange(NO_FILTERS))} disabled={!text && !groups?.any.length && !groups?.not.length}>Clear all</Button><Button kind="main" wide onClick={onClose}>{count === undefined ? 'Done' : `Show ${plural(count, groups ? (perPrint ? 'printing' : 'card') : 'stack')}`}</Button></>}>
+    <Sheet aside title="Filters" onClose={onClose} footer={<><Button onClick={() => (onClear ? onClear() : onChange(NO_FILTERS))} disabled={!text && !groups?.any.length && !groups?.not.length}>Clear all</Button><Button kind="main" wide onClick={onClose}>{count === undefined ? 'Done' : `Show ${plural(count, groups ? (perPrint ? 'printing' : 'card') : 'stack')}`}</Button></>}>
       {groups && <Segmented label="Conditions" value={tab} onChange={setTab} options={[['all', many('Match all', parts)], ['any', many('Match any', groups.any.length)], ['not', many('Leave out', groups.not.length)]]} />}
       {groups && tab === 'any' ? <ConditionPicker key="any" value={groups.any} onChange={groups.onAny} env={env} /> : groups && tab === 'not' ? <ConditionPicker key="not" value={groups.not} onChange={groups.onNot} env={env} not /> : <>
       <div className="filter-group"><h3>What it does</h3>
@@ -191,7 +191,15 @@ function PeekSheet({ row, onClose, onMore }: { row: Row; onClose: () => void; on
 export const sortName = (s: SortKey, desc: boolean) => (s === 'added' || s === 'released' ? (desc ? 'Newest first' : 'Oldest first') : s === 'qty' && desc ? 'Most copies' : s === 'popular' ? (desc ? 'Least played' : 'Most played') : `${SORTS[s]}${desc ? ', reversed' : ''}`);
 /** How narrow a card may get before there are fewer to a row. Three fit across a phone, or two with large text. */
 export const WALL = { minWidth: 105, gap: 8 };
-export const wallWidth = (wide: boolean) => (wide ? 150 : WALL.minWidth * Math.min(1.45, remScale()));
+/** On a computer the size of the cards is up to whoever's looking. */
+const SIZES = [100, 120, 145, 180, 230];
+export function useWall(wide: boolean) {
+  const [size, setSize] = usePref<string>('card-size', '1'), at = Math.max(0, Math.min(SIZES.length - 1, Number(size) || 0));
+  return {
+    width: wide ? SIZES[at] : WALL.minWidth * Math.min(1.45, remScale()),
+    slider: wide ? <label className="card-size" title="Card size"><Icon name="grid" size={15} /><input type="range" min={0} max={SIZES.length - 1} step={1} value={at} aria-label="Card size" onChange={(e) => setSize(e.target.value)} /></label> : null,
+  };
+}
 
 export interface BrowseProps {
   id: string;
@@ -240,7 +248,7 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
   const total = rows.reduce((n, r) => n + r.entry!.qty, 0);
   const near = !rows.length && read.reading.kind === 'name' ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];
   const keyOf = (r: Row) => r.entry!.id;
-  const wide = useWide() > 0, seen = new URLSearchParams(useRoute().seen?.split('?')[1]).get('e'), selected = pick?.ids ?? undefined;
+  const wide = useWide() > 0, wall = useWall(wide), seen = new URLSearchParams(useRoute().seen?.split('?')[1]).get('e'), selected = pick?.ids ?? undefined;
   /** Where a range starts, and what was selected before it, so that a range can shrink again. */
   const anchor = useRef<{ id: string; base: Set<string> }>(undefined);
   const toggleOne = (r: Row) => { const t = new Set(selected); if (!t.delete(r.entry!.id)) t.add(r.entry!.id); anchor.current = { id: r.entry!.id, base: t }; pick!.set(t); };
@@ -255,7 +263,7 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
     else { anchor.current = { id: r.entry!.id, base: new Set() }; if (layout === 'names' && !wide) setPeek(r); else onOpen(r); }
   };
   const keys = wide && pick ? {
-    onStep: (to: number, from: number, shift: boolean) => { if (!shift) { anchor.current = { id: rows[to].entry!.id, base: new Set(selected) }; return; } anchor.current ??= { id: rows[from].entry!.id, base: new Set(selected) }; range(to); },
+    onStep: (to: number, from: number, shift: boolean) => { if (!shift) { if (seen) go(`card/${rows[to].card.oid}?p=${rows[to].print.id}&e=${rows[to].entry!.id}`, { quiet: true }); anchor.current = { id: rows[to].entry!.id, base: new Set(selected) }; return; } anchor.current ??= { id: rows[from].entry!.id, base: new Set(selected) }; range(to); },
     onSpace: (i: number) => toggleOne(rows[i]),
     onDrag: (r: Row, e: DragEvent) => startDrag(e, selected?.has(r.entry!.id) ? rows.filter((x) => selected.has(x.entry!.id)) : [r]),
   } : {};
@@ -276,22 +284,24 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
           {selecting ?? (
             <div className="section-head wall-head">
               <h2>{asked ? <><span className="count">{counted}</span>{stacks && <small>{stacks}</small>}</> : title}</h2>
-              <div className="wall-tools">{tools}<IconButton icon={layout === 'names' ? 'grid' : 'list'} label={layout === 'names' ? 'Show pictures' : 'Show names'} onClick={() => setLayout(layout === 'names' ? 'grid' : 'names')} /><Button kind="quiet" label={`${sortName(sort, desc)}. Sort and layout`} onClick={() => setSheet('sort')}>{sortName(sort, desc)}<Icon name="chevron" size={15} /></Button></div>
+              <div className="wall-tools">{layout === 'grid' && wall.slider}{tools}<IconButton icon={layout === 'names' ? 'grid' : 'list'} label={layout === 'names' ? 'Show pictures' : wide ? 'Show as a table' : 'Show names'} onClick={() => setLayout(layout === 'names' ? 'grid' : 'names')} /><Button kind="quiet" label={`${sortName(sort, desc)}. Sort and layout`} onClick={() => setSheet('sort')}>{sortName(sort, desc)}<Icon name="chevron" size={15} /></Button></div>
             </div>
           )}
           {selected && <p className="count">{counted}{stacks}{(() => { const every = rows.every((r) => selected.has(r.entry!.id)); return <button type="button" className="link" onClick={() => pick!.set(new Set(every ? [] : rows.map((r) => r.entry!.id)))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>}
           {layout === 'grid'
-            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={wallWidth(wide)} gap={WALL.gap} rowHeight={(w) => w * 1.397} render={(r) => <CardTile wall row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
+            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={wall.width} gap={WALL.gap} rowHeight={(w) => w * 1.397} render={(r) => <CardTile wall row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
+            : layout === 'names' && wide
+            ? <StackTable rows={rows} keys={keys} env={env} sort={sort} desc={desc} onSort={(s) => { setDesc(s === sort ? !desc : s === 'added' || s === 'qty'); setSort(s); }} selected={selected} seen={seen} onClick={click} />
             : layout === 'names'
             ? <Virtual key="n" {...keys} items={rows} keyOf={keyOf} rowHeight={48 * remScale()} render={(r) => {
                 const e = r.entry!, special = e.finish !== 'nonfoil' ? FINISH_NAME[e.finish] : '', tags = tagNames(e, env.tags ?? []).join(', ');
-                return <button type="button" className={cx('name-row', selected?.has(e.id) && 'name-on')} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => click(r, ev)} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), special.toLowerCase(), tags && `tagged ${tags}`].filter(Boolean).join(', ')}>
+                return <button type="button" className={cx('name-row', selected?.has(e.id) && 'name-on')} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => click(r, ev)} data-print={r.print.id} data-entry={e.id} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), special.toLowerCase(), tags && `tagged ${tags}`].filter(Boolean).join(', ')}>
                   <span>{r.card.name}</span>{tags && <Icon name="tag" size={15} />}<small>{special && `${special}, `}{r.print.set.code.toUpperCase()}</small><b>{e.qty}</b>
                 </button>;
               }} />
             : <Virtual key="l" {...keys} items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
                 const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = [entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ');
-                return <CardRow card={r.card} print={r.print} selected={selected?.has(e.id)} open={seen === e.id} onClick={(ev) => click(r, ev)}
+                return <CardRow entry={e.id} card={r.card} print={r.print} selected={selected?.has(e.id)} open={seen === e.id} onClick={(ev) => click(r, ev)}
                   sub={<>{printOf(db, e) ? <PrintLine print={r.print} /> : <span className="check-me">Printing unknown</span>}{(where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>}</>}
                   end={<span className="qty">{e.qty}×</span>} />;
               }} />}
@@ -310,3 +320,25 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
   );
 }
 const MINE = { in: 'mine' } as const;
+
+const COLUMNS: [name: string, sort?: SortKey][] = [['Name', 'name'], ['Cost', 'mv'], ['Type'], ['Set', 'set'], ['Details'], ['Where'], ['Added', 'added'], ['Copies', 'qty']];
+/** Every stack on a line of its own, with a heading for each column that puts them in that order. For wide screens. */
+function StackTable({ rows, keys, env, sort, desc, onSort, selected, seen, onClick }: { rows: Row[]; keys: object; env: QueryEnv; sort: SortKey; desc: boolean; onSort: (s: SortKey) => void; selected?: Set<string>; seen: string | null; onClick: (r: Row, e: MouseEvent) => void }) {
+  const day = useMemo(() => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), []);
+  return (
+    <div className="table">
+      <div className="table-row table-head" role="group" aria-label="Sort by">
+        {COLUMNS.map(([name, by]) => <span key={name} className={`t-${name.toLowerCase()}`}>{by ? <button type="button" aria-label={`Sort by ${name.toLowerCase()}${sort === by ? `, ${desc ? 'highest' : 'lowest'} first now` : ''}`} aria-pressed={sort === by} onClick={() => onSort(by)}>{name}{sort === by && <span className={desc ? 'down' : 'up'}><Icon name="chevron" size={13} /></span>}</button> : name}</span>)}
+      </div>
+      <Virtual key="t" {...keys} items={rows} keyOf={(r) => r.entry!.id} rowHeight={38 * remScale()} render={(r) => {
+        const e = r.entry!, tags = tagNames(e, env.tags ?? []).join(', '), where = e.binder ? [env.binderName!(e.binder), e.place && placeText(e.place)].filter(Boolean).join(', ') : '', more = [entryLine(e), tags].filter(Boolean).join(', ');
+        return (
+          <button type="button" className={cx('table-row', selected?.has(e.id) && 'name-on')} data-print={r.print.id} data-entry={e.id} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => onClick(r, ev)} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), more, where].filter(Boolean).join(', ')}>
+            <span className="t-name">{r.card.name.split(' // ')[0]}</span><span className="t-cost"><Mana cost={r.card.mana.split(' // ')[0]} /></span><span className="t-type">{frontType(r.card)}</span>
+            <span className="t-set"><SetIcon set={r.print.set} rarity={r.print.rarity} />{r.print.set.code.toUpperCase()} {r.print.number}</span><span className="t-details">{more}</span><span className="t-where">{where}</span><span className="t-added">{day.format(e.added)}</span><span className="t-copies">{e.qty}</span>
+          </button>
+        );
+      }} />
+    </div>
+  );
+}

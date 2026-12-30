@@ -26,9 +26,9 @@ export function PrintLine({ print }: { print: Printing }) {
   return <span className="print-line"><SetIcon set={print.set} rarity={print.rarity} /><span>{print.set.name} #{print.number}</span></span>;
 }
 
-export function CardRow({ card, print, onClick, sub, end, selected, open }: { card: Card; print: Printing; onClick: (e: MouseEvent) => void; sub?: ReactNode; end?: ReactNode; selected?: boolean; /** It's the card shown beside the page. */ open?: boolean }) {
+export function CardRow({ card, print, onClick, sub, end, selected, open, entry, line }: { /** The stack this row stands for, and the line of a deck, for the menu on the other mouse button. */ entry?: string; line?: string; card: Card; print: Printing; onClick: (e: MouseEvent) => void; sub?: ReactNode; end?: ReactNode; selected?: boolean; /** It's the card shown beside the page. */ open?: boolean }) {
   return (
-    <div className={cx('row', selected && 'row-on', open && 'row-open')}>
+    <div className={cx('row', selected && 'row-on', open && 'row-open')} data-print={print.id} data-entry={entry} data-line={line}>
       <button type="button" className="row-main" onClick={onClick} aria-pressed={selected} aria-current={open || undefined}>
         <CardImage print={print} size="small" named />
         <span className="row-text">
@@ -45,10 +45,10 @@ export function entryLine(e: Entry): string {
   return [e.finish !== 'nonfoil' && FINISH_NAME[e.finish], e.condition !== 'NM' && CONDITION_NAME[e.condition], e.lang !== 'en' && (LANGS[e.lang] ?? e.lang)].filter(Boolean).join(', ');
 }
 
-export function CardTile({ row, onClick, count, selected, showSet, tags, open, wall, own }: { /** It's the card shown beside the page. */ open?: boolean; /** Names of the copy's private tags. */ tags?: string; row: Row; onClick: (e: MouseEvent) => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean; /** Only the picture, with the number of copies on it. */ wall?: boolean; /** How many the user has. Cards they don't have are dimmed, and the line below says which is which. */ own?: number }) {
+export function CardTile({ row, onClick, count, selected, showSet, tags, open, wall, own, line }: { /** Which line of a deck it is. */ line?: string; /** It's the card shown beside the page. */ open?: boolean; /** Names of the copy's private tags. */ tags?: string; row: Row; onClick: (e: MouseEvent) => void; count?: number; selected?: boolean; /** Tell printings of the same card apart. */ showSet?: boolean; /** Only the picture, with the number of copies on it. */ wall?: boolean; /** How many the user has. Cards they don't have are dimmed, and the line below says which is which. */ own?: number }) {
   const special = row.entry && row.entry.finish !== 'nonfoil' ? FINISH_NAME[row.entry.finish] : '', set = `${row.print.set.code.toUpperCase()} #${row.print.number}`;
   return (
-    <button type="button" className={cx('tile', wall && 'tile-wall', own !== undefined && (own ? 'tile-have' : 'tile-gone'), selected && 'tile-on', open && 'tile-open')} onClick={onClick} aria-pressed={selected} aria-current={open || undefined} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${own === 0 ? ', not owned' : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}${special ? `, ${special.toLowerCase()}` : ''}${tags ? `, tagged ${tags}` : ''}`}>
+    <button type="button" className={cx('tile', wall && 'tile-wall', own !== undefined && (own ? 'tile-have' : 'tile-gone'), selected && 'tile-on', open && 'tile-open')} data-print={row.print.id} data-entry={row.entry?.id} data-line={line} onClick={onClick} aria-pressed={selected} aria-current={open || undefined} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${own === 0 ? ', not owned' : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}${special ? `, ${special.toLowerCase()}` : ''}${tags ? `, tagged ${tags}` : ''}`}>
       <CardImage print={row.print} size="normal" />
       {wall ? <>
         {(special || tags) && <span className="tile-flags">{special && <span>{special}</span>}{tags && <Icon name="tag" size={14} />}</span>}

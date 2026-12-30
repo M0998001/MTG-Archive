@@ -49,7 +49,7 @@ export function Settings() {
           <h2>Keeping your cards safe</h2>
           <dl className="safety">{([['On this device', safe.here], ['In your account', safe.account], ['In a backup file', safe.file]] as const).map(([name, l]) => l && <div key={name}><dt><Icon name={l.ok ? 'check' : 'warn'} size={18} />{name}</dt><dd>{l.text}</dd></div>)}</dl>
           {data.problem === 'save' && artSize(art) > 0 && <Button onClick={() => void keepArt([], new Set())}>Remove saved artwork to free {megabytes(artSize(art))}</Button>}
-          {kept === false && !cloud.session && <p className="hint">iOS may clear this device’s copy if space runs low or the app goes unused, so keep a backup file somewhere else.</p>}
+          {kept === false && !cloud.session && <p className="hint">{/iP(hone|ad|od)/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform) ? 'iOS' : 'Your browser'} may clear this device’s copy if space runs low or the app goes unused, so keep a backup file somewhere else.</p>}
           <MenuItem icon="download" detail="Cards, binders and decks in one file, including your notes" onClick={() => void saveBackup()}>Save a full backup</MenuItem>
           <MenuItem icon="check" detail="Opens the file and compares it with this device. Nothing is changed." onClick={() => check.current!.click()}>Check a saved backup</MenuItem>
           <input ref={check} type="file" accept=".json,application/json" aria-label="Backup file to check" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCheckedFile(checkBackup(await f.text())); }} />

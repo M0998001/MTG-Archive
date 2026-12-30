@@ -53,7 +53,7 @@ export function ExportSheet({ entries, name, onClose, all }: { entries: Entry[];
 
 /** Your cards as a gallery: a search, the binders as albums, the way to everything else, then every card. */
 export function Collection() {
-  const data = useData(), cloud = useCloud(), env = useEnv(), pick = usePick(), shown = useShown(), { matches } = usePeople(), found = matchCount(matches, 'have') + matchCount(matches, 'want');
+  const data = useData(), wide = useWide() > 0, cloud = useCloud(), env = useEnv(), pick = usePick(), shown = useShown(), { matches } = usePeople(), found = matchCount(matches, 'have') + matchCount(matches, 'want');
   const [view, setView] = usePref<ShelfView>('shelf', 'covers');
   const [sheet, setSheet] = useState<'' | 'menu' | 'binder' | 'export' | 'share' | 'arrange' | 'goal' | 'add' | 'who'>('');
   const total = data.entries.reduce((n, e) => n + e.qty, 0);
@@ -87,7 +87,7 @@ export function Collection() {
   );
   return (
     <>
-      <Header brand top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} /><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>} />
+      <Header brand top title="Collection" sub={cloud.session && pendingCount() > 0 ? 'Saved here, sync pending' : undefined} actions={<><IconButton icon="more" label="Import, export and share" onClick={() => setSheet('menu')} />{!wide && <><IconButton icon="stats" label="Stats" onClick={() => go('stats')} /><IconButton icon="gear" label="Settings" onClick={() => go('settings')} /></>}</>} />
       <main>
         {used && urgent}
         {!used ? <><div className="welcome-art" style={{ backgroundImage: artUrl('meridian') }} />{urgent}{welcome}</>
@@ -152,7 +152,7 @@ function BackupReminder({ total }: { total: number }) {
   const last = backupRecord().made;
   if ((session && lastSync) || hidden || total < 25 || (last && Date.now() - last < FORTNIGHT)) return null;
   return (
-    <div className="notice"><p>{last ? `You last made a backup on ${new Date(last).toLocaleDateString()}.` : 'These cards are only on this device.'} Save a backup somewhere safe, such as iCloud Drive.</p>
+    <div className="notice notice-line"><p>{last ? `You last made a backup on ${new Date(last).toLocaleDateString()}.` : 'These cards are only on this device.'} Save a backup somewhere safe, such as iCloud Drive.</p>
       <div className="action-row"><Button kind="main" onClick={() => void saveBackup().then(() => setHidden(true))}>Save backup</Button><Button onClick={() => setHidden(true)}>Not now</Button></div></div>
   );
 }

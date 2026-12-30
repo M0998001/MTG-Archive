@@ -9,6 +9,7 @@ import { go } from '../ui/router.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { matchCount } from './Wants.tsx';
 import { useShown, VisibilitySheet } from '../ui/visibility.tsx';
+import { useWide } from '../ui/wide.ts';
 import { UsernameForm } from '../ui/username.tsx';
 
 export const ICON = { collection: 'collection', binder: 'grid', deck: 'decks' } as const;
@@ -80,10 +81,10 @@ function Links() {
 
 /** The account, the friends it has, and what they show each other. `add` is the username in an invite link. */
 export function Account({ add }: { add?: string }) {
-  const cloud = useCloud();
+  const cloud = useCloud(), wide = useWide() > 0;
   return (
     <>
-      <Header top title="Account" actions={<IconButton icon="gear" label="Settings" onClick={() => go('settings')} />} />
+      <Header top title="Account" actions={!wide && <IconButton icon="gear" label="Settings" onClick={() => go('settings')} />} />
       <main className="friends">
         {!cloud.ready ? <p className="hint" role="status">One moment.</p> : !cloud.configured ? <Empty title="Accounts aren’t switched on">{navigator.onLine ? 'They need the cloud setup described in this app’s README. Your cards are saved on this device.' : 'You’re offline. Your cards are saved on this device.'}</Empty>
           : cloud.resetting ? <NewPassword email={cloud.resetting} /> : cloud.session ? <SignedIn add={add} /> : <SignedOut add={add} />}

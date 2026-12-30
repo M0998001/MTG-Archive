@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { goalRule } from '../core/goals.ts';
 import { importAny, type ImportResult } from '../core/importers.ts';
 import { refOf } from '../core/resolve.ts';
@@ -15,6 +15,7 @@ import { BINDER_COLORS, useDB } from '../ui/app-context.ts';
 import { readDest } from '../ui/add.tsx';
 import { BinderSelect, FINISH_NAME } from '../ui/cards-ui.tsx';
 import { Button, Field, Header, plural, say, Segmented, Select } from '../ui/parts.tsx';
+import { takeFile } from '../ui/desk.tsx';
 import { go } from '../ui/router.ts';
 
 const RECENT = 'mtg-archive-recent-imports';
@@ -175,6 +176,9 @@ export function Import({ to: asked }: { to?: string }) {
     setText(t); setBad(''); setSeen(undefined); setSkipChanged(undefined); setShare(undefined); setSplit(undefined); setNearSame(undefined);
     if (t.trim()) void fingerprint(t).then((key) => setSeen({ key, when: recent()[key] }));
   };
+  const open = (name: string, t: string) => { change(t); setFileName(name); setDeckName(name.replace(/\.\w+$/, '')); };
+  // A file dropped anywhere on the window ends up here.
+  useEffect(() => { const take = () => { const f = takeFile(); if (f) open(f.name, f.text); }; take(); addEventListener('file-handed', take); return () => removeEventListener('file-handed', take); }, []);
   /** Save, and only say so once it's really on the device. */
   const finish = async (undo: () => void, to: string, message: string) => {
     setBusy(true); setBad('');
@@ -223,7 +227,7 @@ export function Import({ to: asked }: { to?: string }) {
       <main>
         <Segmented label="Import into" value={mode} onChange={(m) => { setMode(m); setSkipChanged(undefined); }} options={[['collection', 'Into collection'], ['deck', 'As a deck']]} />
         <p>Choose a file exported from ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield or TCGplayer, a backup from this app, or paste a list.</p>
-        <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { change(await f.text()); setFileName(f.name); setDeckName(f.name.replace(/\.\w+$/, '')); } }} />
+        <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f.name, await f.text()); }} />
         <Button icon="upload" wide onClick={() => file.current!.click()}>Choose a file</Button>
         {fileName ? <p className="picked-file"><b>{fileName}</b><Button kind="quiet" onClick={() => { setFileName(''); change(''); }}>Clear</Button></p> : <Field label="Or paste a list" hint={text ? undefined : 'One card per line, such as 4 Lightning Bolt (2XM) 129'}>
           {(id) => <textarea id={id} rows={text ? 5 : 8} value={text} onChange={(e) => change(e.target.value)} spellCheck={false} autoCapitalize="none" />}

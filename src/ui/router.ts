@@ -41,14 +41,14 @@ export function setRoomy(v: boolean) {
 }
 /** Where the keyboard was when a card was opened beside the page. */
 let opener: Element | null = null;
-function look(to: string) {
+function look(to: string, quiet?: boolean) {
   const url = `#/${current.key}${current.key.includes('?') ? '&' : '?'}i=${encodeURIComponent(to)}`;
   if (url === location.hash) return;
   // One step back closes the card, however many were looked at.
   if (current.seen) history.replaceState(history.state, '', url);
   else { opener = document.activeElement; history.pushState({ beside: true }, '', url); depth++; }
   change();
-  dispatchEvent(new Event('card-opened'));
+  if (!quiet) dispatchEvent(new Event('card-opened'));
 }
 export function closeCard() {
   if (!current.seen) return;
@@ -58,9 +58,9 @@ export function closeCard() {
   opener = null;
 }
 
-export function go(to: string, opts: { replace?: boolean } = {}) {
+export function go(to: string, opts: { replace?: boolean; /** The keyboard stays where it is when a card opens beside the page. */ quiet?: boolean } = {}) {
   const path = to.replace(/^\//, '');
-  if (/^card\//.test(path) && (current.seen || (roomy && current.path[0] !== 'card'))) { look(path); return; }
+  if (/^card\//.test(path) && (current.seen || (roomy && current.path[0] !== 'card'))) { look(path, opts.quiet); return; }
   const url = `#/${path}`;
   if (url === location.hash) return;
   if (opts.replace) history.replaceState(null, '', url);

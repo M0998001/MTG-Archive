@@ -188,7 +188,7 @@ function CardsTab({ deck }: { deck: Deck }) {
         <section key={g.title}>
           <h2>{g.title} <span className="muted">{g.n}</span></h2>
           <div>{g.cards.map((d) => (
-            <button type="button" key={lineKey(d)} className="stack-card" aria-current={seen === lineKey(d) || undefined} aria-label={`${d.card.name}${d.qty > 1 ? `, ${d.qty} copies` : ''}`} onClick={() => pick(d)}><CardImage print={printOf(db, d)} />{d.qty > 1 && <span className="pill-n">{d.qty}</span>}</button>
+            <button type="button" key={lineKey(d)} className="stack-card" data-print={printOf(db, d).id} data-line={lineKey(d)} aria-current={seen === lineKey(d) || undefined} aria-label={`${d.card.name}${d.qty > 1 ? `, ${d.qty} copies` : ''}`} onClick={() => pick(d)}><CardImage print={printOf(db, d)} />{d.qty > 1 && <span className="pill-n">{d.qty}</span>}</button>
           ))}</div>
         </section>
       ))}</div> : groups.map((g) => (
@@ -198,8 +198,8 @@ function CardsTab({ deck }: { deck: Deck }) {
             {g.cards.map((d) => {
               const { exact, other } = has.lines.get(lineKey(d)) ?? { exact: 0, other: 0 }, have = exact + other;
               return layout === 'grid'
-                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} open={seen === lineKey(d)} onClick={() => pick(d)} />
-                : <CardRow key={lineKey(d)} card={d.card} print={printOf(db, d)} open={seen === lineKey(d)} onClick={() => pick(d)}
+                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} line={lineKey(d)} open={seen === lineKey(d)} onClick={() => pick(d)} />
+                : <CardRow key={lineKey(d)} line={lineKey(d)} card={d.card} print={printOf(db, d)} open={seen === lineKey(d)} onClick={() => pick(d)}
                     sub={d.board === 'maybe' ? <span>{frontType(d.card)}</span> : <span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />{other ? `Owned${exact ? `, ${other}` : ''} in another printing` : 'Owned'}</> : have ? `Own ${have} of ${d.qty}${other ? `, ${other} in another printing` : ''}` : 'Not owned'}</span>}
                     end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: countDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
             })}

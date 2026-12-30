@@ -41,7 +41,7 @@ export const Main = ({ className, children }: { className?: string; children: Re
 
 export function IconButton({ icon, label, onClick, active, badge, disabled }: { icon: IconName; label: string; onClick: () => void; active?: boolean; badge?: number; disabled?: boolean }) {
   return (
-    <button type="button" className={cx('icon-btn', active && 'on')} aria-label={badge ? `${label}, ${badge} active` : label} aria-pressed={active} onClick={onClick} disabled={disabled}>
+    <button type="button" className={cx('icon-btn', active && 'on')} aria-label={badge ? `${label}, ${badge} active` : label} title={label} aria-pressed={active} onClick={onClick} disabled={disabled}>
       <Icon name={icon} />
       {!!badge && <span className="badge">{badge}</span>}
     </button>
@@ -118,7 +118,7 @@ export function Stepper({ value, onChange, min = 0, max = 99999, label }: { valu
 
 // Sheets and messages ----------------------------------------------------------------------------------------
 
-export function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({ title, onClose, children, footer, aside }: { /** On a wide screen it stands to one side, so what it changes can be seen. */ aside?: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closing = useRef(onClose);
   closing.current = onClose;
@@ -147,7 +147,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
   }, []);
   // Drawn outside the page, so it stays up when the window is made narrower and something else takes the page's place.
   return createPortal(
-    <dialog ref={ref} className="sheet" aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+    <dialog ref={ref} className={cx('sheet', aside && 'sheet-aside')} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <div className="sheet-box">
         <div className="sheet-head">
           <h2>{title}</h2>

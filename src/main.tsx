@@ -30,7 +30,8 @@ import { watchArt } from './store/artwork.ts';
 import { BuildPage } from './screens/Build.tsx';
 import { PickPage } from './screens/Pick.tsx';
 import { ComparePage } from './screens/Compare.tsx';
-import { FrameGuard, Rail, Side, SideEmpty, type Area } from './ui/frame.tsx';
+import { FrameGuard, Rail, Side, type Area } from './ui/frame.tsx';
+import { DeskKeys, SideRest } from './ui/desk.tsx';
 import { Beside, giveUpWide, useWide } from './ui/wide.ts';
 import { Tags } from './screens/Tags.tsx';
 import { Account } from './screens/Account.tsx';
@@ -75,10 +76,11 @@ function Frame() {
       <div key="page" className={CARDS.includes(at) ? 'page page-cards' : 'page'} hidden={!full && !!seen}>{/* A new epoch means another account or none, so nothing open on screen may carry over. */}<Guard key={epoch} at={route.key}><Screen /></Guard></div>
       {(side || seen) && (
         <Side key="side" wide={full}>
-          <Beside.Provider value={full}><Guard key={epoch} at={seen ?? ''}>{seen ? <Card at={seen} /> : <FrameGuard onFail={fail}><SideEmpty /></FrameGuard>}</Guard></Beside.Provider>
+          <Beside.Provider value={full}><Guard key={epoch} at={seen ?? ''}>{seen ? <Card at={seen} /> : <FrameGuard onFail={fail}><SideRest /></FrameGuard>}</Guard></Beside.Provider>
         </Side>
       )}
       {!full && <Dock key="tabs" />}
+      {full && <FrameGuard key="desk" onFail={fail}><DeskKeys /></FrameGuard>}
     </div>
   );
 }

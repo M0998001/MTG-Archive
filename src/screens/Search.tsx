@@ -19,7 +19,7 @@ import { getData, newId, save, saveEdited, useData } from '../store/store.ts';
 import { BOARD_NAME, type Entry, type Goal, type Saved } from '../store/types.ts';
 import { useEnv } from '../ui/app-context.ts';
 import { addOne, countIn, destName, DestSelect, destText, readDest, type Dest } from '../ui/add.tsx';
-import { FilterSheet, SortSheet, sortName, WALL, wallWidth } from '../ui/browse.tsx';
+import { FilterSheet, SortSheet, sortName, WALL, useWall } from '../ui/browse.tsx';
 import { CardRow, CardTile, entryLine, PrintLine, type Layout } from '../ui/cards-ui.tsx';
 import { Conditions, conditionsOf, Offers, SearchField, UnknownWords } from '../ui/find.tsx';
 import { Icon, PurposeIcon } from '../ui/icons.tsx';
@@ -60,7 +60,7 @@ export function Search({ id, to }: { id?: string; to?: string }) {
 }
 
 function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string }) {
-  const env = useEnv(), { db } = env;
+  const env = useEnv(), { db } = env, wall = useWall(useWide() > 0);
   const data = useData();
   const key = saved ? `search-${saved.id}` : 'search';
   const dest = readDest(to, data);
@@ -187,10 +187,11 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
                   <Chip on={perPrint} onClick={() => setPrintings(!perPrint)}>Every printing</Chip>
                   {!dest && <button type="button" onClick={() => addTo({ in: 'collection' })}><Icon name="plus" size={18} />Add cards</button>}
                   <button type="button" onClick={() => setSheet('use')}><Icon name="share" size={18} />Use this list</button>
+                  {!dest && layout === 'grid' && wall.slider}
                 </div>
                 {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
                 {dest && <p className="hint">{dest.in !== 'collection' && dest.gone ? 'Choose where cards should go before adding any.' : perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Every printing or open the card.' : 'Add logs the printing shown. For another one, tap Every printing or open the card.'}</p>}
-                <Results dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
+                <Results width={wall.width} dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
               </section>
             ) : <NoResults rule={settled} read={read} env={env} scope={scope} conditions={groups} onChange={(r) => setRule(r)} onScope={() => setScope('all')} onClear={() => { setEvery(false); setRule({ ...NEW_RULE, scope: rule.scope }); }} />}
           </>
@@ -315,11 +316,11 @@ function Narrow({ rule, read, onPick }: { rule: Rule; read: ReadRule; onPick: (f
   );
 }
 
-function Results({ dest, rows, layout, perPrint, scope, env, why, onOpen, onWhere, oneDeck }: { dest?: Dest; rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
+function Results({ width, dest, rows, layout, perPrint, scope, env, why, onOpen, onWhere, oneDeck }: { /** How narrow a card may get. */ width: number; dest?: Dest; rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
   const own = (r: Row) => (r.entries ? copiesIn(r) : (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)) ?? 0);
   const keyOf = (r: Row) => String(r.print.index), data = useData(), wide = useWide() > 0, seen = useRoute().seen;
-  const isOpen = (r: Row) => !!seen?.startsWith(`card/${r.card.oid}`) && (!perPrint || seen.includes(`p=${r.print.id}`)), drag = wide ? { onDrag: (r: Row, e: DragEvent) => startDrag(e, [{ card: r.card, print: r.print }]) } : {};
-  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={wallWidth(wide)} gap={WALL.gap} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} own={scope === 'all' && data.entries.length ? own(r) : undefined} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
+  const isOpen = (r: Row) => !!seen?.startsWith(`card/${r.card.oid}`) && (!perPrint || seen.includes(`p=${r.print.id}`)), drag = wide ? { onDrag: (r: Row, e: DragEvent) => startDrag(e, [{ card: r.card, print: r.print }]), onStep: (to: number) => { if (seen) go(`card/${rows[to].card.oid}?p=${rows[to].print.id}`, { quiet: true }); } } : {};
+  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={width} gap={WALL.gap} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} own={scope === 'all' && data.entries.length ? own(r) : undefined} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
   const tall = !!why || rows.some((r) => r.match || (r.inDecks && perPrint));
   return (
     <div className={tall ? 'tall-rows' : undefined}>
