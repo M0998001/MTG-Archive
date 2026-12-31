@@ -63,6 +63,7 @@
 .pw-plate { flex: none; align-self: stretch; display: flex; align-items: center; gap: 10px; padding: 0 calc(12px + var(--right-in)) 0 calc(12px + var(--left-in)); background: #1b1d23; }
 .pw-plate.active { background: #2b2e37; } .pw-plate.active .pw-art { box-shadow: 0 0 0 2px #2b2e37, 0 0 0 4px #f3f1ec; }
 .pw-name { order: 1; } .pw-piles { order: 2; } .pw-life { order: 3; } .pw-plate.out { opacity: .55; }
+.pw-gone { display: grid; place-items: center; } .pw-gone p { margin: 0; padding: 0 14px; text-align: center; font-size: .875rem; color: #b9bdc7; text-wrap: balance; } .pw-gone b { display: block; font-size: 1.0625rem; color: #f3f1ec; }
 .pw-who { flex: none; height: 84%; aspect-ratio: 1; } .pw-art { position: relative; display: block; height: 100%; border-radius: 50%; background: #343842 center/cover; box-shadow: 0 0 0 2px #f3f1ec55; }
 .pw-art i { position: absolute; right: -4px; bottom: -3px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font: 700 11px/1 var(--body); color: #1b1d23; }
 .pw-life { position: relative; font: 700 1.95rem/1 var(--display); letter-spacing: -.02em; min-width: 2ch; text-align: right; color: #fff; }

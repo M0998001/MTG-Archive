@@ -217,6 +217,7 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
   // The whole table: two sides across and two down. With three players, the first has the bottom to themselves.
   const cell = (i: number): Room & { hand: number } => { const w = seats.length === 3 && !i ? size.w : size.w / 2, h = size.h / 2, narrow = w < 330, bar = short || narrow ? 32 : Math.min(46, h * 0.13), hand = hands || !i ? Math.max(short ? 26 : 34, Math.min(110, h * 0.17)) : 0; return { field: Math.max(60, h - bar - hand - 10), wide: Math.max(120, w - (narrow ? 12 : 24)), bar, narrow, hand }; };
   const half = (s: Side, i: number, flipped: boolean, { field, wide }: Room) => {
+    if (s.out && !s.field.length) return <div className={`pw-field${flipped ? ' upper' : ''} pw-gone`} style={{ height: field }} key={`f${i}`}><p><b>{letter(i)} is out</b>Everything they owned left the game.</p></div>;
     const bodies = field * 0.54, rest = field * 0.42;
     const lands = piles(s.field.filter((x) => x.row === 'land')), others = piles(s.field.filter((x) => x.row === 'other')), all = lands.length + others.length;
     const share = !others.length ? 1 : !lands.length ? 0 : Math.min(0.62, Math.max(0.34, lands.length / all)), lane = wide - 10;
@@ -233,12 +234,12 @@ export function Watch({ game, seats, close }: { game: Game; seats: Seat[]; close
     return <div className={`pw-plate${delta < 0 ? ' hit' : ''}${b.active === i ? ' active' : ''}${s.out ? ' out' : ''}${narrow ? ' slim' : ''}`} style={{ height: bar, '--bar': `${bar}px` } as CSSProperties} data-seat={i}>
       <span className="pw-who" data-c={`seat${i}`}><span className={`pw-art s${i}`} style={art ? { backgroundImage: `url("${imageUrl(art.print, 'art_crop')}")` } : undefined}><i>{letter(i)}</i></span></span>
       <strong className="pw-life" aria-label={`${s.life} life`}>{s.out ? 'Out' : s.life}{!!delta && <em key={at} className={delta < 0 ? 'down' : 'up'}>{delta > 0 ? `+${delta}` : `−${-delta}`}</em>}</strong>
-      <span className="pw-name">{!narrow && seats[i].name}<small>{[narrow ? `${s.hand.length} held` : `${s.hand.length} in hand`, s.poison ? `${s.poison} poison` : '', s.treasures ? `${s.treasures} Treasure` : ''].filter(Boolean).join(' · ')}</small></span>
-      <span className="pw-piles">
+      <span className="pw-name">{!narrow && seats[i].name}<small>{!s.out && [narrow ? `${s.hand.length} held` : `${s.hand.length} in hand`, s.poison ? `${s.poison} poison` : '', s.treasures ? `${s.treasures} Treasure` : ''].filter(Boolean).join(' · ')}</small></span>
+      {!s.out && <span className="pw-piles">
         {s.command.map((x) => <button key={x.id} className="pw-pile" data-c={x.id} aria-label={`${x.name}, in the command zone`} onClick={() => open(x)}><Picture x={x} find={find} /></button>)}
         <span className="pw-pile" role="img" aria-label={`${s.left} cards in the library`}><Back /><i>{s.left}</i></span>
         {([['Graveyard', s.grave], ['Exile', s.exile]] as const).map(([title, cards]) => { const top = cards.at(-1); return (title === 'Graveyard' || top) && <button key={title} className={`pw-pile${top ? '' : ' empty'}${title === 'Exile' ? ' gone' : ''}`} data-c={top?.id} data-pile={`${i}${title}`} disabled={!top} aria-label={`${title}, ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`} onClick={() => { play(false); setPeek({ pile: { title: `${letter(i)} · ${title}`, cards: cards.slice().reverse() } }); }}>{top && <Picture x={top} find={find} />}<i>{cards.length}</i></button>; })}
-      </span>
+      </span>}
     </div>;
   };
   /** The card under the pointer, if it's one that can be seen from here. */

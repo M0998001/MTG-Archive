@@ -59,6 +59,22 @@ test('Two, three and four seats replay without mutations or gameplay input', () 
     }
   }
 });
+test('A player who loses takes everything they own out of the game', () => {
+  let seen=0;
+  for(const n of [3,4]) for(let seed=1;seed<=12;seed++) {
+    const g=simulate(table(n,seed),seed);
+    for(const f of g.frames) {
+      if(f.table.filter(t=>!t.out).length<2) break;
+      for(const t of f.table) if(t.out && !f.event.includes(' is out ')) {
+        seen++;
+        assert.deepEqual([t.board,t.graveyard,t.exile,t.auras,t.equipment,t.walkers],[[],[],[],[],[],[]],f.event);
+        assert.deepEqual([t.hand,t.lands,t.creatures,t.left],[0,0,0,0],f.event);
+      }
+    }
+    for(const b of g.film) if(b.sides.filter(x=>!x.out).length>1) for(const x of b.sides) if(x.out) assert.equal(x.field.length+x.hand.length+x.grave.length+x.exile.length+x.command.length+x.left,0,b.text);
+  }
+  assert.ok(seen>100);
+});
 test('Unsupported lists require consent. A timeout is never a win', () => {
   const seats=table(2);
   seats[0].gaps.push('Unsupported');

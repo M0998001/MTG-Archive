@@ -755,9 +755,6 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
     if(!beaten && p.scripted && p.life<=0 && p.poison<poisonLimit && ruled(p,'enforced')) { const u=p.board.find(u=>u.card.prog?.statics.some(s=>s.rule==='enforced')); if(u) { text.run(p,[{do:'flip'}],{card:u.card,unit:u}); if(!u.card.prog?.statics.some(s=>s.rule==='enforced')) { p.life=3; log(u.card.name+' saves '+p.id+', who has 3 life.'); return; } } }
     if(p.scripted && p.poison<poisonLimit && ruled(p,'lifeSupport')) { const c=standing(p).find(({card})=>(card.prog?.statics ?? NONE).some(s=>s.rule==='lifeSupport'))!.card, i=p.artifacts.indexOf(c); if(i>=0) p.artifacts.splice(i,1); else { const s=p.sources.findIndex(s=>s.card===c); if(s>=0) p.sources.splice(s,1); } p.exile.push(c.front??c); p.life=1; log(c.name+' is exiled, and '+p.id+' has 1 life instead of losing.'); return; }
     p.out = true;
-    if(p.lead) { p.lead=false; const next=all[active].out?rivals(p)[0]:all[active]; if(next && next!==p) seize(next); }
-    if(monarch===p) { monarch=undefined; p.crowned=false; if(!all[active].out) crown(all[active]); else { const next=alive()[0]; if(next) crown(next); } }
-    if(held.length) releaseHeld();
     // Cards owned by a departing player leave the game. Cards they cast or
     // returned under their control for another owner are exiled instead.
     for(const q of all) for(const ref of objects(q,false,[q],true)) {
@@ -765,16 +762,30 @@ export function simulate(seats: Seat[], seed: number, starter = 0, record = true
       const owner=owners.get(ref.card);
       if(!owner || owner===q || (q!==p && owner!==p)) continue;
       if(ref.unit && q.board.includes(ref.unit)) remove(q,ref.unit,'exile');
+      // Somebody else's Aura on a creature that's leaving goes to its owner's graveyard, as it would if the creature died.
+      else if(q===p && ref.card.kind==='aura') ref.take?.('graveyard');
       else ref.take?.('exile');
       if(owner===p) {
         const i=p.exile.indexOf(ref.card);
         if(i>=0) p.exile.splice(i,1);
       }
     }
+    // Then everything else they own goes, in every zone, so nothing counts it, copies it or brings it back.
+    // It isn't dying or being exiled, so nothing triggers. The last to fall stays as they were, since the game is over.
+    if(alive().length>1) {
+      for(const q of all) for(const u of q.board) if(q!==p) for(const pile of [u.auras,u.equipment]) for(let i=pile.length-1;i>=0;i--) if(owners.get(pile[i])===p) pile.splice(i,1);
+      for(const pile of [p.board,p.sources,p.floating,p.walkers,p.artifacts,p.enchantments,p.loose,p.emblems,p.hand,p.library,p.graveyard,p.exile,p.command]) pile.splice(0);
+      p.lands=0; p.treasures=0; p.anthem=0; p.landLinks.clear(); p.bearer=undefined;
+      // A spell of theirs that was still resolving has nowhere left to go.
+      for(const pile of [p.hand,p.library,p.graveyard,p.exile,p.command]) pile.push=()=>0;
+    }
     reason = why;
     const event = p.id + ' is out · ' + why;
     exits.push('Round ' + round + ' · ' + event);
     log(event);
+    if(p.lead) { p.lead=false; const next=all[active].out?rivals(p)[0]:all[active]; if(next && next!==p) seize(next); }
+    if(monarch===p) { monarch=undefined; p.crowned=false; if(!all[active].out) crown(all[active]); else { const next=alive()[0]; if(next) crown(next); } }
+    if(held.length) releaseHeld();
     for(const q of alive()) if(q.watching) { text.fire('fallen',{p}); break; }
   }
   function archives(p:Player) {
