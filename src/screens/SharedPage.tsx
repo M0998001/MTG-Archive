@@ -82,7 +82,7 @@ function SharedDeck({ deck, owner }: { deck: Deck; owner: string }) {
       <main>
         {tab === 'cards' && <>
           <Button icon="plus" onClick={() => { const id = newId(); save([{ ...deck, id, kind: 'deck', added: Date.now(), edited: Date.now() }]); go(`deck/${id}`); say('Saved to your decks'); }}>Save a copy to my decks</Button>
-          {groups.map((g) => <section key={g.title} className="deck-group"><h2>{g.title} <span>{g.n}</span></h2>{g.cards.map((d) => <CardRow key={lineKey(d)} card={d.card} print={(d.print && db.printById(d.print)) || db.defaultPrinting(d.card)} onClick={() => go(`card/${d.oid}`)} sub={<span>{owned.get(d.oid) ? `You own ${owned.get(d.oid)}` : d.card.type}</span>} end={<span className="qty">{d.qty}×</span>} />)}</section>)}
+          {groups.map((g) => <section key={g.title} className="deck-group"><h2>{g.title} <span>{g.n}{g.also && ` ${g.also}`}</span></h2>{g.cards.map((d) => <CardRow key={lineKey(d)} card={d.card} print={(d.print && db.printById(d.print)) || db.defaultPrinting(d.card)} onClick={() => go(`card/${d.oid}`)} sub={<span>{owned.get(d.oid) ? `You own ${owned.get(d.oid)}` : d.card.type}</span>} end={<span className="qty">{d.qty}×</span>} />)}</section>)}
         </>}
         {tab === 'stats' && <DeckStats deck={deck} />}
         {tab === 'legal' && <DeckLegality deck={deck} />}

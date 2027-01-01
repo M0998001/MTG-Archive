@@ -836,7 +836,12 @@ await step('a pasted deck keeps every line, shows its sections, and only splits 
   await box.fill(list(3, 8)); await q.getByRole('heading', { name: 'Found 60 cards' }).waitFor(); assert.deepEqual([await board('Main deck'), await q.locator('.boards div').count()], ['60', 1]); assert.equal(await q.getByRole('group', { name: 'Cards after the blank line' }).count(), 0);
   await box.fill(list(4, 8, 15)); await q.getByRole('heading', { name: 'Found 75 cards' }).waitFor(); assert.deepEqual([await board('Main deck'), await board('Sideboard')], ['60', '15']); await q.setViewportSize({ width: 390, height: 1500 }); await shot(q, '70-import-split');
   await btn(q, 'Keep them in the main deck').click(); assert.equal(await board('Main deck'), '75'); await btn(q, 'Put 15 cards in the sideboard').click(); assert.equal(await board('Sideboard'), '15');
-  await q.getByLabel('Deck name').fill('Pasted'); await btn(q, 'Create deck with 75 cards').click(); await q.getByText('Pasted').first().waitFor(); await q.getByText('About Face').first().waitFor(); await q.context().close();
+  await q.getByLabel('Deck name').fill('Pasted'); await btn(q, 'Create deck with 75 cards').click(); await q.getByText('Pasted').first().waitFor(); await q.getByText('About Face').first().waitFor();
+  // ManaBox copies a deck with its headings in square brackets. They're headings, the commander is one, and a land on the back of a spell counts.
+  await q.goto('about:blank'); await q.goto(`http://localhost:${APP}/#/import?to=deck`); await box.fill('[COMMANDER]\n1 Lathril, Blade of the Elves\n\n[INSTANTS]\n2 Sample Rebirth // Sample Mire\n\n[LANDS]\n60 Forest\n37 Swamp');
+  assert.equal(await board('Command zone'), '1'); assert.equal(await board('Main deck'), '99'); assert.equal(await q.getByText('didn’t match').count(), 0);
+  await q.getByLabel('Deck name').fill('From ManaBox'); await btn(q, 'Create deck with 100 cards').click(); await q.getByRole('heading', { name: 'From ManaBox' }).first().waitFor(); await q.getByRole('heading', { name: 'Lands 97 + 2 double-faced' }).waitFor(); await shot(q, '80-manabox-deck');
+  await btn(q, 'Stats').click(); await q.getByText('so you have 99 lands in all').waitFor(); await q.context().close();
 });
 await step('a recovered search looks in the recovered deck, and a deck says which printing it uses', async () => {
   const q = await phone(), uuid = (s) => { const h = createHash('md5').update(s).digest('hex'); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; }, id = (n) => `00000000-0000-4000-8000-00000000000${n}`, bolt = { oid: uuid('Lightning Bolt'), print: uuid('Lightning Bolt/2xm 129 f'), name: 'Lightning Bolt', qty: 4, board: 'main' };

@@ -78,12 +78,12 @@ export function replacements(db: CardDB, deck: List, line: DeckCard, need: numbe
   const rule = ruleFor(deck.format), without = { ...deck, cards: less(deck.cards, line, need) };
   // What's left of the deck says what it wants. Its colors are still the colors it had.
   const plan = { ...analyze(db, without), identity: analyze(db, deck).identity };
-  const oldRoles = rolesOf(db, old), oldThemes = themesOf(db, old), land = oldRoles[0] === 'land', was = new Set(checkDeck(db, deck.cards, deck.format).issues.map((i) => i.text)), hits = reach(old);
+  const oldRoles = rolesOf(db, old), oldThemes = themesOf(db, old), land = mainType(old) === 'Land', was = new Set(checkDeck(db, deck.cards, deck.format).issues.map((i) => i.text)), hits = reach(old);
   const tribal = (c: Card) => !!plan.tribe && (subtypes(frontType(c)).includes(plan.tribe) || mentions(c, plan.tribe));
   const inDeck = (oid: string) => without.cards.reduce((n, c) => n + (c.oid === oid && c.board !== 'maybe' ? c.qty : 0), 0);
   const found = ranked(db, without, plan, { owned: free, ownedOnly: from === 'owned', unownedOnly: from === 'missing', ...(land ? { role: 'land' as Role } : {}) }).flatMap((s) => {
     const c = s.card;
-    if (c === old || (land !== (s.roles[0] === 'land')) || c.flags & CARD.extra) return [];
+    if (c === old || (land !== (mainType(c) === 'Land')) || c.flags & CARD.extra) return [];
     const jobs = oldRoles.filter((r) => r !== 'land' && s.roles.includes(r)), lost = oldRoles.filter((r) => r !== 'land' && !s.roles.includes(r));
     const themes = [...oldThemes].filter(([t, w]) => w >= 0.5 && (themesOf(db, c).get(t) ?? 0) >= 0.5 && plan.themes.some((x) => x.id === t)).map(([t]) => t);
     const kin = tribal(old) && tribal(c), type = mainType(c) === mainType(old), more = c.mv - old.mv;

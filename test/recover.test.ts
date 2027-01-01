@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { backup, deckText } from '../src/core/exporters.ts';
 import { importAny } from '../src/core/importers.ts';
+import { analyze } from '../src/core/suggest.ts';
+import { playsAsLand } from '../src/core/cards.ts';
 import { compareRows, toAdd } from '../src/core/compare.ts';
 import { NO_FILTERS, searchIn, type Row } from '../src/core/query.ts';
 import { compareBackup, planMissing, readBackup } from '../src/core/restore.ts';
@@ -48,6 +50,19 @@ test('every line is a card, a heading, or shown as something else', () => {
     const r = importAny(db, `1 Forest\n${a}\n${b}`), heading = (s: string) => /^(about:?|deck \(60\)|sideboard:)$/i.test(s.trim());
     assert.equal(r.rows.length + r.badQty.length + r.aside.length + [a, b].filter(heading).length, 3, `${a} / ${b}`);
   }
+});
+test('ManaBox writes its headings in square brackets', () => {
+  const r = importAny(db, '[COMMANDER]\n1 Lathril, Blade of the Elves\n\n[CREATURES]\n1 Llanowar Elves\n\n[INSTANTS]\n1 Sample Rebirth // Sample Mire\n\n[LANDS]\n30 Forest\n\n[SIDEBOARD]\n1 Fireball\n[MAYBEBOARD] (1)\n1 Island');
+  assert.deepEqual(r.rows.map((x) => [x.print?.card.name.split(' // ')[0], x.board]), [['Lathril, Blade of the Elves', 'command'], ['Llanowar Elves', 'main'], ['Sample Rebirth', 'main'], ['Forest', 'main'], ['Fireball', 'side'], ['Island', 'maybe']]);
+  assert.deepEqual([r.aside, r.badQty, r.split], [[], [], undefined]);
+  // Someone's own heading is never a card. It's shown, and it ends the command zone.
+  const own = importAny(db, '[Commander]\n1 Lathril, Blade of the Elves\n[Ramp]\n1 Llanowar Elves');
+  assert.deepEqual([own.rows.map((x) => x.board), own.aside.map((x) => x.raw)], [['command', 'main'], ['[Ramp]']]);
+});
+test('a spell with a land on its back counts toward a deck’s lands', () => {
+  const d = deck('Rebirth', [line('Forest', 30), line('Sample Rebirth // Sample Mire', 3), line('Sample Beast // Sample Roar', 2), line('Sample Scholar // Sample, the Awakened', 1)]), a = analyze(db, d);
+  assert.deepEqual([a.roles.find((r) => r.role === 'land')!.have, a.curve[1]], [33, 3]);
+  assert.deepEqual(['Forest', 'Sample Rebirth // Sample Mire', 'Sample Beast // Sample Roar', 'Lightning Bolt'].map((n) => playsAsLand(db.byName(n)!)), [true, true, false, false]);
 });
 test('a spreadsheet row with nothing in it to add is shown too', () => {
   const r = importAny(db, 'Name,Quantity,Set code\nIsland,0,lea\n,3,lea\nForest,1,lea\n,,');

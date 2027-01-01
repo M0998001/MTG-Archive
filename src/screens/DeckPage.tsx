@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
-import { COLOR_NAME, colorsOf, frontType, isExtra, mainType, TYPES, type Card, type CardDB } from '../core/cards.ts';
+import { COLOR_NAME, colorsOf, frontType, isExtra, landOnBack, mainType, playsAsLand, TYPES, type Card, type CardDB } from '../core/cards.ts';
 import { deckText } from '../core/exporters.ts';
 import { canBeCommander, cardLegalityByFormat, checkDeck, copyLimit, formatName, resolve, ruleFor, type Resolved } from '../core/formats.ts';
 import { nameOf } from '../core/query.ts';
@@ -33,14 +33,17 @@ type Tab = 'cards' | 'suggest' | 'power' | 'stats' | 'legal';
 /** Brackets and the practice games are about 100-card decks with a commander. */
 const rated = (format: string) => { const r = ruleFor(format); return r.command === 'commander' && r.size === 100; };
 
-export function groupDeck(list: Resolved[]): { title: string; n: number; cards: Resolved[] }[] {
+export function groupDeck(list: Resolved[]): { title: string; n: number; cards: Resolved[]; also?: string }[] {
   const sort = (l: Resolved[]) => l.sort((a, b) => a.card.mv - b.card.mv || a.card.index - b.card.index);
   const sum = (l: Resolved[]) => l.reduce((n, d) => n + d.qty, 0);
-  const out: { title: string; n: number; cards: Resolved[] }[] = [];
+  const out: { title: string; n: number; cards: Resolved[]; also?: string }[] = [];
   const push = (title: string, cards: Resolved[]) => { if (cards.length) out.push({ title, cards: sort(cards), n: sum(cards) }); };
   push('Command zone', list.filter((d) => d.board === 'command'));
   const name: Record<string, string> = { Sorcery: 'Sorceries' };
   for (const t of [...TYPES, 'Other']) push(t === 'Other' ? t : name[t] ?? `${t}s`, list.filter((d) => d.board === 'main' && mainType(d.card) === t));
+  // A spell with a land on its back is listed as the spell, and counted here.
+  const backs = sum(list.filter((d) => d.board === 'main' && landOnBack(d.card))), lands = out.find((g) => g.title === 'Lands');
+  if (backs && lands) lands.also = `+ ${backs} double-faced`;
   push('Sideboard', list.filter((d) => d.board === 'side'));
   push('Maybeboard', list.filter((d) => d.board === 'maybe'));
   return out;
@@ -186,14 +189,14 @@ function CardsTab({ deck }: { deck: Deck }) {
       )}
       {layout === 'stacks' ? <div className="stacks" style={{ '--n': groups.length } as React.CSSProperties}>{groups.map((g) => (
         <section key={g.title}>
-          <h2>{g.title} <span className="muted">{g.n}</span></h2>
+          <h2>{g.title} <span className="muted">{g.n}{g.also && ` ${g.also}`}</span></h2>
           <div>{g.cards.map((d) => (
             <button type="button" key={lineKey(d)} className="stack-card" data-print={printOf(db, d).id} data-line={lineKey(d)} aria-current={seen === lineKey(d) || undefined} aria-label={`${d.card.name}${d.qty > 1 ? `, ${d.qty} copies` : ''}`} onClick={() => pick(d)}><CardImage print={printOf(db, d)} />{d.qty > 1 && <span className="pill-n">{d.qty}</span>}</button>
           ))}</div>
         </section>
       ))}</div> : groups.map((g) => (
         <section key={g.title} className="deck-group">
-          <h2>{g.title} <span>{g.n}</span></h2>
+          <h2>{g.title} <span>{g.n}{g.also && ` ${g.also}`}</span></h2>
           <div className={layout === 'grid' ? 'tile-grid' : ''}>
             {g.cards.map((d) => {
               const { exact, other } = has.lines.get(lineKey(d)) ?? { exact: 0, other: 0 }, have = exact + other;
@@ -349,7 +352,7 @@ export function DeckStats({ deck }: { deck: Deck }) {
   const list = useMemo(() => resolve(db, deck).filter((d) => d.board === 'main' || d.board === 'command'), [db, deck]);
   const library = list.filter((d) => d.board === 'main');
   const size = library.reduce((n, d) => n + d.qty, 0);
-  const lands = library.filter((d) => mainType(d.card) === 'Land').reduce((n, d) => n + d.qty, 0);
+  const backs = library.filter((d) => landOnBack(d.card)).reduce((n, d) => n + d.qty, 0), lands = library.filter((d) => playsAsLand(d.card)).reduce((n, d) => n + d.qty, 0);
   const types = [...TYPES, 'Other'].map((t) => ({ key: t, label: t, n: list.filter((d) => mainType(d.card) === t).reduce((n, d) => n + d.qty, 0) })).filter((x) => x.n);
   const cols = [...colorsOf(a.identity) as string[], ...(a.pips.C ? ['C'] : [])];
   // Kept while the app is open, so looking at one of the cards and coming back shows the same hand.
@@ -366,7 +369,7 @@ export function DeckStats({ deck }: { deck: Deck }) {
   return (
     <>
       <section><h2>Mana curve</h2><p className="hint">Average mana value {a.averageMv.toFixed(2)}, not counting lands</p><Columns title="Cards at each mana value" values={a.curve} labels={['0', '1', '2', '3', '4', '5', '6', '7+']} /></section>
-      <section><h2>Card types</h2><Bars title="Cards by type" bars={types} /></section>
+      <section><h2>Card types</h2>{backs > 0 && <p className="hint">{plural(backs, 'card')} listed by {backs === 1 ? 'its' : 'their'} front {backs === 1 ? 'side' : 'sides'} can be played as {backs === 1 ? 'a land' : 'lands'} instead, so you have {lands} lands in all.</p>}<Bars title="Cards by type" bars={types} /></section>
       {cols.length > 0 && (
         <section><h2>Colors</h2>
           <table className="color-table"><thead><tr><th>Color</th><th>In costs</th><th>Cards that make it</th></tr></thead>

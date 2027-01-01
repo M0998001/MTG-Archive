@@ -220,6 +220,10 @@ export function mainType(c: Card): MainType {
   for (const k of TYPES) if (t.includes(k)) return k;
   return 'Other';
 }
+/** A spell with a land on its other side that can be played instead, such as Malakir Rebirth. Cards that only turn into a land later don't count. */
+export const landOnBack = (c: Card) => c.layout === 'modal_dfc' && !/\bLand\b/.test(frontType(c)) && /\bLand\b/.test(c.type);
+/** Whether it can be your land for the turn, from either side. */
+export const playsAsLand = (c: Card) => /\bLand\b/.test(frontType(c)) || landOnBack(c);
 export function subtypes(type: string): string[] {
   return type.split(' // ').flatMap((t) => (t.split('—')[1] ?? '').trim().split(/\s+/)).filter(Boolean);
 }

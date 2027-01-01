@@ -1,6 +1,6 @@
 // How strong a Commander deck is. Two separate answers: the lowest bracket Wizards' rules allow it in, and how it plays,
 // worked out by playing a few hundred practice games with nobody in the way.
-import { COLOR_BIT, frontType, plain, type Card, type CardDB } from './cards.ts';
+import { COLOR_BIT, frontType, landOnBack, plain, type Card, type CardDB } from './cards.ts';
 import { twoCard, wins, type Combo, type ComboDB } from './combos.ts';
 import { resolve, type Resolved } from './formats.ts';
 import { purpose } from './purposes.ts';
@@ -77,7 +77,7 @@ const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, f
 const num = (s?: string) => (s ? WORDS[s] ?? (parseInt(s, 10) || 1) : 0);
 
 interface Fact {
-  card: Card; mv: number; need: number; land: boolean; slow: boolean; makes: number;
+  card: Card; mv: number; need: number; land: boolean; /** A spell that can be played as a land when there's no other. */ back: boolean; slow: boolean; makes: number;
   /** Mana each turn, and once only. */
   mana: number; burst: number; sick: boolean; lands: number;
   draw: number; engine: boolean; tutor?: (c: Card) => boolean;
@@ -115,7 +115,7 @@ function factOf(db: CardDB, c: Card): Fact {
   const often = permanent && /\b(whenever|at the beginning of)\b|\{t\}[^:.\n]*:/.test(t);
   const counters = permanent && often && (has(db, c, 'makes:counters') || has(db, c, 'pays:counters'));
   f = {
-    card: c, mv: free && !permanent ? Math.min(1, c.mv) : c.mv + (/\{X\}/.test(c.mana) ? 3 : 0), need, land, slow: land && /enters (the battlefield )?tapped/.test(t) && !/unless|you may pay/.test(t), makes: c.produces & 31,
+    card: c, mv: free && !permanent ? Math.min(1, c.mv) : c.mv + (/\{X\}/.test(c.mana) ? 3 : 0), need, land, back: !land && landOnBack(c), slow: land && /enters (the battlefield )?tapped/.test(t) && !/unless|you may pay/.test(t), makes: c.produces & 31,
     mana: land ? Math.max(1, amount && !/sacrifice/.test(t) && !/ or /.test(t) ? Math.min(3, amount) : 1) : ramp && permanent && !once && !finds && add ? Math.min(4, Math.max(1, amount)) : 0,
     burst: !land && ((ramp && once) || (!permanent && add)) ? Math.max(1, amount) : why('tokens-treasure') ? 1 : 0, sick: creature, lands: finds ? (/(up to )?two/.test(finds[0]) ? 2 : 1) : 0,
     draw: draws && !engine ? Math.min(7, num(draws[1])) : 0, engine,
@@ -173,7 +173,7 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
       lib = [...deck];
       for (let i = lib.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [lib[i], lib[j]] = [lib[j], lib[i]]; }
       hand = lib.splice(0, 7);
-      const lands = hand.filter((f) => f.land).length, cheap = hand.filter((f) => f.mana && !f.land && f.mv <= 2).length;
+      const lands = hand.filter((f) => f.land || f.back).length, cheap = hand.filter((f) => f.mana && !f.land && f.mv <= 2).length;
       if (lands >= 2 && lands <= 5 || (lands === 1 && cheap >= 2)) { if (!tries) kept++; break; }
     }
     const zone = [...lead], board = new Set<Fact>();
@@ -184,11 +184,12 @@ export function practice(db: CardDB, list: Resolved[], complete: Combo[], games 
       if (nextTurnWin) { won = t; combo = true; break; }
       draw(1 + Math.min(3, engines));
       power += fresh; fresh = 0; rocks += sick; sick = 0; bodies += more; power += swell; damage += drip;
-      const options = hand.filter((f) => f.land);
+      let options = hand.filter((f) => f.land);
+      if (!options.length && lands < 5) options = hand.filter((f) => f.back);
       let late = 0;
       if (options.length) {
         const pick = options.sort((a, b) => +!!(b.makes & ~colors) - +!!(a.makes & ~colors) || +a.slow - +b.slow || b.mana - a.mana)[0];
-        hand.splice(hand.indexOf(pick), 1); lands += pick.mana; colors |= pick.makes; if (pick.slow) late = pick.mana;
+        hand.splice(hand.indexOf(pick), 1); lands += Math.max(1, pick.mana); colors |= pick.makes; if (pick.slow) late = pick.mana;
         // A land that finds another fixes colors too.
         if (!pick.makes && /search your library/i.test(pick.card.text)) colors |= lead.reduce((m, f) => m | f.card.identity, 0);
       }

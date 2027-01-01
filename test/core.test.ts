@@ -53,7 +53,7 @@ test('card searches', () => {
   assert.deepEqual(find('is:commander c:m id:esper'), ['Tymna the Weaver']);
   assert.deepEqual(find('m:{G/W}'), ['Kitchen Finks']);
   assert.deepEqual(find('m>=uu'), ['Counterspell', 'Jace, the Mind Sculptor']);
-  assert.deepEqual(find('is:dfc'), ['Delver of Secrets // Insectile Aberration', 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Sample Beast // Sample Roar', 'Sample Scholar // Sample, the Awakened']);
+  assert.deepEqual(find('is:dfc'), ['Delver of Secrets // Insectile Aberration', 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Sample Beast // Sample Roar', 'Sample Rebirth // Sample Mire', 'Sample Scholar // Sample, the Awakened']);
   assert.deepEqual(find('tou>pow t:wizard'), ['Thrasios, Triton Hero']);
   assert.deepEqual(find('c:c t:artifact mv=0'), ['Black Lotus']);
 });
@@ -97,7 +97,7 @@ test('the filter sheet and typed searches agree', () => {
   assert.deepEqual(f({ colors: ['B', 'G'], colorMode: 'exact' }), find('c=bg'));
   assert.deepEqual(f({ colors: ['R', 'W'], colorMode: 'any', types: ['instant'] }), ['About Face', 'Bonecrusher Giant // Stomp', 'Boros Charm', 'Emeritus of Conflict // Lightning Bolt', 'Lightning Bolt', 'Swords to Plowshares']);
   assert.deepEqual(f({ colors: ['C'], colorMode: 'any', types: ['artifact'], mvMax: '0' }), ['Black Lotus']);
-  assert.deepEqual(f({ colors: ['B', 'G'], colorMode: 'within', colorIn: 'identity', types: ['instant'] }), ['Beast Within', 'Putrefy']);
+  assert.deepEqual(f({ colors: ['B', 'G'], colorMode: 'within', colorIn: 'identity', types: ['instant'] }), ['Beast Within', 'Putrefy', 'Sample Rebirth // Sample Mire']);
   assert.deepEqual(f({ mvMin: '8', mvMax: '8' }), ['Craterhoof Behemoth']);
   assert.deepEqual(f({ sets: ['isd', 'eld'], rarities: ['common'], types: ['creature'] }), ['Delver of Secrets // Insectile Aberration', 'Seven Dwarves']);
 });

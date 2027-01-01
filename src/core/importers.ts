@@ -244,7 +244,9 @@ const SECTION: [RegExp, Board][] = [
   [/^(maybe ?board|considering|maybe)$/i, 'maybe'],
 ];
 
-const headingOf = (line: string): Board | undefined => { const h = line.replace(/\s*\(\d+\)$/, '').replace(/:$/, ''); return SECTION.find(([re]) => re.test(h))?.[1]; };
+/** "// Lands", "Lands (36)", "Lands:" and ManaBox's "[LANDS]" are all the same heading. */
+const BRACKETED = /^\[\s*([^\]]+?)\s*\]\s*:?\s*(?:\(?\d+\)?)?$/;
+const headingOf = (line: string): Board | undefined => { const h = (BRACKETED.exec(line)?.[1] ?? line).replace(/\s*\(\d+\)$/, '').replace(/:$/, ''); return SECTION.find(([re]) => re.test(h))?.[1]; };
 
 /**
  * Read a list typed or exported as plain text. Every line that isn't blank ends up as a card, a heading, or something the user is shown.
@@ -267,6 +269,8 @@ export function importText(db: CardDB, text: string, split?: boolean): ImportRes
     if (/^name\s+/i.test(line) && !rows.length && deckName === undefined && !db.byName(line)) { deckName = line.replace(/^name\s+/i, ''); return; }
     const note = /^(\/\/|#+)\s*/.exec(line), sec = headingOf(note ? line.slice(note[0].length) : line);
     if (sec) { board = sec; explicit = true; blank = false; underHeading = rows.length; return; }
+    // Anything else alone in square brackets is the writer's own heading, such as [Ramp]. It ends the command zone, and otherwise changes nothing.
+    if (BRACKETED.test(line) && !db.byName(line)) { aside.push({ line: i + 1, raw: line, why: 'a heading' }); if (board === 'command') board = 'main'; explicit = true; blank = false; return; }
     if (note) { aside.push({ line: i + 1, raw: line, why: 'a comment' }); return; }
     if (blank) {
       // A command zone is only ever a card or two, so what follows it is the deck, unless the list says where that starts.

@@ -1,5 +1,5 @@
 // Deck analysis and card suggestions.
-import { CARD, COLOR_BIT, COLORS, colorsOf, frontType, isExtra, subtypes, type Card, type CardDB } from './cards.ts';
+import { CARD, COLOR_BIT, COLORS, colorsOf, frontType, isExtra, landOnBack, subtypes, type Card, type CardDB } from './cards.ts';
 import { allowedInDeck, copyLimit, deckIdentity, resolve, RULES, ruleFor, type Resolved } from './formats.ts';
 import { bitCount, manaSymbols, textOf } from './query.ts';
 import { purpose } from './purposes.ts';
@@ -41,6 +41,8 @@ export function rolesOf(db: CardDB, c: Card): Role[] {
   if (/\bLand\b/.test(frontType(c))) out.push('land');
   // A land that taps for mana, or a land with a spell-like ability, still fills a land slot first.
   if (c.tags.length) for (const r of SPELL_ROLES) if (!(out[0] === 'land' && r === 'ramp') && purpose(r)!.why(db, c) !== undefined) out.push(r);
+  // It counts toward the deck's lands, but it's a spell first.
+  if (landOnBack(c)) out.push('land');
   return out;
 }
 export function themesOf(db: CardDB, c: Card): Map<string, number> {
@@ -280,7 +282,7 @@ export function ranked(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Anal
       const more = Math.min(limit - using, opts.ownedOnly ? owned - using : limit - using);
       reasons.push(`${using} in the deck, room for ${more}${owned > using ? ` more. You have ${owned - using} to spare` : ' more'}`);
     }
-    const isLand = roles[0] === 'land';
+    const isLand = /\bLand\b/.test(frontType(card));
     if (isLand) {
       const makes = bitCount(card.produces & a.identity);
       const colors = bitCount(a.identity);
