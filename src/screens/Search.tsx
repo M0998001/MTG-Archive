@@ -19,6 +19,8 @@ import { getData, newId, save, saveEdited, useData } from '../store/store.ts';
 import { BOARD_NAME, type Entry, type Goal, type Saved } from '../store/types.ts';
 import { useEnv } from '../ui/app-context.ts';
 import { addOne, countIn, destName, DestSelect, destText, readDest, type Dest } from '../ui/add.tsx';
+import { ageText, money, usualFinish, type Tag } from '../core/prices.ts';
+import { usePrices } from '../ui/prices.ts';
 import { FilterSheet, SortSheet, sortName, WALL, useWall } from '../ui/browse.tsx';
 import { CardRow, CardTile, entryLine, PrintLine, type Layout } from '../ui/cards-ui.tsx';
 import { Conditions, conditionsOf, Offers, SearchField, UnknownWords } from '../ui/find.tsx';
@@ -89,11 +91,20 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
   const { compiled } = read;
   const perPrint = compiled.view.printings ?? settled.printings;
 
+  const byPrice = (compiled.view.sort ?? settled.sort) === 'price' && !idle, { prices, busy: pricing } = usePrices(byPrice);
+  /** What one sells for. Copies go by their own finish, a printing by its usual one, and a card in general by its cheapest printing. */
+  const priceOf = useMemo(() => (r: Row): Tag | undefined => {
+    if (!prices) return undefined;
+    if (r.entries?.length) { const best = Math.max(0, ...r.entries.map((e) => { const p = db.printById(e.print); return (p && prices.of(p, e.finish).market) || 0; })); return best ? { cents: best } : undefined; }
+    if (perPrint) { const n = prices.of(r.print, usualFinish(r.print)).market; return n ? { cents: n } : undefined; }
+    const n = prices.cheapest(r.card.prints.map((i) => db.printing(i)))?.market;
+    return n ? { cents: n, from: r.card.prints.length > 1 } : undefined;
+  }, [prices, perPrint, db]);
   const rows = useMemo(() => {
     if (idle || read.stopped) return [];
-    const k = compiled.view.sort ?? settled.sort, down = compiled.view.desc ?? settled.desc, by = comparator(k, down);
+    const k = compiled.view.sort ?? settled.sort, down = compiled.view.desc ?? settled.desc, by = comparator(k, down, (r) => priceOf(r)?.cents);
     return searchIn(settled.scope, compiled, env, { printings: settled.printings }).sort(k === 'name' && !down && read.reading.kind === 'name' ? closestFirst(settled.text, by) : by);
-  }, [settled, compiled, read, env, idle]);
+  }, [settled, compiled, read, env, idle, byPrice && priceOf]);
   const why = useMemo(() => reasons(read, env), [read, env]);
   // A word still being typed isn't a mistake yet.
   const calm = useDebounced(rule.text, 600) === rule.text;
@@ -189,9 +200,10 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
                   <button type="button" onClick={() => setSheet('use')}><Icon name="share" size={18} />Use this list</button>
                   {!dest && layout === 'grid' && wall.slider}
                 </div>
+                {byPrice && <p className="hint" role={prices ? undefined : 'status'}>{prices ? `TCGplayer market price${scope === 'mine' ? ' of your copies' : perPrint ? '' : ' of the cheapest printing'}, from ${ageText(prices.taken)}.` : pricing ? 'Getting prices…' : 'Prices couldn’t be fetched, so these are in order by name. Try again when you’re online.'}</p>}
                 {strays > 0 && <div className="where-line"><span>{strays === rows.length ? (strays === 1 ? 'This card is' : 'These cards are') : `${strays.toLocaleString()} of these ${strays === 1 ? 'is' : 'are'}`} in your {rule.scope.deck ? 'deck' : 'decks'} as another printing.</span><Button onClick={() => setPrintings(true)}>Only printings I used</Button></div>}
                 {dest && <p className="hint">{dest.in !== 'collection' && dest.gone ? 'Choose where cards should go before adding any.' : perPrint ? 'Add logs the printing on that line.' : dest.in === 'deck' ? 'To choose a printing, tap Every printing or open the card.' : 'Add logs the printing shown. For another one, tap Every printing or open the card.'}</p>}
-                <Results width={wall.width} dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
+                <Results width={wall.width} dest={dest} rows={rows} layout={dest ? 'list' : layout} perPrint={perPrint} scope={scope} env={env} price={byPrice && prices ? (r) => { const t = priceOf(r); return t ? `${t.from ? 'from ' : ''}${money(t.cents)}` : 'No price'; } : undefined} why={explains ? why : undefined} onOpen={open} onWhere={setWhere} oneDeck={!!rule.scope.deck} />
               </section>
             ) : <NoResults rule={settled} read={read} env={env} scope={scope} conditions={groups} onChange={(r) => setRule(r)} onScope={() => setScope('all')} onClear={() => { setEvery(false); setRule({ ...NEW_RULE, scope: rule.scope }); }} />}
           </>
@@ -200,7 +212,7 @@ function Finder({ saved, first, to }: { saved?: Saved; first: Rule; to?: string 
 
       {sheet === 'filter' && <FilterSheet value={rule.filters} onChange={(filters) => change({ filters })} env={env} mine={scope === 'mine'} perPrint={perPrint} count={idle ? undefined : rows.length} onClose={() => setSheet('')} onClear={() => change({ filters: NO_FILTERS, any: [], not: [] })}
         groups={{ any: rule.any, not: rule.not, onAny: (any) => change({ any }), onNot: (not) => change({ not }) }} />}
-      {sheet === 'sort' && <SortSheet sort={rule.sort} desc={rule.desc} onSort={(sort, desc) => change({ sort, desc })} layout={layout} onLayout={(l) => { if (l !== 'names') setLayout(l); }} mine={scope === 'mine'} onClose={() => setSheet('')} />}
+      {sheet === 'sort' && <SortSheet sort={rule.sort} desc={rule.desc} onSort={(sort, desc) => change({ sort, desc })} layout={layout} onLayout={(l) => { if (l !== 'names') setLayout(l); }} mine={scope === 'mine'} priced onClose={() => setSheet('')} />}
       {sheet === 'help' && <Help onTry={(text) => { typed(text); setSheet(''); }} onClose={() => setSheet('')} />}
       {sheet === 'save' && <SaveSheet rule={rule} env={env} onGoal={() => { setSheet(''); setGoal(goalFrom(rows, perPrint)); }} onClose={(made) => { setSheet(''); if (made) go(`search/${made}`); }} />}
       {sheet === 'use' && (
@@ -316,12 +328,12 @@ function Narrow({ rule, read, onPick }: { rule: Rule; read: ReadRule; onPick: (f
   );
 }
 
-function Results({ width, dest, rows, layout, perPrint, scope, env, why, onOpen, onWhere, oneDeck }: { /** How narrow a card may get. */ width: number; dest?: Dest; rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
+function Results({ width, dest, rows, layout, perPrint, scope, env, price, why, onOpen, onWhere, oneDeck }: { /** What to say each one costs, when that's the order they're in. */ price?: (r: Row) => string; /** How narrow a card may get. */ width: number; dest?: Dest; rows: Row[]; layout: Layout; perPrint: boolean; scope: string; env: QueryEnv; why?: (c: Card) => string; onOpen: (r: Row) => void; onWhere: (r: Row) => void; oneDeck: boolean }) {
   const own = (r: Row) => (r.entries ? copiesIn(r) : (perPrint ? env.ownedPrints?.get(r.print.id) : env.owned?.get(r.card.oid)) ?? 0);
   const keyOf = (r: Row) => String(r.print.index), data = useData(), wide = useWide() > 0, seen = useRoute().seen;
   const isOpen = (r: Row) => !!seen?.startsWith(`card/${r.card.oid}`) && (!perPrint || seen.includes(`p=${r.print.id}`)), drag = wide ? { onDrag: (r: Row, e: DragEvent) => startDrag(e, [{ card: r.card, print: r.print }]), onStep: (to: number) => { if (seen) go(`card/${rows[to].card.oid}?p=${rows[to].print.id}`, { quiet: true }); } } : {};
-  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={width} gap={WALL.gap} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} showSet={perPrint} count={own(r)} own={scope === 'all' && data.entries.length ? own(r) : undefined} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
-  const tall = !!why || rows.some((r) => r.match || (r.inDecks && perPrint));
+  if (layout === 'grid') return <Virtual key="g" {...drag} items={rows} keyOf={keyOf} minWidth={width} gap={WALL.gap} rowHeight={(w) => w * 1.397 + 30 * remScale()} render={(r) => <CardTile row={r} price={price?.(r)} showSet={perPrint} count={own(r)} own={scope === 'all' && data.entries.length ? own(r) : undefined} open={isOpen(r)} onClick={() => onOpen(r)} />} />;
+  const tall = !!why || !!price || rows.some((r) => r.match || (r.inDecks && perPrint));
   return (
     <div className={tall ? 'tall-rows' : undefined}>
       <Virtual key={tall ? 't' : 'l'} {...drag} items={rows} keyOf={keyOf} rowHeight={(tall ? 92 : 76) * remScale()} render={(r) => {
@@ -336,7 +348,7 @@ function Results({ width, dest, rows, layout, perPrint, scope, env, why, onOpen,
         const kept = !at.length && !r.inDecks ? env.placeOf?.(r.card.oid, perPrint ? r.print.id : undefined) : undefined;
         return (
           <CardRow card={r.card} print={r.print} open={isOpen(r)} onClick={() => onOpen(r)}
-            sub={<>{line}{kept && <span className="row-where">{kept}</span>}{why && <span className="row-why">{why(r.card)}</span>}</>}
+            sub={<>{line}{kept && <span className="row-where">{kept}</span>}{price && <span className="row-price">{price(r)}</span>}{why && <span className="row-why">{why(r.card)}</span>}</>}
             end={dest ? (() => {
                 const have = countIn(dest, r.print, perPrint, data), name = r.card.name.split(' // ')[0], where = destName(dest, data);
                 return <Button icon="plus" disabled={dest.in !== 'collection' && dest.gone} label={`Add ${name}${perPrint ? `, ${r.print.set.name} ${r.print.number},` : ''} to ${where}${have ? `, ${have} there` : ''}`} onClick={() => { const { undo, wants } = addOne(dest, r.print, perPrint); say(`Added ${name}${wants}`, 'Undo', undo); }}>{have ? `${have} in` : 'Add'}</Button>;

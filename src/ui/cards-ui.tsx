@@ -49,9 +49,8 @@ export function CardTile({ row, onClick, count, selected, showSet, tags, open, w
   const special = row.entry && row.entry.finish !== 'nonfoil' ? FINISH_NAME[row.entry.finish] : '', set = `${row.print.set.code.toUpperCase()} #${row.print.number}`;
   return (
     <button type="button" className={cx('tile', wall && 'tile-wall', own !== undefined && (own ? 'tile-have' : 'tile-gone'), selected && 'tile-on', open && 'tile-open')} data-print={row.print.id} data-entry={row.entry?.id} data-line={line} onClick={onClick} aria-pressed={selected} aria-current={open || undefined} aria-label={`${row.card.name}${showSet || row.entry ? `, ${row.print.set.name} ${row.print.number}` : ''}${own === 0 ? ', not owned' : ''}${count ? `, ${plural(count, 'copy', 'copies')}` : ''}${special ? `, ${special.toLowerCase()}` : ''}${price ? `, ${price}` : ''}${tags ? `, tagged ${tags}` : ''}`}>
-      <CardImage print={row.print} size="normal" />
+      {price ? <span className="tile-pic"><CardImage print={row.print} size="normal" /><span className="tile-price">{price}</span></span> : <CardImage print={row.print} size="normal" />}
       {wall ? <>
-        {price && <span className="tile-price">{price}</span>}
         {(special || tags) && <span className={cx('tile-flags', price && 'tile-flags-up')}>{special && <span>{special}</span>}{tags && <Icon name="tag" size={14} />}</span>}
         {!!count && count > 1 && <span className="pill-n">{count}</span>}
       </> : (

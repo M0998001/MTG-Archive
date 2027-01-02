@@ -27,14 +27,17 @@ import { replaceable } from '../core/replace.ts';
 import { ShareSheet } from '../ui/share-sheet.tsx';
 import { deckArt, FORMAT_OPTIONS, leadOf } from './Decks.tsx';
 import { PowerTab } from './Power.tsx';
+import { upgradable } from '../core/upgrade.ts';
+import { ageText, money, priceInDeck } from '../core/prices.ts';
+import { usePrices } from '../ui/prices.ts';
 
 const printOf = (db: CardDB, d: { print?: string; card: Card }) => (d.print && db.printById(d.print)) || db.defaultPrinting(d.card);
 type Tab = 'cards' | 'suggest' | 'power' | 'stats' | 'legal';
 /** Brackets and the practice games are about 100-card decks with a commander. */
 const rated = (format: string) => { const r = ruleFor(format); return r.command === 'commander' && r.size === 100; };
 
-export function groupDeck(list: Resolved[]): { title: string; n: number; cards: Resolved[]; also?: string }[] {
-  const sort = (l: Resolved[]) => l.sort((a, b) => a.card.mv - b.card.mv || a.card.index - b.card.index);
+export function groupDeck(list: Resolved[], by?: (a: Resolved, b: Resolved) => number): { title: string; n: number; cards: Resolved[]; also?: string }[] {
+  const sort = (l: Resolved[]) => l.sort((a, b) => by?.(a, b) || a.card.mv - b.card.mv || a.card.index - b.card.index);
   const sum = (l: Resolved[]) => l.reduce((n, d) => n + d.qty, 0);
   const out: { title: string; n: number; cards: Resolved[]; also?: string }[] = [];
   const push = (title: string, cards: Resolved[]) => { if (cards.length) out.push({ title, cards: sort(cards), n: sum(cards) }); };
@@ -172,7 +175,11 @@ function CardsTab({ deck }: { deck: Deck }) {
   const has = useMemo(() => allocate(deck.cards, entries), [deck, entries]);
   const [layout, setLayout] = usePref<'stacks' | 'grid' | 'list'>('deck-show', 'stacks');
   const [open, setOpen] = useState<string>(), [choose, setChoose] = useState(false);
-  const groups = useMemo(() => groupDeck(resolve(db, deck)), [db, deck]);
+  const [order, setOrder] = useKept<'cost' | 'name' | 'price'>('deck-order', 'cost'), { prices, busy: pricing } = usePrices(order === 'price');
+  const costs = useMemo(() => new Map(order === 'price' && prices ? deck.cards.map((c) => [lineKey(c), priceInDeck(db, prices, c)]) : []), [order, prices, deck, db]);
+  const groups = useMemo(() => { const at = (d: Resolved) => costs.get(lineKey(d))?.cents ?? 0; return groupDeck(resolve(db, deck), order === 'name' ? (a, b) => a.card.index - b.card.index : costs.size ? (a, b) => at(b) - at(a) : undefined); }, [db, deck, order, costs]);
+  const costOf = (d: Resolved) => { const c = costs.get(lineKey(d)); return order !== 'price' || !prices ? undefined : c ? `${c.from && !d.print ? 'from ' : ''}${money(c.cents)}` : 'No price'; };
+  const costIn = (l: Resolved[]) => { const n = l.reduce((t, d) => t + (costs.get(lineKey(d))?.cents ?? 0) * d.qty, 0); return n ? `, ${money(n)}` : ''; };
   const lost = deck.cards.filter((c) => !db.card(c.oid));
   const wide = useWide() > 0, at = new URLSearchParams(useRoute().seen?.split('?')[1]), seen = at.get('d') === deck.id ? at.get('l') : undefined;
   const pick = (d: Resolved) => (wide ? go(lineLink(deck.id, d)) : setOpen(lineKey(d)));
@@ -180,7 +187,9 @@ function CardsTab({ deck }: { deck: Deck }) {
   return (
     <>
       <QuickAdd deck={deck}>{deck.cards.length > 0 && <IconButton icon={layout === 'stacks' ? 'columns' : layout} label="Show the cards another way" onClick={() => setChoose(true)} />}</QuickAdd>
-      {choose && <Sheet title="Show the cards as" onClose={() => setChoose(false)}>{([['stacks', 'columns', 'Columns', 'Each kind side by side, laid over one another'], ['grid', 'grid', 'Pictures', 'Every card in full'], ['list', 'list', 'List', 'With what you own, and how many to play']] as const).map(([k, icon, name, detail]) => <MenuItem key={k} icon={k === layout ? 'check' : icon} detail={detail} onClick={() => { setLayout(k); setChoose(false); }}>{name}</MenuItem>)}</Sheet>}
+      {choose && <Sheet title="Show the cards as" onClose={() => setChoose(false)}>{([['stacks', 'columns', 'Columns', 'Each kind side by side, laid over one another'], ['grid', 'grid', 'Pictures', 'Every card in full'], ['list', 'list', 'List', 'With what you own, and how many to play']] as const).map(([k, icon, name, detail]) => <MenuItem key={k} icon={k === layout ? 'check' : icon} detail={detail} onClick={() => { setLayout(k); setChoose(false); }}>{name}</MenuItem>)}
+        <Segmented label="Order of the cards" value={order} onChange={setOrder} options={[['cost', 'By mana'], ['name', 'By name'], ['price', 'By price']]} /></Sheet>}
+      {order === 'price' && deck.cards.length > 0 && <p className="hint" role={prices ? undefined : 'status'}>{prices ? `TCGplayer market prices, from ${ageText(prices.taken)}. Where no printing is chosen, it’s the cheapest one.` : pricing ? 'Getting prices…' : 'Prices couldn’t be fetched. Try again when you’re online.'}</p>}
       {!deck.cards.length ? <Empty title="An empty deck">{ruleFor(deck.format).command ? 'Start by adding your commander above. Suggestions will follow its colors and abilities.' : 'Add a few cards above. Once the deck has a direction, suggestions will build on it.'}</Empty> : null}
       {lost.length > 0 && (
         <section className="panel"><h2>Can’t be found</h2><p className="hint">The card database doesn’t have {lost.length === 1 ? 'this card' : 'these cards'}. {lost.length === 1 ? 'It stays' : 'They stay'} in the deck and in exports, but can’t be checked. Remove a card here and add it again by name to repair it.</p>
@@ -189,21 +198,21 @@ function CardsTab({ deck }: { deck: Deck }) {
       )}
       {layout === 'stacks' ? <div className="stacks" style={{ '--n': groups.length } as React.CSSProperties}>{groups.map((g) => (
         <section key={g.title}>
-          <h2>{g.title} <span className="muted">{g.n}{g.also && ` ${g.also}`}</span></h2>
+          <h2>{g.title} <span className="muted">{g.n}{g.also && ` ${g.also}`}{costIn(g.cards)}</span></h2>
           <div>{g.cards.map((d) => (
-            <button type="button" key={lineKey(d)} className="stack-card" data-print={printOf(db, d).id} data-line={lineKey(d)} aria-current={seen === lineKey(d) || undefined} aria-label={`${d.card.name}${d.qty > 1 ? `, ${d.qty} copies` : ''}`} onClick={() => pick(d)}><CardImage print={printOf(db, d)} />{d.qty > 1 && <span className="pill-n">{d.qty}</span>}</button>
+            <button type="button" key={lineKey(d)} className="stack-card" data-print={printOf(db, d).id} data-line={lineKey(d)} aria-current={seen === lineKey(d) || undefined} aria-label={`${d.card.name}${d.qty > 1 ? `, ${d.qty} copies` : ''}${costOf(d) ? `, ${costOf(d)}` : ''}`} onClick={() => pick(d)}><CardImage print={printOf(db, d)} />{costs.get(lineKey(d)) && <span className="stack-price">{costOf(d)}</span>}{d.qty > 1 && <span className="pill-n">{d.qty}</span>}</button>
           ))}</div>
         </section>
       ))}</div> : groups.map((g) => (
         <section key={g.title} className="deck-group">
-          <h2>{g.title} <span>{g.n}{g.also && ` ${g.also}`}</span></h2>
+          <h2>{g.title} <span>{g.n}{g.also && ` ${g.also}`}{costIn(g.cards)}</span></h2>
           <div className={layout === 'grid' ? 'tile-grid' : ''}>
             {g.cards.map((d) => {
               const { exact, other } = has.lines.get(lineKey(d)) ?? { exact: 0, other: 0 }, have = exact + other;
               return layout === 'grid'
-                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} count={d.qty} line={lineKey(d)} open={seen === lineKey(d)} onClick={() => pick(d)} />
+                ? <CardTile key={lineKey(d)} row={{ card: d.card, print: printOf(db, d) }} price={costOf(d)} count={d.qty} line={lineKey(d)} open={seen === lineKey(d)} onClick={() => pick(d)} />
                 : <CardRow key={lineKey(d)} line={lineKey(d)} card={d.card} print={printOf(db, d)} open={seen === lineKey(d)} onClick={() => pick(d)}
-                    sub={d.board === 'maybe' ? <span>{frontType(d.card)}</span> : <span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />{other ? `Owned${exact ? `, ${other}` : ''} in another printing` : 'Owned'}</> : have ? `Own ${have} of ${d.qty}${other ? `, ${other} in another printing` : ''}` : 'Not owned'}</span>}
+                    sub={d.board === 'maybe' ? <span>{frontType(d.card)}</span> : <span className={have >= d.qty ? 'ok' : ''}>{have >= d.qty ? <><Icon name="check" size={14} />{other ? `Owned${exact ? `, ${other}` : ''} in another printing` : 'Owned'}</> : have ? `Own ${have} of ${d.qty}${other ? `, ${other} in another printing` : ''}` : 'Not owned'}{costOf(d) && <>, <span className="row-price">{costOf(d)}</span></>}</span>}
                     end={copyLimit(d.card, ruleFor(deck.format)) === 1 && d.qty === 1 ? null : <Stepper label={`Copies of ${d.card.name}`} value={d.qty} onChange={(n) => { const undo = editDeck(deck.id, (x) => ({ ...x, cards: countDeckCard(x.cards, { oid: d.oid, board: d.board, print: d.print, qty: n }) })); if (!n) say(`Removed ${d.card.name}`, 'Undo', undo); }} />} />;
             })}
           </div>
@@ -288,6 +297,7 @@ function SuggestTab({ deck }: { deck: Deck }) {
   return (
     <>
       <Segmented label="Suggest from" value={from} onChange={setFrom} options={[['owned', 'Cards I own'], ['missing', 'Cards I don’t'], ['all', 'All legal']]} />
+      {upgradable(db, deck) && <div><MenuItem icon="arrange" detail="A plan of swaps within a budget, using cards you have first" onClick={() => go(`upgrade/${deck.id}`)}>Upgrade this deck</MenuItem></div>}
       <section>
         <h2>What the deck needs</h2>
         <ul className="needs">

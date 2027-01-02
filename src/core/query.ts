@@ -394,7 +394,7 @@ function term(key: string, op: string, value: string, env: QueryEnv, problems: s
   }
 }
 
-const ORDER: Record<string, SortKey> = { name: 'name', cmc: 'mv', mv: 'mv', color: 'color', rarity: 'rarity', released: 'released', set: 'set', power: 'power', edhrec: 'popular', popular: 'popular' };
+const ORDER: Record<string, SortKey> = { name: 'name', cmc: 'mv', mv: 'mv', color: 'color', rarity: 'rarity', released: 'released', set: 'set', power: 'power', edhrec: 'popular', popular: 'popular', usd: 'price', price: 'price' };
 const FORMAT_ALIAS: Record<string, string> = { edh: 'commander', cedh: 'commander', pdh: 'paupercommander', brawl: 'standardbrawl', os: 'oldschool', pm: 'premodern' };
 
 type Tok = { k: '(' | ')' | 'or' | 'not' } | { k: 'term'; key?: string; op?: string; value: string; exact?: boolean };

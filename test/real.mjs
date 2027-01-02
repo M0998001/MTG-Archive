@@ -174,6 +174,18 @@ try {
     return { decks: list.length, commander, cards, refs: raw.cards.length, lost: [...lost], off: off.size, offs: [...off].slice(0, 40), odd };
   });
   console.log(`PRECONS ${sold.decks} decks, ${sold.commander} for Commander, ${sold.cards} lines. ${sold.off} of ${sold.refs} printings found by name instead: ${sold.offs.map((x) => x.join(' -> ')).join(' | ')}`);
+  // Upgrades for real precons: within budget, legal, and worth reading through.
+  const better = await p.evaluate(async () => {
+    const T = await import('/real-test.js'), { db, meta } = await T.loadCards(() => {}), { data: raw } = await T.loadExtra('precons', meta), { data: cents } = await T.loadExtra('prices', meta), prices = new T.Prices(cents), list = T.preconList(raw), out = [];
+    const memo = new Map(), price = (c) => { if (!memo.has(c)) memo.set(c, prices.cheapest(c.prints.map((i) => db.printing(i)))?.market); return memo.get(c); };
+    for (const [name, budget] of [['Squirreled Away', 2500], ['Mardu Surge', 2500], ['Jump Scare!', 5000], ['World Shaper', 2500], ['Living Energy', 10000], ['Calling All Angels', 2500]]) {
+      const x = list.find((l) => l.name === name); if (!x) { out.push({ name, gone: true }); continue; }
+      const deck = { format: 'commander', cards: T.asDeck(T.preconCards(db, raw, x.at)) }, t = performance.now(), swaps = T.upgrades(db, deck, { free: new Map(), price, budget }), next = T.applySwaps(deck, swaps), check = T.checkDeck(db, next.cards, 'commander');
+      out.push({ name, budget, ms: Math.round(performance.now() - t), spent: swaps.reduce((n, s) => n + s.cents, 0), legal: check.legal, count: check.count, swaps: swaps.map((s) => `${s.out.name} -> ${s.in.name} $${s.cents / 100} (${s.why}; ${s.brings})`) });
+    }
+    return out;
+  });
+  for (const b of better) { console.log(`UPGRADE ${b.name}: ${JSON.stringify({ ...b, swaps: undefined })}`); for (const s of b.swaps ?? []) console.log(`UPGRADE   ${s}`); if (!b.gone) assert.ok(b.spent <= b.budget && b.legal && b.count === 100 && b.swaps.length > 2, b.name); }
   console.log(`PRECONS unknown cards: ${sold.lost.map((x) => x.join(' in ')).join(' | ') || 'none'}`); console.log(`PRECONS not legal as sold: ${sold.odd.join(' | ') || 'none'}`);
   assert.ok(sold.decks > 800 && sold.commander > 190); assert.ok(sold.off < sold.refs * 0.005, 'printings'); assert.ok(sold.lost.length < 30, 'unknown cards'); assert.ok(sold.odd.length < sold.commander * 0.15, 'legal');
   console.log(`POWER signals missing: ${rated.blind.join(', ') || 'none'}. Cards with extra combats: ${rated.combats}`); assert.deepEqual(rated.blind, []); assert.ok(rated.combats > 30);

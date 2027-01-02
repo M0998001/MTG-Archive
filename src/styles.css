@@ -805,3 +805,7 @@ button.rail-kept { width: 100%; border: 0; background: none; text-align: left; l
 .table-priced { --price: 5.4rem; }
 .tile-price { position: absolute; left: 6px; bottom: 6px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgb(27 29 35 / .9); font: 700 .8125rem/24px var(--body); font-variant-numeric: tabular-nums; } .tile-flags-up { bottom: 34px; }
 .name-row em { flex: none; font-style: normal; font-weight: 600; font-size: .9375rem; font-variant-numeric: tabular-nums; } .qty-price { display: grid; justify-items: end; } .qty-price b { color: var(--ink); font-variant-numeric: tabular-nums; } .t-price { text-align: right; font-variant-numeric: tabular-nums; }
+.tile-pic { position: relative; display: block; } .tile-wall .tile-pic { position: static; } .row-price { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stack-price { position: absolute; right: 7px; top: 7px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgb(27 29 35 / .92); font: 700 .8125rem/24px var(--body); font-variant-numeric: tabular-nums; } .stack-card:has(.pill-n) .stack-price { right: 38px; }
+.swap { border-bottom: 1px solid var(--line); padding-bottom: 10px; } .swap .row { border: 0; } .swap p { margin: 0; font-size: .875rem; color: var(--ink-2); } .swap-off .row-main, .swap-off p { opacity: .5; } .swap-on { width: 24px; height: 24px; margin: 10px; accent-color: var(--main); }
+.check input { flex: none; } .swap .row-sub > span { white-space: normal; }

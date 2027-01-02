@@ -28,6 +28,7 @@ import { Import } from './screens/Import.tsx';
 import { ArtworkPage } from './screens/Artwork.tsx';
 import { watchArt } from './store/artwork.ts';
 import { BuildPage } from './screens/Build.tsx';
+import { UpgradePage } from './screens/Upgrade.tsx';
 import { PreconsPage } from './screens/Precons.tsx';
 import { PickPage } from './screens/Pick.tsx';
 import { ComparePage } from './screens/Compare.tsx';
@@ -58,7 +59,7 @@ const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 const STATS: Area = ['stats', 'Stats', 'stats', ['stats', 'value']];
 const TABS: Area[] = [
   ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'tags', 'pick', 'artwork', 'import', 'wants']],
-  ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare', 'precons']],
+  ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare', 'precons', 'upgrade']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['play', 'Play', 'playtest', ['play', 'playtest', 'group', 'report', 'table']],
@@ -105,6 +106,7 @@ function Screen() {
     case 'value': return <Value card={r.params.get('card') ?? undefined} />;
     case 'artwork': return <ArtworkPage />;
     case 'build': return <BuildPage />;
+    case 'upgrade': return <UpgradePage key={b} id={b} />;
     case 'precons': return <PreconsPage />;
     case 'tags': return <Tags />;
     case 'wants': return <Wants />;

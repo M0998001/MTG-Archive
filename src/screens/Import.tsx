@@ -227,7 +227,7 @@ export function Import({ to: asked }: { to?: string }) {
       <main>
         <Segmented label="Import into" value={mode} onChange={(m) => { setMode(m); setSkipChanged(undefined); }} options={[['collection', 'Into collection'], ['deck', 'As a deck']]} />
         <p>Choose a file exported from ManaBox, Moxfield, Archidekt, Deckbox, Dragon Shield or TCGplayer, a backup from this app, or paste a list.</p>
-        <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f.name, await f.text()); }} />
+        <input ref={file} type="file" accept=".csv,.txt,.tsv,.json,.dek,.cod,.dck,text/xml,application/xml,text/csv,text/plain,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f.name, await f.text()); }} />
         <Button icon="upload" wide onClick={() => file.current!.click()}>Choose a file</Button>
         {fileName ? <p className="picked-file"><b>{fileName}</b><Button kind="quiet" onClick={() => { setFileName(''); change(''); }}>Clear</Button></p> : <Field label="Or paste a list" hint={text ? undefined : 'One card per line, such as 4 Lightning Bolt (2XM) 129'}>
           {(id) => <textarea id={id} rows={text ? 5 : 8} value={text} onChange={(e) => change(e.target.value)} spellCheck={false} autoCapitalize="none" />}
@@ -243,6 +243,7 @@ export function Import({ to: asked }: { to?: string }) {
             {mode === 'collection' && way === 'add' && seen?.when && inFile > 0 && <p className="problem" role="alert">You already imported this same list on {new Date(seen.when).toLocaleDateString()}. Adding all of it again adds every card a second time. “Add what’s missing” compares it with your cards first.</p>}
             {compared && <Comparison c={compared} adding={copies} same={nearSame} onSame={setNearSame} binders={data.binders} anywhere={!named.length} />}
             {result.badQty.length > 0 && <details open><summary>{plural(result.badQty.length, 'line')} {result.badQty.length === 1 ? 'has' : 'have'} no usable quantity and will be skipped</summary><ul>{result.badQty.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}, quantity “{r.qty}”</li>)}</ul></details>}
+            {mode === 'deck' && result.lead && <p className="hint">{result.lead} {/ and /.test(result.lead) ? 'are' : 'is'} read as the commander, from {/ and /.test(result.lead) ? 'their' : 'its'} place in the list and its colors. You can change that in the deck.</p>}
             {result.aside.length > 0 && <details><summary>{plural(result.aside.length, 'line')} {result.aside.length === 1 ? 'isn’t a card' : 'aren’t cards'} and will be skipped</summary><ul>{result.aside.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw} <small>({r.why})</small></li>)}</ul></details>}
             {lost.length > 0 && <details open><summary>{plural(lost.length, 'line')} didn’t match a card and will be skipped</summary><ul>{lost.slice(0, 200).map((r) => <li key={r.line}>Line {r.line}: {r.raw}{r.hint && <small> Did you mean {r.hint}?</small>}</li>)}</ul></details>}
             {changed.length > 0 && (

@@ -36,6 +36,15 @@ export class Prices {
 /** The finish a printing is bought in when none was asked for: regular if it comes in one, or whatever it does come in. */
 export const usualFinish = (p: Printing): Finish => (['nonfoil', 'foil', 'etched'] as Finish[]).find((f) => p.finishes & FINISH_BIT[f]) ?? 'nonfoil';
 
+export interface Tag { cents: number; /** It's the cheapest of several, rather than this one's own price. */ from?: boolean }
+/** What a card in a deck costs: the printing chosen for it, or the cheapest there is if none was chosen or that one has no price. */
+export function priceInDeck(db: CardDB, prices: Prices, c: Pick<DeckCard, 'oid' | 'print'>): Tag | undefined {
+  const chosen = c.print ? db.printById(c.print) : undefined, own = chosen && prices.of(chosen, usualFinish(chosen)).market;
+  if (own) return { cents: own };
+  const card = db.card(c.oid), cheap = card && prices.cheapest(card.prints.map((i) => db.printing(i)))?.market;
+  return cheap ? { cents: cheap, from: true } : undefined;
+}
+
 export interface DeckPrice {
   /** Cards at the printing chosen for them, or at their cheapest one if none was chosen. */
   total: number; counted: number;
