@@ -22,3 +22,7 @@ test('its cards come in the printings it was sold with, and a card that isn’t 
   assert.deepEqual(asCopies(l, 'b').map((c) => [c.qty, c.binder]), [[1, 'b'], [1, 'b'], [1, 'b'], [96, 'b']]);
   assert.deepEqual(asDeck(preconCards(db, raw, 1)).map((c) => [c.name, c.board, c.qty]), [['Lightning Bolt', 'main', 4], ['Mountain', 'main', 56], ['Fireball', 'side', 2]]);
 });
+test('a card in two parts goes by its own number', () => {
+  const raw = packPrecons([{ ...samplePrecons()[0], cards: [{ name: 'One // Two', set_code: 'HOB', number: '71a', count: 1 }, { name: 'Three', set_code: 'HOB', number: '72a', count: 99 }] }]);
+  assert.deepEqual(raw.cards.slice(1), ['hob 71 One // Two', 'hob 72a Three']);
+});

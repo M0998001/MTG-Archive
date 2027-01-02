@@ -175,7 +175,7 @@ try {
   });
   console.log(`PRECONS ${sold.decks} decks, ${sold.commander} for Commander, ${sold.cards} lines. ${sold.off} of ${sold.refs} printings found by name instead: ${sold.offs.map((x) => x.join(' -> ')).join(' | ')}`);
   console.log(`PRECONS unknown cards: ${sold.lost.map((x) => x.join(' in ')).join(' | ') || 'none'}`); console.log(`PRECONS not legal as sold: ${sold.odd.join(' | ') || 'none'}`);
-  assert.ok(sold.decks > 800 && sold.commander > 190); assert.ok(sold.off < sold.refs * 0.03, 'printings'); assert.ok(sold.lost.length < 30, 'unknown cards'); assert.ok(sold.odd.length < sold.commander * 0.15, 'legal');
+  assert.ok(sold.decks > 800 && sold.commander > 190); assert.ok(sold.off < sold.refs * 0.005, 'printings'); assert.ok(sold.lost.length < 30, 'unknown cards'); assert.ok(sold.odd.length < sold.commander * 0.15, 'legal');
   console.log(`POWER signals missing: ${rated.blind.join(', ') || 'none'}. Cards with extra combats: ${rated.combats}`); assert.deepEqual(rated.blind, []); assert.ok(rated.combats > 30);
   if (rated.prices) assert.ok(rated.prices.count[0] > 60000 && rated.prices.bolt > 20 && rated.prices.foil > rated.prices.bolt, 'prices look like prices');
 
