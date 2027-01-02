@@ -5,6 +5,7 @@ import { resolveTags } from '../scripts/tags.mjs';
 import { CardDB, type Card } from '../src/core/cards.ts';
 import { checkDeck } from '../src/core/formats.ts';
 import { applySwaps, spare, upgradable, upgrades } from '../src/core/upgrade.ts';
+import { mentions } from '../src/core/suggest.ts';
 import type { Deck, DeckCard } from '../src/store/types.ts';
 import { sampleSets, sampleTags, scryfallCards } from './sample.ts';
 
@@ -49,4 +50,8 @@ test('a deck that can’t be swapped one for one is left alone', () => {
 test('copies in other decks aren’t spare', () => {
   const other = { id: 'b', cards: [line('Good Elf 1'), line('Good Elf 2', 1, 'maybe')] } as unknown as Deck;
   assert.deepEqual([...spare(new Map([[line('Good Elf 1').oid, 1], [line('Good Elf 2').oid, 1]]), [other], 'a').keys()], [line('Good Elf 2').oid]);
+});
+test('a creature that only names itself isn’t about its own type', () => {
+  const c = { ...db.byName('Dull Beast 1')!, name: 'Questing Beast', text: 'Questing Beast can’t be blocked.' } as Card, d = { ...c, text: 'Other Beasts you control get +1/+1.' } as Card;
+  assert.deepEqual([mentions(c, 'Beast'), mentions(d, 'Beast')], [false, true]);
 });

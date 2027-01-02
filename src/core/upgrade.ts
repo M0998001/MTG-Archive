@@ -71,8 +71,8 @@ export function upgrades(db: CardDB, deck: List, { free, price, budget, changers
         // Nothing the deck is short of leaves, unless what comes in does the same job.
         if (o.roles.some((r) => r !== 'land' && (room.get(r) ?? 1) <= 0 && !s.roles.includes(r))) continue;
         const lost = o.roles.filter((r) => JOBS.includes(r) && !s.roles.includes(r)).length, kept = o.roles.some((r) => s.roles.includes(r));
-        const gain = s.score - o.s - 0.25 * Math.max(0, s.card.mv - o.card.mv) - 1.6 * lost - (kept ? 0 : 0.45 * glut)
-          + (mark ? 0.8 : 0) - (o.mark && !mark ? 2.5 : 0) - (o.kin && !fam ? 1 : 0) - 0.5 * o.to.filter((t) => !to.includes(t)).length;
+        const gain = s.score - o.s - 0.25 * Math.max(0, s.card.mv - o.card.mv) - 2.4 * lost - (kept ? 0 : 0.45 * glut)
+          + (mark ? 0.8 : 0) - (o.mark && !mark ? 3.5 : 0) - (o.kin && !fam ? 1 : 0) - 0.5 * o.to.filter((t) => !to.includes(t)).length;
         // Money is best spent where it does the most, and a card at hand beats one to buy.
         const v = gain - (budget ? 1.4 * (cents / budget) : 0) + (mine ? 0.5 : 0);
         if (gain >= WORTH && (!best || v > best.v)) best = { v, swap: { out: o.card, in: s.card, why: why.get(o.card.oid) ?? 'Does less for this deck', brings: s.reasons.slice(0, 2).join('. '), cents, owned: mine } };
