@@ -1,6 +1,7 @@
 // A plan for making a Commander deck better: what to take out, what to put in for it, and what that costs.
 import type { Deck } from '../store/types.ts';
 import { CARD, frontType, subtypes, type Card, type CardDB } from './cards.ts';
+import { reach } from './replace.ts';
 import { checkDeck, resolve, ruleFor } from './formats.ts';
 import { analyze, mentions, ranked, rolesOf, themesOf, weakest, type Role, type Suggestion } from './suggest.ts';
 
@@ -39,6 +40,9 @@ function signature(db: CardDB, deck: List): (c: Card) => boolean {
   if (/manifest|face.down|morph|disguise|cloak/.test(text)) tests.push(/manifest|face.down|morph|disguise|cloak/i);
   return (c) => tests.some((t) => t.test(c.text) || c.keywords.some((k) => t.test(k)));
 }
+const reached = new WeakMap<Card, Set<string>>();
+/** The kinds of things a card gets rid of, leaving out players. */
+const hitsOf = (c: Card) => { let s = reached.get(c); if (!s) { s = new Set(reach(c)?.can); s.delete('player'); reached.set(c, s); } return s; };
 /** A swap has to be worth this much, or the deck is as well off as it was. */
 const WORTH = 0.9;
 
@@ -70,9 +74,12 @@ export function upgrades(db: CardDB, deck: List, { free, price, budget, changers
       for (const o of old) {
         // Nothing the deck is short of leaves, unless what comes in does the same job.
         if (o.roles.some((r) => r !== 'land' && (room.get(r) ?? 1) <= 0 && !s.roles.includes(r))) continue;
+        // What the commander is about stays, unless it's very slow or what comes in is about it too. The same goes for removal that hits what the new card can't.
+        if (o.mark && !mark && o.card.mv < 7) continue;
+        if (o.roles.includes('removal') && s.roles.includes('removal') && [...hitsOf(o.card)].filter((t) => !hitsOf(s.card).has(t)).length >= 2) continue;
         const lost = o.roles.filter((r) => JOBS.includes(r) && !s.roles.includes(r)).length, kept = o.roles.some((r) => s.roles.includes(r));
         const gain = s.score - o.s - 0.25 * Math.max(0, s.card.mv - o.card.mv) - 2.4 * lost - (kept ? 0 : 0.45 * glut)
-          + (mark ? 0.8 : 0) - (o.mark && !mark ? 3.5 : 0) - (o.kin && !fam ? 1 : 0) - 0.5 * o.to.filter((t) => !to.includes(t)).length;
+          + (mark ? 0.8 : 0) - (o.kin && !fam ? 1 : 0) - 0.5 * o.to.filter((t) => !to.includes(t)).length;
         // Money is best spent where it does the most, and a card at hand beats one to buy.
         const v = gain - (budget ? 1.4 * (cents / budget) : 0) + (mine ? 0.5 : 0);
         if (gain >= WORTH && (!best || v > best.v)) best = { v, swap: { out: o.card, in: s.card, why: why.get(o.card.oid) ?? 'Does less for this deck', brings: s.reasons.slice(0, 2).join('. '), cents, owned: mine } };
