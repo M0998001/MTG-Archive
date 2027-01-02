@@ -32,13 +32,13 @@ const isLand = (c: Card) => /\bLand\b/.test(frontType(c));
 const JOBS: Role[] = ['removal', 'draw', 'ramp', 'wipe', 'protection', 'counter', 'recursion'];
 const EVERYWHERE = new Set(['Flying', 'Haste', 'Trample', 'Deathtouch', 'Lifelink', 'Menace', 'Vigilance', 'First strike', 'Double strike', 'Hexproof', 'Indestructible', 'Ward', 'Reach', 'Flash', 'Defender', 'Scry', 'Mill', 'Fight', 'Surveil', 'Treasure', 'Food', 'Clue']);
 /** What the commander does that few cards do, such as making energy or manifesting. Cards that share it are what the deck is about, even when no theme covers it. */
-function signature(db: CardDB, deck: List): (c: Card) => boolean {
+function signature(db: CardDB, deck: List): (c: Card) => number[] {
   const lead = resolve(db, deck).filter((d) => d.board === 'command').map((d) => d.card), text = lead.map((c) => c.text.toLowerCase()).join('\n'), words = new Set<string>();
   for (const k of new Set([...lead.flatMap((c) => c.keywords), ...db.keywords.filter((w) => w.length > 4 && text.includes(w.toLowerCase()))])) if (!EVERYWHERE.has(k)) words.add(k.toLowerCase());
   const tests: RegExp[] = [...words].map((w) => new RegExp(`\\b${w.replace(/[^a-z0-9 ]/g, '.')}`, 'i'));
   if (/\{e\}/.test(text)) tests.push(/\{E\}/);
   if (/manifest|face.down|morph|disguise|cloak/.test(text)) tests.push(/manifest|face.down|morph|disguise|cloak/i);
-  return (c) => tests.some((t) => t.test(c.text) || c.keywords.some((k) => t.test(k)));
+  return (c) => tests.flatMap((t, i) => (t.test(c.text) || c.keywords.some((k) => t.test(k)) ? i : []));
 }
 const reached = new WeakMap<Card, Set<string>>();
 /** The kinds of things a card gets rid of, leaving out players. */
@@ -75,11 +75,11 @@ export function upgrades(db: CardDB, deck: List, { free, price, budget, changers
         // Nothing the deck is short of leaves, unless what comes in does the same job.
         if (o.roles.some((r) => r !== 'land' && (room.get(r) ?? 1) <= 0 && !s.roles.includes(r))) continue;
         // What the commander is about stays, unless it's very slow or what comes in is about it too. The same goes for removal that hits what the new card can't.
-        if (o.mark && !mark && o.card.mv < 7) continue;
+        if (o.mark.length && !o.mark.some((m) => mark.includes(m)) && o.card.mv < 7) continue;
         if (o.roles.includes('removal') && s.roles.includes('removal') && [...hitsOf(o.card)].filter((t) => !hitsOf(s.card).has(t)).length >= 2) continue;
         const lost = o.roles.filter((r) => JOBS.includes(r) && !s.roles.includes(r)).length, kept = o.roles.some((r) => s.roles.includes(r));
         const gain = s.score - o.s - 0.25 * Math.max(0, s.card.mv - o.card.mv) - 2.4 * lost - (kept ? 0 : 0.45 * glut)
-          + (mark ? 0.8 : 0) - (o.kin && !fam ? 1 : 0) - 0.5 * o.to.filter((t) => !to.includes(t)).length;
+          + (mark.length ? 0.8 : 0) - (o.kin && !fam ? 1 : 0) - 0.5 * o.to.filter((t) => !to.includes(t)).length;
         // Money is best spent where it does the most, and a card at hand beats one to buy.
         const v = gain - (budget ? 1.4 * (cents / budget) : 0) + (mine ? 0.5 : 0);
         if (gain >= WORTH && (!best || v > best.v)) best = { v, swap: { out: o.card, in: s.card, why: why.get(o.card.oid) ?? 'Does less for this deck', brings: s.reasons.slice(0, 2).join('. '), cents, owned: mine } };
