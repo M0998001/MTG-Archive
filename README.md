@@ -105,6 +105,6 @@ Every push to a branch runs all of them, in Chrome and in WebKit, the engine Saf
 
 ---
 
-Card data comes from [Scryfall](https://scryfall.com), combos from [Commander Spellbook](https://commanderspellbook.com), and prices from TCGplayer by way of [TCGCSV](https://tcgcsv.com). Cards and combos refresh every Friday, prices every afternoon US time. GitHub pauses scheduled refreshes when a repository has had no activity for 60 days. If the Value page says its prices are behind, open **Actions > Publish** and choose **Enable workflow**.
+Card data comes from [Scryfall](https://scryfall.com), combos from [Commander Spellbook](https://commanderspellbook.com), precon lists from [magic-preconstructed-decks-data](https://github.com/taw/magic-preconstructed-decks-data), and prices from TCGplayer by way of [TCGCSV](https://tcgcsv.com). Cards, combos and precons refresh every Friday, prices every afternoon US time. GitHub pauses scheduled refreshes when a repository has had no activity for 60 days. If the Value page says its prices are behind, open **Actions > Publish** and choose **Enable workflow**.
 
 Deckhold is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.

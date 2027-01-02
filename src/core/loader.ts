@@ -4,7 +4,7 @@ import { idb } from '../store/idb.ts';
 
 interface Meta { schema: number; updated: string; counts: { cards: number; prints: number; sets: number }; files: Record<'cards' | 'prints', { file: string; bytes: number }>;
   /** Files for some screens only. See extras.ts. */
-  combos?: { file: string; bytes: number }; prices?: { file: string; bytes: number; taken: string } }
+  combos?: { file: string; bytes: number }; precons?: { file: string; bytes: number }; prices?: { file: string; bytes: number; taken: string } }
 export interface LoadedDB { db: CardDB; meta: Meta }
 
 const SCHEMA = 1;

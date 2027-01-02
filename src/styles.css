@@ -801,3 +801,4 @@ button.rail-kept { width: 100%; border: 0; background: none; text-align: left; l
 .play, .sharing { gap: 26px; } .unpriced summary { padding: 10px 0; font-weight: 600; } .account-settings p { overflow-wrap: anywhere; }
 .wide :is(.play, .sharing) { display: block; columns: 2 24rem; column-gap: 44px; } .wide :is(.play, .sharing) > * { break-inside: avoid; margin: 0 0 30px; } .wide :is(.play, .sharing):has(> .empty) { columns: auto; }
 .wide .page:has(.stats, .price-date) .header > .text-tabs { max-width: 1192px; width: 100%; padding-inline: 0; margin-inline: auto; } .wide .page:has(.price-date) .header > .text-tabs { max-width: 912px; }
+.precon-art { height: 150px; border-radius: 14px; background: linear-gradient(rgb(27 29 35 / 0) 55%, rgb(27 29 35 / .45)), var(--art, none) 50% 22% / cover no-repeat, var(--surface); }

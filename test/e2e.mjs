@@ -909,6 +909,15 @@ await step('Playtest runs a saved Commander mirror and compares matched games wi
   await q.getByText('Too close to call · 0.0 points', { exact: true }).waitFor();
   await q.context().close();
 });
+await step('a precon goes into your decks, and its cards into your collection if you have it', async () => {
+  const q = await phone(); await q.goto(`http://localhost:${APP}/#/decks`); await btn(q, 'Add a precon').click(); await q.getByText('Elven Sample').waitFor(); await shot(q, '82-precons');
+  await q.getByLabel('Find a precon').fill('burning'); await btn(q, 'See 1 match under 60 cards and other').click(); await q.getByText('Burning Sample').waitFor(); await q.getByLabel('Find a precon').fill('lathril'); await btn(q, 'See 1 match under Commander').click();
+  await q.getByText('Elven Sample').click(); const s = q.getByRole('dialog', { name: 'Elven Sample' }); await s.getByText('99 cards, and you own 0 of them').waitFor(); await s.getByText('1 No Such Card isn’t in this app’s card list').waitFor(); await shot(q, '82-precon');
+  await s.getByRole('button', { name: 'Add to my decks' }).click(); await q.getByRole('heading', { name: 'Elven Sample' }).first().waitFor(); await q.locator('.standing', { hasText: '0 owned' }).waitFor();
+  await q.goto(`http://localhost:${APP}/#/precons`); await q.getByText('Added', { exact: true }).waitFor(); await q.getByRole('button', { name: /^Elven Sample/ }).click(); await s.getByText('You already have a deck with this name').waitFor(); await s.getByLabel(/^I have this deck/).check(); await s.getByRole('button', { name: 'Add deck and cards' }).click();
+  await q.getByText('Added Elven Sample, and 99 cards to your collection').waitFor(); await q.locator('.standing', { hasText: '99 owned' }).waitFor(); await btn(q, 'Undo').click(); await q.getByLabel('Find a precon').waitFor();
+  await q.goto(`http://localhost:${APP}/#/decks`); await q.getByText('You own 0 of 99').waitFor(); assert.equal(await q.locator('.deck-tile').count(), 1); await q.context().close();
+});
 await step('Playtest tells a pilot about the winning combos in a saved deck', async () => {
   const q = await phone();
   await q.goto(`http://localhost:${APP}/#/import?to=deck`);

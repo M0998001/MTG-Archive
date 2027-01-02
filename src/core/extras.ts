@@ -1,8 +1,8 @@
-// Files only some screens need: known combos and prices. Each is fetched the first time it's wanted, then kept on the device.
+// Files only some screens need: known combos, prices and precons. Each is fetched the first time it's wanted, then kept on the device.
 import { idb } from '../store/idb.ts';
 import type { Meta } from './loader.ts';
 
-type Kind = 'combos' | 'prices';
+type Kind = 'combos' | 'prices' | 'precons';
 interface Kept { file: string; buf: ArrayBuffer; /** For prices: the printing list they line up with. */ prints?: string }
 export interface Extra<T> { data?: T; /** Set when the newest couldn't be fetched, so this is an earlier copy or nothing. */ problem?: 'offline' | 'cards' }
 

@@ -165,6 +165,17 @@ try {
   console.log(`POWER ${rated.combos} combos. Game Changers without a group: ${rated.unlisted.join(', ') || 'none'}. No longer listed: ${rated.gone.join(', ') || 'none'}`);
   console.log(`PRICES ${JSON.stringify(rated.prices ?? 'none')}`);
   { const [a, b, c, d] = Object.values(rated.out); assert.ok(a.score >= 8.5 && b.score >= 9 && a.floor === 5 && b.floor === 5, 'tournament decks'); assert.ok(c.score >= 5.5 && c.score <= 8, 'a tuned deck'); assert.ok(d.score <= 4 && d.floor === 1, 'a weak deck'); assert.ok(rated.combos > 5000); }
+  // Every precon, against every real card: the printing it names has to be the card it names.
+  const sold = await p.evaluate(async () => {
+    const T = await import('/real-test.js'), { db, meta } = await T.loadCards(() => {}), { data: raw } = await T.loadExtra('precons', meta), list = T.preconList(raw), lost = new Map(), off = new Map(), odd = []; let cards = 0, commander = 0;
+    for (const x of list) { const l = T.preconCards(db, raw, x.at); for (const c of l) { cards++; if (!c.card) lost.set(c.name, x.name); }
+      if (x.format === 'commander') { commander++; const d = T.checkDeck(db, T.asDeck(l), 'commander'); if (!d.legal) odd.push(`${x.name} (${x.date}): ${d.issues.slice(0, 2).map((i) => i.text).join('; ')}`); } }
+    for (const r of raw.cards) { const [set, num] = r.split(' '), name = r.split(' ').slice(2).join(' '), q = db.printBySetNumber(set, num); if (!q || q.card.name.split(' // ')[0] !== name.split(' // ')[0]) off.set(`${set} ${num} ${name}`, q?.card.name ?? 'nothing'); }
+    return { decks: list.length, commander, cards, refs: raw.cards.length, lost: [...lost], off: off.size, offs: [...off].slice(0, 40), odd };
+  });
+  console.log(`PRECONS ${sold.decks} decks, ${sold.commander} for Commander, ${sold.cards} lines. ${sold.off} of ${sold.refs} printings found by name instead: ${sold.offs.map((x) => x.join(' -> ')).join(' | ')}`);
+  console.log(`PRECONS unknown cards: ${sold.lost.map((x) => x.join(' in ')).join(' | ') || 'none'}`); console.log(`PRECONS not legal as sold: ${sold.odd.join(' | ') || 'none'}`);
+  assert.ok(sold.decks > 800 && sold.commander > 190); assert.ok(sold.off < sold.refs * 0.03, 'printings'); assert.ok(sold.lost.length < 30, 'unknown cards'); assert.ok(sold.odd.length < sold.commander * 0.15, 'legal');
   console.log(`POWER signals missing: ${rated.blind.join(', ') || 'none'}. Cards with extra combats: ${rated.combats}`); assert.deepEqual(rated.blind, []); assert.ok(rated.combats > 30);
   if (rated.prices) assert.ok(rated.prices.count[0] > 60000 && rated.prices.bolt > 20 && rated.prices.foil > rated.prices.bolt, 'prices look like prices');
 

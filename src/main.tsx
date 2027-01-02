@@ -28,6 +28,7 @@ import { Import } from './screens/Import.tsx';
 import { ArtworkPage } from './screens/Artwork.tsx';
 import { watchArt } from './store/artwork.ts';
 import { BuildPage } from './screens/Build.tsx';
+import { PreconsPage } from './screens/Precons.tsx';
 import { PickPage } from './screens/Pick.tsx';
 import { ComparePage } from './screens/Compare.tsx';
 import { FrameGuard, Rail, Side, type Area } from './ui/frame.tsx';
@@ -57,7 +58,7 @@ const Playtest = lazy(() => playtest().then((m) => ({ default: m.Playtest })));
 const STATS: Area = ['stats', 'Stats', 'stats', ['stats', 'value']];
 const TABS: Area[] = [
   ['', 'Collection', 'grid', ['', 'binder', 'settings', 'history', 'goals', 'goal', 'tags', 'pick', 'artwork', 'import', 'wants']],
-  ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare']],
+  ['decks', 'Decks', 'decks', ['decks', 'deck', 'build', 'compare', 'precons']],
   ['scan', 'Scan', 'scan', ['scan']],
   ['search', 'Search', 'search', ['search', 'searches', 'card']],
   ['play', 'Play', 'playtest', ['play', 'playtest', 'group', 'report', 'table']],
@@ -104,6 +105,7 @@ function Screen() {
     case 'value': return <Value card={r.params.get('card') ?? undefined} />;
     case 'artwork': return <ArtworkPage />;
     case 'build': return <BuildPage />;
+    case 'precons': return <PreconsPage />;
     case 'tags': return <Tags />;
     case 'wants': return <Wants />;
     case 'pick': return <PickPage />;

@@ -6,7 +6,7 @@ import { deckColors } from '../core/suggest.ts';
 import { newId, save, useData } from '../store/store.ts';
 import type { Deck } from '../store/types.ts';
 import { useDB } from '../ui/app-context.ts';
-import { Button, Colors, Empty, Field, Header, IconButton, plural, Select, Sheet } from '../ui/parts.tsx';
+import { Button, Colors, Empty, Field, Header, IconButton, MenuItem, plural, Select, Sheet } from '../ui/parts.tsx';
 import { BuildLink } from '../ui/build.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { go } from '../ui/router.ts';
@@ -33,6 +33,7 @@ export function NewDeckSheet({ first, onClose }: { first?: Printing; onClose: ()
         <Field label="Name">{(id) => <input id={id} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={first ? first.card.name.split(',')[0] : 'Optional'} />}</Field>
       </form>
       <Select label="Format" value={format} onChange={setFormat} options={FORMAT_OPTIONS} />
+      {!first && <div><MenuItem icon="decks" detail="Any deck Wizards has sold ready to play" onClick={() => go('precons')}>Start from a precon</MenuItem></div>}
       {first && <p className="hint">{asCommander ? `${first.card.name} will be the commander.` : `Starts with ${first.card.name}.`}</p>}
     </Sheet>
   );
@@ -69,12 +70,12 @@ function DeckTile({ deck }: { deck: Deck }) {
 export function Decks() {
   const { decks } = useData();
   const [sheet, setSheet] = useState(false);
-  const make = <><Button kind="main" icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button></>;
+  const make = <><Button kind="main" icon="plus" onClick={() => setSheet(true)}>New deck</Button><Button icon="upload" onClick={() => go('import?to=deck')}>Import a deck list</Button><Button icon="decks" onClick={() => go('precons')}>Add a precon</Button></>;
   return (
     <>
       <Header top title="Decks" actions={decks.length > 0 && <><IconButton icon="upload" label="Import a deck list" onClick={() => go('import?to=deck')} /><IconButton icon="plus" label="New deck" onClick={() => setSheet(true)} /></>} />
       <main>
-        {decks.length ? <><div className="deck-list">{decks.map((d) => <DeckTile key={d.id} deck={d} />)}</div><BuildLink /></>
+        {decks.length ? <><div className="deck-list">{decks.map((d) => <DeckTile key={d.id} deck={d} />)}</div><BuildLink /><button type="button" className="loose" onClick={() => go('precons')}><span>Add a precon<small>Any deck Wizards has sold ready to play</small></span><span><Icon name="chevron" size={18} /></span></button></>
           : <Empty title="No decks yet" action={make}>Build a deck and the app checks it against the format’s rules and suggests cards, including ones you already own.</Empty>}
       </main>
       {sheet && <NewDeckSheet onClose={() => setSheet(false)} />}

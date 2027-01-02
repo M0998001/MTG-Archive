@@ -92,6 +92,15 @@ export const CARDS: C[] = [
 
 /** A made-up TCGplayer product number for a printing. */
 export const product = (n: string, s: string) => parseInt(uuid(`tcg/${n}/${s.split(' ').slice(0, 2).join(' ')}`).slice(0, 6), 16) + 1;
+/** Three made-up precons, as the list of them has them. One card's number is wrong and one card doesn't exist. */
+export const samplePrecons = () => {
+  const c = (name: string, set_code: string, number: string, count = 1, foil = false) => ({ name, set_code, number, count, foil });
+  return [
+    { name: 'Elven Sample', type: 'Commander Deck', format: 'commander', set_name: 'Sample Commander', release_date: '2026-10-02', commander: [c('Lathril, Blade of the Elves', 'fdn', '242', 1, true)], cards: [c('Lightning Bolt', 'm10', '146'), c('Sol Ring', 'lcc', '9999'), c('No Such Card', 'lea', '1'), c('Forest', 'm10', '240', 96)], sideboard: [] },
+    { name: 'Burning Sample', type: 'Theme Deck', format: 'standard', set_name: 'Magic 2010', release_date: '2009-07-17', commander: [], cards: [c('Lightning Bolt', 'm10', '146', 4), c('Mountain', 'm10', '240', 56)], sideboard: [c('Fireball', 'm10', '1', 2)] },
+    { name: 'A box of things', type: 'Box Set', format: null, set_name: 'Magic 2010', release_date: '2009-07-17', commander: [], cards: [c('Forest', 'm10', '240', 60)], sideboard: [] },
+  ];
+};
 /** Two made-up combos, in Commander Spellbook's format. */
 export const sampleCombos = () => [['1-2', ['Kitchen Finks', 'Elvish Archdruid'], 'Infinite damage', [], 900], ['3-4', ['Llanowar Elves', 'Æther Vial', 'Imperious Perfect'], 'Infinite colored mana', ['Sacrifice Outlet'], 60], ['5-6', ['Lightning Bolt', 'Counterspell'], 'Put a card into your hand', [], 10]].map(([id, uses, makes, needs, popularity]) => ({ id, status: 'OK', legalities: { commander: true }, popularity, uses: (uses as string[]).map((n) => ({ card: { oracleId: uuid(n), name: n }, mustBeCommander: false })), produces: [{ feature: { name: makes, status: 'S' } }], requires: (needs as string[]).map((name) => ({ template: { name } })), manaValueNeeded: 2 }));
 export const TAKEN = '2026-12-18T20:04:47.000Z';
@@ -132,5 +141,5 @@ export function sampleParts() {
 }
 if (process.argv[2] === '--write') {
   const { writeFile } = await import('node:fs/promises');
-  await writeFile(process.argv[3], JSON.stringify({ cards: scryfallCards(), sets: sampleSets(), tags: sampleTags(), combos: sampleCombos(), prices: samplePrices(process.argv[4]), updated: '2026-12-18T22:06:38Z' }));
+  await writeFile(process.argv[3], JSON.stringify({ cards: scryfallCards(), sets: sampleSets(), tags: sampleTags(), combos: sampleCombos(), precons: samplePrecons(), prices: samplePrices(process.argv[4]), updated: '2026-12-18T22:06:38Z' }));
 }

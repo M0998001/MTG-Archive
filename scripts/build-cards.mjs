@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { Compactor } from './compact.mjs';
 import { Combos, variants } from './combos.mjs';
 import { download, lastTaken, pack, unpack } from './prices.mjs';
+import { packPrecons, PRECONS } from './precons.mjs';
 import { resolveTags } from './tags.mjs';
 
 const { values: args } = parseArgs({
@@ -82,7 +83,7 @@ async function prices(tcg, printsFile) {
 
 if (args['prices-only'] && live?.meta.tcg) {
   const { meta } = live;
-  for (const f of [...Object.values(meta.files), meta.tcg, meta.combos].filter(Boolean)) await writeFile(pathOf(f.file), await live.file(f));
+  for (const f of [...Object.values(meta.files), meta.tcg, meta.combos, meta.precons].filter(Boolean)) await writeFile(pathOf(f.file), await live.file(f));
   const next = await prices(await open(meta.tcg), meta.files.prints.file);
   if (next) meta.prices = next; else if (meta.prices) await writeFile(pathOf(meta.prices.file), await live.file(meta.prices));
   await writeFile(pathOf('meta.json'), JSON.stringify(meta));
@@ -131,7 +132,12 @@ const files = { cards: await write('cards', cards), prints: await write('prints'
 const meta = { schema: 1, updated, counts, files, tcg: await write('tcg', tcg) };
 if (combos.rows.length) meta.combos = { ...(await write('combos', combos.finish(updated))), count: combos.rows.length };
 else if (live?.meta.combos) { await writeFile(pathOf(live.meta.combos.file), await live.file(live.meta.combos)); meta.combos = live.meta.combos; }
+// Decks sold ready to play. Like combos, the ones already published stay if the list can't be had.
+let precons;
+try { precons = packPrecons(args.sample ? JSON.parse(await readFile(args.sample, 'utf8')).precons ?? [] : await (await get(PRECONS)).json()); } catch (e) { console.warn(`Precons couldn't be fetched (${e.message}).`); }
+if (precons && precons.decks.length >= (args.sample ? 1 : 500)) { meta.precons = { ...(await write('precons', precons)), count: precons.decks.length }; console.log(`${precons.decks.length} precons`); }
+else if (live?.meta.precons) { await writeFile(pathOf(live.meta.precons.file), await live.file(live.meta.precons)); meta.precons = live.meta.precons; }
 if (args.sample) { const p = JSON.parse(await readFile(args.sample, 'utf8')).prices; if (p) meta.prices = { ...(await write('prices', pack(tcg, new Map(Object.entries(p.found)), new Map(Object.entries(p.before ?? {})), p.taken, files.prints.file, p.from).data)), taken: p.taken }; }
 else if (!args['no-prices']) meta.prices = await prices(tcg, files.prints.file);
 await writeFile(pathOf('meta.json'), JSON.stringify(meta));
-console.log(JSON.stringify({ counts, files, combos: meta.combos, prices: meta.prices }, null, 2));
+console.log(JSON.stringify({ counts, files, combos: meta.combos, precons: meta.precons, prices: meta.prices }, null, 2));

@@ -13,6 +13,8 @@ export { searchIn } from '../src/core/query.ts';
 export { dropPart, NEW_RULE, openRule } from '../src/core/rule.ts';
 export { suggestCards } from '../src/core/complete.ts';
 export { purpose, PURPOSES } from '../src/core/purposes.ts';
+export { asDeck, preconCards, preconList } from '../src/core/precons.ts';
+export { checkDeck } from '../src/core/formats.ts';
 export { loadExtra } from '../src/core/extras.ts';
 export { ComboDB } from '../src/core/combos.ts';
 export { blindSpots, LISTED, powerOf } from '../src/core/power.ts';
