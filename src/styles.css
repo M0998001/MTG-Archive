@@ -664,14 +664,14 @@ details { border-top: 1px solid var(--line); padding-top: 12px; } summary { font
 
 /* Every stack on a line, under headings that sort. Columns give way one by one as the page gets narrower. */
 .table { container-type: inline-size; }
-.table-row { display: grid; grid-template-columns: minmax(8rem, 2.2fr) 6.5rem minmax(6rem, 1.7fr) 6.6rem minmax(5rem, 1.2fr) minmax(5rem, 1.2fr) 6.6rem 3.6rem; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 0 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: .875rem; color: var(--ink-2); }
+.table-row { display: grid; grid-template-columns: minmax(8rem, 2.2fr) 6.5rem minmax(6rem, 1.7fr) 6.6rem minmax(5rem, 1.2fr) minmax(5rem, 1.2fr) 6.6rem var(--price,) 3.6rem; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 0 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: .875rem; color: var(--ink-2); }
 .table-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .table-row .mana { flex-wrap: nowrap; } .table-row .t-name { font-size: .9375rem; font-weight: 600; color: var(--ink); } .table-row .t-copies { text-align: right; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .t-set { display: flex; align-items: center; gap: 6px; } .t-set .set-icon { width: 16px; height: 16px; }
 .table .table-head { position: sticky; z-index: 2; top: var(--head, 0px); height: 40px; background: var(--ground); } .table-head > span, .table .table-head .t-name { font-size: .8125rem; font-weight: 600; color: var(--ink-2); }
 .table-head button { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0; border: 0; background: none; font: inherit; color: inherit; } .table-head button[aria-pressed="true"] { color: var(--ink); } .table-head .down .icon { rotate: 90deg; } .table-head .up .icon { rotate: -90deg; } .table-head .down, .table-head .up { display: grid; }
-@container (max-width: 940px) { .table-row { grid-template-columns: minmax(8rem, 2.2fr) 6.5rem minmax(6rem, 1.6fr) 6.6rem minmax(5rem, 1.2fr) minmax(5rem, 1.2fr) 3.6rem; } .t-added { display: none; } }
-@container (max-width: 780px) { .table-row { grid-template-columns: minmax(8rem, 2fr) 6.5rem 6.6rem minmax(4.5rem, 1fr) minmax(5rem, 1.1fr) 3.4rem; } .t-type { display: none; } }
-@container (max-width: 560px) { .table-row { grid-template-columns: minmax(7rem, 2fr) 6rem minmax(4rem, 1fr) 3.2rem; } .t-details, .t-cost { display: none; } }
+@container (max-width: 940px) { .table-row { grid-template-columns: minmax(8rem, 2.2fr) 6.5rem minmax(6rem, 1.6fr) 6.6rem minmax(5rem, 1.2fr) minmax(5rem, 1.2fr) var(--price,) 3.6rem; } .t-added { display: none; } }
+@container (max-width: 780px) { .table-row { grid-template-columns: minmax(8rem, 2fr) 6.5rem 6.6rem minmax(4.5rem, 1fr) minmax(5rem, 1.1fr) var(--price,) 3.4rem; } .t-type { display: none; } }
+@container (max-width: 560px) { .table-row { grid-template-columns: minmax(7rem, 2fr) 6rem minmax(4rem, 1fr) var(--price,) 3.2rem; } .t-details, .t-cost { display: none; } }
 
 /* Numbers get to sit next to each other. */
 .wide .stats { max-width: 1240px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 26px 44px; align-items: start; } .wide .stats > .facts, .wide .stats > .problem, .wide .stats > .empty { grid-column: 1 / -1; } .wide .stats section { margin-top: 0; } .wide .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -802,3 +802,6 @@ button.rail-kept { width: 100%; border: 0; background: none; text-align: left; l
 .wide :is(.play, .sharing) { display: block; columns: 2 24rem; column-gap: 44px; } .wide :is(.play, .sharing) > * { break-inside: avoid; margin: 0 0 30px; } .wide :is(.play, .sharing):has(> .empty) { columns: auto; }
 .wide .page:has(.stats, .price-date) .header > .text-tabs { max-width: 1192px; width: 100%; padding-inline: 0; margin-inline: auto; } .wide .page:has(.price-date) .header > .text-tabs { max-width: 912px; }
 .precon-art { height: 150px; border-radius: 14px; background: linear-gradient(rgb(27 29 35 / 0) 55%, rgb(27 29 35 / .45)), var(--art, none) 50% 22% / cover no-repeat, var(--surface); }
+.table-priced { --price: 5.4rem; }
+.tile-price { position: absolute; left: 6px; bottom: 6px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgb(27 29 35 / .9); font: 700 .8125rem/24px var(--body); font-variant-numeric: tabular-nums; } .tile-flags-up { bottom: 34px; }
+.name-row em { flex: none; font-style: normal; font-weight: 600; font-size: .9375rem; font-variant-numeric: tabular-nums; } .qty-price { display: grid; justify-items: end; } .qty-price b { color: var(--ink); font-variant-numeric: tabular-nums; } .t-price { text-align: right; font-variant-numeric: tabular-nums; }

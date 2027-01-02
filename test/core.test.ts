@@ -317,3 +317,9 @@ test('image addresses', () => {
   const p = db.defaultPrinting(card('Sol Ring'));
   assert.equal(imageUrl(p, 'small', 'back'), `https://cards.scryfall.io/small/back/${p.id[0]}/${p.id[1]}/${p.id}.jpg`);
 });
+
+test('sorting by price puts cards without one last, whichever way it goes', () => {
+  const cents: Record<string, number> = { 'Llanowar Elves': 50, 'Elvish Mystic': 900 }, of = (desc: boolean) => searchCards(compileQuery('t:elf', env), env).sort(comparator('price', desc, (r) => cents[r.card.name])).map((r) => r.card.name);
+  assert.deepEqual([of(true).slice(0, 2), of(false).slice(0, 2)], [['Elvish Mystic', 'Llanowar Elves'], ['Llanowar Elves', 'Elvish Mystic']]);
+  assert.deepEqual(of(true).slice(2), of(false).slice(2));
+});

@@ -18,6 +18,8 @@ import { Button, CardImage, Chip, cx, Empty, Field, IconButton, Mana, plural, re
 import { startDrag } from './move.tsx';
 import { go, useRoute } from './router.ts';
 import { useWide } from './wide.ts';
+import { usePrices } from './prices.ts';
+import { ageText, money } from '../core/prices.ts';
 import { CardLinks, CardRow, CardTile, entryLine, FINISH_NAME, PrintLine, type Layout } from './cards-ui.tsx';
 
 const TYPE_CHOICES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land', 'Battle'];
@@ -164,13 +166,13 @@ export function FilterSheet({ value, onChange, onClose, count, mine, perPrint, e
   );
 }
 
-export function SortSheet({ sort, desc, onSort, layout, onLayout, mine, onClose }: { sort: SortKey; desc: boolean; onSort: (s: SortKey, d: boolean) => void; layout: Layout | 'names'; onLayout: (l: Layout | 'names') => void; mine: boolean; onClose: () => void }) {
-  const keys = (Object.keys(SORTS) as SortKey[]).filter((k) => mine || (k !== 'added' && k !== 'qty'));
+export function SortSheet({ sort, desc, onSort, layout, onLayout, mine, priced, onClose }: { /** Prices are on hand, or can be. */ priced?: boolean; sort: SortKey; desc: boolean; onSort: (s: SortKey, d: boolean) => void; layout: Layout | 'names'; onLayout: (l: Layout | 'names') => void; mine: boolean; onClose: () => void }) {
+  const keys = (Object.keys(SORTS) as SortKey[]).filter((k) => (mine || (k !== 'added' && k !== 'qty')) && (priced || k !== 'price'));
   return (
     <Sheet title="Sort and layout" onClose={onClose}>
       <Segmented label="Layout" value={layout} onChange={onLayout} options={mine ? [['grid', 'Pictures'], ['names', 'Names'], ['list', 'List']] : [['grid', 'Pictures'], ['list', 'List']]} />
-      <div className="filter-group"><h3>Sort by</h3><div className="chips">{keys.map((k) => <Chip key={k} on={k === sort} onClick={() => onSort(k, desc)}>{SORTS[k]}</Chip>)}</div></div>
-      <Segmented label="Direction" value={desc ? 'd' : 'a'} onChange={(v) => onSort(sort, v === 'd')} options={[['a', sort === 'popular' ? 'Most played first' : 'Low to high, A to Z'], ['d', sort === 'popular' ? 'Least played first' : 'High to low, Z to A']]} />
+      <div className="filter-group"><h3>Sort by</h3><div className="chips">{keys.map((k) => <Chip key={k} on={k === sort} onClick={() => onSort(k, k === 'price' && sort !== k ? true : desc)}>{SORTS[k]}</Chip>)}</div></div>
+      <Segmented label="Direction" value={desc ? 'd' : 'a'} onChange={(v) => onSort(sort, v === 'd')} options={[['a', sort === 'popular' ? 'Most played first' : sort === 'price' ? 'Lowest first' : 'Low to high, A to Z'], ['d', sort === 'popular' ? 'Least played first' : sort === 'price' ? 'Highest first' : 'High to low, Z to A']]} />
     </Sheet>
   );
 }
@@ -188,7 +190,7 @@ function PeekSheet({ row, onClose, onMore }: { row: Row; onClose: () => void; on
 }
 
 /** The order a list is in, the way someone would say it. */
-export const sortName = (s: SortKey, desc: boolean) => (s === 'added' || s === 'released' ? (desc ? 'Newest first' : 'Oldest first') : s === 'qty' && desc ? 'Most copies' : s === 'popular' ? (desc ? 'Least played' : 'Most played') : `${SORTS[s]}${desc ? ', reversed' : ''}`);
+export const sortName = (s: SortKey, desc: boolean) => (s === 'added' || s === 'released' ? (desc ? 'Newest first' : 'Oldest first') : s === 'qty' && desc ? 'Most copies' : s === 'price' ? (desc ? 'Top price' : 'Lowest price') : s === 'popular' ? (desc ? 'Least played' : 'Most played') : `${SORTS[s]}${desc ? ', reversed' : ''}`);
 /** How narrow a card may get before there are fewer to a row. Three fit across a phone, or two with large text. */
 export const WALL = { minWidth: 105, gap: 8 };
 /** On a computer the size of the cards is up to whoever's looking. */
@@ -238,17 +240,20 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
   const rule: Rule = { ...NEW_RULE, text: slowText, filters: slowFilters, scope: MINE };
   const read = useMemo(() => openRule(rule, env), [slowText, slowFilters, env]);
   const query = read.compiled;
+  const byPrice = (query.view.sort ?? sort) === 'price', wide = useWide() > 0, { prices, busy: pricing } = usePrices(byPrice);
+  /** What one copy of a stack sells for. A stack whose printing isn't known has no price. */
+  const priceOf = (r: Row) => (prices && r.entry && printOf(db, r.entry) ? prices.of(r.print, r.entry.finish).market : undefined), priceText = (r: Row) => { const n = priceOf(r); return n ? money(n) : prices ? 'No price' : ''; };
   const rows = useMemo(() => {
     if (read.stopped) return [];
     // Sorting typed into the search, such as order:cmc, wins over the buttons.
-    const key = query.view.sort ?? sort, down = query.view.desc ?? desc, by = comparator(key, down);
+    const key = query.view.sort ?? sort, down = query.view.desc ?? desc, by = comparator(key, down, priceOf);
     return searchStacks(query, env, entries).sort(key === 'name' && !down ? closestFirst(slowText, by) : by);
-  }, [slowText, entries, query, env, sort, desc, read]);
+  }, [slowText, entries, query, env, sort, desc, read, byPrice && prices]);
 
   const total = rows.reduce((n, r) => n + r.entry!.qty, 0);
   const near = !rows.length && read.reading.kind === 'name' ? nameIndex(db).match(slowText, 4).filter((m) => m.score > 0.55) : [];
   const keyOf = (r: Row) => r.entry!.id;
-  const wide = useWide() > 0, wall = useWall(wide), seen = new URLSearchParams(useRoute().seen?.split('?')[1]).get('e'), selected = pick?.ids ?? undefined;
+  const wall = useWall(wide), seen = new URLSearchParams(useRoute().seen?.split('?')[1]).get('e'), selected = pick?.ids ?? undefined;
   /** Where a range starts, and what was selected before it, so that a range can shrink again. */
   const anchor = useRef<{ id: string; base: Set<string> }>(undefined);
   const toggleOne = (r: Row) => { const t = new Set(selected); if (!t.delete(r.entry!.id)) t.add(r.entry!.id); anchor.current = { id: r.entry!.id, base: t }; pick!.set(t); };
@@ -287,23 +292,24 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
               <div className="wall-tools">{layout === 'grid' && wall.slider}{tools}<IconButton icon={layout === 'names' ? 'grid' : 'list'} label={layout === 'names' ? 'Show pictures' : wide ? 'Show as a table' : 'Show names'} onClick={() => setLayout(layout === 'names' ? 'grid' : 'names')} /><Button kind="quiet" label={`${sortName(sort, desc)}. Sort and layout`} onClick={() => setSheet('sort')}>{sortName(sort, desc)}<Icon name="chevron" size={15} /></Button></div>
             </div>
           )}
+          {byPrice && !selected && <p className="hint" role={prices ? undefined : 'status'}>{prices ? `TCGplayer market price per copy, from ${ageText(prices.taken)}.` : pricing ? 'Getting prices…' : 'Prices couldn’t be fetched, so these are in order by name. Try again when you’re online.'}</p>}
           {selected && <p className="count">{counted}{stacks}{(() => { const every = rows.every((r) => selected.has(r.entry!.id)); return <button type="button" className="link" onClick={() => pick!.set(new Set(every ? [] : rows.map((r) => r.entry!.id)))}>{every ? 'Select none' : `Select all ${total.toLocaleString()}`}</button>; })()}</p>}
           {layout === 'grid'
-            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={wall.width} gap={WALL.gap} rowHeight={(w) => w * 1.397} render={(r) => <CardTile wall row={r} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
+            ? <Virtual key="g" {...keys} items={rows} keyOf={keyOf} minWidth={wall.width} gap={WALL.gap} rowHeight={(w) => w * 1.397} render={(r) => <CardTile wall row={r} price={byPrice && priceOf(r) ? priceText(r) : undefined} tags={tagNames(r.entry!, env.tags ?? []).join(', ')} count={r.entry!.qty} selected={selected?.has(r.entry!.id)} open={seen === r.entry!.id} onClick={(e) => click(r, e)} />} />
             : layout === 'names' && wide
-            ? <StackTable rows={rows} keys={keys} env={env} sort={sort} desc={desc} onSort={(s) => { setDesc(s === sort ? !desc : s === 'added' || s === 'qty'); setSort(s); }} selected={selected} seen={seen} onClick={click} />
+            ? <StackTable rows={rows} keys={keys} env={env} sort={sort} desc={desc} priceText={byPrice ? priceText : undefined} onSort={(s) => { setDesc(s === sort ? !desc : s === 'added' || s === 'qty' || s === 'price'); setSort(s); }} selected={selected} seen={seen} onClick={click} />
             : layout === 'names'
             ? <Virtual key="n" {...keys} items={rows} keyOf={keyOf} rowHeight={48 * remScale()} render={(r) => {
                 const e = r.entry!, special = e.finish !== 'nonfoil' ? FINISH_NAME[e.finish] : '', tags = tagNames(e, env.tags ?? []).join(', ');
-                return <button type="button" className={cx('name-row', selected?.has(e.id) && 'name-on')} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => click(r, ev)} data-print={r.print.id} data-entry={e.id} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), special.toLowerCase(), tags && `tagged ${tags}`].filter(Boolean).join(', ')}>
-                  <span>{r.card.name}</span>{tags && <Icon name="tag" size={15} />}<small>{special && `${special}, `}{r.print.set.code.toUpperCase()}</small><b>{e.qty}</b>
+                return <button type="button" className={cx('name-row', selected?.has(e.id) && 'name-on')} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => click(r, ev)} data-print={r.print.id} data-entry={e.id} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), special.toLowerCase(), byPrice && priceText(r), tags && `tagged ${tags}`].filter(Boolean).join(', ')}>
+                  <span>{r.card.name}</span>{tags && <Icon name="tag" size={15} />}<small>{special && `${special}, `}{r.print.set.code.toUpperCase()}</small>{byPrice && <em>{priceText(r)}</em>}<b>{e.qty}</b>
                 </button>;
               }} />
             : <Virtual key="l" {...keys} items={rows} keyOf={keyOf} rowHeight={76 * remScale()} render={(r) => {
                 const e = r.entry!, where = whereText(env.binderName!(e.binder), e.place), more = [entryLine(e), ...tagNames(e, env.tags ?? [])].filter(Boolean).join(', ');
                 return <CardRow entry={e.id} card={r.card} print={r.print} selected={selected?.has(e.id)} open={seen === e.id} onClick={(ev) => click(r, ev)}
                   sub={<>{printOf(db, e) ? <PrintLine print={r.print} /> : <span className="check-me">Printing unknown</span>}{(where || more) && <span className="print-line"><span>{where && <span className="row-where">{where}</span>}{where && more && ', '}{more}</span></span>}</>}
-                  end={<span className="qty">{e.qty}×</span>} />;
+                  end={byPrice ? <span className="qty qty-price"><b>{priceText(r)}</b>{e.qty}×</span> : <span className="qty">{e.qty}×</span>} />;
               }} />}
         </>
       ) : !entries.length ? empty : !read.stopped && (
@@ -315,27 +321,27 @@ export function Browse({ id, env, entries, placeholder, title = 'Cards', onOpen,
 
       {peek && <PeekSheet row={peek} onClose={() => setPeek(undefined)} onMore={() => { setPeek(undefined); onOpen(peek); }} />}
       {sheet === 'filter' && <FilterSheet value={filters} onChange={setFilters} env={env} count={rows.length} mine onClose={() => setSheet('')} />}
-      {sheet === 'sort' && <SortSheet sort={sort} desc={desc} onSort={(s, d) => { setSort(s); setDesc(d); }} layout={layout} onLayout={setLayout} mine onClose={() => setSheet('')} />}
+      {sheet === 'sort' && <SortSheet sort={sort} desc={desc} onSort={(s, d) => { setSort(s); setDesc(d); }} layout={layout} onLayout={setLayout} mine priced onClose={() => setSheet('')} />}
     </>
   );
 }
 const MINE = { in: 'mine' } as const;
 
-const COLUMNS: [name: string, sort?: SortKey][] = [['Name', 'name'], ['Cost', 'mv'], ['Type'], ['Set', 'set'], ['Details'], ['Where'], ['Added', 'added'], ['Copies', 'qty']];
+const COLUMNS: [name: string, sort?: SortKey][] = [['Name', 'name'], ['Cost', 'mv'], ['Type'], ['Set', 'set'], ['Details'], ['Where'], ['Added', 'added'], ['Price', 'price'], ['Copies', 'qty']];
 /** Every stack on a line of its own, with a heading for each column that puts them in that order. For wide screens. */
-function StackTable({ rows, keys, env, sort, desc, onSort, selected, seen, onClick }: { rows: Row[]; keys: object; env: QueryEnv; sort: SortKey; desc: boolean; onSort: (s: SortKey) => void; selected?: Set<string>; seen: string | null; onClick: (r: Row, e: MouseEvent) => void }) {
+function StackTable({ rows, keys, env, sort, desc, priceText, onSort, selected, seen, onClick }: { rows: Row[]; keys: object; env: QueryEnv; sort: SortKey; desc: boolean; /** Prices only show when that's the order asked for. */ priceText?: (r: Row) => string; onSort: (s: SortKey) => void; selected?: Set<string>; seen: string | null; onClick: (r: Row, e: MouseEvent) => void }) {
   const day = useMemo(() => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), []);
   return (
-    <div className="table">
+    <div className={cx('table', priceText && 'table-priced')}>
       <div className="table-row table-head" role="group" aria-label="Sort by">
-        {COLUMNS.map(([name, by]) => <span key={name} className={`t-${name.toLowerCase()}`}>{by ? <button type="button" aria-label={`Sort by ${name.toLowerCase()}${sort === by ? `, ${desc ? 'highest' : 'lowest'} first now` : ''}`} aria-pressed={sort === by} onClick={() => onSort(by)}>{name}{sort === by && <span className={desc ? 'down' : 'up'}><Icon name="chevron" size={13} /></span>}</button> : name}</span>)}
+        {COLUMNS.filter(([, by]) => by !== 'price' || priceText).map(([name, by]) => <span key={name} className={`t-${name.toLowerCase()}`}>{by ? <button type="button" aria-label={`Sort by ${name.toLowerCase()}${sort === by ? `, ${desc ? 'highest' : 'lowest'} first now` : ''}`} aria-pressed={sort === by} onClick={() => onSort(by)}>{name}{sort === by && <span className={desc ? 'down' : 'up'}><Icon name="chevron" size={13} /></span>}</button> : name}</span>)}
       </div>
       <Virtual key="t" {...keys} items={rows} keyOf={(r) => r.entry!.id} rowHeight={38 * remScale()} render={(r) => {
         const e = r.entry!, tags = tagNames(e, env.tags ?? []).join(', '), where = e.binder ? [env.binderName!(e.binder), e.place && placeText(e.place)].filter(Boolean).join(', ') : '', more = [entryLine(e), tags].filter(Boolean).join(', ');
         return (
-          <button type="button" className={cx('table-row', selected?.has(e.id) && 'name-on')} data-print={r.print.id} data-entry={e.id} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => onClick(r, ev)} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), more, where].filter(Boolean).join(', ')}>
+          <button type="button" className={cx('table-row', selected?.has(e.id) && 'name-on')} data-print={r.print.id} data-entry={e.id} aria-pressed={selected?.has(e.id)} aria-current={seen === e.id || undefined} onClick={(ev) => onClick(r, ev)} aria-label={[r.card.name, `${r.print.set.name} ${r.print.number}`, plural(e.qty, 'copy', 'copies'), more, where, priceText?.(r)].filter(Boolean).join(', ')}>
             <span className="t-name">{r.card.name.split(' // ')[0]}</span><span className="t-cost"><Mana cost={r.card.mana.split(' // ')[0]} /></span><span className="t-type">{frontType(r.card)}</span>
-            <span className="t-set"><SetIcon set={r.print.set} rarity={r.print.rarity} />{r.print.set.code.toUpperCase()} {r.print.number}</span><span className="t-details">{more}</span><span className="t-where">{where}</span><span className="t-added">{day.format(e.added)}</span><span className="t-copies">{e.qty}</span>
+            <span className="t-set"><SetIcon set={r.print.set} rarity={r.print.rarity} />{r.print.set.code.toUpperCase()} {r.print.number}</span><span className="t-details">{more}</span><span className="t-where">{where}</span><span className="t-added">{day.format(e.added)}</span>{priceText && <span className="t-price">{priceText(r)}</span>}<span className="t-copies">{e.qty}</span>
           </button>
         );
       }} />

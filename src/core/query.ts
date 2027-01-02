@@ -511,7 +511,7 @@ export function compileQuery(q: string, env: QueryEnv): Compiled {
 
 export const SORTS = {
   name: 'Name', mv: 'Mana value', color: 'Color', rarity: 'Rarity', released: 'Release date', popular: 'Popularity',
-  set: 'Set and number', power: 'Power', added: 'Date added', qty: 'Quantity',
+  set: 'Set and number', power: 'Power', added: 'Date added', qty: 'Quantity', price: 'Price',
 } as const;
 export type SortKey = keyof typeof SORTS;
 
@@ -539,8 +539,13 @@ export interface Scope { in: 'all' | 'mine' | 'decks'; /** One deck, rather than
 export const copiesIn = (r: Row) => r.entry?.qty ?? r.entries?.reduce((n, e) => n + e.qty, 0) ?? 0;
 const lastAdded = (r: Row) => r.entry?.added ?? r.entries?.reduce((n, e) => Math.max(n, e.added), 0) ?? 0;
 
-export function comparator(key: SortKey, desc: boolean): (a: Row, b: Row) => number {
-  const by: Record<SortKey, (a: Row, b: Row) => number> = {
+/** @param price what one copy sells for, for putting them in that order. Cards without a price come last either way. */
+export function comparator(key: SortKey, desc: boolean, price: (r: Row) => number | undefined = () => undefined): (a: Row, b: Row) => number {
+  if (key === 'price') {
+    const at = new Map<Row, number>(), of = (r: Row) => { let n = at.get(r); if (n === undefined) at.set(r, (n = price(r) ?? 0)); return n; };
+    return (a, b) => +!of(a) - +!of(b) || (desc ? of(b) - of(a) : of(a) - of(b)) || a.card.index - b.card.index || a.print.index - b.print.index;
+  }
+  const by: Record<Exclude<SortKey, 'price'>, (a: Row, b: Row) => number> = {
     name: () => 0,
     mv: (a, b) => a.card.mv - b.card.mv,
     color: (a, b) => COLOR_ORDER(a.card) - COLOR_ORDER(b.card),
