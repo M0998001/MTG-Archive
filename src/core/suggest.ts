@@ -71,7 +71,9 @@ export function mentions(c: Card, type: string): boolean {
   const t = type.toLowerCase();
   let re = TYPE_RE.get(t);
   if (!re) TYPE_RE.set(t, (re = typeWord(t)));
-  return re.test(textOf(c));
+  // Questing Beast talking about itself isn't about Beasts.
+  const text = textOf(c), name = (c.faces?.[0].name ?? c.name).split(' // ')[0].toLowerCase();
+  return re.test(text) && re.test(text.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ''));
 }
 
 export interface RoleCount { role: Role; have: number; want?: number }
@@ -171,7 +173,9 @@ export function analyze(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>): Analy
     const named = list.filter((d) => mentions(d.card, t)).reduce((k, d) => k + (d.board === 'command' ? 6 : 1), 0);
     const share = n / Math.max(creatures, 1);
     const s = named * 2 + share * 10;
-    if ((named >= 3 || (share >= 0.5 && n >= 8)) && s > tribeScore) { tribe = t; tribeScore = s; }
+    // A few cards that make Beasts don't make a Beast deck. The commander has to care, or a fair share of the creatures have to be some.
+    const led = list.some((d) => d.board === 'command' && mentions(d.card, t));
+    if (((named >= 3 && (led || share >= 0.25)) || (share >= 0.5 && n >= 8)) && s > tribeScore) { tribe = t; tribeScore = s; }
   }
 
   // Share the missing lands between colors by how often each color appears in costs.
@@ -369,7 +373,7 @@ export function weakest(db: CardDB, deck: Pick<Deck, 'cards' | 'format'>, a: Ana
       if (a.tribe && (subtypes(card.type).includes(a.tribe) || mentions(card, a.tribe))) s += 1.5;
       s += 2.5 * Math.max(0, 1 - Math.log10((card.rank ?? 30000) + 10) / Math.log10(30000));
       s -= Math.max(0, card.mv - 4) * 0.35;
-      const reason = card.mv >= 6 ? `Costs ${card.mv} mana` : !roles.length && ![...themesOf(db, card).keys()].some((t) => themeW.has(t)) ? 'Outside your main themes' : 'Less widely played';
+      const reason = card.mv >= 6 ? `Costs ${card.mv} mana` : !roles.length && !(a.tribe && (subtypes(card.type).includes(a.tribe) || mentions(card, a.tribe))) && ![...themesOf(db, card).keys()].some((t) => themeW.has(t)) ? 'Outside your main themes' : 'Less widely played';
       return { card, reason, s };
     })
     .sort((x, y) => x.s - y.s)
